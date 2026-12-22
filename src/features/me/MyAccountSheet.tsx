@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { PhoneField } from '@/components/PhoneField';
-import { Panel, ConfirmDialog, Field, ErrorNote, inputCls, btnPrimary, btnSecondary } from '@/components/ui';
+import { Link } from '@tanstack/react-router';
+import { Panel, ConfirmDialog, Field, ErrorNote, inputCls, btnPrimary, btnSecondary, pillSmAccent, pillSmDanger } from '@/components/ui';
 import { useSession } from '@/app/useSession';
+import { useEntitlements } from '@/app/useEntitlements';
 import { repos } from '@/services';
-import { getSupabase, publicTherapistPhotoUrl } from '@/lib/supabase';
+import { getSupabase, publicLogoUrl, publicTherapistPhotoUrl } from '@/lib/supabase';
+import { clearTherapistSignature, uploadTherapistSignature } from '@/services/therapistSignatureService';
 import { resizeImageToBlob } from '@/lib/resizeImage';
 import { toFriendlyMessage } from '@/lib/errors';
 import { initialsFor } from '@/app/accountInitials';
@@ -31,25 +34,34 @@ export function MyAccountSheet({
   onChangePassword: () => void;
 }) {
   const { session } = useSession();
+  const teamPay = useEntitlements(clinicId).can('teamPay');
   const [name, setName] = useState('');
   const [invoiceName, setInvoiceName] = useState('');
   const [registrationNo, setRegistrationNo] = useState('');
+  const [qualification, setQualification] = useState('');
+  const [designation, setDesignation] = useState('');
   const [phone, setPhone] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [sigBusy, setSigBusy] = useState(false);
+  const [sigError, setSigError] = useState<string | null>(null);
   const [confirmOthers, setConfirmOthers] = useState(false);
   const [othersMessage, setOthersMessage] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const sigFileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
     setName(displayName ?? '');
     setInvoiceName(therapist?.name ?? '');
     setRegistrationNo(therapist?.registrationNo ?? '');
+    setQualification(therapist?.qualification ?? '');
+    setDesignation(therapist?.designation ?? '');
     setPhone(therapist?.phone ?? '');
     setError(null);
     setSaved(false);
+    setSigError(null);
     setOthersMessage(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only when opened
   }, [open]);
@@ -69,6 +81,8 @@ export function MyAccountSheet({
           ...therapist,
           name: invoiceName.trim(),
           registrationNo: registrationNo.trim() || null,
+          qualification: qualification.trim() || null,
+          designation: designation.trim() || null,
           phone: phone.trim() || null,
           updatedAt: new Date().toISOString(),
         });
@@ -78,6 +92,32 @@ export function MyAccountSheet({
       setError(toFriendlyMessage(e));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleSignatureUpload(file: File) {
+    if (!therapist) return;
+    setSigBusy(true);
+    setSigError(null);
+    try {
+      await uploadTherapistSignature(therapist, file);
+    } catch (e) {
+      setSigError(e instanceof Error ? e.message : toFriendlyMessage(e));
+    } finally {
+      setSigBusy(false);
+    }
+  }
+
+  async function handleSignatureRemove() {
+    if (!therapist) return;
+    setSigBusy(true);
+    setSigError(null);
+    try {
+      await clearTherapistSignature(therapist);
+    } catch (e) {
+      setSigError(e instanceof Error ? e.message : toFriendlyMessage(e));
+    } finally {
+      setSigBusy(false);
     }
   }
 
@@ -116,6 +156,7 @@ export function MyAccountSheet({
   }
 
   const photoUrl = therapist?.photoPath ? publicTherapistPhotoUrl(therapist.photoPath) : null;
+  const signatureUrl = therapist?.signaturePath ? publicLogoUrl(therapist.signaturePath) : null;
 
   return (
     <Panel open={open} onClose={onClose} title="My account">
@@ -168,7 +209,7 @@ export function MyAccountSheet({
               <Field label="Name on invoices *">
                 <input className={inputCls} value={invoiceName} onChange={(e) => setInvoiceName(e.target.value)} />
               </Field>
-              <div className="grid gap-3 tab:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 tab:grid-cols-2">
                 <Field label="Registration no.">
                   <input
                     className={inputCls}
@@ -179,6 +220,24 @@ export function MyAccountSheet({
                 </Field>
                 <Field label="Phone" htmlFor="account-phone">
                   <PhoneField id="account-phone" value={phone} onChange={setPhone} />
+                </Field>
+              </div>
+              <div className="grid grid-cols-1 gap-3 tab:grid-cols-2">
+                <Field label="Qualification">
+                  <input
+                    className={inputCls}
+                    placeholder="e.g. MPT (Ortho)"
+                    value={qualification}
+                    onChange={(e) => setQualification(e.target.value)}
+                  />
+                </Field>
+                <Field label="Designation">
+                  <input
+                    className={inputCls}
+                    placeholder="e.g. Senior Physiotherapist"
+                    value={designation}
+                    onChange={(e) => setDesignation(e.target.value)}
+                  />
                 </Field>
               </div>
             </>
@@ -194,6 +253,76 @@ export function MyAccountSheet({
             {saved && <span className="text-sm text-[var(--moss-strong)]">Profile saved</span>}
           </div>
         </section>
+
+        {therapist && (
+          <section className="space-y-3 border-t border-[var(--border)] pt-5" aria-labelledby="my-signature-heading">
+            <h3 id="my-signature-heading" className="text-sm font-semibold text-[var(--ink)]">
+              Signature
+            </h3>
+            <p className="text-hint text-[var(--muted)] leading-relaxed">
+              Printed on your clinical notes (without it they get a blank line to sign by hand). If your clinic has each
+              partner sign their own bills, it is also printed on your bills. PNG or JPG; needs a connection.
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              {signatureUrl ? (
+                <img
+                  src={signatureUrl}
+                  alt="Your signature"
+                  className="h-14 w-36 rounded border border-[var(--border)] bg-[var(--surface)] object-contain p-1"
+                />
+              ) : (
+                <div className="flex h-14 w-36 items-center justify-center rounded border border-[var(--border)] bg-[var(--paper)] text-caption text-[var(--muted)]">
+                  No signature
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={sigFileRef}
+                  type="file"
+                  accept="image/png,image/jpeg"
+                  className="sr-only"
+                  aria-label="Upload signature image"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) void handleSignatureUpload(file);
+                    e.target.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  className={btnSecondary}
+                  disabled={sigBusy}
+                  onClick={() => sigFileRef.current?.click()}
+                >
+                  {sigBusy ? 'Uploading…' : therapist.signaturePath ? 'Change signature' : 'Upload signature'}
+                </button>
+                {therapist.signaturePath && (
+                  <button
+                    type="button"
+                    className={pillSmDanger}
+                    disabled={sigBusy}
+                    onClick={() => void handleSignatureRemove()}
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+            </div>
+            <ErrorNote message={sigError} />
+          </section>
+        )}
+
+        {therapist && teamPay && (
+          <section className="space-y-3 border-t border-[var(--border)] pt-5" aria-labelledby="my-payslips-heading">
+            <h3 id="my-payslips-heading" className="text-sm font-semibold text-[var(--ink)]">
+              Payslips
+            </h3>
+            <p className="text-sm text-[var(--muted)]">Ask for a month's payslip.</p>
+            <Link to="/my-pay" className={pillSmAccent} onClick={onClose}>
+              My payslips
+            </Link>
+          </section>
+        )}
 
         <section className="space-y-3 border-t border-[var(--border)] pt-5" aria-labelledby="my-security-heading">
           <h3 id="my-security-heading" className="text-sm font-semibold text-[var(--ink)]">

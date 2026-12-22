@@ -23,9 +23,10 @@ import { useClinicRole } from './useClinicRole';
 const UNRESOLVED_THERAPIST_SENTINEL = '00000000-0000-0000-0000-000000000000';
 
 export interface WorkspaceScope {
-  role: 'admin' | 'therapist' | 'front_desk' | 'unknown';
+  role: 'admin' | 'therapist' | 'front_desk' | 'manager' | 'unknown';
   isAdmin: boolean;
   isFrontDesk: boolean;
+  isManager: boolean;
   /** This user's own therapist row in this clinic, if their login is linked to one. */
   myTherapistId: string | undefined;
   /**
@@ -72,13 +73,15 @@ export function useWorkspaceScope(): WorkspaceScope {
   );
   const isAdmin = role === 'admin';
   const isFrontDesk = role === 'front_desk';
-  const isClinicWideView = isAdmin || isFrontDesk;
+  const isManager = role === 'manager';
+  const isClinicWideView = isAdmin || isFrontDesk || isManager;
   const isUnlinkedTherapist = role === 'therapist' && therapists !== undefined && myTherapistId === undefined;
 
   return {
     role,
     isAdmin,
     isFrontDesk,
+    isManager,
     myTherapistId,
     scopeTherapistId: isClinicWideView ? undefined : (myTherapistId ?? UNRESOLVED_THERAPIST_SENTINEL),
     isClinicWideView,

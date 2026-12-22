@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('./env', () => ({ hasSupabaseConfig: true }));
 
-const { toFriendlyMessage } = await import('./errors');
+const { toFriendlyMessage, authErrorMessage } = await import('./errors');
 
 function postgrestError(message: string, code: string) {
   return { message, code, details: null, hint: null } as never;
@@ -13,6 +13,15 @@ describe('toFriendlyMessage', () => {
     expect(toFriendlyMessage(postgrestError('issued invoices are immutable; corrections require an amendment record', 'P0001'))).toBe(
       'This invoice has already been issued and can no longer be edited. Create an amendment instead.'
     );
+  });
+
+  it('explains a refused admission: plan without inpatient, and a read-only plan', () => {
+    expect(
+      toFriendlyMessage(postgrestError('inpatient admissions are not included in the Solo plan -- upgrade to Clinic or above', '42501'))
+    ).toMatch(/not included in this clinic's plan/);
+    expect(
+      toFriendlyMessage(postgrestError("this clinic's plan is read-only -- patients cannot be admitted until payment resumes", '42501'))
+    ).toMatch(/read-only, so patients cannot be admitted/);
   });
 
   it('distinguishes the two "visit is on issued invoice" variants with an interpolated id', () => {
@@ -92,6 +101,33 @@ describe('toFriendlyMessage', () => {
   });
 });
 
+describe('toFriendlyMessage: invoice integrity checks', () => {
+  const friendly = (m: string) => toFriendlyMessage(new Error(`Could not issue invoice: ${m}`));
+
+  it('a zero total says there is nothing to bill', () => {
+    expect(friendly('Nothing to bill: these visits have no charge')).toBe(
+      'These visits have no charge, so there is nothing to put on an invoice.'
+    );
+  });
+
+  it('visits of two patients say an invoice covers one patient', () => {
+    expect(friendly('All visits on one invoice must belong to the same patient')).toBe(
+      'An invoice can only cover one patient. Select visits of a single patient.'
+    );
+  });
+
+  it.each([
+    "The invoice total does not match the visits' bills",
+    'The invoice lines do not add up to its total',
+    'The patient on this invoice does not match its visits',
+    'No visits on this invoice',
+  ])('"%s" asks to refresh and try again', (message) => {
+    expect(friendly(message)).toBe(
+      "This invoice doesn't match the visits selected. Refresh the page and try again; if it keeps happening, tell your admin."
+    );
+  });
+});
+
 describe('toFriendlyMessage when Supabase is not configured', () => {
   it('always reports offline', async () => {
     vi.resetModules();
@@ -100,5 +136,18 @@ describe('toFriendlyMessage when Supabase is not configured', () => {
     expect(toFriendlyMessageUnconfigured(new Error('anything'))).toBe(
       "You're offline (or not connected to the server). Check your connection and try again."
     );
+  });
+});
+
+describe('authErrorMessage', () => {
+  it('a dropped connection on sign-up does not claim anything was saved on the device', () => {
+    const e = Object.assign(new Error('Load failed'), { name: 'AuthRetryableFetchError' });
+    const msg = authErrorMessage(e);
+    expect(msg).toBe("Can't reach the server. Check your connection and try again.");
+    expect(msg).not.toMatch(/saved on this device/);
+  });
+
+  it('other auth errors keep their own text', () => {
+    expect(authErrorMessage(new Error('User already registered'))).toBe('User already registered');
   });
 });

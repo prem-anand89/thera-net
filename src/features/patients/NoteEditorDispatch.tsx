@@ -1,28 +1,48 @@
+import { lazy, Suspense } from 'react';
 import { useParams } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { usePermissions } from '@/app/usePermissions';
+import { ErrorNote } from '@/components/ui';
 import { repos } from '@/services';
-import { NoteEditorPage } from './NoteEditorPage';
 import { SessionNoteEditorPage } from './SessionNoteEditorPage';
 
+const AssessmentEditorPage = lazy(() =>
+  import('./assessment/AssessmentEditorPage').then((m) => ({ default: m.AssessmentEditorPage })),
+);
+
+const LOADING = Symbol('loading');
+
 /**
- * /patients/$patientId/notes/$noteId dispatches to the heavy Core
- * Assessment editor or the light session SOAP editor based on the note's
- * own noteMode — the first route in this app whose rendered component
- * depends on loaded data rather than the URL shape alone.
- *
- * Defaults to heavy whenever noteMode isn't literally 'session' — covers
- * both a still-resolving live query and a legacy row with noteMode: null
- * (predates this field). The opposite default would run a real Core
- * Assessment through the light editor's shallow-merge upcast, and autosave
- * would then overwrite it with a blank session payload — see
- * domain/types.ts's NoteMode doc comment.
+ * Dispatches `/patients/$patientId/notes/new` and `/patients/$patientId/notes/$noteId`:
+ * - a session note (`noteMode === 'session'`) -> `SessionNoteEditorPage`
+ * - everything else (a new assessment, or any existing assessment) -> `AssessmentEditorPage`.
+ *   An older v1.3 note is converted by `upcastToV14` when it opens there; the legacy editor is gone.
  */
 export function NoteEditorDispatch() {
-  const { noteId } = useParams({ strict: false }) as { noteId: string };
-  const note = useLiveQuery(() => repos.consultationNotes.get(noteId), [noteId]);
+  const { noteId } = useParams({ strict: false }) as { patientId: string; noteId?: string };
 
-  if (note?.noteMode === 'session') {
-    return <SessionNoteEditorPage />;
+  const { canViewClinicalNotes } = usePermissions();
+
+  const note = useLiveQuery(
+    () => (noteId ? repos.consultationNotes.get(noteId) : Promise.resolve(undefined)),
+    [noteId],
+    LOADING,
+  );
+
+  // Neither editor mounts for someone who may not read clinical notes: the editors start an enrollment (a write) on open.
+  if (!canViewClinicalNotes) {
+    return (
+      <div className="mx-auto max-w-2xl p-6">
+        <ErrorNote message="You do not have permission to view clinical assessments." />
+      </div>
+    );
   }
-  return <NoteEditorPage />;
+
+  if (noteId && note === LOADING) return null;
+  if (noteId && note !== LOADING && note?.noteMode === 'session') return <SessionNoteEditorPage />;
+  return (
+    <Suspense fallback={null}>
+      <AssessmentEditorPage />
+    </Suspense>
+  );
 }

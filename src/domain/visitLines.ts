@@ -1,4 +1,4 @@
-import { type Paise, largestRemainderRupees, roundToRupeeHalfUp } from './money';
+import { type Paise, largestRemainderRupees, roundToRupeeHalfUp, currencySymbol } from './money';
 import type { UUID, VisitItem } from './types';
 
 /**
@@ -62,6 +62,12 @@ export function lineNets(items: VisitItem[], billPaise: Paise): Map<UUID, Paise>
   return nets;
 }
 
+/** A stored session-share % clamped to 0..100 (NaN and anything unreadable -> 0), so a bad value can never pay out more than the net. */
+export function clampSharePct(pct: number | null | undefined): number {
+  if (typeof pct !== 'number' || !Number.isFinite(pct)) return 0;
+  return Math.min(100, Math.max(0, pct));
+}
+
 /**
  * The visit's revenue shares in 'auto' mode: each therapist's share is the sum of the nets of the lines
  * they delivered. The package line's net therefore always goes to that line's deliverer (package money
@@ -88,8 +94,9 @@ export function autoCredits(
     const net = nets.get(l.id) ?? 0;
     // A share on a paid service gives that colleague a % of the line's net; the deliverer keeps the rest.
     // A package line is skipped: its share moves through package attribution (payBase), never here.
-    if (!l.isPackageLine && l.sessionShareTherapistId && l.sessionSharePct && l.sessionShareTherapistId !== who) {
-      const part = Math.min(net, roundToRupeeHalfUp((net * l.sessionSharePct) / 100));
+    const pct = clampSharePct(l.sessionSharePct);
+    if (!l.isPackageLine && l.sessionShareTherapistId && pct > 0 && l.sessionShareTherapistId !== who) {
+      const part = Math.min(net, roundToRupeeHalfUp((net * pct) / 100));
       totals.set(who, (totals.get(who) ?? 0) + net - part);
       totals.set(l.sessionShareTherapistId, (totals.get(l.sessionShareTherapistId) ?? 0) + part);
       continue;
@@ -119,8 +126,8 @@ export function packageHolder(
 
 export const SHARE_TOO_LARGE = "A share can't be more than the bill (less package money).";
 export const SHARE_BELOW_PACKAGE = "A share can't be less than the package money it holds.";
-export const SHARE_BELOW_ZERO = "A share can't be less than ₹0.";
-export const SHARE_MISSING = 'Enter the share in ₹ or as a % of the bill.';
+export const SHARE_BELOW_ZERO = `A share can't be less than ${currencySymbol()}0.`;
+export const SHARE_MISSING = `Enter the share in ${currencySymbol()} or as a % of the bill.`;
 
 /**
  * Applies one hand edit in the share editor. Rows are each therapist's TOTAL share of the bill. Sets a

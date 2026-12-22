@@ -13,13 +13,15 @@ vi.mock('@/services', () => ({
   repos: { clinics: { get: async () => clinicRef.current, put: (row: Partial<Clinic>) => put(row) } },
   visitService: { recomputeUninvoicedSplits: async () => ({ updated: 0 }) },
 }));
+// Without Supabase env (CI has no .env) toFriendlyMessage answers every error with the offline message.
+vi.mock('@/lib/env', () => ({ hasSupabaseConfig: true }));
 vi.mock('@/lib/supabase', () => ({ getSupabase: () => null, publicLogoUrl: () => null }));
 
 import { AfterVisitSection } from './ClinicSections';
 import { PatientCommsSection } from './BookingSections';
 
 beforeEach(() => {
-  clinicRef.current = { id: 'c1', name: 'Physio Clinic', clinicalDocsEnabled: false, enablePatientComms: false, googleReviewUrl: null, bookingSlug: 'physio' };
+  clinicRef.current = { id: 'c1', name: 'Physio Clinic', clinicalDocsEnabled: false, enablePatientComms: false, googleReviewUrl: null, bookingSlug: 'physio', onlineBookingEnabled: true };
   put.mockClear();
 });
 afterEach(cleanup);
@@ -33,27 +35,35 @@ describe('After a visit', () => {
     expect(screen.queryByPlaceholderText('https://g.page/r/…/review')).toBeNull();
   });
 
-  it('saves both switches and the Google review link, which shows only while feedback is on', async () => {
+  it('saves switches immediately and saves the Google review link on Save, showing it only while feedback is on', async () => {
     render(<AfterVisitSection onDirtyChange={vi.fn()} />);
     fireEvent.click(screen.getByRole('switch', { name: 'Ask for a clinical note after each visit' }));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0][0]).toMatchObject({ clinicalDocsEnabled: true });
+
     fireEvent.click(screen.getByRole('switch', { name: 'Ask patients for feedback' }));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(2));
+    expect(put.mock.calls[1][0]).toMatchObject({ enablePatientComms: true });
+
     fireEvent.change(screen.getByPlaceholderText('https://g.page/r/…/review'), { target: { value: 'https://g.page/r/abc/review' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
-    expect(put.mock.calls[0][0]).toMatchObject({
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(3));
+    expect(put.mock.calls[2][0]).toMatchObject({
       clinicalDocsEnabled: true,
       enablePatientComms: true,
       googleReviewUrl: 'https://g.page/r/abc/review',
     });
   });
 
-  it('keeps a saved review link when feedback is switched off, and shows it again when switched back on', () => {
+  it('keeps a saved review link when feedback is switched off, and shows it again when switched back on', async () => {
     clinicRef.current = { ...clinicRef.current, enablePatientComms: true, googleReviewUrl: 'https://g.page/r/abc/review' };
     render(<AfterVisitSection onDirtyChange={vi.fn()} />);
     fireEvent.click(screen.getByRole('switch', { name: 'Ask patients for feedback' }));
-    expect(screen.queryByPlaceholderText('https://g.page/r/…/review')).toBeNull();
+    await waitFor(() => expect(screen.queryByPlaceholderText('https://g.page/r/…/review')).toBeNull());
     fireEvent.click(screen.getByRole('switch', { name: 'Ask patients for feedback' }));
-    expect(screen.getByPlaceholderText('https://g.page/r/…/review')).toHaveValue('https://g.page/r/abc/review');
+    await waitFor(() =>
+      expect(screen.getByPlaceholderText('https://g.page/r/…/review')).toHaveValue('https://g.page/r/abc/review')
+    );
   });
 });
 
@@ -84,11 +94,34 @@ describe('Booking link', () => {
     expect(put.mock.calls[0][0]).toMatchObject({ bookingSlug: 'physio-care' });
   });
 
-  it('clearing an existing link asks too', () => {
+  it('with booking on, an empty link cannot be saved: it says to add one or turn booking off', () => {
     render(<PatientCommsSection onDirtyChange={vi.fn()} />);
     fireEvent.change(linkInput(), { target: { value: '' } });
+    expect(screen.getByText('Add a booking link, or turn online booking off.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
+  it('turning booking off asks first, hides the link and keeps it for next time', async () => {
+    render(<PatientCommsSection onDirtyChange={vi.fn()} />);
+    fireEvent.click(screen.getByRole('switch', { name: 'Let patients book online' }));
+    expect(screen.queryByPlaceholderText('my-clinic-name')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(screen.getByRole('dialog')).toHaveTextContent('Turn off the booking link?');
+    expect(screen.getByRole('dialog')).toHaveTextContent('Turn off online booking?');
+    fireEvent.click(screen.getByRole('button', { name: 'Turn off' }));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0][0]).toMatchObject({ onlineBookingEnabled: false, bookingSlug: 'physio' });
+  });
+
+  it('turning booking on is its own switch and never touches feedback', async () => {
+    clinicRef.current = { ...clinicRef.current, onlineBookingEnabled: false, enablePatientComms: false };
+    render(<PatientCommsSection onDirtyChange={vi.fn()} />);
+    expect(screen.queryByPlaceholderText('my-clinic-name')).toBeNull();
+    fireEvent.click(screen.getByRole('switch', { name: 'Let patients book online' }));
+    expect(linkInput()).toHaveValue('physio');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(put.mock.calls[0][0]).toMatchObject({ onlineBookingEnabled: true, enablePatientComms: false });
   });
 
   it('setting a link for the first time saves without asking', async () => {
@@ -98,6 +131,17 @@ describe('Booking link', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('suggests a slug from the edited clinic name when turning booking on with no saved slug, and reports a taken slug clearly', async () => {
+    clinicRef.current = { ...clinicRef.current, onlineBookingEnabled: false, bookingSlug: null, name: 'Old Name' };
+    render(<PatientCommsSection onDirtyChange={vi.fn()} clinicName="Sumathi Physio Clinic!" />);
+    fireEvent.click(screen.getByRole('switch', { name: 'Let patients book online' }));
+    expect(linkInput()).toHaveValue('sumathi-physio-clinic');
+
+    put.mockRejectedValueOnce({ code: '23505', message: 'duplicate key value violates unique constraint "clinics_booking_slug_key"' });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/already taken by another clinic/i)).toBeInTheDocument();
   });
 });
 

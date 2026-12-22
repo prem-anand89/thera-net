@@ -1,5 +1,6 @@
 import type { Paise } from './money';
-import type { TdsBasis } from './split';
+import type { PlaceSplits, TdsBasis } from './split';
+import type { AthleteProfile } from './athleteProfile';
 
 export type UUID = string;
 
@@ -12,13 +13,19 @@ export interface Clinic {
   phone: string | null;
   email: string | null;
   gstNo: string | null;
+  /** Optional one line under the clinic's name on its letterhead (max 60 characters). */
+  tagline?: string | null;
   logoPath: string | null;
   partnerHospitalName: string | null;
   partnerHospitalLogoPath: string | null;
   invoicePrefix: string;
+  /** Optional prefix for inpatient (IP) bills (e.g. 'BMIP'). Null/blank defaults to `${invoicePrefix}IP`. */
+  ipInvoicePrefix?: string | null;
   clinicSplitPct: number;
   taxPct: number;
   tdsBasis: TdsBasis;
+  /** Home / Inpatient rules that differ from the clinic split above (`clinics.place_splits`). Absent = same everywhere. */
+  placeSplits?: PlaceSplits | null;
   fyStartMonth: number;
   /** Abbreviation for the clinic's own share, shown on reports/invoices
    *  (falls back to "Clinic" if unset — see `clinicShareLabels()`). */
@@ -44,6 +51,8 @@ export interface Clinic {
   billingMode?: 'simple' | 'hospital_split';
   /** Whether the internal therapist revenue-split feature is available. */
   enableTherapistSplit?: boolean;
+  /** Retired: payslips are now issued on request (payslip_requests). The column clinics.therapists_see_own_pay is kept but no longer read. */
+  therapistsSeeOwnPay?: boolean;
   /** When a field feeding clinicBillingConfig()/computeVisitSplit() (hasPartner,
    *  clinicSplitPct, taxPct, tdsBasis) was last changed — lets
    *  Workspace tell a therapist "your split changed on X" instead of their
@@ -81,6 +90,16 @@ export interface Clinic {
    * for the full rule before adding a new notes entry point.
    */
   clinicalDocsEnabled?: boolean;
+  /** Opt-in HR & Expenses module (Clinic+ only; `clinics.hr_enabled`). Optional so older cached rows default to false. */
+  hrEnabled?: boolean;
+  /** Attendance: minutes either side of a shift in which the desk may sign in (`clinics.attendance_buffer_min`). */
+  attendanceBufferMin?: number;
+  /** Attendance: minutes before the shift end at which the last-chance prompt shows. */
+  attendanceLastChanceMin?: number;
+  /** Attendance: minutes of grace after the shift start before a sign-in counts as late. */
+  attendanceLateGraceMin?: number;
+  /** Comp-off: days a credit lasts after the day worked (`clinics.comp_off_expiry_days`, 1 to 365, default 90). */
+  compOffExpiryDays?: number;
   /** Legacy "Billing module" switch: no longer read or offered — billing is always on. Column kept (all rows true). */
   billingEnabled?: boolean;
   /** The partner (e.g. a hospital) collects patients' payments at its own counter and settles with the clinic. Only meaningful with `hasPartner`. */
@@ -125,6 +144,26 @@ export interface Clinic {
    * "Authorised signature" line. Not a cryptographic e-signature.
    */
   signaturePath?: string | null;
+  /** Name printed under the signature: the clinic's authorised signatory (not the treating therapist, who prints as "Therapist"). */
+  signatoryName?: string | null;
+  /** The clinic's own (establishment) registration number. Printed per `registrationPrint`. */
+  registrationNo?: string | null;
+  /**
+   * Which registration number prints on every document (see `documentIdentity.ts`): 'therapist' (each therapist's own,
+   * the default), 'clinic' (the clinic number in place of the therapist's), 'both' (clinic number under the letterhead,
+   * therapist's in the signature block). Absent on rows synced before 20261126100000 = 'therapist'.
+   */
+  registrationPrint?: 'therapist' | 'clinic' | 'both';
+  /**
+   * Who signs bills and receipts: 'clinic' (the authorised signatory above, default) or 'partners' (a bill whose
+   * therapist is an admin with their own signature carries that partner's signature; every other bill keeps the
+   * clinic's). Separate from `invoicingAccess`, which decides who may issue a bill.
+   */
+  invoiceSignatory?: 'clinic' | 'partners';
+  /** True (default) = patients verify a 4-digit PIN to open HEP links; false = link opens directly without PIN. */
+  hepRequirePin?: boolean;
+  /** Platform-managed flag allowing staff at this clinic to curate shared Starter Library exercises. */
+  starterCurator?: boolean;
   slotDurationMinutes: number;
   /** Staff start times come every this many minutes (15 or 30). Absent/null = every slotDurationMinutes. Public booking ignores it. */
   startStepMinutes?: number | null;
@@ -132,17 +171,24 @@ export interface Clinic {
   timezone?: string;
   /** Default country code for new phone numbers (e.g. +91). Absent = India. */
   defaultCountryCode?: string;
+  /** The clinic's currency (`clinics.currency_code`). Stored only: nothing reads it yet, so every screen shows rupees. Read through `clinicCurrencyCode`. */
+  currencyCode?: string;
+  /** The clinic's tax regime (`clinics.tax_regime`). Stored only, like `currencyCode`. Read through `clinicTaxRegime`. */
+  taxRegime?: string;
   /** The clinic sends each therapist tomorrow's agenda by email each evening. Absent = on. */
   agendaEnabled?: boolean;
   /** Clinic-local hour (0-23) the agenda email goes out. Absent = 20 (8 pm). */
   agendaHour?: number;
   /**
-   * Patient communications module (booking requests, feedback capture,
-   * Google review nudges, re-engagement reminders). Off by default — see
-   * docs/HANDOFF-patient-comms.md. Optional so older cached rows default
-   * to false (module doesn't exist for them yet).
+   * "Ask patients for feedback": feedback requests and Google review nudges, nothing else. Off by default. The
+   * column keeps its old name; it no longer controls bookings, the Appointments card or staff WhatsApp messages.
+   * Optional so older cached rows default to false.
    */
   enablePatientComms?: boolean;
+  /** The public booking page (`/book/:slug`) is open. Off by default; the public booking RPCs check it. */
+  onlineBookingEnabled?: boolean;
+  /** Where this clinic sees patients (`clinics.care_locations`). Read through `clinicCareLocations`; older rows lack it and read as clinic only. */
+  careLocations?: CareLocation[];
   /** Where "Leave a Google review" / "Ask for a Google review" point to —
    *  unset means neither ever shows, even for a 5* response (Slice 3 of
    *  the same doc). Plain URL, not validated beyond what the Settings
@@ -160,8 +206,22 @@ export interface Clinic {
   operatingHours?: WorkingHours | null;
   staffBookingBufferHours?: number;
   closedWeekdays?: number[];
+  /** Home care / IP booking hours that differ from OP's (see `departmentHours`). null / absent = both follow OP. */
+  departmentHours?: Partial<Record<'home' | 'ward', DepartmentHoursOverride>> | null;
+  /** Preset ward or rehab unit names for Inpatient admissions (`clinics.wards`). null / absent = default presets. */
+  wards?: string[] | null;
+  /**
+   * True when the hospital / partner bills inpatients and therapists only document sessions and rates (`clinics.ip_billed_by_partner`).
+   * False when the clinic / rehab centre bills inpatient stays itself (at discharge or interim stay bill).
+   * Null / absent falls back to `Boolean(hasPartner && partnerCollects)`.
+   */
+  ipBilledByPartner?: boolean | null;
+  /** Set when the owner confirms or saves clinic hours in Settings or the setup sheet (`clinics.hours_confirmed_at`). */
+  hoursConfirmedAt?: string | null;
   /** Set when the admin finishes the post–create-clinic setup wizard (team + catalog). */
   onboardingCompletedAt?: string | null;
+  /** "Do your patients pay you?" from onboarding. False = the hospital bills them or the service is free (services at 0). Absent = true. */
+  chargesPatients?: boolean;
   updatedAt: string;
 }
 
@@ -191,6 +251,23 @@ export const DEFAULT_VISIT_COLUMN_PREFS: Record<VisitColumnKey, boolean> = {
   treatments: true,
   therapist: true,
   service: true,
+};
+
+export type VisitColumnRole = 'front_desk' | 'clinical';
+
+export const DEFAULT_VISIT_COLUMNS_BY_ROLE: Record<VisitColumnRole, Record<VisitColumnKey, boolean>> = {
+  front_desk: {
+    condition: false,
+    treatments: false,
+    therapist: false,
+    service: true,
+  },
+  clinical: {
+    condition: false,
+    treatments: true,
+    therapist: true,
+    service: false,
+  },
 };
 
 /** Resolve a clinic's share-label abbreviations, defaulting to clinic-neutral labels. */
@@ -246,12 +323,23 @@ export interface Therapist {
    *  equivalent body. Printed on invoices — the field TPAs check to confirm
    *  the treating therapist is a registered practitioner. */
   registrationNo?: string | null;
+  /** Printed after the name in a signature block, e.g. "MPT (Ortho)". */
+  qualification?: string | null;
+  /** Printed before the registration number, e.g. "Senior Physiotherapist". Blank prints as "Physiotherapist". */
+  designation?: string | null;
+  /**
+   * The therapist's own signature image (path into `clinic-assets`). Set only through therapistSignatureService —
+   * never through a synced row write (the sync engine leaves it out of therapist upserts).
+   */
+  signaturePath?: string | null;
   /** Used to send therapist notifications/confirmations via the WhatsApp
    *  Business API when configured; falls back to the share sheet when
    *  absent (see bookingService.shareTherapistNotify). */
   phone?: string | null;
   /** Set when the linked login completes roster profile onboarding (invoice name, etc.). */
   profileConfirmedAt?: string | null;
+  /** The departments this person works in (clinic = OP, home = Home care, ward = IP), so Book and New Visit offer them only there. Null or absent = every department. */
+  careLocations?: CareLocation[] | null;
   /** Weekly working hours (weekday "0"–"6" -> [start, end] minutes after
    *  midnight; gaps are breaks, a missing day is a day off). Null/absent =
    *  the clinic's booking hours. Written only via set_therapist_working_hours. */
@@ -268,6 +356,8 @@ export interface Therapist {
   publicBookable?: boolean;
   /** Custom assigned hex color for the therapist's schedule column. */
   color?: string | null;
+  /** Optional ISO date (YYYY-MM-DD) the therapist joined the clinic (onboarding, leave proration, utilisation). */
+  joinedDate?: string | null;
   updatedAt: string;
 }
 
@@ -348,6 +438,9 @@ export interface UserSeenMarker {
   updatedAt: string;
 }
 
+/** Where a patient is seen. Screen words are in `CARE_LOCATION_LABELS`. */
+export type CareLocation = 'clinic' | 'home' | 'ward';
+
 export interface CatalogItem {
   id: UUID;
   clinicId: UUID;
@@ -355,12 +448,20 @@ export interface CatalogItem {
   name: string;
   sessionCount: number;
   basePricePaise: Paise;
+  /** Price at a home visit (single-session services only). Null / absent = the OP price; 0 = free at home. Read through `priceAt`. */
+  homePricePaise?: Paise | null;
+  /** Price on the ward (inpatient), same rules as `homePricePaise`. */
+  wardPricePaise?: Paise | null;
   active: boolean;
   /** How long one session takes, 1–480 min (per session for a package). Optional/null = not set;
    *  older cached rows lack the key. Snapshotted onto a visit's service line when it's entered. */
   durationMinutes?: number | null;
   /** Package only: "Valid for (days)", 1–730. Optional/null = no expiry. Copied onto each session when it's logged. */
   validityDays?: number | null;
+  /** Where this service usually happens, the starting location when it is booked or logged. Older rows lack it. */
+  defaultLocation?: CareLocation;
+  /** Departments where this service is offered (`null` or absent = every department). */
+  departments?: CareLocation[] | null;
   updatedAt: string;
 }
 
@@ -411,6 +512,9 @@ export interface ReferringSourceItem {
   clinicId: UUID;
   name: string;
   detailLabel: string | null;
+  /** True for the "Word of mouth" kind of source: the form then offers a registered-patient picker. A per-row flag, not
+   *  a name match, because an admin can rename the item. Optional: rows cached before the column existed lack it. */
+  isPatientReferral?: boolean;
   active: boolean;
   updatedAt: string;
 }
@@ -481,11 +585,17 @@ export function referringSourceDetailLabel(
 
 export interface Patient {
   id: UUID;
+  /** One optional free-text address, for home visits. */
+  address?: string | null;
   clinicId: UUID;
   mrno: string;
   mrnoSource: MrnoSource;
   name: string;
   age: number | null;
+  /** Optional date of birth (YYYY-MM-DD). When set, age is shown from it (`patientAge`) and `age` is kept in step on save. */
+  dateOfBirth?: string | null;
+  /** Sport, level, position and the physio's athlete fields (`domain/athleteProfile.ts`); null when not an athlete. */
+  athleteProfile?: AthleteProfile | null;
   sex: 'M' | 'F' | 'Other' | null;
   phone: string | null;
   /** Optional contact details (Patients form → More details). */
@@ -505,6 +615,10 @@ export interface Patient {
   /** Free text alongside referringSourceId/referringSource — which doctor,
    *  who referred them, which online channel. */
   referringSourceDetail?: string | null;
+  /** The registered patient who referred this one (a "word of mouth" source flagged `isPatientReferral`). Same clinic only
+   *  (database trigger). Absent, not null, when unset, so a write never names a column an older database lacks. When set,
+   *  `referringSourceDetail` is left empty so a rename never leaves a stale name. Optional: older cached rows lack the key. */
+  referredByPatientId?: UUID | null;
   /** Why a single-visit patient hasn't come back — set from the Trends
    *  dashboard once known. References NoReturnReasonItem, the clinic's own
    *  editable list. Optional: older cached rows lack the key. */
@@ -592,9 +706,12 @@ export interface Visit {
    * Where the visit happened. Domiciliary (homecare) billing generally
    * needs this recorded explicitly and separately justified — a TPA wants
    * to see why the visit couldn't have been an in-clinic OP visit instead.
-   * Optional: older cached rows predate this and default to 'clinic'.
+   * Optional: older cached rows predate this and default to 'clinic'. 'ward' is an inpatient round: it is set only
+   * by logging a session against an admission, never chosen on the New Visit toggle.
    */
-  location?: 'clinic' | 'home';
+  location?: CareLocation;
+  /** The inpatient stay this visit belongs to (`admissions.id`); null or absent for an ordinary visit. */
+  admissionId?: UUID | null;
   /**
    * How the visit's revenue shares (VisitCredit rows) are kept: 'auto' = recomputed from the service
    * lines whenever they change; 'manual' = someone edited the shares by hand, so line changes leave them
@@ -675,6 +792,8 @@ export interface InvoicePatientSnapshot {
   age: number | null;
   sex: string | null;
   phone?: string | null;
+  /** The patient's permanent id, which the server checks: the Patient ID above can be edited later. Absent on older invoices. */
+  patientId?: UUID;
 }
 
 /**
@@ -714,6 +833,8 @@ export interface InvoiceLineItem {
   rateBasis?: 'package_upfront' | 'per_session';
   adjustmentReasons?: string[];
   therapistIds?: UUID[];
+  /** Where these sessions were, when all of them were in one place. Older bills lack it and read as clinic. */
+  location?: CareLocation;
 }
 
 /**
@@ -722,13 +843,27 @@ export interface InvoiceLineItem {
  * note afterward (H3: invoices are immutable snapshots). `sourceNoteId` is
  * provenance only, not a live reference.
  */
+export interface InvoiceAdmissionBlock {
+  ipdNo: string | null;
+  wardBed: string | null;
+  admittingDoctor: string | null;
+  /** ISO dates yyyy-mm-dd; `dischargedOn` is null when the bill was issued before the patient left. */
+  admittedOn: string;
+  dischargedOn: string | null;
+}
+
 export interface InvoiceClinicalSnapshot {
   diagnosis: string | null;
   diagnosisIcdCode?: string | null;
   referringPhysician: string | null;
   physicianRegistrationNo: string | null;
-  placeOfService: 'clinic' | 'home' | null;
+  /** `mixed` when the visits on the invoice were in more than one place (`locations` then names them). Older invoices have only clinic or home. */
+  placeOfService: 'clinic' | 'home' | 'ward' | 'mixed' | null;
+  /** Every place the billed visits were at, in the order clinic, home, ward. Absent on older invoices. */
+  locations?: CareLocation[];
   treatmentPerformed: string | null;
+  /** The inpatient stay the billed sessions belong to, copied at issue so editing the stay later never changes an issued bill. */
+  admission?: InvoiceAdmissionBlock | null;
   sourceNoteId?: UUID | null;
   /** True when the biller changed a value away from its pre-filled
    *  default before issuing — lets the print/audit trail distinguish
@@ -809,6 +944,28 @@ export interface Payment {
   updatedAt: string;
 }
 
+/**
+ * One inpatient stay (ward rounds, discharge bill). At most one is open per patient (`dischargedOn` null and not
+ * deleted); the server's partial unique index holds that line when two devices admit offline. Only clinics on a plan
+ * with the `inpatient` feature can write these. `wardBed` is one free-text field ("Ortho ward, bed 12"); changing it
+ * edits the row in place, so a bed move is not kept as history. Soft-deleted only while the stay has no visits.
+ */
+export interface Admission {
+  id: UUID;
+  clinicId: UUID;
+  patientId: UUID;
+  ipdNo: string | null;
+  wardBed: string | null;
+  admittingDoctor: string | null;
+  /** ISO date yyyy-mm-dd. */
+  admittedOn: string;
+  /** ISO date; null while the patient is still admitted. */
+  dischargedOn: string | null;
+  notes: string | null;
+  deleted: boolean;
+  updatedAt: string;
+}
+
 export type PatientAdvanceStatus = 'open' | 'exhausted' | 'refunded' | 'void';
 
 /**
@@ -828,6 +985,8 @@ export interface PatientAdvance {
   receiptNo: string | null;
   notes: string | null;
   status: PatientAdvanceStatus;
+  /** Department where the advance was collected ('clinic' = OP, 'home' = Home care, 'ward' = IP). Null/omitted defaults to 'clinic'. */
+  department?: CareLocation;
   deleted: boolean;
   updatedAt: string;
 }
@@ -925,13 +1084,51 @@ export interface AppointmentRequest {
    *  matching and auto-resolve treat every pending request the same way,
    *  see `domain/waitlistMatch.ts`. Optional: older rows lack it. */
   isWaitlist?: boolean;
+  /** Where it came from: the public booking page, or staff adding someone (`add_waitlist_entry`). Optional: older rows and
+   *  databases without the column lack it. */
+  source?: 'online' | 'staff';
   status: AppointmentRequestStatus;
   appointmentId: UUID | null;
   createdAt: string;
   updatedAt: string;
   createdBy?: UUID | null;
   updatedBy?: UUID | null;
+  /** Enquiries (see `domain/enquiry.ts`). All optional: older rows and older app versions lack them.
+   *  `kind`: an appointment request (wants a slot) or a general enquiry (a question). Absent = appointment. */
+  kind?: EnquiryKind;
+  /** The clinic's Referral source (`referring_source_catalog`), shown as "Source". NOT the same as `source` above,
+   *  which is the origin (online page or staff). */
+  referringSourceId?: UUID | null;
+  /** General enquiries only. */
+  topic?: EnquiryTopic | null;
+  firstContactAt?: string | null;
+  lastContactResult?: EnquiryContactResult | null;
+  lastContactAt?: string | null;
+  lastContactBy?: UUID | null;
+  lastContactNote?: string | null;
+  /** Date (YYYY-MM-DD) staff chose to follow up on. */
+  followUpOn?: string | null;
+  /** Why a closed (`declined`) row was closed; null on rows closed before reasons existed ("Not recorded"). */
+  closedReason?: EnquiryCloseReason | null;
+  closedNote?: string | null;
+  closedAt?: string | null;
+  closedBy?: UUID | null;
 }
+
+export type EnquiryKind = 'appointment' | 'general';
+export type EnquiryTopic = 'fees' | 'condition_or_service' | 'availability' | 'other';
+export type EnquiryContactResult = 'spoke' | 'no_reply';
+/** `lapsed` is set by the server only. */
+export type EnquiryCloseReason =
+  | 'chose_another_provider'
+  | 'cost'
+  | 'timing_or_location'
+  | 'not_suitable'
+  | 'unable_to_contact'
+  | 'information_only'
+  | 'duplicate'
+  | 'other'
+  | 'lapsed';
 
 export type AppointmentStatus = 'confirmed' | 'rescheduled' | 'no_show' | 'cancelled' | 'arrived';
 
@@ -950,6 +1147,10 @@ export type AppointmentStatus = 'confirmed' | 'rescheduled' | 'no_show' | 'cance
  */
 export interface Appointment {
   id: UUID;
+  /** Where it happens. Older cached rows lack it: read through `locationOf`. */
+  location?: CareLocation;
+  /** The stay a ward round belongs to; set exactly when location is 'ward'. */
+  admissionId?: UUID | null;
   clinicId: UUID;
   patientId: UUID | null;
   patientName: string;
@@ -974,6 +1175,20 @@ export interface Appointment {
   updatedBy?: UUID | null;
 }
 
+/** One approved leave day of a treating therapist (date-only: no type, no reason). Pull-only: written by the leave RPCs. */
+export interface TherapistLeaveDay {
+  id: UUID;
+  clinicId: UUID;
+  therapistId: UUID;
+  requestId: UUID | null;
+  /** YYYY-MM-DD */
+  leaveDate: string;
+  halfDay: 'full' | 'am' | 'pm';
+  /** Soft delete: shortened, cancelled or withdrawn leave. */
+  deleted: boolean;
+  updatedAt: string;
+}
+
 /** One closed calendar day (holiday / one-off closure). Written only via the
  *  `set_clinic_closed_dates` / `remove_clinic_closed_dates` RPCs; `removedAt`
  *  is a soft delete because the sync pull only ever sees upserts. */
@@ -982,6 +1197,8 @@ export interface ClinicClosedDate {
   clinicId: UUID;
   closedDate: string; // YYYY-MM-DD
   label: string | null;
+  /** Departments the closure applies to. null / absent = every department. */
+  departments?: CareLocation[] | null;
   removedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -1025,6 +1242,28 @@ export interface SettlementPayment {
   updatedBy?: UUID | null;
 }
 
+/** How a payment was made. UPI is India-only (FEATURES_AND_SCHEMA §0e). */
+export type PayMethod = 'cash' | 'bank' | 'upi' | 'cheque' | 'other';
+
+/** One payment made to a therapist against a month's earnings (plan 2026-12-10, part 3). Soft-deleted. */
+export interface TherapistPayPayment {
+  id: UUID;
+  clinicId: UUID;
+  therapistId: UUID;
+  year: number;
+  month: number;
+  amountPaise: Paise;
+  paidDate: string | null;
+  notes: string | null;
+  /** Optional (older payments have neither). */
+  method?: PayMethod | null;
+  reference?: string | null;
+  deleted: boolean;
+  updatedAt: string;
+  createdBy?: UUID | null;
+  updatedBy?: UUID | null;
+}
+
 export type EnrollmentStatus = 'active' | 'completed' | 'discharged';
 
 /**
@@ -1037,6 +1276,15 @@ export type EnrollmentStatus = 'active' | 'completed' | 'discharged';
  * not an FK to a modules table. Only 'consultation_notes' is written by any
  * client code today; the other five values are schema-permitted but unused.
  */
+export type EpisodeCareSetting = 'clinic' | 'home' | 'rehab';
+
+export type ProgressReviewCadence = { visits: number | null; days: number | null } | 'off';
+
+export const DEFAULT_PROGRESS_CADENCE: { visits: number; days: number } = {
+  visits: 6,
+  days: 14,
+};
+
 export interface PatientModuleEnrollment {
   id: UUID;
   clinicId: UUID;
@@ -1053,6 +1301,10 @@ export interface PatientModuleEnrollment {
   updatedAt: string;
   createdBy?: UUID | null;
   updatedBy?: UUID | null;
+  /** Episode care setting (default 'clinic' when null/absent). */
+  careSetting?: EpisodeCareSetting | null;
+  /** Progress-review cadence ({visits, days} or 'off'; null/absent = default 6 sessions / 14 days). */
+  progressEvery?: ProgressReviewCadence | null;
 }
 
 export type PlanTier = 'lite' | 'solo' | 'clinic' | 'clinic_plus';
@@ -1124,8 +1376,26 @@ export interface ConsultationNote {
   psfsMean: number | null;
   redFlagCount: number;
   status: ConsultationNoteStatus;
+  /** Set while a completed note is reopened for editing; null/omitted means locked. */
+  reopenedAt?: string | null;
+  /** Server-stamped when content of a completed note is changed after completion. */
+  editedAfterCompletionAt?: string | null;
   updatedAt: string;
   /** Auth user who created/last touched this row. Optional: older cached rows lack the key. */
   createdBy?: UUID | null;
   updatedBy?: UUID | null;
+  /** The therapist's edits to the patient's Visit Summary (see `PatientSummaryEdits`). Kept apart from the clinical
+   *  record so it stays editable after the note is completed. Sent to the server only when set. */
+  patientSummary?: Record<string, unknown> | null;
+}
+
+/** One department's booking hours; any field left out follows OP. Stored in `clinics.department_hours`. */
+export interface DepartmentHoursOverride {
+  startHour?: number;
+  endHour?: number;
+  /** Real open intervals per weekday (lunch break), same shape as a therapist's working hours. */
+  operating?: WorkingHours | null;
+  closedWeekdays?: number[];
+  slotMinutes?: number;
+  startStepMinutes?: number | null;
 }

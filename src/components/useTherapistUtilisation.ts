@@ -23,13 +23,13 @@ export function useTherapistUtilisation(
       if (from > today) return undefined;
       const asOf = today <= to ? { date: today, minutes: minutesOfDay(now.toISOString()) } : undefined;
       const [visits, closedDates] = await Promise.all([
-        repos.visits.list({ clinicId: clinic.id }),
+        repos.visits.list({ clinicId: clinic.id, from, to }),
         repos.clinicClosedDates.listByClinic(clinic.id),
       ]);
       const slotMinutes = clinic.slotDurationMinutes || 30;
       const inMonth = await loadUtilisationVisits(
         clinic.id,
-        visits.filter((v) => v.visitDate >= from && v.visitDate <= to),
+        visits,
         { from, to },
         slotMinutes,
         repos

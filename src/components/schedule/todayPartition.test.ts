@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Appointment } from '@/domain/types';
-import { partitionTodayAppointments } from './todayPartition';
+import { matchesTherapistFilter, partitionTodayAppointments } from './todayPartition';
 
 const dummyAppt = (id: string, over: Partial<Appointment> = {}): Appointment => ({
   id,
@@ -78,5 +78,25 @@ describe('partitionTodayAppointments', () => {
     expect(res.cancelled).toHaveLength(0);
     expect(res.pendingCount).toBe(0);
     expect(res.doneCount).toBe(0);
+  });
+});
+
+describe('matchesTherapistFilter', () => {
+  const base = { therapistId: null, source: 'walk_in', status: 'arrived', visitId: null } as const;
+  it('passes everything with no filter', () => {
+    expect(matchesTherapistFilter({ ...base, therapistId: 't2' }, undefined)).toBe(true);
+  });
+  it('matches the chosen therapist only', () => {
+    expect(matchesTherapistFilter({ ...base, therapistId: 't1' }, 't1')).toBe(true);
+    expect(matchesTherapistFilter({ ...base, therapistId: 't2' }, 't1')).toBe(false);
+  });
+  it('keeps an Any-therapist walk-in that is still waiting on every therapist', () => {
+    expect(matchesTherapistFilter(base, 't1')).toBe(true);
+    expect(matchesTherapistFilter(base, 't2')).toBe(true);
+  });
+  it('drops a no-therapist row once it is not a waiting walk-in', () => {
+    expect(matchesTherapistFilter({ ...base, source: 'booking' }, 't1')).toBe(false);
+    expect(matchesTherapistFilter({ ...base, status: 'confirmed' }, 't1')).toBe(false);
+    expect(matchesTherapistFilter({ ...base, visitId: 'v1' }, 't1')).toBe(false);
   });
 });

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { formatINR } from '@/domain/money';
+import { formatAmount, currencySymbol } from '@/domain/money';
 import {
   computeAdjustedBillPaise,
   describeBillAdjustment,
@@ -39,6 +39,8 @@ export interface BillAdjustmentFieldsProps {
   hideSummaryBoxes?: boolean;
   /** True when the visit includes a multi-session package in the cart */
   hasPackageInCart?: boolean;
+  /** The collapsed "+ Discount / Extra" shows as a dashed pill (to sit beside other pills); the open editor takes the full row. */
+  chip?: boolean;
 }
 
 const DISCOUNT_PERCENT_PRESETS = [5, 10, 15, 20];
@@ -66,6 +68,7 @@ export function BillAdjustmentFields({
   hideTotalWhenPlain = false,
   hideSummaryBoxes = false,
   hasPackageInCart = false,
+  chip = false,
   disabled,
 }: BillAdjustmentFieldsProps) {
   const numericValue = Number(value);
@@ -143,7 +146,7 @@ export function BillAdjustmentFields({
     const target = subtotalRupees - remainder500;
     roundOffPreset = {
       value: remainder500,
-      label: `Round to ₹${target.toLocaleString('en-IN')}`,
+      label: `Round to ${currencySymbol()}${target.toLocaleString('en-IN')}`,
       type: 'amount',
     };
   }
@@ -152,12 +155,12 @@ export function BillAdjustmentFields({
   const activePresets: Array<{ value: number; label: string; type: BillAdjustmentValueType }> =
     effectiveType === 'extra'
       ? valueType === 'amount'
-        ? EXTRA_AMOUNT_PRESETS.map((p) => ({ value: p, label: `+₹${p}`, type: 'amount' as const }))
+        ? EXTRA_AMOUNT_PRESETS.map((p) => ({ value: p, label: `+${currencySymbol()}${p}`, type: 'amount' as const }))
         : EXTRA_PERCENT_PRESETS.map((p) => ({ value: p, label: `+${p}%`, type: 'percent' as const }))
       : valueType === 'percent'
         ? DISCOUNT_PERCENT_PRESETS.map((p) => ({ value: p, label: `${p}%`, type: 'percent' as const }))
         : [
-          ...DISCOUNT_AMOUNT_PRESETS.map((p) => ({ value: p, label: `₹${p}`, type: 'amount' as const })),
+          ...DISCOUNT_AMOUNT_PRESETS.map((p) => ({ value: p, label: `${currencySymbol()}${p}`, type: 'amount' as const })),
           ...(roundOffPreset ? [roundOffPreset] : []),
         ];
 
@@ -168,11 +171,14 @@ export function BillAdjustmentFields({
       : 0;
 
   return (
-    <fieldset disabled={disabled} className="m-0 min-w-0 space-y-3 border-0 p-0">
+    <fieldset
+      disabled={disabled}
+      className={`m-0 min-w-0 space-y-3 border-0 p-0 ${chip && (expanded || hasAdjustment) ? 'w-full' : ''}`}
+    >
       {!hideSummaryBoxes && (hasAdjustment || !hideUnadjustedPrice) && (
         <div className="rounded-lg border border-[var(--border)] bg-[var(--paper)] px-3 py-2 text-xs">
           <span className="text-[var(--muted)]">{catalogLabel ?? 'Catalog price'}: </span>
-          <span className="font-num font-medium text-[var(--ink)]">{formatINR(catalogPricePaise)}</span>
+          <span className="font-num font-medium text-[var(--ink)]">{formatAmount(catalogPricePaise)}</span>
         </div>
       )}
 
@@ -182,7 +188,11 @@ export function BillAdjustmentFields({
             type="button"
             disabled={disabled || (continuationSession && catalogPricePaise === 0)}
             onClick={() => setExpanded(true)}
-            className="inline-flex h-8 items-center text-xs font-medium text-[var(--teal)] hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+            className={
+              chip
+                ? 'inline-flex h-8 items-center rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--teal)] transition-colors hover:border-[var(--teal)] disabled:cursor-not-allowed disabled:opacity-50'
+                : 'inline-flex h-8 items-center text-xs font-medium text-[var(--teal)] hover:underline disabled:cursor-not-allowed disabled:opacity-50'
+            }
           >
             + Discount / Extra
           </button>
@@ -208,7 +218,7 @@ export function BillAdjustmentFields({
                 type="button"
                 onClick={() => handleModeSwitch('extra')}
                 className={`rounded-md px-2.5 py-1 text-xs transition-colors ${effectiveType === 'extra'
-                    ? 'bg-[var(--amber-light)] font-semibold text-[var(--amber)]'
+                    ? 'bg-[var(--amber-light)] font-semibold text-[var(--amber-strong)]'
                     : 'text-[var(--muted)] hover:text-[var(--ink)]'
                   }`}
               >
@@ -290,7 +300,7 @@ export function BillAdjustmentFields({
                     }`}
                   title="Amount in Rupees"
                 >
-                  ₹
+                  {currencySymbol()}
                 </button>
               </div>
             </div>
@@ -322,7 +332,8 @@ export function BillAdjustmentFields({
                       onValueTypeChange(preset.type);
                       onValueChange(String(preset.value));
                     }}
-                    className={`rounded-full border px-2.5 py-1 text-[11px] font-medium font-num transition-colors shadow-2xs tabular-nums ${isSelected
+                    aria-pressed={isSelected}
+                    className={`rounded-full border px-2.5 py-1 text-xs font-medium font-num transition-colors shadow-2xs tabular-nums ${isSelected
                         ? 'border-[var(--teal)] bg-[var(--teal-light)] font-semibold text-[var(--teal-strong)]'
                         : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--paper)]'
                       }`}
@@ -336,11 +347,11 @@ export function BillAdjustmentFields({
             {/* Live Computed Delta Badge (Instant feedback when % is selected) */}
             {liveDeltaPaise > 0 && (
               <span
-                className={`font-num text-xs font-semibold tabular-nums ml-0.5 shrink-0 ${effectiveType === 'extra' ? 'text-[var(--amber)]' : 'text-[var(--teal-strong)]'
+                className={`font-num text-xs font-semibold tabular-nums ml-0.5 shrink-0 ${effectiveType === 'extra' ? 'text-[var(--amber-strong)]' : 'text-[var(--teal-strong)]'
                   }`}
               >
                 {effectiveType === 'extra' ? '+' : '−'}
-                {formatINR(liveDeltaPaise)}
+                {formatAmount(liveDeltaPaise)}
               </span>
             )}
 
@@ -374,7 +385,8 @@ export function BillAdjustmentFields({
                     }
                     onReasonChange(isSelected ? '' : preset);
                   }}
-                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors shadow-2xs ${isSelected
+                  aria-pressed={isSelected}
+                  className={`rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors shadow-2xs ${isSelected
                       ? 'border-[var(--teal)] bg-[var(--teal-light)] font-semibold text-[var(--teal-strong)]'
                       : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--paper)]'
                     }`}
@@ -388,7 +400,7 @@ export function BillAdjustmentFields({
               <button
                 type="button"
                 onClick={() => setCustomReasonActive(true)}
-                className="rounded-full border border-[var(--teal)] bg-[var(--teal-light)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--teal-strong)] shadow-2xs"
+                className="rounded-full border border-[var(--teal)] bg-[var(--teal-light)] px-2.5 py-0.5 text-xs font-semibold text-[var(--teal-strong)] shadow-2xs"
               >
                 ✓ {reason}
               </button>
@@ -396,7 +408,7 @@ export function BillAdjustmentFields({
               <button
                 type="button"
                 onClick={() => setCustomReasonActive(true)}
-                className="rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)] transition-colors shadow-2xs"
+                className="rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)] transition-colors shadow-2xs"
               >
                 + Other...
               </button>
@@ -439,11 +451,11 @@ export function BillAdjustmentFields({
             }`}
         >
           <span className="font-num font-medium">
-            {totalLabel}: {formatINR(billPaise)}
+            {totalLabel}: {formatAmount(billPaise)}
           </span>
           {summary && (
             <span className="mt-0.5 block text-xs text-[var(--teal-strong)]/90">
-              {summary.kind === 'discount' ? 'Discount' : 'Extra'} of {formatINR(summary.amountPaise)}
+              {summary.kind === 'discount' ? 'Discount' : 'Extra'} of {formatAmount(summary.amountPaise)}
               {valueType === 'percent' && numericValue > 0 ? ` (${numericValue}%)` : ''}
             </span>
           )}

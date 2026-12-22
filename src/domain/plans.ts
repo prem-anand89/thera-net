@@ -9,21 +9,21 @@ import type { PlanTier } from './types';
  * only `notePrinting` (print / save-as-PDF of a note, session log or insurer
  * packet) is.
  */
-export type PlanFeature = 'invoicing' | 'revenueSplit' | 'advancedModules' | 'notePrinting';
+export type PlanFeature = 'invoicing' | 'revenueSplit' | 'advancedModules' | 'notePrinting' | 'inpatient' | 'teamPay' | 'hr';
 
 /**
  * One row per tier, matching the Settings-page table in the tier plan:
  * Lite has none; Solo adds invoicing and note printing; Clinic adds the
- * hospital revenue split; Clinic+ adds advanced assessment modules.
+ * hospital revenue split, inpatient admissions (ward rounds, discharge bill) and Numbers › Payouts (`teamPay`: pay plans, month lock, payslips; a Lite or Solo clinic has no team to pay). The HR module (leave, attendance, manager role) will be a separate Clinic+ feature when it is built; Clinic+ adds advanced assessment modules.
  * `advancedModules` is a bucket gate only — its content is a separate,
  * still-open planning pass. How many logins / visits / team members a tier
  * has is a number, not a feature: see `TIER_LIMITS`.
  */
 const TIER_FEATURES: Record<PlanTier, Record<PlanFeature, boolean>> = {
-  lite: { invoicing: false, revenueSplit: false, advancedModules: false, notePrinting: false },
-  solo: { invoicing: true, revenueSplit: false, advancedModules: false, notePrinting: true },
-  clinic: { invoicing: true, revenueSplit: true, advancedModules: false, notePrinting: true },
-  clinic_plus: { invoicing: true, revenueSplit: true, advancedModules: true, notePrinting: true },
+  lite: { invoicing: false, revenueSplit: false, advancedModules: false, notePrinting: false, inpatient: false, teamPay: false, hr: false },
+  solo: { invoicing: true, revenueSplit: false, advancedModules: false, notePrinting: true, inpatient: false, teamPay: false, hr: false },
+  clinic: { invoicing: true, revenueSplit: true, advancedModules: false, notePrinting: true, inpatient: true, teamPay: true, hr: false },
+  clinic_plus: { invoicing: true, revenueSplit: true, advancedModules: true, notePrinting: true, inpatient: true, teamPay: true, hr: true },
 };
 
 /**
@@ -38,12 +38,16 @@ export interface TierLimits {
   visitsPerMonth: number | null;
   /** Team members on the schedule with no login of their own, besides the owner. */
   rosterWithoutLogin: number;
+  /** HEP: library exercises the clinic can keep (not deleted). Mirrors `hep_tier_limits()` (HEP migration). */
+  exercises: number | null;
+  /** HEP: programs with status 'active' at once. Paused, ended and completed ones don't count. */
+  activePrograms: number | null;
 }
 export const TIER_LIMITS: Record<PlanTier, TierLimits> = {
-  lite: { seats: 1, visitsPerMonth: 50, rosterWithoutLogin: 1 },
-  solo: { seats: 1, visitsPerMonth: 200, rosterWithoutLogin: 1 },
-  clinic: { seats: 5, visitsPerMonth: null, rosterWithoutLogin: 3 },
-  clinic_plus: { seats: 10, visitsPerMonth: null, rosterWithoutLogin: 10 },
+  lite: { seats: 1, visitsPerMonth: 50, rosterWithoutLogin: 1, exercises: 10, activePrograms: 5 },
+  solo: { seats: 1, visitsPerMonth: 200, rosterWithoutLogin: 1, exercises: null, activePrograms: null },
+  clinic: { seats: 5, visitsPerMonth: null, rosterWithoutLogin: 3, exercises: null, activePrograms: null },
+  clinic_plus: { seats: 10, visitsPerMonth: null, rosterWithoutLogin: 10, exercises: null, activePrograms: null },
 };
 
 export function tierIncludes(tier: PlanTier, feature: PlanFeature): boolean {

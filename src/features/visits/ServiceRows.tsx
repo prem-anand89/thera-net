@@ -1,12 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { formatINR, roundToRupeeHalfUp } from '@/domain/money';
+import { formatAmount, roundToRupeeHalfUp, currencySymbol } from '@/domain/money';
 import { type CatalogItem, type Therapist, type UUID, type VisitItem } from '@/domain/types';
+import { lineNets } from '@/domain/visitLines';
+import { priceAt, type PricePlace } from '@/domain/servicePrice';
 import { orderedServices, perSessionLabel, serviceSubline } from '@/domain/catalogDisplay';
+import {
+  applyShareChoice,
+  clearShareKind,
+  isValidSharePct,
+  SHARE_PCT_CHIPS,
+  shareCandidates,
+  shareChips,
+  type ShareFields,
+} from '@/domain/shareChoice';
 import { SearchableSelect } from '@/components/SearchableSelect';
+import { ShareRing } from '@/components/ShareRing';
 import { therapistColor } from '@/components/schedule/scheduleColors';
 import { formatExpiryDate, packageExpiryState } from '@/domain/packageTracking';
 import { PickerMenu } from './PickerMenu';
-import { IconClose, IconUserPlus } from '@/components/StatIcons';
+import { IconClose } from '@/components/StatIcons';
 
 /** A package the patient has started and not finished — what a continuation row draws on. */
 export interface OpenPackage {
@@ -38,6 +50,22 @@ export interface DraftLine {
   sessionShare?: { therapistId: UUID; pct: number } | null;
   /** The share was copied from the package's last session, not typed: the row says so until it is edited. */
   sharePrefilled?: boolean;
+  /**
+   * How many times the service was done in this visit (the same service twice in a day). Absent = once. It is a
+   * shorthand for repeating the row: the saved visit gets that many identical service lines, so the bill, the
+   * revenue shares and the invoice treat them like any other lines. Never on a package row (`changeRows` clears it).
+   */
+  quantity?: number;
+}
+
+/** The most times one row can be repeated. */
+export const MAX_ROW_QUANTITY = 10;
+
+/** A row's quantity as a whole number from 1 to `MAX_ROW_QUANTITY`. */
+export function rowQuantity(row: DraftLine): number {
+  const q = row.quantity;
+  if (q === undefined || !Number.isFinite(q)) return 1;
+  return Math.min(MAX_ROW_QUANTITY, Math.max(1, Math.floor(q)));
 }
 
 let keyCounter = 0;
@@ -75,15 +103,16 @@ export function rowName(row: DraftLine, catalog: CatalogItem[]): string {
   return row.continuation?.serviceName ?? catalogOf(row, catalog)?.name ?? 'Service';
 }
 
-/** What the row adds to the subtotal: ₹0 for a package session billed earlier. */
-export function rowPricePaise(row: DraftLine, catalog: CatalogItem[]): number {
+/** What the row adds to the subtotal at the visit's place (`priceAt`): ₹0 for a package session billed earlier. */
+export function rowPricePaise(row: DraftLine, catalog: CatalogItem[], place: PricePlace = 'clinic'): number {
   if (row.continuation) return 0;
-  return catalogOf(row, catalog)?.basePricePaise ?? 0;
+  const cat = catalogOf(row, catalog);
+  return cat ? priceAt(cat, place) : 0;
 }
 
-/** Sum of the rows' catalog prices — the visit-level adjustment applies to this. */
-export function draftSubtotalPaise(rows: DraftLine[], catalog: CatalogItem[]): number {
-  return rows.reduce((sum, r) => sum + rowPricePaise(r, catalog), 0);
+/** Sum of the rows' catalog prices at the visit's place — the visit-level adjustment applies to this. */
+export function draftSubtotalPaise(rows: DraftLine[], catalog: CatalogItem[], place: PricePlace = 'clinic'): number {
+  return rows.reduce((sum, r) => sum + rowPricePaise(r, catalog, place) * rowQuantity(r), 0);
 }
 
 /** The package-ness rule the visit service applies: a continuation, or a service with several sessions. */
@@ -104,7 +133,7 @@ export function rowProblems(rows: DraftLine[], catalog: CatalogItem[]): Map<numb
       }
       seenPackage = true;
     }
-    if (r.sessionShare && (!Number.isInteger(r.sessionShare.pct) || r.sessionShare.pct < 1 || r.sessionShare.pct > 99)) {
+    if (r.sessionShare && !isValidSharePct(r.sessionShare.pct)) {
       out.set(i, Number.isNaN(r.sessionShare.pct) ? 'Enter their share (1–99%).' : 'Their share must be a whole number from 1 to 99%.');
     }
   });
@@ -112,29 +141,32 @@ export function rowProblems(rows: DraftLine[], catalog: CatalogItem[]): Map<numb
 }
 
 /** The rows as visit lines, so the credit math (`autoCredits`) can run before anything is saved. */
-export function draftLinesToItems(rows: DraftLine[], catalog: CatalogItem[]): VisitItem[] {
+export function draftLinesToItems(rows: DraftLine[], catalog: CatalogItem[], place: PricePlace = 'clinic'): VisitItem[] {
   const items: VisitItem[] = [];
-  rows.forEach((r, position) => {
+  rows.forEach((r) => {
     const cat = catalogOf(r, catalog);
     if (!cat) return;
-    items.push({
-      id: r.key,
-      clinicId: cat.clinicId,
-      visitId: 'draft',
-      position,
-      serviceCatalogId: cat.id,
-      serviceName: cat.name,
-      catalogPricePaise: cat.basePricePaise,
-      pricePaise: rowPricePaise(r, catalog),
-      assistingTherapistId: r.assistingTherapistId,
-      ...(r.sessionShare
-        ? { sessionShareTherapistId: r.sessionShare.therapistId, sessionSharePct: r.sessionShare.pct }
-        : {}),
-      durationMinutes: cat.durationMinutes ?? null,
-      isPackageLine: isPackageRow(r, catalog),
-      deleted: false,
-      updatedAt: '',
-    });
+    // A row done several times is that many lines; the copies share the row's key up to a "#".
+    for (let copy = 0; copy < rowQuantity(r); copy += 1) {
+      items.push({
+        id: copy === 0 ? r.key : `${r.key}#${copy + 1}`,
+        clinicId: cat.clinicId,
+        visitId: 'draft',
+        position: items.length,
+        serviceCatalogId: cat.id,
+        serviceName: cat.name,
+        catalogPricePaise: priceAt(cat, place),
+        pricePaise: rowPricePaise(r, catalog, place),
+        assistingTherapistId: r.assistingTherapistId,
+        ...(r.sessionShare
+          ? { sessionShareTherapistId: r.sessionShare.therapistId, sessionSharePct: r.sessionShare.pct }
+          : {}),
+        durationMinutes: cat.durationMinutes ?? null,
+        isPackageLine: isPackageRow(r, catalog),
+        deleted: false,
+        updatedAt: '',
+      });
+    }
   });
   return items;
 }
@@ -195,6 +227,12 @@ export interface ServiceRowsProps {
   askAdminToAdd?: boolean;
   /** The date being logged (expiry is judged against it, so a backdated visit isn't warned). Default today. */
   visitDate?: string;
+  /** The visit's bill after any discount. When given, the "≈ amount" on a Helped % chip uses the line's NET (the bill spread pro rata, like the real credit), not its list price. */
+  billPaise?: number;
+  /** Where the visit is (OP 'clinic', 'home' or 'ward'): prices are that place's (`priceAt`). Default OP. */
+  place?: PricePlace;
+  /** Show the "× n" stepper on a one-session service row (New Visit only; the editor shows saved lines one by one). */
+  allowQuantity?: boolean;
 }
 
 /**
@@ -216,8 +254,22 @@ export function ServiceRows({
   onAddService,
   askAdminToAdd = false,
   visitDate,
+  billPaise,
+  place = 'clinic',
+  allowQuantity = false,
 }: ServiceRowsProps) {
   // Which row's service picker is open for a change, which row's assistant picker, and which to focus.
+  // Each row's net of the bill (discount spread pro rata): what a Helped % is really a share of.
+  const netByKey = useMemo(() => {
+    if (billPaise === undefined) return null;
+    // A row done several times owns several lines: its net is their sum.
+    const byKey = new Map<string, number>();
+    for (const [id, net] of lineNets(draftLinesToItems(rows, catalog, place), billPaise)) {
+      const key = id.split('#')[0];
+      byKey.set(key, (byKey.get(key) ?? 0) + net);
+    }
+    return byKey;
+  }, [rows, catalog, billPaise, place]);
   const [changing, setChanging] = useState<string | null>(null);
   const [focusKey, setFocusKey] = useState<string | null>(null);
   // Rows where staff confirmed "yes, a new package" while the same one still has a session open.
@@ -226,32 +278,27 @@ export function ServiceRows({
   const [shareBlurred, setShareBlurred] = useState<ReadonlySet<string>>(new Set());
 
   const problems = useMemo(() => rowProblems(rows, catalog), [rows, catalog]);
-  // Everyone who can do a service: the visit's therapist and the other active therapists.
-  const doers = useMemo(
-    () => therapists.filter((t) => t.active || t.id === primaryId),
-    [therapists, primaryId]
-  );
 
   const serviceOptions = useMemo(() => {
     const packages = openPackages.map((p) => {
       const expired = packageExpiryState(p.expiresOn, visitDate) === 'expired' ? ` (expired ${formatExpiryDate(p.expiresOn!)})` : '';
-      const text = `Continue: ${p.serviceName} — session ${p.logged + 1} of ${p.packageTotal} (₹0)${expired}`;
+      const text = `Continue: ${p.serviceName} — session ${p.logged + 1} of ${p.packageTotal} (${currencySymbol()}0)${expired}`;
       return { value: `pkg:${p.packageGroupId}`, label: text, title: text, group: 'Open packages' };
     });
     // The same order and headings as Settings → Services (`orderedServices`): named groups first, then the
     // ungrouped ones under "Other" — or one flat list with no headings when the clinic uses no groups.
     const services = orderedServices(catalog).map(({ item: i, heading }) => ({
       value: `svc:${i.id}`,
-      label: `${i.name} — ${formatINR(i.basePricePaise)}${i.sessionCount > 1 ? ` (${i.sessionCount} sessions, ${perSessionLabel(i)})` : ''}`,
+      label: `${i.name} — ${formatAmount(priceAt(i, place))}${i.sessionCount > 1 ? ` (${i.sessionCount} sessions, ${perSessionLabel(priceAt(i, place), i.sessionCount)})` : ''}`,
       title: i.name,
       subtitle: serviceSubline(i) || undefined,
-      price: formatINR(i.basePricePaise),
+      price: formatAmount(priceAt(i, place)),
       // With no groups there is no heading, except next to "Open packages": then plain services are headed "Services"
       // so they aren't read as more open packages.
       group: heading || (packages.length > 0 ? 'Services' : undefined),
     }));
     return [...packages, ...services];
-  }, [openPackages, catalog, visitDate]);
+  }, [openPackages, catalog, visitDate, place]);
 
   function update(key: string, patch: Partial<DraftLine>) {
     onChange(
@@ -323,11 +370,11 @@ export function ServiceRows({
       (s) =>
         s.active &&
         // A shortcut is for the everyday paid service: not a free session, and not a second purchase of a package that is still open.
-        s.basePricePaise > 0 &&
+        priceAt(s, place) > 0 &&
         !(s.sessionCount > 1 && openPackages.some((p) => p.serviceCatalogId === s.id)) &&
         !rows.some((r) => r.serviceCatalogId === s.id)
     );
-  }, [quickServices, rows, openPackages]);
+  }, [quickServices, rows, openPackages, place]);
 
   function pickQuickService(service: CatalogItem) {
     const emptyAt = rows.findIndex((r) => !hasService(r));
@@ -345,211 +392,210 @@ export function ServiceRows({
   }
 
   return (
-    <div className="space-y-2">
-      {rows.map((row, index) => {
-        const named = hasService(row);
-        const picking = !named || changing === row.key;
-        // A share just added has no % yet: that is the next thing to type, not an error, until the box is left or Save is pressed.
-        const freshShare =
-          !revealProblems && row.sessionShare !== null && row.sessionShare !== undefined && Number.isNaN(row.sessionShare.pct) && !shareBlurred.has(row.key);
-        const error = errors.get(index) ?? (freshShare ? undefined : problems.get(index));
-        const name = rowName(row, catalog);
-        const cat = catalogOf(row, catalog);
-        const openSame = openSamePackage(row, cat, openPackages);
-        return (
-          <div
-            key={row.key}
-            onKeyDown={(e) => {
-              if (e.key !== 'Escape') return;
-              // Inside a dialog (Edit visit) Escape closes the open picker only, not the whole dialog.
-              if (changing === row.key || !named) e.stopPropagation();
-              setChanging(null);
-            }}
-            className={`rounded-xl border bg-[var(--surface)] p-3 sm:p-3.5 shadow-2xs transition-all ${error ? 'border-[var(--rust)]' : 'border-[var(--border)]'
-              }`}
-          >
-            {picking ? (
-              <div className="flex items-center gap-2">
-                <div className="min-w-0 flex-1">
-                  <FocusedPicker
-                    autoFocus={focusKey === row.key}
-                    label="Service"
-                    hideLabel
-                    variant="embedded"
-                    placeholder="Search service or package…"
-                    value={row.continuation ? `pkg:${row.continuation.packageGroupId}` : row.serviceCatalogId ? `svc:${row.serviceCatalogId}` : ''}
-                    onChange={(v) => pick(row.key, v)}
-                    options={serviceOptions}
-                    emptyAction={
-                      onAddService
-                        ? (q, close) => (
-                            <button
-                              type="button"
-                              className="rounded-lg bg-[var(--teal-light)] px-3 py-1.5 text-xs font-semibold text-[var(--teal-strong)] hover:opacity-90"
-                              onMouseDown={(e) => {
-                                e.preventDefault();
-                                close();
-                                onAddService(q, row.key);
-                              }}
-                            >
-                              + Add “{q}”
-                            </button>
-                          )
-                        : askAdminToAdd
-                          ? () => <span>Ask your admin to add it</span>
-                          : undefined
-                    }
-                  />
-                </div>
-                {named && changing === row.key && (
-                  <button
-                    type="button"
-                    onClick={() => setChanging(null)}
-                    className="shrink-0 rounded-lg px-2.5 py-1 text-xs font-medium text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)] transition-colors"
-                  >
-                    Cancel
-                  </button>
-                )}
-                {rows.length > 1 && (
-                  <RemoveButton name={named ? name : 'service'} onClick={() => onChange(rows.filter((r) => r.key !== row.key))} />
-                )}
-              </div>
-            ) : (
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  aria-label={name}
-                  className="group min-w-0 flex-1 text-left"
-                  title="Click to change service"
-                  onClick={() => {
-                    setChanging(row.key);
-                    setFocusKey(row.key);
-                  }}
-                >
-                  <div className="flex items-baseline gap-2">
-                    <span className="text-sm font-semibold text-[var(--ink)] group-hover:text-[var(--teal)] transition-colors">
-                      {name}
-                    </span>
-                    {!row.continuation && (
-                      <span className="text-xs text-[var(--muted)] group-hover:text-[var(--teal)] underline decoration-dotted transition-colors">
-                        Change
-                      </span>
-                    )}
+    <div className="space-y-3">
+      <div>
+        {rows.map((row, index) => {
+          const named = hasService(row);
+          const picking = !named || changing === row.key;
+          // A share just added has no % yet: that is the next thing to type, not an error, until the box is left or Save is pressed.
+          const freshShare =
+            !revealProblems && row.sessionShare !== null && row.sessionShare !== undefined && Number.isNaN(row.sessionShare.pct) && !shareBlurred.has(row.key);
+          const error = errors.get(index) ?? (freshShare ? undefined : problems.get(index));
+          const name = rowName(row, catalog);
+          const cat = catalogOf(row, catalog);
+          const openSame = openSamePackage(row, cat, openPackages);
+          return (
+            <div
+              key={row.key}
+              data-testid={`service-row-${index}`}
+              onKeyDown={(e) => {
+                if (e.key !== 'Escape') return;
+                // Inside a dialog (Edit visit) Escape closes the open picker only, not the whole dialog.
+                if (changing === row.key || !named) e.stopPropagation();
+                setChanging(null);
+              }}
+              className={
+                error
+                  ? `${index > 0 ? 'mt-2 ' : ''}rounded-lg border border-[var(--rust)] p-2.5 transition-all`
+                  : `${index > 0 ? 'border-t border-[var(--border)] pt-3 mt-3' : ''} transition-all`
+              }
+            >
+              {picking ? (
+                <div className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <FocusedPicker
+                      autoFocus={focusKey === row.key}
+                      label="Service"
+                      hideLabel
+                      variant="embedded"
+                      placeholder="Search service or package…"
+                      value={row.continuation ? `pkg:${row.continuation.packageGroupId}` : row.serviceCatalogId ? `svc:${row.serviceCatalogId}` : ''}
+                      onChange={(v) => pick(row.key, v)}
+                      options={serviceOptions}
+                      emptyAction={
+                        onAddService
+                          ? (q, close) => (
+                              <button
+                                type="button"
+                                className="rounded-lg bg-[var(--teal-light)] px-3 py-1.5 text-xs font-semibold text-[var(--teal-strong)] hover:opacity-90"
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  close();
+                                  onAddService(q, row.key);
+                                }}
+                              >
+                                + Add “{q}”
+                              </button>
+                            )
+                          : askAdminToAdd
+                            ? () => <span>Ask your admin to add it</span>
+                            : undefined
+                      }
+                    />
                   </div>
-                </button>
-                <span className="shrink-0 font-num text-sm font-semibold text-[var(--ink)]">
-                  {formatINR(rowPricePaise(row, catalog))}
-                </span>
-                {rows.length > 1 ? (
-                  <RemoveButton name={name} onClick={() => onChange(rows.filter((r) => r.key !== row.key))} />
-                ) : (
+                  {named && changing === row.key && (
+                    <button
+                      type="button"
+                      onClick={() => setChanging(null)}
+                      className="shrink-0 rounded-lg px-2.5 py-1 text-xs font-medium text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)] transition-colors"
+                    >
+                      Cancel
+                    </button>
+                  )}
+                  {rows.length > 1 && (
+                    <RemoveButton name={named ? name : 'service'} onClick={() => onChange(rows.filter((r) => r.key !== row.key))} />
+                  )}
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-2">
                   <button
                     type="button"
-                    aria-label={`Clear ${name}`}
-                    title={`Clear ${name}`}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)] transition-colors"
+                    aria-label={name}
+                    className="group min-w-0 flex-1 text-left"
+                    title="Click to change service"
                     onClick={() => {
-                      update(row.key, {
-                        serviceCatalogId: undefined,
-                        continuation: undefined,
-                        assistingTherapistId: null,
-                        sessionShare: null,
-                      });
-                      setChanging(null);
+                      setChanging(row.key);
+                      setFocusKey(row.key);
                     }}
                   >
-                    <IconClose className="h-4 w-4" />
+                    <span className="inline-flex max-w-full min-w-0 items-baseline gap-1 text-sm font-semibold text-[var(--ink)] group-hover:text-[var(--teal)] transition-colors">
+                      <span className="truncate">{name}</span>
+                      <span aria-hidden="true" className="text-[11px] font-normal text-[var(--muted)] group-hover:text-[var(--teal)]">
+                        ▾
+                      </span>
+                    </span>
                   </button>
-                )}
-              </div>
-            )}
+                  <span className="shrink-0 text-right font-num text-sm font-semibold tabular-nums text-[var(--ink)]">
+                    {formatAmount(rowPricePaise(row, catalog, place) * rowQuantity(row))}
+                  </span>
+                  {rows.length > 1 ? (
+                    <RemoveButton name={name} onClick={() => onChange(rows.filter((r) => r.key !== row.key))} />
+                  ) : (
+                    <button
+                      type="button"
+                      aria-label={`Clear ${name}`}
+                      title={`Clear ${name}`}
+                      className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)] transition-colors tab:h-8 tab:min-h-8 tab:w-8 tab:min-w-8"
+                      onClick={() => {
+                        update(row.key, {
+                          serviceCatalogId: undefined,
+                          continuation: undefined,
+                          assistingTherapistId: null,
+                          sessionShare: null,
+                        });
+                        setChanging(null);
+                      }}
+                    >
+                      <IconClose className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+              )}
 
-            {named && row.continuation && (
-              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--muted)]">
-                <span>
-                  Package session {row.continuation.logged + 1} of {row.continuation.packageTotal} · ₹0
-                </span>
-                <button type="button" className={linkBtn} onClick={() => switchToOtherService(row.key)}>
-                  Use a different service
-                </button>
-                {packageExpiryState(row.continuation.expiresOn, visitDate) === 'expired' && (
-                  <span className="w-full text-[var(--amber)]">This package expired on {formatExpiryDate(row.continuation.expiresOn!)}.</span>
-                )}
-              </div>
-            )}
-            {named && !row.continuation && cat && cat.sessionCount > 1 && (
-              <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-[var(--muted)]">
-                <span>{cat.sessionCount}-session package</span>
-                <span>·</span>
-                <span className="font-num font-medium text-[var(--ink)]">
-                  {perSessionLabel(cat)}
-                </span>
-                <span>·</span>
-                <span className="inline-flex items-center rounded-full bg-[var(--teal-light)] px-2 py-0.5 text-[11px] font-semibold text-[var(--teal-strong)]">
-                  Uses 1 of {cat.sessionCount} today
-                </span>
-              </div>
-            )}
-            {openSame && !newPackageOk.has(row.key) && (
-              // The money guard, kept to one quiet line: this row sells a NEW package while the same one still has a session left.
-              <p role="alert" className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-[var(--amber)]">
-                <span>
-                  {who} still has {sessionsLeft(openSame)} left on this package. This row starts a new one.
-                </span>
-                <button type="button" className={linkBtn} onClick={() => pick(row.key, `pkg:${openSame.packageGroupId}`)}>
-                  Use the remaining session
-                </button>
-                <button type="button" className={linkBtn} onClick={() => setNewPackageOk((prev) => new Set(prev).add(row.key))}>
-                  Keep the new package
-                </button>
-              </p>
-            )}
+              {named && row.continuation && (
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--muted)]">
+                  <span>
+                    Package session {row.continuation.logged + 1} of {row.continuation.packageTotal} · {currencySymbol()}0
+                  </span>
+                  <button type="button" className={linkBtn} onClick={() => switchToOtherService(row.key)}>
+                    Use a different service
+                  </button>
+                  {packageExpiryState(row.continuation.expiresOn, visitDate) === 'expired' && (
+                    <span className="w-full text-[var(--amber-strong)]">This package expired on {formatExpiryDate(row.continuation.expiresOn!)}.</span>
+                  )}
+                </div>
+              )}
+              {named && !row.continuation && cat && cat.sessionCount > 1 && (
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-[var(--muted)]">
+                  <span>{cat.sessionCount}-session package</span>
+                  <span>·</span>
+                  <span className="font-num font-medium text-[var(--ink)]">
+                    {perSessionLabel(priceAt(cat, place), cat.sessionCount)}
+                  </span>
+                  <span>·</span>
+                  <span className="inline-flex items-center rounded-full bg-[var(--teal-light)] px-2 py-0.5 text-[11px] font-semibold text-[var(--teal-strong)]">
+                    Uses 1 of {cat.sessionCount} today
+                  </span>
+                </div>
+              )}
+              {openSame && !newPackageOk.has(row.key) && (
+                // The money guard, kept to one quiet line: this row sells a NEW package while the same one still has a session left.
+                <p role="alert" className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-[var(--amber-strong)]">
+                  <span>
+                    {who} still has {sessionsLeft(openSame)} left on this package. This row starts a new one.
+                  </span>
+                  <button type="button" className={linkBtn} onClick={() => pick(row.key, `pkg:${openSame.packageGroupId}`)}>
+                    Use the remaining session
+                  </button>
+                  <button type="button" className={linkBtn} onClick={() => setNewPackageOk((prev) => new Set(prev).add(row.key))}>
+                    Keep the new package
+                  </button>
+                </p>
+              )}
 
-            {named && showAssistant && (
-              <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-2.5">
-                {doers.length > 1 && (
-                  <PickerMenu
-                    ariaLabel="Done by"
-                    caption="Who did this service"
-                    value={row.assistingTherapistId ?? primaryId}
-                    options={doers.map((t) => ({ value: t.id, label: t.name, dotColor: therapistColor(t.id, t.color) }))}
-                    onChange={(id) => update(row.key, { assistingTherapistId: id === primaryId ? null : id })}
-                    triggerClassName={`${pillBtn} ${row.assistingTherapistId ? '!border-[var(--teal)] !text-[var(--teal)]' : ''}`}
-                    renderTrigger={(selected) => (
-                      <>
-                        <IconUserPlus className="h-3.5 w-3.5" />
-                        <span>Done by:</span>
-                        <span className="max-w-[10rem] truncate text-[var(--ink)]">{selected?.label ?? 'Choose'}</span>
-                        <span aria-hidden="true" className="text-[10px]">▾</span>
-                      </>
-                    )}
-                  />
-                )}
-                <RowShare
+              {named && (showAssistant || (allowQuantity && !isPackageRow(row, catalog))) && (
+                <div className="mt-2 flex flex-wrap items-start gap-2">
+                  {allowQuantity && !isPackageRow(row, catalog) && (
+                    <QuantityChip
+                      name={name}
+                      value={rowQuantity(row)}
+                      onChange={(q) => update(row.key, { quantity: q === 1 ? undefined : q })}
+                    />
+                  )}
+              {showAssistant && (
+                <RowShareControl
+                  inline
                   row={row}
-                  pricePaise={rowPricePaise(row, catalog)}
+                  primaryId={primaryId}
+                  therapists={therapists}
+                  pricePaise={netByKey?.get(row.key) ?? rowPricePaise(row, catalog, place)}
                   isPackage={isPackageRow(row, catalog)}
-                  candidates={therapists.filter((t) => t.active && t.id !== (row.assistingTherapistId ?? primaryId))}
-                  onChange={(sessionShare) => update(row.key, { sessionShare })}
+                  onApply={(nextFields) =>
+                    update(row.key, {
+                      assistingTherapistId: nextFields.assistingTherapistId,
+                      sessionShare: nextFields.sessionShare,
+                    })
+                  }
+                  onPctChange={(pct) =>
+                    update(row.key, {
+                      sessionShare: row.sessionShare ? { ...row.sessionShare, pct } : null,
+                    })
+                  }
                   onPctBlur={() => setShareBlurred((prev) => new Set(prev).add(row.key))}
                 />
-              </div>
-            )}
+              )}
+                </div>
+              )}
 
-            {error && <p className="mt-1.5 text-xs text-[var(--rust)]">{error}</p>}
-          </div>
-        );
-      })}
+              {error && <p className="mt-1.5 text-xs text-[var(--rust)]">{error}</p>}
+            </div>
+          );
+        })}
+      </div>
 
-      {/* Under the last service, left-aligned: "+ Add another service" and the quick adds share one row. While a row
-          is still empty (nothing chosen yet) that empty row is where the next service goes, so there is no add button. */}
+      {/* Quick-add chips first, then "+ Other service…" last. While an empty row exists, that empty row is where the next service goes. */}
       {(!rows.some((r) => !hasService(r)) || availableQuickServices.length > 0) && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 pt-1" data-testid="quick-services">
-          {!rows.some((r) => !hasService(r)) && (
-            <button type="button" className={`${chip} border-dashed text-[var(--teal)]`} onClick={addRow}>
-              + Add another service
-            </button>
-          )}
           {availableQuickServices.length > 0 && (
             <>
               <span className="text-xs font-medium text-[var(--muted)]">Quick add:</span>
@@ -559,6 +605,11 @@ export function ServiceRows({
                 </button>
               ))}
             </>
+          )}
+          {!rows.some((r) => !hasService(r)) && (
+            <button type="button" className={`${chip} border-dashed text-[var(--teal)]`} onClick={addRow}>
+              + Other service…
+            </button>
           )}
         </div>
       )}
@@ -585,13 +636,13 @@ export function ServiceRows({
                   }
                 }}
               >
-                Use a session for this visit (₹0)
+                Use a session for this visit ({currencySymbol()}0)
               </button>
             </>
           ) : (
             <div className="w-full space-y-1.5">
               <span>
-                <span className="font-medium text-[var(--ink)]">Open packages:</span> {who} has {openPackages.length}. Use one for this visit (₹0):
+                <span className="font-medium text-[var(--ink)]">Open packages:</span> {who} has {openPackages.length}. Use one for this visit ({currencySymbol()}0):
               </span>
               <div className="flex flex-wrap gap-1.5" data-testid="package-chips">
                 {openPackages.map((pkg) => {
@@ -627,115 +678,363 @@ export function ServiceRows({
 }
 
 /**
- * "Share": a colleague who helped gets a percentage of this service; whoever does it keeps the rest. On a
- * paid service the money moves through the visit's revenue shares, on a package session through package
- * attribution — the row just records who and how much.
+ * One unified "+ Share" control on a service row replacing the old "Done by" + "Share" pair.
+ * Writes the exact same stored fields via `src/domain/shareChoice.ts`.
  */
-function RowShare({
+function RowShareControl({
+  inline = false,
   row,
+  primaryId,
+  therapists,
   pricePaise,
   isPackage,
-  candidates,
-  onChange,
+  onApply,
+  onPctChange,
   onPctBlur,
 }: {
   row: DraftLine;
+  primaryId: UUID;
+  therapists: Therapist[];
   pricePaise: number;
   isPackage: boolean;
-  candidates: Therapist[];
-  onChange: (share: DraftLine['sessionShare']) => void;
-  onPctBlur?: () => void;
+  onApply: (next: ShareFields) => void;
+  onPctChange: (pct: number) => void;
+  onPctBlur: () => void;
+  /** Sits on a line with the "times done" chip: no top margin of its own, and the open panel takes the full width. */
+  inline?: boolean;
 }) {
-  const share = row.sessionShare;
-  if (!share) {
-    if (candidates.length === 0) return null;
+  const chips = shareChips(row);
+  const candidates = useMemo(
+    () => shareCandidates(therapists, row, primaryId),
+    [therapists, row, primaryId]
+  );
+  const [open, setOpen] = useState(false);
+  const [pickedId, setPickedId] = useState<UUID>('');
+  const [editingCustom, setEditingCustom] = useState(false);
+
+  const effectivePickedId =
+    candidates.some((c) => c.id === pickedId) ? pickedId : (candidates[0]?.id ?? '');
+
+  if (chips.length === 0 && candidates.length === 0) return null;
+
+  if (chips.length === 0) {
+    if (!open) {
+      return (
+        <div className={inline ? '' : 'mt-2'}>
+          <button
+            type="button"
+            className="inline-flex h-8 items-center rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--muted)] transition-colors hover:border-[var(--teal)] hover:text-[var(--teal)]"
+            onClick={() => {
+              setPickedId(candidates[0]?.id ?? '');
+              setOpen(true);
+            }}
+          >
+            + Share
+          </button>
+        </div>
+      );
+    }
     return (
-      <button
-        type="button"
-        className={pillBtn}
-        title="Give a colleague who helped a % of this service"
-        onClick={() => onChange({ therapistId: candidates[0]!.id, pct: NaN })}
+      <div
+        className={`${inline ? 'w-full' : 'mt-2'} space-y-2 rounded-[10px] border border-[var(--border)] bg-[var(--paper)] p-2.5`}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.stopPropagation();
+            setOpen(false);
+          }
+        }}
       >
-        Share
-      </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-[var(--muted)]">With</span>
+          <PickerMenu
+            ariaLabel="Share with"
+            caption="With"
+            value={effectivePickedId}
+            options={candidates.map((t) => ({
+              value: t.id,
+              label: t.name,
+              dotColor: therapistColor(t.id, t.color),
+            }))}
+            onChange={setPickedId}
+            triggerClassName="flex h-8 min-w-[9rem] items-center justify-between gap-2 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 text-left text-xs text-[var(--ink)] hover:border-[var(--teal)]"
+            renderTrigger={(selected) => (
+              <>
+                <span className="truncate">{selected?.label ?? 'Choose'}</span>
+                <span aria-hidden="true" className="text-[10px] text-[var(--muted)]">
+                  ▾
+                </span>
+              </>
+            )}
+          />
+          <button
+            type="button"
+            className="ml-auto text-xs font-medium text-[var(--muted)] hover:text-[var(--ink)]"
+            onClick={() => setOpen(false)}
+          >
+            Cancel
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            className={chip}
+            disabled={!effectivePickedId}
+            onClick={() => {
+              if (!effectivePickedId) return;
+              onApply(applyShareChoice(row, { kind: 'did', therapistId: effectivePickedId }, primaryId));
+              setOpen(false);
+            }}
+          >
+            Did this service
+          </button>
+          <span className="ml-1 text-xs text-[var(--muted)]">Helped:</span>
+          {SHARE_PCT_CHIPS.map((pct) => (
+            <button
+              key={pct}
+              type="button"
+              className={chip}
+              disabled={!effectivePickedId}
+              onClick={() => {
+                if (!effectivePickedId) return;
+                onApply(applyShareChoice(row, { kind: 'pct', therapistId: effectivePickedId, pct }, primaryId));
+                setOpen(false);
+              }}
+            >
+              {pct}%
+            </button>
+          ))}
+          <button
+            type="button"
+            className={`${chip} border-dashed`}
+            disabled={!effectivePickedId}
+            onClick={() => {
+              if (!effectivePickedId) return;
+              onApply(
+                applyShareChoice(row, { kind: 'pct', therapistId: effectivePickedId, pct: NaN }, primaryId)
+              );
+              setEditingCustom(true);
+              setOpen(false);
+            }}
+          >
+            Custom %
+          </button>
+        </div>
+      </div>
     );
   }
-  const preview =
-    !isPackage && Number.isFinite(share.pct) && share.pct > 0 && pricePaise > 0
-      ? formatINR(roundToRupeeHalfUp((pricePaise * share.pct) / 100))
-      : null;
+
   return (
-    // Phone: the label on its own line, then dropdown + % + remove on ONE line, then the plain-language result.
-    // sm+: label and controls share a line. Controls are 16px on touch (no iOS zoom), 14px with a mouse.
-    <div className="flex w-full flex-wrap items-center gap-x-2 gap-y-1.5">
-      <span className="w-full text-xs text-[var(--muted)] sm:w-auto">Shared with</span>
-      <div className="min-w-0 flex-1 sm:flex-none">
-        <PickerMenu
-          ariaLabel="Shared with"
-          caption="Share with"
-          value={share.therapistId}
-          options={candidates.map((t) => ({ value: t.id, label: t.name, dotColor: therapistColor(t.id, t.color) }))}
-          onChange={(therapistId) => onChange({ ...share, therapistId })}
-          triggerClassName="flex h-8 w-full items-center justify-between gap-2 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 text-left text-xs text-[var(--ink)] hover:border-[var(--teal)] sm:min-w-[8rem]"
-          renderTrigger={(selected) => (
-            <>
-              <span className="truncate">{selected?.label ?? 'Choose'}</span>
-              <span aria-hidden="true" className="text-[10px] text-[var(--muted)]">▾</span>
-            </>
-          )}
-        />
-      </div>
-      <div className="relative shrink-0">
-        <input
-          type="number"
-          min={1}
-          max={99}
-          inputMode="numeric"
-          aria-label="Percent of this service"
-          className="h-8 w-16 rounded-md border border-[var(--border)] bg-[var(--surface)] py-0 pl-2 pr-6 text-right text-base text-[var(--ink)] [appearance:textfield] sm:text-xs [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-          autoFocus={!Number.isFinite(share.pct)}
-          onBlur={onPctBlur}
-          value={Number.isFinite(share.pct) ? share.pct : ''}
-          onChange={(e) => onChange({ ...share, pct: e.target.value === '' ? NaN : Number(e.target.value) })}
-        />
-        <span aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-[var(--muted)]">%</span>
-      </div>
-      <button
-        type="button"
-        aria-label="Remove share"
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)]"
-        onClick={() => onChange(null)}
-      >
-        <IconClose className="h-3.5 w-3.5" />
-      </button>
-      <p className="w-full text-xs text-[var(--muted)]">
-        Their share of this {isPackage ? 'session' : 'service'}
-        {preview && (
-          <>
-            {' · '}
-            <span className="font-num text-[var(--ink)]">≈ {preview}</span>
-          </>
-        )}
-        {row.sharePrefilled && ' · Same as last session'}
-      </p>
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      {chips.map((c) => {
+        const colleague = therapists.find((t) => t.id === c.therapistId);
+        const colleagueName = colleague?.name ?? 'Therapist';
+        const ringColor = therapistColor(c.therapistId, colleague?.color);
+
+        if (c.kind === 'did') {
+          return (
+            <span
+              key={`did-${c.therapistId}`}
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--paper)] pl-2 pr-1.5 text-xs text-[var(--ink)]"
+            >
+              <ShareRing pct={100} color={ringColor} size={18} />
+              <span>
+                <span className="font-medium">{colleagueName}</span>
+                <span className="text-[var(--muted)]"> · did this service</span>
+              </span>
+              <button
+                type="button"
+                aria-label={`Remove ${colleagueName} share`}
+                className="flex h-6 w-6 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--rust)]"
+                onClick={() => onApply(clearShareKind(row, 'did', primaryId))}
+              >
+                <IconClose className="h-3.5 w-3.5" />
+              </button>
+            </span>
+          );
+        }
+
+        const pendingCustom = Number.isNaN(c.pct) || editingCustom || !isValidSharePct(c.pct);
+        const validPct = isValidSharePct(c.pct);
+        const preview =
+          !isPackage && validPct && pricePaise > 0
+            ? formatAmount(roundToRupeeHalfUp((pricePaise * c.pct) / 100))
+            : null;
+
+        if (pendingCustom) {
+          return (
+            <div
+              key={`pct-${c.therapistId}`}
+              className="inline-flex flex-wrap items-center gap-1.5 rounded-[10px] border border-[var(--border)] bg-[var(--paper)] px-2.5 py-1.5 text-xs text-[var(--ink)]"
+            >
+              <ShareRing pct={validPct ? c.pct : 0} color={ringColor} size={18} />
+              <span className="font-medium">{colleagueName}</span>
+              <div className="relative shrink-0">
+                <input
+                  type="number"
+                  min={1}
+                  max={99}
+                  inputMode="numeric"
+                  aria-label="Percent of this service"
+                  className="h-8 w-16 rounded-md border border-[var(--border)] bg-[var(--surface)] py-0 pl-2 pr-6 text-right text-base text-[var(--ink)] [appearance:textfield] sm:text-xs [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                  autoFocus
+                  onBlur={() => {
+                    onPctBlur();
+                    if (isValidSharePct(c.pct)) setEditingCustom(false);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && isValidSharePct(c.pct)) {
+                      e.preventDefault();
+                      setEditingCustom(false);
+                    }
+                  }}
+                  value={Number.isFinite(c.pct) ? c.pct : ''}
+                  onChange={(e) => onPctChange(e.target.value === '' ? NaN : Number(e.target.value))}
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-[var(--muted)]"
+                >
+                  %
+                </span>
+              </div>
+              {isPackage ? (
+                <span className="text-[var(--muted)]">of this session&apos;s package share</span>
+              ) : (
+                preview && <span className="font-num text-[var(--muted)]">≈ {preview}</span>
+              )}
+              <button
+                type="button"
+                aria-label="Remove share"
+                className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--rust)]"
+                onClick={() => {
+                  setEditingCustom(false);
+                  onApply(clearShareKind(row, 'pct', primaryId));
+                }}
+              >
+                <IconClose className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          );
+        }
+
+        return (
+          <span
+            key={`pct-${c.therapistId}`}
+            className="inline-flex min-h-8 flex-wrap items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--paper)] pl-2 pr-1.5 py-0.5 text-xs text-[var(--ink)]"
+          >
+            <ShareRing pct={validPct ? c.pct : 0} color={ringColor} size={18} />
+            <span>
+              <span className="font-medium">{colleagueName}</span>
+              <span className="font-num text-[var(--muted)]"> · {c.pct}%</span>
+              {isPackage ? (
+                <span className="text-[var(--muted)]"> of this session&apos;s package share</span>
+              ) : (
+                preview && <span className="font-num text-[var(--muted)]"> · ≈ {preview}</span>
+              )}
+              {row.sharePrefilled && <span className="text-[var(--muted)]"> · Same as last session</span>}
+            </span>
+            <button
+              type="button"
+              aria-label="Remove share"
+              className="flex h-6 w-6 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--rust)]"
+              onClick={() => onApply(clearShareKind(row, 'pct', primaryId))}
+            >
+              <IconClose className="h-3.5 w-3.5" />
+            </button>
+          </span>
+        );
+      })}
     </div>
   );
 }
 
-/** Small outlined action pill under a service (Assistant, Share session). */
-const pillBtn =
-  'inline-flex h-8 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--teal)]';
-
 /** The one chip on this page — same size and type as the treatment chips (32px, 12px). */
 const chip =
   'inline-flex h-8 items-center rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--ink)] transition-colors hover:border-[var(--teal)] hover:text-[var(--teal)]';
+
+/**
+ * "×1": how many times this service was done in the visit. A small chip (dashed at ×1, teal above it); a tap opens
+ * "− ×2 +" in its place, which folds back to the chip when focus leaves it, on Escape, or when − brings it to ×1.
+ */
+function QuantityChip({ name, value, onChange }: { name: string; value: number; onChange: (q: number) => void }) {
+  const [open, setOpen] = useState(false);
+  const plusRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (open) plusRef.current?.focus();
+  }, [open]);
+
+  if (!open) {
+    const tone =
+      value > 1
+        ? 'border-[var(--teal)] bg-[var(--teal-light)] font-semibold text-[var(--teal)]'
+        : 'border-dashed border-[var(--border)] bg-[var(--surface)] font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--teal)]';
+    return (
+      <button
+        type="button"
+        className={`inline-flex h-8 min-w-[2.75rem] items-center justify-center rounded-full border px-3 font-num text-xs transition-colors ${tone}`}
+        aria-label={`${name}: done ${value === 1 ? 'once' : `${value} times`}. Change how many times`}
+        title="Times done"
+        data-testid="row-quantity"
+        onClick={() => setOpen(true)}
+      >
+        ×{value}
+      </button>
+    );
+  }
+  // 32px to the eye like the chips beside it; the ::after reaches 44px tall for a finger.
+  const btn =
+    "relative flex h-8 w-8 items-center justify-center rounded-full text-sm text-[var(--teal)] hover:bg-[var(--surface)] disabled:opacity-35 disabled:hover:bg-transparent after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[''] transition-colors";
+  return (
+    <span
+      className="inline-flex h-8 shrink-0 items-center rounded-full border border-[var(--teal)] bg-[var(--teal-light)]"
+      role="group"
+      aria-label={`${name}: times done`}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          setOpen(false);
+        }
+      }}
+    >
+      <button
+        type="button"
+        className={btn}
+        aria-label={`Fewer ${name}`}
+        disabled={value <= 1}
+        onClick={() => {
+          onChange(value - 1);
+          if (value - 1 <= 1) setOpen(false);
+        }}
+      >
+        −
+      </button>
+      <span className="min-w-[1.5rem] text-center font-num text-xs font-semibold tabular-nums text-[var(--teal)]" data-testid="row-quantity">
+        ×{value}
+      </span>
+      <button
+        ref={plusRef}
+        type="button"
+        className={btn}
+        aria-label={`More ${name}`}
+        disabled={value >= MAX_ROW_QUANTITY}
+        onClick={() => onChange(value + 1)}
+      >
+        +
+      </button>
+    </span>
+  );
+}
 
 function RemoveButton({ name, onClick }: { name: string; onClick: () => void }) {
   return (
     <button
       type="button"
       aria-label={`Remove ${name}`}
-      className="flex h-8 w-8 shrink-0 items-center justify-center rounded text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)]"
+      className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)] tab:h-8 tab:min-h-8 tab:w-8 tab:min-w-8"
       onClick={onClick}
     >
       <IconClose className="h-4 w-4" />

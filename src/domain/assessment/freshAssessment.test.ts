@@ -1,0 +1,154 @@
+import { describe, expect, it } from 'vitest';
+import type { ConsultationNote } from '../types';
+import { emptyPayloadV14 } from './catalogs';
+import { buildFreshAssessment, latestCompletedAssessment } from './freshAssessment';
+import type { AssessmentPayloadV14 } from './payload';
+
+function note(id: string, updatedAt: string, payload: AssessmentPayloadV14 | null, over: Partial<ConsultationNote> = {}): ConsultationNote {
+  return {
+    id, clinicId: 'c', patientId: 'p', therapistId: 't', visitId: null, enrollmentId: 'e', authorizedSessionCount: null,
+    notesText: null, assessmentPayload: payload as unknown as Record<string, unknown> | null, noteMode: 'initial',
+    nrsScore: null, psfsMean: null, redFlagCount: 0, status: 'completed', updatedAt, ...over,
+  };
+}
+
+function withHistory(): AssessmentPayloadV14 {
+  const p = emptyPayloadV14();
+  p.history.allergies = 'Penicillin';
+  p.chiefComplaint.presentingProblem = 'Knee pain';
+  p.chiefComplaint.anatomicalRegion = 'Knee';
+  return p;
+}
+
+describe('latestCompletedAssessment', () => {
+  it('ignores drafts, session notes and the excluded id, newest first', () => {
+    const notes = [
+      note('old', '2026-10-01T00:00:00Z', withHistory()),
+      note('new', '2026-11-01T00:00:00Z', withHistory()),
+      note('draft', '2026-11-20T00:00:00Z', withHistory(), { status: 'draft' }),
+      note('sess', '2026-11-25T00:00:00Z', withHistory(), { noteMode: 'session' }),
+    ];
+    expect(latestCompletedAssessment(notes)?.id).toBe('new');
+    expect(latestCompletedAssessment(notes, 'new')?.id).toBe('old');
+  });
+});
+
+describe('buildFreshAssessment', () => {
+  it('a first assessment with no history is empty and has no previous', () => {
+    const r = buildFreshAssessment({ enrollmentId: 'enr', mode: 'initial', latestSigned: undefined });
+    expect(r.previous).toBeNull();
+    expect(r.previousDate).toBeNull();
+    expect(r.payload.historyCarried).toBeUndefined();
+  });
+
+  it('carries history (unconfirmed) from the latest completed assessment, but not the complaint on an initial', () => {
+    const r = buildFreshAssessment({
+      enrollmentId: 'enr',
+      mode: 'initial',
+      latestSigned: note('a', '2026-11-01T09:00:00Z', withHistory()),
+    });
+    expect(r.payload.history.allergies).toBe('Penicillin');
+    expect(r.payload.historyCarried).toEqual({ from: '2026-11-01', confirmed: false });
+    expect(r.payload.chiefComplaintCarried).toBeUndefined();
+    expect(r.previousDate).toBe('2026-11-01');
+    expect(r.previous?.chiefComplaint.presentingProblem).toBe('Knee pain');
+  });
+
+  it('a re-assessment also starts from last time\'s complaint, marked carried', () => {
+    const r = buildFreshAssessment({
+      enrollmentId: 'enr',
+      mode: 'followup',
+      latestSigned: note('a', '2026-11-01T09:00:00Z', withHistory()),
+    });
+    expect(r.payload.chiefComplaint.presentingProblem).toBe('Knee pain');
+    expect(r.payload.chiefComplaintCarried).toEqual({ from: '2026-11-01', confirmed: false });
+  });
+
+  it('red flags are never carried forward', () => {
+    const prev = withHistory();
+    prev.screening = { ...prev.screening, redFlags: { 'Cauda equina': 'Yes' } } as AssessmentPayloadV14['screening'];
+    const r = buildFreshAssessment({ enrollmentId: 'enr', mode: 'followup', latestSigned: note('a', '2026-11-01T09:00:00Z', prev) });
+    expect(JSON.stringify(r.payload.screening)).toBe(JSON.stringify(emptyPayloadV14('enr', 'followup').screening));
+  });
+});
+
+describe('buildFreshAssessment — goals (A1)', () => {
+  function withGoals(): AssessmentPayloadV14 {
+    const p = withHistory();
+    p.plan = {
+      goals: [
+        { description: 'Climb stairs', term: 'Short-term', status: 'Progressing', targetDate: '2026-12-20' },
+        { description: 'Run 5 km', term: 'Long-term', status: 'Met' },
+        { description: '   ', term: 'Short-term', status: 'Active' },
+      ],
+      phase: 'Subacute',
+      frequencyPerWeek: 2,
+      durationWeeks: 6,
+      nextReview: '2026-11-15',
+      dischargeReason: 'Plateau',
+      nextVisitMemo: 'Check hip',
+    };
+    return p;
+  }
+
+  it('carries goals with their status on a re-assessment, marked unconfirmed, and nothing else from the plan', () => {
+    const r = buildFreshAssessment({ enrollmentId: 'enr', mode: 'followup', latestSigned: note('a', '2026-11-01T09:00:00Z', withGoals()) });
+    expect(r.payload.plan.goals).toEqual([
+      { description: 'Climb stairs', term: 'Short-term', status: 'Progressing', targetDate: '2026-12-20' },
+      { description: 'Run 5 km', term: 'Long-term', status: 'Met' },
+    ]);
+    expect(r.payload.planGoalsCarried).toEqual({ from: '2026-11-01', confirmed: false });
+    expect({ ...r.payload.plan, goals: undefined }).toEqual({ goals: undefined });
+  });
+
+  it('does not carry goals on an initial assessment or when there are none', () => {
+    const initial = buildFreshAssessment({ enrollmentId: 'enr', mode: 'initial', latestSigned: note('a', '2026-11-01T09:00:00Z', withGoals()) });
+    expect(initial.payload.plan.goals).toBeUndefined();
+    expect(initial.payload.planGoalsCarried).toBeUndefined();
+    const none = buildFreshAssessment({ enrollmentId: 'enr', mode: 'followup', latestSigned: note('a', '2026-11-01T09:00:00Z', withHistory()) });
+    expect(none.payload.planGoalsCarried).toBeUndefined();
+  });
+});
+
+describe('buildFreshAssessment — lenses (C6)', () => {
+  it('carries the previous Focus lenses on a re-assessment, not on an initial', () => {
+    const prev = withHistory();
+    prev.lenses = { msk: true, neuro: true, cardio: false, internal: false };
+    const re = buildFreshAssessment({ enrollmentId: 'enr', mode: 'followup', latestSigned: note('a', '2026-11-01T09:00:00Z', prev) });
+    expect(re.payload.lenses).toEqual({ msk: true, neuro: true, cardio: false, internal: false });
+    expect(re.payload.lenses).not.toBe(prev.lenses);
+    const initial = buildFreshAssessment({ enrollmentId: 'enr', mode: 'initial', latestSigned: note('a', '2026-11-01T09:00:00Z', prev) });
+    expect(initial.payload.lenses).toEqual({ msk: true, neuro: false, cardio: false, internal: false });
+  });
+
+  it('keeps the MSK-only default when the previous note had no lenses saved', () => {
+    const prev = withHistory();
+    delete prev.lenses;
+    const re = buildFreshAssessment({ enrollmentId: 'enr', mode: 'followup', latestSigned: note('a', '2026-11-01T09:00:00Z', prev) });
+    expect(re.payload.lenses).toEqual({ msk: true, neuro: false, cardio: false, internal: false });
+  });
+
+  it('a re-assessment carries the attached pathway forward (a first assessment does not)', () => {
+    const prev = withHistory();
+    prev.pathway = {
+      kind: 'aclr', status: 'active', side: 'R', phase: 2, templateVersion: 'aclTemplate@1',
+      attachedAt: '2026-10-01T00:00:00.000Z', surgeryDate: '2026-09-01',
+    };
+    const n = note('a', '2026-11-01T09:00:00Z', prev);
+    const r = buildFreshAssessment({ enrollmentId: 'enr', mode: 'followup', latestSigned: n });
+    expect(r.payload.pathway).toEqual(prev.pathway);
+    expect(r.payload.pathway).not.toBe(prev.pathway);
+    expect(buildFreshAssessment({ enrollmentId: 'enr', mode: 'initial', latestSigned: n }).payload.pathway).toBeUndefined();
+  });
+
+  it('a phase check belongs to its own note: the next visit starts without one', () => {
+    const prev = withHistory();
+    prev.pathway = {
+      kind: 'aclr', status: 'active', side: 'R', phase: 2, templateVersion: 'aclTemplate@1',
+      attachedAt: '2026-10-01T00:00:00.000Z', surgeryDate: '2026-09-01',
+    };
+    prev.phaseCheck = { phase: 2, startedOn: '2026-11-01', by: 'AK' };
+    const r = buildFreshAssessment({ enrollmentId: 'enr', mode: 'followup', latestSigned: note('a', '2026-11-01T09:00:00Z', prev) });
+    expect(r.payload.phaseCheck).toBeUndefined();
+  });
+});

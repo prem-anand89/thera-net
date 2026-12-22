@@ -2,17 +2,21 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import type { Appointment, AppointmentRequest } from '@/domain/types';
+import type { Appointment } from '@/domain/types';
+import type { PatientFlagContext } from '@/domain/patientFlags';
 import { localDateTime } from '@/domain/schedule';
 import { formatDateDM } from '@/domain/fiscalYear';
+import type { ConsultationNote } from '@/domain/types';
+import type { ArrivedNoteContext } from '@/domain/pendingNotes';
 
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children, className }: { children: React.ReactNode; className?: string }) => (
-    <a href="#complete" className={className}>{children}</a>
+  Link: ({ children, className, to, search, params }: { children: React.ReactNode; className?: string; to?: string; search?: unknown; params?: unknown }) => (
+    <a href="#complete" className={className} data-to={to} data-search={JSON.stringify(search)} data-params={JSON.stringify(params)}>{children}</a>
   ),
 }));
 
 import { TodayAppointments } from './TodayAppointments';
+import type { ToCollectRow } from './toCollect';
 
 let n = 0;
 const appt = (time: string, over: Partial<Appointment> = {}): Appointment => ({
@@ -89,43 +93,6 @@ describe('TodayAppointments', () => {
     expect(screen.getByText(/No appointments today/)).toBeInTheDocument();
   });
 
-  it('lists booking requests first, with Confirm / Decline and See all past three', () => {
-    const request = (i: number): AppointmentRequest => ({
-      id: `r${i}`, clinicId: 'c', name: `Req ${i}`, phone: '98', email: null, preferredTherapistId: 't1', notes: null,
-      preferredDate: null, preferredTimeText: 'evening', status: 'pending', appointmentId: null,
-      createdAt: new Date(Date.now() - i * 3_600_000).toISOString(), updatedAt: '',
-    });
-    const onConfirm = vi.fn();
-    const onDecline = vi.fn();
-    const onSeeAll = vi.fn();
-    render(
-      <TodayAppointments
-        appointments={[]}
-        slotMinutes={30}
-        nextUpId={null}
-        colorFor={() => '#000'}
-        therapistNameFor={() => 'Dr A'}
-        showTherapist
-        onSelect={vi.fn()}
-        requests={[1, 2, 3, 4].map(request)}
-        therapistNameForId={() => 'Dr A'}
-        onConfirmRequest={onConfirm}
-        onDeclineRequest={onDecline}
-        onSeeAllRequests={onSeeAll}
-      />
-    );
-    const section = screen.getByRole('region', { name: 'Requests to confirm' });
-    expect(within(section).getByText('Requests to confirm (4)')).toBeInTheDocument();
-    expect(within(section).getAllByRole('button', { name: 'Confirm' })).toHaveLength(3);
-    fireEvent.click(within(section).getAllByRole('button', { name: 'Confirm' })[0]);
-    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1' }));
-    fireEvent.click(within(section).getAllByRole('button', { name: 'Decline' })[1]);
-    expect(onDecline).toHaveBeenCalledWith(expect.objectContaining({ id: 'r2' }));
-    fireEvent.click(within(section).getByRole('button', { name: 'See all 4 requests' }));
-    expect(onSeeAll).toHaveBeenCalled();
-    // The card header already says "none today"; the body does not repeat it next to the requests.
-    expect(screen.queryByText(/No appointments today/)).toBeNull();
-  });
 });
 
 describe('TodayAppointments quick actions', () => {
@@ -313,33 +280,153 @@ describe('TodayAppointments all-done wording', () => {
     onSelect: vi.fn(),
   };
 
-  it('does not claim "All done" while booking requests are still waiting', () => {
-    const request: AppointmentRequest = {
-      id: 'r1', clinicId: 'c', name: 'Req', phone: '98', email: null, preferredTherapistId: 't1', notes: null,
-      preferredDate: null, preferredTimeText: 'evening', status: 'pending', appointmentId: null,
-      createdAt: new Date().toISOString(), updatedAt: '',
-    };
-    render(
-      <TodayAppointments
-        {...baseProps}
-        appointments={[appt('09:00', { status: 'arrived', visitId: 'v1' })]}
-        requests={[request]}
-        onConfirmRequest={vi.fn()}
-        onDeclineRequest={vi.fn()}
-      />
-    );
-    expect(screen.getByRole('region', { name: 'Requests to confirm' })).toBeInTheDocument();
-    // Finished work stays reachable, but nothing claims the day is over or empty while a request waits.
-    expect(screen.getByText(/Done today/)).toBeInTheDocument();
-    expect(screen.queryByText(/All done for today/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/No appointments today/)).not.toBeInTheDocument();
-  });
-
   it('never says "0 seen" when every appointment was a no-show or cancelled', () => {
     render(<TodayAppointments {...baseProps} appointments={[appt('09:00', { status: 'no_show' })]} />);
     expect(screen.getByText(/Done today/)).toBeInTheDocument();
     expect(screen.getByText(/1 no-show/)).toBeInTheDocument();
     expect(screen.queryByText(/0 seen/)).not.toBeInTheDocument();
     expect(screen.queryByText(/No appointments today/)).not.toBeInTheDocument();
+  });
+
+  it('stacks package flags in the condition column (tab layout)', () => {
+    const flagContext: PatientFlagContext = {
+      patientIdsWithVisits: new Set(['p1']),
+      packages: new Map([['p1', { logged: 5, total: 7 }]]),
+      balanceDue: new Set(),
+      noShows: new Map(),
+      conditionByPatient: new Map([['p1', 'Back pain']]),
+      requestNotes: new Map(),
+    };
+    render(
+      <TodayAppointments
+        appointments={[appt('10:00', { patientId: 'p1', patientName: 'Mukesh' })]}
+        slotMinutes={30}
+        nextUpId={null}
+        colorFor={() => '#000'}
+        therapistNameFor={() => 'Prem'}
+        showTherapist
+        onSelect={vi.fn()}
+        flagContext={flagContext}
+        onMarkArrived={vi.fn()}
+      />
+    );
+    const col = screen.getByTestId('appointment-condition-col');
+    expect(col.className).toMatch(/flex-col/);
+    expect(within(col).getByText('Package 6/7')).toBeInTheDocument();
+  });
+
+  it('wraps multi-button Action groups cleanly and keeps full-bleed iPad Mini portrait proportions', () => {
+    render(
+      <TodayAppointments
+        appointments={[
+          appt('09:00', { id: 'arr-1', status: 'arrived', source: 'booking', patientName: 'Rohan', patientPhone: '9876543210' }),
+        ]}
+        slotMinutes={30}
+        nextUpId={null}
+        colorFor={() => '#000'}
+        therapistNameFor={() => 'Dr Aishwarya R'}
+        showTherapist
+        onSelect={vi.fn()}
+        onUndoArrived={vi.fn()}
+      />
+    );
+    const completeLink = screen.getByRole('link', { name: /Complete/ });
+    const actionsSpan = completeLink.parentElement!;
+    expect(actionsSpan.className).toContain('flex-wrap');
+    const actionCol = actionsSpan.parentElement!;
+    expect(actionCol.className).not.toContain('max-w-[4.75rem]');
+    const row = actionCol.closest('li')!;
+    expect(row.className).toContain('[4.25rem_');
+    expect(row.className).toContain('_6.75rem]');
+    expect(row.className).not.toContain('tab:overflow-hidden');
+    expect(within(row).getByRole('link', { name: 'WhatsApp Rohan' })).toHaveTextContent('WhatsApp');
+    expect(within(row).queryByText('WA')).not.toBeInTheDocument();
+  });
+});
+
+describe('TodayAppointments arrived-appointment note button', () => {
+  afterEach(cleanup);
+  const note = (id: string, over: Partial<ConsultationNote> = {}) =>
+    ({ id, clinicId: 'c', patientId: 'pat', therapistId: 'me', status: 'completed', noteMode: 'initial', updatedAt: '2026-11-20T09:00:00Z', ...over }) as ConsultationNote;
+  const ctx = (notes: ConsultationNote[]): ArrivedNoteContext => ({ notesFor: () => notes, isAdmin: false, myTherapistId: 'me' });
+  const show = (a: Appointment, arrivedNote?: ArrivedNoteContext) =>
+    render(
+      <TodayAppointments
+        appointments={[a]}
+        slotMinutes={30}
+        nextUpId={null}
+        colorFor={() => '#000'}
+        therapistNameFor={() => 'Dr A'}
+        showTherapist
+        onSelect={vi.fn()}
+        arrivedNote={arrivedNote}
+      />
+    );
+
+  it('+ Assessment for a patient with no assessment, straight to the editor with the appointment', () => {
+    const a = appt('09:00', { status: 'arrived', patientId: 'pat' });
+    show(a, ctx([]));
+    const link = screen.getByRole('link', { name: '+ Assessment' });
+    expect(link).toHaveAttribute('data-to', '/patients/$patientId/notes/new');
+    expect(JSON.parse(link.getAttribute('data-search')!)).toEqual({ appointmentId: a.id, from: '/workspace' });
+    expect(JSON.parse(link.getAttribute('data-params')!)).toEqual({ patientId: 'pat' });
+  });
+
+  it('+ Session note once the patient has an assessment', () => {
+    show(appt('09:00', { status: 'arrived', patientId: 'pat' }), ctx([note('a1')]));
+    expect(screen.getByRole('link', { name: '+ Session note' })).toHaveAttribute('data-to', '/patients/$patientId/notes/new-session');
+  });
+
+  it('Continue draft when the viewer has an open assessment draft', () => {
+    show(appt('09:00', { status: 'arrived', patientId: 'pat' }), ctx([note('d1', { status: 'draft' })]));
+    const link = screen.getByRole('link', { name: 'Continue draft' });
+    expect(link).toHaveAttribute('data-to', '/patients/$patientId/notes/$noteId');
+    expect(JSON.parse(link.getAttribute('data-params')!)).toEqual({ patientId: 'pat', noteId: 'd1' });
+  });
+
+  it('shows nothing without a patient file, for a non-arrived appointment, or without the clinical context', () => {
+    show(appt('09:00', { status: 'arrived', patientId: null }), ctx([]));
+    expect(screen.queryByRole('link', { name: /Assessment|Session note|Continue draft/ })).toBeNull();
+    cleanup();
+    show(appt('09:00', { status: 'confirmed', patientId: 'pat' }), ctx([]));
+    expect(screen.queryByRole('link', { name: /Assessment|Session note|Continue draft/ })).toBeNull();
+    cleanup();
+    show(appt('09:00', { status: 'arrived', patientId: 'pat' }));
+    expect(screen.queryByRole('link', { name: /Assessment|Session note|Continue draft/ })).toBeNull();
+    expect(screen.getByText('Complete visit')).toBeInTheDocument();
+  });
+});
+
+describe('TodayAppointments To collect', () => {
+  afterEach(cleanup);
+  const due: ToCollectRow = {
+    visitId: 'v9', patientId: 'p9', patientName: 'Counter Pat', mrno: 'A-9', therapistName: 'Dr B',
+    billPaise: 50000, collectedPaise: 0, partnerCollectedPaise: 0, duePaise: 50000, invoiceId: null,
+  };
+  const base = { slotMinutes: 30, nextUpId: null, colorFor: () => '#000', therapistNameFor: () => 'Dr A', showTherapist: true, onSelect: vi.fn() };
+
+  it('lists dues with Take payment, even with no appointments today', () => {
+    const onTakePayment = vi.fn();
+    render(<TodayAppointments {...base} appointments={[]} toCollect={[due]} onTakePayment={onTakePayment} />);
+    const region = screen.getByRole('region', { name: 'To collect' });
+    expect(within(region).getByText('Counter Pat')).toBeInTheDocument();
+    expect(within(region).getByText(/Patient ID A-9/)).toBeInTheDocument();
+    fireEvent.click(within(region).getByRole('button', { name: 'Take payment from Counter Pat' }));
+    expect(onTakePayment).toHaveBeenCalledWith(due);
+  });
+
+  it('shows no To collect section when the prop is omitted', () => {
+    render(<TodayAppointments {...base} appointments={[appt('09:00')]} />);
+    expect(screen.queryByRole('region', { name: 'To collect' })).not.toBeInTheDocument();
+  });
+
+  it('does not repeat a due visit as Due under Done', () => {
+    localStorage.setItem('theranet:today-done-open', 'open');
+    const logged = appt('09:00', { status: 'arrived', visitId: 'v9', patientName: 'Counter Pat' });
+    render(
+      <TodayAppointments {...base} appointments={[logged]} toCollect={[due]} dueByVisitId={new Map([['v9', true]])} />
+    );
+    expect(screen.getByText('In To collect')).toBeInTheDocument();
+    expect(screen.queryByText('Due')).not.toBeInTheDocument();
   });
 });

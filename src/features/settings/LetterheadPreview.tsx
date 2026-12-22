@@ -1,21 +1,25 @@
 import { useDialogBehavior } from '@/components/dialogBehavior';
 import { useClinic } from '@/app/clinicContext';
-import { PrintLetterhead, PrintSignatureFooter } from '@/features/invoices/printChrome';
+import { BillTotals, DocFieldList, DocSpacer, PrintLetterhead, PrintSignatureFooter } from '@/features/invoices/printChrome';
 import { publicLogoUrl } from '@/lib/supabase';
 import type { Clinic } from '@/domain/types';
 import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
+import { formatAmount } from '@/domain/money';
 
 export interface LetterheadPreviewProps {
-  draft: Pick<Clinic, 'name' | 'address' | 'phone' | 'email' | 'gstNo' | 'partnerHospitalName'>;
+  draft: Pick<Clinic, 'name' | 'tagline' | 'address' | 'phone' | 'email' | 'gstNo' | 'partnerHospitalName'>;
   logoUrl: string | null;
   partnerLogoUrl: string | null;
+  expanded?: boolean;
+  onExpandedChange?: (open: boolean) => void;
 }
 
 function InvoiceMockContent({ clinic, logoUrl, partnerLogoUrl }: { clinic: Clinic, logoUrl: string | null, partnerLogoUrl: string | null }) {
   return (
-    <div className="w-[794px] h-[1123px] bg-[var(--surface)] p-12 flex flex-col relative text-[var(--ink)]">
+    <div className="doc-paper w-[794px] h-[1123px] bg-[var(--surface)] p-12 flex flex-col relative text-[var(--ink)]">
       <PrintLetterhead clinic={clinic} logoUrl={logoUrl} partnerLogoUrl={partnerLogoUrl} />
+      <DocSpacer />
 
       <div className="mt-6 text-center">
         <h2 className="font-display text-lg font-bold uppercase tracking-wide text-[var(--ink)]">
@@ -23,66 +27,35 @@ function InvoiceMockContent({ clinic, logoUrl, partnerLogoUrl }: { clinic: Clini
         </h2>
       </div>
 
-      <section className="mt-6 grid grid-cols-2 gap-x-8 gap-y-1 text-[11px]">
-        <div>
-          <table className="w-full text-left table-fixed">
-            <tbody>
-              <tr>
-                <th className="w-1/3 py-0.5 font-medium text-[var(--muted)] align-top">Patient Name</th>
-                <td className="py-0.5 text-[var(--ink)] align-top font-semibold truncate">: Jane Doe</td>
-              </tr>
-              <tr>
-                <th className="w-1/3 py-0.5 font-medium text-[var(--muted)] align-top">Patient ID</th>
-                <td className="py-0.5 text-[var(--ink)] align-top">: P26-0001</td>
-              </tr>
-              <tr>
-                <th className="w-1/3 py-0.5 font-medium text-[var(--muted)] align-top">Age / Gender</th>
-                <td className="py-0.5 text-[var(--ink)] align-top">: 34 Y / Female</td>
-              </tr>
-              <tr>
-                <th className="w-1/3 py-0.5 font-medium text-[var(--muted)] align-top">Phone</th>
-                <td className="py-0.5 text-[var(--ink)] align-top">: 9876543210</td>
-              </tr>
-              <tr>
-                <th className="w-1/3 py-0.5 font-medium text-[var(--muted)] align-top">Ref. Physician</th>
-                <td className="py-0.5 text-[var(--ink)] align-top">: Dr. Sarah Connor (Reg. No. 12345)</td>
-              </tr>
-              <tr>
-                <th className="w-1/3 py-0.5 font-medium text-[var(--muted)] align-top">Place of service</th>
-                <td className="py-0.5 text-[var(--ink)] align-top">: Clinic</td>
-              </tr>
-              <tr>
-                <th className="w-1/3 py-0.5 font-medium text-[var(--muted)] align-top">Treatment</th>
-                <td className="py-0.5 text-[var(--ink)] align-top">: Post-Op Care</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <div>
-          <table className="w-full text-left table-fixed">
-            <tbody>
-              <tr>
-                <th className="w-1/3 py-0.5 font-medium text-[var(--muted)] align-top">Bill No</th>
-                <td className="py-0.5 text-[var(--ink)] align-top">: INV-2026-001</td>
-              </tr>
-              <tr>
-                <th className="w-1/3 py-0.5 font-medium text-[var(--muted)] align-top">Billing Date</th>
-                <td className="py-0.5 text-[var(--ink)] align-top">: 15 Aug 2026</td>
-              </tr>
-              <tr>
-                <th className="w-1/3 py-0.5 font-medium text-[var(--muted)] align-top">Consultant</th>
-                <td className="py-0.5 text-[var(--ink)] align-top truncate">: Dr. Smith</td>
-              </tr>
-              <tr>
-                <th className="w-1/3 py-0.5 font-medium text-[var(--muted)] align-top">Status</th>
-                <td className="py-0.5 font-semibold align-top text-[var(--teal)]">: PAID</td>
-              </tr>
-            </tbody>
-          </table>
+      <section className="mt-3 grid grid-cols-2 gap-x-7">
+        <DocFieldList
+          rows={[
+            { label: 'Patient Name', value: 'Jane Doe', strong: true },
+            { label: 'Patient ID', value: 'P26-0001' },
+            { label: 'Age / Gender', value: '34 Y / Female' },
+            { label: 'Phone', value: '9876543210' },
+          ]}
+        />
+        <DocFieldList
+          rows={[
+            { label: 'Bill No', value: 'INV-2026-001' },
+            { label: 'Billing Date', value: '15 Aug 2026' },
+            { label: 'Therapist', value: 'Dr. Smith · Reg. 12345' },
+            { label: 'Status', value: 'PAID', tone: 'good' },
+          ]}
+        />
+      </section>
+
+      <section className="mt-2.5 border-t border-[var(--border)] pt-1.5">
+        <h3 className="mb-0.5 text-[9.5px] font-semibold uppercase tracking-[0.08em] text-[var(--muted)]">Clinical details</h3>
+        <div className="grid grid-cols-2 gap-x-7">
+          <DocFieldList rows={[{ label: 'Place of service', value: 'Clinic' }, { label: 'Treatment', value: 'Post-Op Care' }]} />
+          <DocFieldList rows={[{ label: 'Ref. Physician', value: 'Dr. Sarah Connor (Reg. No. 12345)' }]} />
         </div>
       </section>
 
-      <div className="mt-6 overflow-x-auto print:overflow-visible">
+      <DocSpacer />
+      <div className="overflow-x-auto print:overflow-visible">
         <table className="w-full min-w-[680px] print:min-w-full text-sm table-fixed border-b-2 border-[var(--border)] pb-2">
           <thead>
             <tr className="border-y-2 border-[var(--border)] bg-[var(--teal-mist)] text-left font-medium text-[var(--ink)] text-xs">
@@ -102,86 +75,60 @@ function InvoiceMockContent({ clinic, logoUrl, partnerLogoUrl }: { clinic: Clini
               </td>
               <td className="py-2 text-xs text-[var(--muted)]">12 Aug 2026 – 15 Aug 2026 (3 sessions)</td>
               <td className="py-2 text-[var(--muted)]">3 delivered of 10 authorised</td>
-              <td className="font-num py-2 text-right whitespace-nowrap pr-4">₹800</td>
+              <td className="font-num py-2 text-right whitespace-nowrap pr-4">{formatAmount(80000)}</td>
               <td className="font-num py-2 text-right whitespace-nowrap pr-4">—</td>
-              <td className="font-num py-2 text-right font-medium whitespace-nowrap pr-2">₹8,000</td>
+              <td className="font-num py-2 text-right font-medium whitespace-nowrap pr-2">{formatAmount(800000)}</td>
             </tr>
             <tr className="border-b border-[var(--border)] align-top print:break-inside-avoid">
               <td className="py-2 font-medium text-[var(--ink)]">Therapeutic Ultrasound</td>
               <td className="py-2 text-xs text-[var(--muted)]">15 Aug 2026</td>
               <td className="py-2 text-[var(--muted)]">1 session</td>
-              <td className="font-num py-2 text-right whitespace-nowrap pr-4">₹300</td>
-              <td className="font-num py-2 text-right whitespace-nowrap pr-4">-₹50</td>
-              <td className="font-num py-2 text-right font-medium whitespace-nowrap pr-2">₹250</td>
+              <td className="font-num py-2 text-right whitespace-nowrap pr-4">{formatAmount(30000)}</td>
+              <td className="font-num py-2 text-right whitespace-nowrap pr-4">-{formatAmount(5000)}</td>
+              <td className="font-num py-2 text-right font-medium whitespace-nowrap pr-2">{formatAmount(25000)}</td>
             </tr>
           </tbody>
-          <tfoot className="print:break-inside-avoid">
-            <tr>
-              <td colSpan={5} className="pt-3 pb-1 text-right font-medium text-[var(--muted)]">Subtotal</td>
-              <td className="font-num pt-3 pb-1 text-right text-[var(--muted)] whitespace-nowrap pr-2">₹8,300</td>
-            </tr>
-            <tr>
-              <td colSpan={5} className="py-1 text-right font-medium text-[var(--muted)]">Total Adjustment</td>
-              <td className="font-num py-1 text-right text-[var(--muted)] whitespace-nowrap pr-2">-₹50</td>
-            </tr>
-            <tr>
-              <td colSpan={5} className="py-3 text-right font-semibold text-[var(--ink)] border-b border-[var(--border)] border-dashed">Total</td>
-              <td className="font-num py-3 text-right text-base font-bold text-[var(--ink)] whitespace-nowrap border-b border-[var(--border)] border-dashed">₹8,250</td>
-            </tr>
-          </tfoot>
         </table>
       </div>
       
-      <div className="mt-8 flex justify-between items-start">
-        <div className="w-[55%] pr-8">
-          <p className="mb-2 font-medium text-[var(--muted)] border-b border-[var(--border)] pb-1 text-xs">Payment Details</p>
-          <table className="w-full text-left text-[11px] mb-4">
-            <thead>
-              <tr className="text-[var(--muted)]">
-                <th className="py-1 w-[30%] font-medium">Date</th>
-                <th className="py-1 w-[40%] font-medium">Mode</th>
-                <th className="py-1 w-[30%] font-medium text-right pr-2">Amount</th>
-              </tr>
-            </thead>
-            <tbody className="align-top">
-              <tr className="border-b border-[var(--border)] border-dashed last:border-0">
-                <td className="py-1.5 text-[var(--ink)]">15 Aug 2026</td>
-                <td className="py-1.5 text-[var(--ink)]">UPI</td>
-                <td className="py-1.5 font-num text-right text-[var(--ink)] whitespace-nowrap pr-2">₹8,250</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <BillTotals
+        subtotalPaise={830000}
+        adjustmentPaise={-5000}
+        totalPaise={825000}
+        ledger={{ rows: [{ date: '2026-08-15', mode: 'UPI', reference: 'UTR 4093 8821 5577', amountPaise: 825000 }], paidPaise: 825000, balancePaise: 0, excessPaise: 0, grossPaise: 825000 }}
+      />
 
-      <p className="mt-4 text-[11px] text-[var(--muted)]">
+      <DocSpacer />
+      <p className="text-[11px] text-[var(--muted)]">
         Received with thanks: Rupees Eight Thousand Two Hundred Fifty Only
       </p>
 
-      <div className="mt-auto pt-12">
-        <div className="mb-8 border-t border-[var(--border)] pt-4 text-[10px] text-[var(--muted)]">
-          <h4 className="font-semibold text-[var(--ink)] mb-1">Terms & Conditions</h4>
-          <ul className="list-disc pl-4 space-y-0.5">
-            <li>All payments are final and non-refundable.</li>
-          </ul>
-        </div>
-        <PrintSignatureFooter 
+      <div className="mt-10">
+        <PrintSignatureFooter
           left={<>
+            <h4 className="mb-0.5 font-semibold text-[var(--ink)]">Terms & Conditions</h4>
+            <ul className="mb-1.5 list-disc space-y-0.5 pl-3.5">
+              <li>All payments are final and non-refundable.</li>
+            </ul>
             <p>INV-2026-001 · issued 15 Aug 2026</p>
-            <p>Therapist: Dr. Smith</p>
-          </>} 
-          signatureUrl={clinic.signaturePath ? publicLogoUrl(clinic.signaturePath) : null} 
+          </>}
+          signatureUrl={clinic.signaturePath ? publicLogoUrl(clinic.signaturePath) : null}
         />
       </div>
     </div>
   );
 }
 
-export function LetterheadPreview({ draft, logoUrl, partnerLogoUrl }: LetterheadPreviewProps) {
+export function LetterheadPreview({ draft, logoUrl, partnerLogoUrl, expanded: expandedProp, onExpandedChange }: LetterheadPreviewProps) {
   const realClinic = useClinic();
   const containerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const [expanded, setExpanded] = useState(false);
+  const [internalExpanded, setInternalExpanded] = useState(false);
+  const expanded = expandedProp ?? internalExpanded;
+  const setExpanded = (open: boolean) => {
+    setInternalExpanded(open);
+    onExpandedChange?.(open);
+  };
   const dialogRef = useDialogBehavior<HTMLDivElement>(expanded, () => setExpanded(false));
 
   useEffect(() => {
@@ -243,24 +190,30 @@ export function LetterheadPreview({ draft, logoUrl, partnerLogoUrl }: Letterhead
           <div 
             ref={dialogRef} role="dialog"
             aria-modal="true"
-            className="relative bg-[var(--surface)] shadow-2xl rounded-sm max-w-[794px] w-full my-auto overflow-hidden animate-in fade-in zoom-in-95 duration-200"
+            className="relative bg-[var(--surface)] shadow-2xl rounded-sm max-w-[794px] w-full max-h-[90vh] overflow-y-auto my-auto animate-in fade-in zoom-in-95 duration-200"
             onClick={(e) => e.stopPropagation()}
           >
             <button 
               type="button" 
               onClick={() => setExpanded(false)}
-              className="absolute top-4 right-4 z-10 rounded-full bg-[var(--surface)]/80 p-2 hover:bg-[var(--surface)] shadow-sm border border-[var(--border)] text-[var(--muted)] hover:text-[var(--ink)] backdrop-blur-sm transition-colors"
+              className="sticky top-4 float-right mr-4 z-10 rounded-full bg-[var(--surface)]/90 p-2 hover:bg-[var(--surface)] shadow-sm border border-[var(--border)] text-[var(--muted)] hover:text-[var(--ink)] backdrop-blur-sm transition-colors"
               aria-label="Close"
             >
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
             </button>
-            <div className="w-full aspect-[210/297] relative overflow-hidden" ref={el => {
+            <div className="w-full relative overflow-hidden" ref={el => {
               if (!el) return;
               const updateExpandedScale = () => {
                 const parentWidth = el.offsetWidth;
                 const innerContent = el.firstElementChild as HTMLElement;
-                if (innerContent) {
-                  innerContent.style.transform = `scale(${parentWidth / 794})`;
+                if (!innerContent) return;
+                if (parentWidth >= 794) {
+                  innerContent.style.transform = 'none';
+                  el.style.height = '1123px';
+                } else {
+                  const ratio = parentWidth / 794;
+                  innerContent.style.transform = `scale(${ratio})`;
+                  el.style.height = `${Math.round(1123 * ratio)}px`;
                 }
               };
               updateExpandedScale();

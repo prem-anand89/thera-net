@@ -47,4 +47,18 @@ describe('columnLeaders', () => {
     const l = columnLeaders([row('A', { retentionPct: 0 }), row('B', { retentionPct: 0 })], ['retention']);
     expect(l.retention.size).toBe(0);
   });
+
+  it('ranks visitsPerDay and avgPerVisit fairly and excludes unset shift hours from utilisation lead', () => {
+    const l = columnLeaders(
+      [
+        row('FullTime', { patientsTreated: 44, activeDays: 22, netPostTaxPaise: 44000, utilisation: 0.7, utilisationClinicHours: false }),
+        row('Visiting', { patientsTreated: 30, activeDays: 6, netPostTaxPaise: 45000, utilisation: 0.9, utilisationClinicHours: true }),
+      ],
+      ['visitsPerDay', 'avgPerVisit', 'utilisation']
+    );
+    expect([...l.visitsPerDay]).toEqual(['Visiting']);
+    expect([...l.avgPerVisit]).toEqual(['Visiting']);
+    // Only 1 therapist has real shift hours, so utilisation has no leader
+    expect(l.utilisation.size).toBe(0);
+  });
 });

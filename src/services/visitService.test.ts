@@ -125,6 +125,8 @@ function makeFakeRepos(clinicOverrides: Partial<Clinic> = {}) {
       list: async () => [...patients.values()],
       put: async (p) => void patients.set(p.id, p),
       removeLocal: async (id) => void patients.delete(id),
+      moveVisitLocal: async () => {},
+      removeLocalWithVisits: async () => {},
     },
     visits: {
       get: async (id) => visits.get(id),
@@ -171,6 +173,7 @@ function makeFakeRepos(clinicOverrides: Partial<Clinic> = {}) {
       markInvoiced: async () => {},
       markUninvoiced: async () => {},
     },
+    admissions: { get: async () => undefined, listByClinic: async () => [], listByPatient: async () => [], listOpen: async () => [], put: async () => {} },
     visitItems: {
       listByVisitIds: async (ids) => liveOf(items, ids),
       listByClinic: async () => [],
@@ -208,6 +211,9 @@ function makeFakeRepos(clinicOverrides: Partial<Clinic> = {}) {
       list: async () => [],
       put: async () => {},
     },
+    therapistPayRules: { list: async () => [], put: async () => undefined },
+    therapistPayPayments: { listByPeriod: async () => [], list: async () => [], put: async () => undefined },
+    payMonths: { listAdjustments: async () => [], putAdjustment: async () => undefined, getMonth: async () => null, lines: async () => [], lock: async () => undefined, unlock: async () => undefined, myPay: async () => [], myPayslips: async () => [], requestPayslip: async () => undefined, listPayslipRequests: async () => [], decidePayslipRequest: async () => undefined },
     settlementPayments: {
       listByPeriod: async () => [],
       list: async () => [],
@@ -260,6 +266,7 @@ function makeFakeRepos(clinicOverrides: Partial<Clinic> = {}) {
       listByClinic: async () => [],
       listByTherapist: async () => [],
     },
+    therapistLeaveDays: { listByClinic: async () => [] },
     userSeenMarkers: {
       get: async () => undefined,
       markSeen: async () => undefined,
@@ -300,6 +307,27 @@ describe('visitService.create', () => {
     expect(v.sessionIndex).toBe(1);
     expect(v.packageTotal).toBe(3);
     expect(v.packageGroupId).toBeTruthy();
+  });
+
+  it('a session on a stay is an Inpatient visit; Inpatient without a stay, or on another patient\'s stay, is refused', async () => {
+    const stay = { id: 'stay-1', clinicId: 'clinic-1', patientId: 'pat-1', deleted: false } as unknown as import('@/domain/types').Admission;
+    (fake.repos.admissions as unknown as { get: (id: string) => Promise<unknown> }).get = async (id) => (id === 'stay-1' ? stay : undefined);
+    const svc = createVisitService(fake.repos);
+
+    const v = await svc.create({ ...base, admissionId: 'stay-1' });
+    expect(v.location).toBe('ward');
+    expect(v.admissionId).toBe('stay-1');
+
+    await expect(svc.create({ ...base, location: 'ward' })).rejects.toThrow(/must belong to an admission/);
+    await expect(svc.create({ ...base, patientId: 'pat-2', admissionId: 'stay-1' })).rejects.toThrow(/same patient/);
+    await expect(svc.create({ ...base, admissionId: 'missing' })).rejects.toThrow(/same patient/);
+    expect((await svc.create(base)).admissionId).toBeUndefined();
+
+    // A closed stay takes no later sessions, and none before it began.
+    Object.assign(stay, { admittedOn: '2026-05-02', dischargedOn: '2026-05-06' });
+    await expect(svc.create({ ...base, admissionId: 'stay-1', visitDate: '2026-05-07' })).rejects.toThrow(/closed/);
+    await expect(svc.create({ ...base, admissionId: 'stay-1', visitDate: '2026-05-01' })).rejects.toThrow(/before the stay began/);
+    await expect(svc.create({ ...base, admissionId: 'stay-1', visitDate: '2026-05-04' })).resolves.toBeTruthy();
   });
 
   it('copies the validity days onto each session; a catalog edit leaves a held package alone', async () => {
@@ -594,6 +622,123 @@ describe('visitService.recomputeUninvoicedSplits', () => {
 
     await fake.repos.clinics.put({ ...clinic, clinicSplitPct: 60 });
     expect((await svc.recomputeUninvoicedSplits('clinic-1')).updated).toBe(shown);
+  });
+});
+
+describe('visitService: split rates by place', () => {
+  const base = {
+    clinicId: 'clinic-1',
+    patientId: 'p1',
+    therapistId: 'th-prem',
+    visitDate: '2026-05-10',
+    serviceCatalogId: 'svc-physio3',
+  };
+
+  it('a home visit takes the Home rule; an OP visit keeps the clinic rates', async () => {
+    const fake = makeFakeRepos(); // clinicSplitPct: 75, taxPct: 10, tdsBasis: 'gross_bill'
+    const svc = createVisitService(fake.repos);
+    const clinic = (await fake.repos.clinics.get('clinic-1'))!;
+    await fake.repos.clinics.put({ ...clinic, placeSplits: { home: { mode: 'keep_all' } } });
+
+    const home = await svc.create({ ...base, location: 'home' });
+    expect(home.clinicSplitPct).toBe(100);
+    expect(home.taxPct).toBe(0);
+    expect(home.partnerSharePaise).toBe(0);
+    expect(home.clinicSharePaise).toBe(home.actualBillPaise);
+
+    const op = await svc.create({ ...base, visitDate: '2026-05-11' });
+    expect(op.clinicSplitPct).toBe(75);
+    expect(op.partnerSharePaise).toBeGreaterThan(0);
+  });
+
+  it('recompute and its count follow each visit\'s place', async () => {
+    const fake = makeFakeRepos();
+    const svc = createVisitService(fake.repos);
+    await svc.create({ ...base, location: 'home' });
+    await svc.create({ ...base, visitDate: '2026-05-11' });
+    const clinic = (await fake.repos.clinics.get('clinic-1'))!;
+    const pending = {
+      hasPartner: clinic.hasPartner,
+      clinicSplitPct: clinic.clinicSplitPct,
+      taxPct: clinic.taxPct,
+      tdsBasis: clinic.tdsBasis,
+      placeSplits: { home: { mode: 'keep_all' as const } },
+    };
+    // Only the home visit changes; the OP one already matches the clinic rates.
+    expect(await svc.countUninvoicedSplitChanges('clinic-1', pending)).toBe(1);
+    await fake.repos.clinics.put({ ...clinic, placeSplits: pending.placeSplits });
+    expect((await svc.recomputeUninvoicedSplits('clinic-1')).updated).toBe(1);
+  });
+});
+
+describe('visitService: price by place', () => {
+  const base = { clinicId: 'clinic-1', patientId: 'p1', therapistId: 'th-prem', visitDate: '2026-05-10' };
+
+  it('a new line takes the place price (null = OP price, 0 = free); a package too, at the place it is bought', async () => {
+    const fake = makeFakeRepos();
+    const svc = createVisitService(fake.repos);
+    const consult = fake.catalog.find((c) => c.id === 'svc-consult')!;
+    consult.homePricePaise = rs(1200);
+    consult.wardPricePaise = 0;
+    fake.catalog.find((c) => c.id === 'svc-physio3')!.homePricePaise = rs(9999);
+
+    const home = await svc.create({ ...base, location: 'home', lines: [{ serviceCatalogId: 'svc-consult' }] });
+    expect(home.catalogPricePaise).toBe(rs(1200));
+    const op = await svc.create({ ...base, visitDate: '2026-05-11', lines: [{ serviceCatalogId: 'svc-consult' }] });
+    expect(op.catalogPricePaise).toBe(rs(800));
+    const pkg = await svc.create({ ...base, visitDate: '2026-05-12', location: 'home', serviceCatalogId: 'svc-physio3' });
+    expect(pkg.catalogPricePaise).toBe(rs(9999));
+    const opPkg = await svc.create({ ...base, visitDate: '2026-05-14', serviceCatalogId: 'svc-physio3' });
+    expect(opPkg.catalogPricePaise).toBe(rs(2200));
+
+    consult.homePricePaise = null;
+    const sameAsOp = await svc.create({ ...base, visitDate: '2026-05-13', location: 'home', lines: [{ serviceCatalogId: 'svc-consult' }] });
+    expect(sameAsOp.catalogPricePaise).toBe(rs(800));
+  });
+
+  it('a line added while editing a home visit takes the home price; the saved line keeps its snapshot', async () => {
+    const fake = makeFakeRepos();
+    const svc = createVisitService(fake.repos);
+    const consult = fake.catalog.find((c) => c.id === 'svc-consult')!;
+    const v = await svc.create({ ...base, location: 'home', lines: [{ serviceCatalogId: 'svc-consult' }] });
+    expect(v.catalogPricePaise).toBe(rs(800));
+    consult.homePricePaise = rs(1200);
+    const { visit } = await svc.updateLines(v.id, [{ serviceCatalogId: 'svc-consult' }, { serviceCatalogId: 'svc-consult' }]);
+    expect(visit.catalogPricePaise).toBe(rs(800) + rs(1200));
+  });
+
+  it('a saved one-visit line keeps its price when the place price later becomes ₹0 (and back)', async () => {
+    const fake = makeFakeRepos();
+    const svc = createVisitService(fake.repos);
+    const consult = fake.catalog.find((c) => c.id === 'svc-consult')!;
+    const v = await svc.create({ ...base, location: 'home', lines: [{ serviceCatalogId: 'svc-consult' }] });
+    consult.homePricePaise = 0;
+    const { visit } = await svc.updateLines(v.id, [{ serviceCatalogId: 'svc-consult', assistingTherapistId: 'th-aish' }], { actualBillPaise: rs(800) });
+    expect(visit.catalogPricePaise).toBe(rs(800));
+    expect(visit.adjustmentPaise).toBe(0);
+
+    const free = await svc.create({ ...base, visitDate: '2026-05-12', location: 'home', lines: [{ serviceCatalogId: 'svc-consult' }] });
+    expect(free.catalogPricePaise).toBe(0);
+    consult.homePricePaise = rs(500);
+    const after = await svc.updateLines(free.id, [{ serviceCatalogId: 'svc-consult', assistingTherapistId: 'th-aish' }], { actualBillPaise: 0 });
+    expect(after.visit.catalogPricePaise).toBe(0);
+  });
+});
+
+describe('visitService: a package stays in its place', () => {
+  it('an OP package cannot be continued at home (and the error says so)', async () => {
+    const fake = makeFakeRepos();
+    const svc = createVisitService(fake.repos);
+    const base = { clinicId: 'clinic-1', patientId: 'p1', therapistId: 'th-prem', visitDate: '2026-05-10' };
+    const op = await svc.create({ ...base, serviceCatalogId: 'svc-physio3' });
+    const next = {
+      ...base,
+      visitDate: '2026-05-11',
+      lines: [{ serviceCatalogId: 'svc-physio3', packageContinuation: { packageGroupId: op.packageGroupId!, sessionIndex: 2, packageTotal: 3 } }],
+    };
+    await expect(svc.create({ ...next, location: 'home' })).rejects.toThrow(/bought for OP, so it can't be continued at Home/);
+    const same = await svc.create(next);
+    expect(same.packageGroupId).toBe(op.packageGroupId);
   });
 });
 

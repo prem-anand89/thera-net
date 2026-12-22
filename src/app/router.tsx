@@ -7,6 +7,7 @@ import {
   validateInsightsSearch,
 } from '@/features/reports/insightsTrendPeriod';
 import { parseSettingsSearch, type SettingsSearch } from '@/features/settings/sections';
+import { validateHepSearch } from '@/features/hep/hepSearch';
 import { RouterErrorFallback } from './ErrorBoundary';
 
 // Code-split every route except the default post-login landing page
@@ -16,6 +17,9 @@ import { RouterErrorFallback } from './ErrorBoundary';
 const NewVisitPage = lazy(() =>
   import('@/features/visits/NewVisitPage').then((m) => ({ default: m.NewVisitPage }))
 );
+const HepPage = lazy(() =>
+  import('@/features/hep/HepPage').then((m) => ({ default: m.HepPage }))
+);
 const SetupPage = lazy(() =>
   import('@/features/setup/SetupPage').then((m) => ({ default: m.SetupPage }))
 );
@@ -24,9 +28,6 @@ const LedgerPage = lazy(() =>
 );
 const PatientProfilePage = lazy(() =>
   import('@/features/patients/PatientProfilePage').then((m) => ({ default: m.PatientProfilePage }))
-);
-const NoteEditorPage = lazy(() =>
-  import('@/features/patients/NoteEditorPage').then((m) => ({ default: m.NoteEditorPage }))
 );
 const SessionNoteEditorPage = lazy(() =>
   import('@/features/patients/SessionNoteEditorPage').then((m) => ({
@@ -51,6 +52,13 @@ const InsurerPacketPage = lazy(() =>
     default: m.InsurerPacketPage,
   }))
 );
+const MyLeavePage = lazy(() => import('@/features/leave/MyLeavePage').then((m) => ({ default: m.MyLeavePage })));
+const TeamPage = lazy(() => import('@/features/team/TeamPage').then((m) => ({ default: m.TeamPage })));
+const PersonRoutePage = lazy(() => import('@/features/team/PersonRoutePage').then((m) => ({ default: m.PersonRoutePage })));
+const MyPayPage = lazy(() => import('@/features/me/MyPayPage').then((m) => ({ default: m.MyPayPage })));
+const PayslipPrintPage = lazy(() =>
+  import('@/features/reports/PayslipPrintPage').then((m) => ({ default: m.PayslipPrintPage }))
+);
 const MonthlyLedgerPrintPage = lazy(() =>
   import('@/features/reports/MonthlyLedgerPrintPage').then((m) => ({
     default: m.MonthlyLedgerPrintPage,
@@ -60,6 +68,9 @@ const TrendsReviewPrintPage = lazy(() =>
   import('@/features/reports/TrendsReviewPrintPage').then((m) => ({
     default: m.TrendsReviewPrintPage,
   }))
+);
+const HospitalSlipPrintPage = lazy(() =>
+  import('@/features/invoices/HospitalSlipPrintPage').then((m) => ({ default: m.HospitalSlipPrintPage }))
 );
 const InvoicePrintPage = lazy(() =>
   import('@/features/invoices/InvoicePrintPage').then((m) => ({ default: m.InvoicePrintPage }))
@@ -71,6 +82,12 @@ const AdvanceReceiptPrintPage = lazy(() =>
 );
 const NotePrintPage = lazy(() =>
   import('@/features/patients/NotePrintPage').then((m) => ({ default: m.NotePrintPage }))
+);
+const SportsReportPrintPage = lazy(() =>
+  import('@/features/patients/SportsReportPrintPage').then((m) => ({ default: m.SportsReportPrintPage }))
+);
+const PatientSummaryPrintPage = lazy(() =>
+  import('@/features/patients/PatientSummaryPrintPage').then((m) => ({ default: m.PatientSummaryPrintPage }))
 );
 const SettingsPage = lazy(() =>
   import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage }))
@@ -87,9 +104,6 @@ const MorePage = lazy(() =>
 const ResetPasswordPage = lazy(() =>
   import('@/features/auth/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage }))
 );
-const OnboardingRoute = lazy(() =>
-  import('@/features/onboarding/OnboardingRoute').then((m) => ({ default: m.OnboardingRoute }))
-);
 const TherapistProfileOnboardingPage = lazy(() =>
   import('@/features/onboarding/TherapistProfileOnboardingPage').then((m) => ({
     default: m.TherapistProfileOnboardingPage,
@@ -100,10 +114,18 @@ const FeedbackFormPage = lazy(() =>
     default: m.FeedbackFormPage,
   }))
 );
+const PublicHepPage = lazy(() =>
+  import('@/features/publicHep/PublicHepPage').then((m) => ({
+    default: m.PublicHepPage,
+  })),
+);
 const BookingFormPage = lazy(() =>
   import('@/features/publicBooking/BookingFormPage').then((m) => ({
     default: m.BookingFormPage,
   }))
+);
+const EnquiriesPage = lazy(() =>
+  import('@/features/enquiries/EnquiriesPage').then((m) => ({ default: m.EnquiriesPage }))
 );
 const SchedulePage = lazy(() =>
   import('@/features/schedule/SchedulePage').then((m) => ({ default: m.SchedulePage }))
@@ -119,13 +141,87 @@ const indexRoute = createRoute({
   },
 });
 
+// A therapist's own locked pay months (`list_my_pay`).
+const myPayRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/my-pay',
+  component: MyPayPage,
+});
+
+// Leave: a person's own requests, and the admin/manager view of everyone's.
+const myLeaveRoute = createRoute({ getParentRoute: () => rootRoute, path: '/my-leave', component: MyLeavePage });
+// Team: one page for the clinic's people (Today, People, Hours, Leave). The old /team-leave link opens its Leave tab.
+const teamRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/team',
+  validateSearch: (search: Record<string, unknown>): { tab?: string; filter?: string; fromSetup?: boolean } => ({
+    tab: typeof search.tab === 'string' ? search.tab : undefined,
+    filter: typeof search.filter === 'string' && search.filter ? search.filter : undefined,
+    fromSetup: search.fromSetup === true || search.fromSetup === 'true' ? true : undefined,
+  }),
+  component: function TeamRouteComponent() {
+    const { tab, filter, fromSetup } = teamRoute.useSearch();
+    const navigate = teamRoute.useNavigate();
+    return (
+      <TeamPage
+        tab={tab}
+        filter={filter}
+        fromSetup={fromSetup}
+        onTabChange={(next) => void navigate({ search: (prev) => ({ tab: next, ...(prev.fromSetup ? { fromSetup: true } : {}) }), replace: true })}
+        onFilterChange={(next) => void navigate({ search: (prev) => ({ ...prev, filter: next === 'all' ? undefined : next }), replace: true })}
+      />
+    );
+  },
+});
+// A person's page: three routes, by which roster the person is on (therapist, then staff, then login-only).
+const validatePersonSearch = (search: Record<string, unknown>): { filter?: string } => ({
+  filter: typeof search.filter === 'string' && search.filter ? search.filter : undefined,
+});
+const teamTherapistRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/team/therapists/$id',
+  validateSearch: validatePersonSearch,
+  component: function TeamTherapistRouteComponent() {
+    const { id } = teamTherapistRoute.useParams();
+    const { filter } = teamTherapistRoute.useSearch();
+    return <PersonRoutePage kind="therapist" id={id} filter={filter} />;
+  },
+});
+const teamStaffRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/team/staff/$id',
+  validateSearch: validatePersonSearch,
+  component: function TeamStaffRouteComponent() {
+    const { id } = teamStaffRoute.useParams();
+    const { filter } = teamStaffRoute.useSearch();
+    return <PersonRoutePage kind="staff" id={id} filter={filter} />;
+  },
+});
+const teamLoginRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/team/logins/$userId',
+  validateSearch: validatePersonSearch,
+  component: function TeamLoginRouteComponent() {
+    const { userId } = teamLoginRoute.useParams();
+    const { filter } = teamLoginRoute.useSearch();
+    return <PersonRoutePage kind="login" id={userId} filter={filter} />;
+  },
+});
+const teamLeaveRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/team-leave',
+  beforeLoad: () => {
+    throw redirect({ to: '/team', search: { tab: 'leave' } });
+  },
+});
+
 const workspaceRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/workspace',
   component: WorkspacePage,
 });
 
-export const LEDGER_TABS = ['visits', 'patients', 'invoices', 'daybook'] as const;
+export const LEDGER_TABS = ['visits', 'patients', 'invoices', 'daybook', 'credits'] as const;
 export type LedgerTab = (typeof LEDGER_TABS)[number];
 
 const ledgerRoute = createRoute({
@@ -133,14 +229,32 @@ const ledgerRoute = createRoute({
   path: '/ledger',
   validateSearch: (
     search: Record<string, unknown>
-  ): { patientId?: string; tab?: (typeof LEDGER_TABS)[number]; filter?: 'not_collected' } => ({
-    ...(typeof search.patientId === 'string' ? { patientId: search.patientId } : {}),
-    // Landing straight on the unpaid visits (Workspace's Dues tile).
-    ...(search.filter === 'not_collected' ? { filter: 'not_collected' as const } : {}),
-    ...(LEDGER_TABS.includes(search.tab as (typeof LEDGER_TABS)[number])
-      ? { tab: search.tab as (typeof LEDGER_TABS)[number] }
-      : {}),
-  }),
+  ): {
+    patientId?: string;
+    tab?: (typeof LEDGER_TABS)[number];
+    filter?: 'not_collected' | 'not_documented';
+    year?: number;
+    month?: number;
+    therapist?: string;
+    bill?: 1;
+  } => {
+    const year = Number(search.year);
+    const month = Number(search.month);
+    return {
+      ...(typeof search.patientId === 'string' ? { patientId: search.patientId } : {}),
+      // Landing straight on the unpaid visits (Workspace's Dues tile).
+      ...(search.filter === 'not_collected' ? { filter: 'not_collected' as const } : {}),
+      // Landing on visits that still need a note (the Workspace pending-notes sheet's "+N older").
+      ...(search.filter === 'not_documented' ? { filter: 'not_documented' as const } : {}),
+      ...(LEDGER_TABS.includes(search.tab as (typeof LEDGER_TABS)[number])
+        ? { tab: search.tab as (typeof LEDGER_TABS)[number] }
+        : {}),
+      ...(Number.isInteger(year) && year >= 2000 && year <= 2100 ? { year } : {}),
+      ...(Number.isInteger(month) && month >= 1 && month <= 12 ? { month } : {}),
+      ...(typeof search.therapist === 'string' && search.therapist ? { therapist: search.therapist } : {}),
+      ...(search.bill === 1 || search.bill === '1' || search.bill === true ? { bill: 1 as const } : {}),
+    };
+  },
   component: LedgerPage,
 });
 
@@ -156,7 +270,7 @@ const archiveRedirectRoute = createRoute({
   },
 });
 
-// Where New visit's Done / Cancel returns to. Without it, a visit opened for
+// Where Log visit's Done / Cancel returns to. Without it, a visit opened for
 // a known patient (an appointment's Complete visit) landed on that patient's
 // profile even when it was started from Workspace or Schedule.
 const NEW_VISIT_BACK_TARGETS = ['/workspace', '/schedule', '/ledger', '/patients'] as const;
@@ -174,7 +288,11 @@ const newVisitRoute = createRoute({
     prefillName?: string;
     prefillPhone?: string;
     appointmentId?: string;
+    /** Log a session on this inpatient stay (the ward-rounds card). */
+    admissionId?: string;
     from?: NewVisitBackTarget;
+    /** Opened from the "Finish setting up" card to show a one-line first-visit tip. */
+    fromSetup?: boolean;
   } => ({
     ...(typeof search.repeatVisitId === 'string' ? { repeatVisitId: search.repeatVisitId } : {}),
     ...(typeof search.newPatient === 'string' ? { newPatient: search.newPatient } : {}),
@@ -182,8 +300,12 @@ const newVisitRoute = createRoute({
     ...(typeof search.prefillName === 'string' ? { prefillName: search.prefillName } : {}),
     ...(typeof search.prefillPhone === 'string' ? { prefillPhone: search.prefillPhone } : {}),
     ...(typeof search.appointmentId === 'string' ? { appointmentId: search.appointmentId } : {}),
+    ...(typeof search.admissionId === 'string' ? { admissionId: search.admissionId } : {}),
     ...(NEW_VISIT_BACK_TARGETS.includes(search.from as NewVisitBackTarget)
       ? { from: search.from as NewVisitBackTarget }
+      : {}),
+    ...(search.fromSetup === true || search.fromSetup === 'true' || search.fromSetup === '1'
+      ? { fromSetup: true }
       : {}),
   }),
   component: NewVisitPage,
@@ -228,10 +350,13 @@ const patientProfileRoute = createRoute({
   // Where "← Back" should return to — set by whichever screen linked here
   // (Patients list, Workspace, Ledger) so it doesn't always land on one
   // fixed page regardless of where the visitor came from.
-  validateSearch: (search: Record<string, unknown>): { from?: PatientProfileBackTarget } =>
-    PATIENT_PROFILE_BACK_TARGETS.includes(search.from as PatientProfileBackTarget)
+  validateSearch: (search: Record<string, unknown>): { from?: PatientProfileBackTarget; view?: 'invoices' | 'home-program' | 'notes' } => ({
+    ...(PATIENT_PROFILE_BACK_TARGETS.includes(search.from as PatientProfileBackTarget)
       ? { from: search.from as PatientProfileBackTarget }
-      : {},
+      : {}),
+    // 'invoices' opens the Invoices tab, 'home-program' the Home program tab and 'notes' the Notes tab (clinical staff); anything else is the Visits tab.
+    ...(search.view === 'invoices' ? { view: 'invoices' as const } : search.view === 'home-program' ? { view: 'home-program' as const } : search.view === 'notes' ? { view: 'notes' as const } : {}),
+  }),
   component: PatientProfilePage,
 });
 
@@ -266,7 +391,7 @@ const newNoteRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/patients/$patientId/notes/new',
   validateSearch: validateNoteSearch,
-  component: NoteEditorPage,
+  component: NoteEditorDispatch,
 });
 
 // The light per-visit SOAP note's own entry point — a distinct path rather
@@ -308,11 +433,34 @@ const noteEditorRoute = createRoute({
   component: NoteEditorDispatch,
 });
 
+const validateNotePrintSearch = (
+  search: Record<string, unknown>
+): { from?: PatientProfileBackTarget; returnToNote?: '1' } => ({
+  ...validateFromSearch(search),
+  ...(search.returnToNote === '1' ? { returnToNote: '1' as const } : {}),
+});
+
 const notePrintRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/patients/$patientId/notes/$noteId/print',
-  validateSearch: validateFromSearch,
+  validateSearch: validateNotePrintSearch,
   component: NotePrintPage,
+});
+
+// The patient's Visit Summary for one assessment (print / save as PDF).
+const patientSummaryRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/patients/$patientId/notes/$noteId/summary',
+  validateSearch: validateNotePrintSearch,
+  component: PatientSummaryPrintPage,
+});
+
+// The ACL phase report for one completed assessment (one clinical page; print / save as PDF).
+const sportsReportRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/patients/$patientId/notes/$noteId/acl-report',
+  validateSearch: (search: Record<string, unknown>): { from?: PatientProfileBackTarget } => validateFromSearch(search),
+  component: SportsReportPrintPage,
 });
 
 // Multi-visit session log (C6) — one enrollment's completed session notes,
@@ -372,6 +520,17 @@ const trendsPrintRoute = createRoute({
   component: TrendsReviewPrintPage,
 });
 
+// Payslips for a locked month (one therapist, or every therapist with `therapistId` left out).
+const payslipPrintRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/insights/payslip-print',
+  validateSearch: (search: Record<string, unknown>): { year: number; month: number; therapistId?: string } => ({
+    ...monthlyPrintSearch(search),
+    ...(typeof search.therapistId === 'string' && search.therapistId ? { therapistId: search.therapistId } : {}),
+  }),
+  component: PayslipPrintPage,
+});
+
 const performancePrintRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/insights/performance-print',
@@ -411,19 +570,38 @@ const invoicePrintRoute = createRoute({
   // here — 'visits' is Ledger's default, so absence already means that).
   validateSearch: (
     search: Record<string, unknown>
-  ): { from?: InvoicePrintBackTarget; tab?: 'invoices' } => ({
+  ): { from?: InvoicePrintBackTarget; tab?: 'invoices'; patient?: string } => ({
     ...(INVOICE_PRINT_BACK_TARGETS.includes(search.from as InvoicePrintBackTarget)
       ? { from: search.from as InvoicePrintBackTarget }
       : {}),
     ...(search.tab === 'invoices' ? { tab: 'invoices' as const } : {}),
+    // The patient profile the bill was opened from, so Back returns to it.
+    ...(typeof search.patient === 'string' && search.patient ? { patient: search.patient } : {}),
   }),
   component: InvoicePrintPage,
+});
+
+// The hospital billing slip of an inpatient bill (compact voucher for the hospital counter).
+const hospitalSlipRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/invoices/$invoiceId/slip',
+  validateSearch: (search: Record<string, unknown>): { from?: InvoicePrintBackTarget; patient?: string } => ({
+    ...(INVOICE_PRINT_BACK_TARGETS.includes(search.from as InvoicePrintBackTarget)
+      ? { from: search.from as InvoicePrintBackTarget }
+      : {}),
+    ...(typeof search.patient === 'string' && search.patient ? { patient: search.patient } : {}),
+  }),
+  component: HospitalSlipPrintPage,
 });
 
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings',
   validateSearch: (search: Record<string, unknown>): SettingsSearch => parseSettingsSearch(search),
+  // Team moved to its own page: an old ?tab=team link opens the People or Hours tab.
+  beforeLoad: ({ search }) => {
+    if (search.team) throw redirect({ to: '/team', search: { tab: search.team } });
+  },
   component: SettingsPage,
 });
 
@@ -431,6 +609,8 @@ const settingsRoute = createRoute({
 // shape doesn't need another route change to add it — SchedulePage just
 // doesn't render anything for it today, same as the Bookings tab itself
 // showing "coming later" rather than being absent.
+const enquiriesRoute = createRoute({ getParentRoute: () => rootRoute, path: '/enquiries', component: EnquiriesPage });
+
 const SCHEDULE_TABS = ['feedback', 'bookings'] as const;
 const SCHEDULE_VIEWS = ['schedule', 'requests', 'history'] as const;
 const SCHEDULE_MODES = ['day', 'week'] as const;
@@ -487,7 +667,7 @@ const importVisitsRedirectRoute = createRoute({
   },
 });
 
-// Nav label is "Reports" (renamed from "Insights") — path stays /insights
+// Nav label is "Numbers" (renamed from "Reports", earlier "Insights") — path stays /insights
 // since /reports is already the monthly-statement redirect above and can't
 // be reused. Same rename-only-where-it-matters pattern as LedgerPage/
 // SettingsPage: the label people see changed, the URL didn't need to.
@@ -495,6 +675,21 @@ const insightsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/insights',
   validateSearch: validateInsightsSearch,
+  beforeLoad: ({ search }) => {
+    if (search.tab === 'audit') {
+      throw redirect({
+        to: '/ledger',
+        search: {
+          tab: 'credits',
+          ...(typeof search.year === 'number' ? { year: search.year } : {}),
+          ...(typeof search.month === 'number' ? { month: search.month } : {}),
+          ...(typeof search.therapist === 'string' && search.therapist ? { therapist: search.therapist } : {}),
+          bill: 1,
+        },
+        replace: true,
+      });
+    }
+  },
   component: ReportsPage,
 });
 
@@ -511,6 +706,14 @@ const invoicesRedirectRoute = createRoute({
   },
 });
 
+// HEP (home exercise programs). Clinical staff only: HepPage sends front desk back to Workspace.
+const hepRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/hep',
+  validateSearch: validateHepSearch,
+  component: HepPage,
+});
+
 const moreRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/more',
@@ -523,18 +726,13 @@ const resetPasswordRoute = createRoute({
   component: ResetPasswordPage,
 });
 
+// The old setup wizard is gone: anything still linking to /onboarding lands on Workspace.
 const onboardingRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/onboarding',
-  validateSearch: (
-    search: Record<string, unknown>
-  ): { step: 2 | 3 | 'password' | 'done' } => {
-    if (search.step === 3 || search.step === '3') return { step: 3 };
-    if (search.step === 'password') return { step: 'password' };
-    if (search.step === 'done') return { step: 'done' };
-    return { step: 2 };
+  beforeLoad: () => {
+    throw redirect({ to: '/workspace' });
   },
-  component: OnboardingRoute,
 });
 
 const onboardingProfileRoute = createRoute({
@@ -559,9 +757,23 @@ const bookingFormRoute = createRoute({
   component: BookingFormPage,
 });
 
+// Public, unauthenticated home-exercise page (link + PIN) — see Shell.tsx's early bypass.
+const publicHepRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/p/$token',
+  component: PublicHepPage,
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   workspaceRoute,
+  myPayRoute,
+  myLeaveRoute,
+  teamRoute,
+  teamTherapistRoute,
+  teamStaffRoute,
+  teamLoginRoute,
+  teamLeaveRoute,
   ledgerRoute,
   archiveRedirectRoute,
   newVisitRoute,
@@ -572,31 +784,38 @@ const routeTree = rootRoute.addChildren([
   sessionNoteBatchRoute,
   noteEditorRoute,
   notePrintRoute,
+  patientSummaryRoute,
+  sportsReportRoute,
   sessionLogPrintRoute,
   insurerPacketRoute,
   advanceReceiptPrintRoute,
   insightsPrintRoute,
+  payslipPrintRoute,
   trendsPrintRoute,
   performancePrintRoute,
   reportsRedirectRoute,
   reportsPrintRedirectRoute,
   invoicePrintRoute,
+  hospitalSlipRoute,
   invoicesRedirectRoute,
   settingsRoute,
   scheduleRoute,
+  enquiriesRoute,
   setupRoute,
   importVisitsRoute,
   importVisitsRedirectRoute,
   insightsRoute,
+  hepRoute,
   moreRoute,
   resetPasswordRoute,
   onboardingRoute,
   onboardingProfileRoute,
   feedbackFormRoute,
   bookingFormRoute,
+  publicHepRoute,
 ]);
 
-export const router = createRouter({ 
+export const router = createRouter({
   routeTree,
   defaultErrorComponent: RouterErrorFallback,
 });

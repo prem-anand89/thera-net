@@ -1,11 +1,14 @@
+import { CopyAddressButton } from '@/components/CopyAddressButton';
 import { useDialogBehavior } from '@/components/dialogBehavior';
 import { notify } from '@/lib/notify';
 import { useEffect, useState } from 'react';
 import { Link } from '@tanstack/react-router';
-import { ConfirmDialog, Pill } from '@/components/ui';
+import { ConfirmDialog, Pill, pillSmNeutral } from '@/components/ui';
 import { useClinic } from '@/app/clinicContext';
 import { toFriendlyMessage } from '@/lib/errors';
-import { bookingService } from '@/services';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { bookingService, repos } from '@/services';
+import { HomeBadge, useShowsHome } from './LocationBadge';
 import {
   APPOINTMENT_STATUS_LABEL,
   APPOINTMENT_STATUS_TONE,
@@ -20,6 +23,8 @@ import {
 } from '@/domain/schedule';
 import type { Appointment } from '@/domain/types';
 import { PatientFlagPills } from './PatientFlagPills';
+import { ArrivedNotePill } from './TodayAppointments';
+import type { ArrivedNoteContext } from '@/domain/pendingNotes';
 import type { PatientFlag } from '@/domain/patientFlags';
 import type { NewVisitBackTarget } from '@/app/router';
 import { IconClose, IconMessage, IconNoShow, IconPhone, IconReschedule } from '@/components/StatIcons';
@@ -37,7 +42,7 @@ export function AttendanceNote({ attendance }: { attendance: Attendance | null }
     attendance.cancelled ? `${attendance.cancelled} cancelled` : '',
   ].filter(Boolean);
   return (
-    <p className={`rounded-lg px-3 py-2 text-xs ${attendance.noShows >= 2 ? 'bg-[var(--rust-light)] text-[var(--rust)]' : 'bg-[var(--amber-light)] text-[var(--amber)]'}`}>
+    <p className={`rounded-lg px-3 py-2 text-xs ${attendance.noShows >= 2 ? 'bg-[var(--rust-light)] text-[var(--rust)]' : 'bg-[var(--amber-light)] text-[var(--amber-strong)]'}`}>
       ! {parts.join(', ')} in the last 6 months{attendance.attended ? ` · attended ${attendance.attended}` : ''}. Consider calling to confirm.
     </p>
   );
@@ -64,9 +69,11 @@ export function AppointmentDetailsPanel({
   onClose,
   onReschedule,
   onCancelSeries,
+  onCancelled,
   seriesFollowingCount,
   onStartNote,
   returnTo,
+  arrivedNote,
 }: {
   appointment: Appointment | null;
   therapistName: string;
@@ -90,12 +97,16 @@ export function AppointmentDetailsPanel({
   onReschedule: (appointment: Appointment) => void;
   /** Cancels this and the following sessions of its series. */
   onCancelSeries?: (appointment: Appointment) => void;
+  /** Called after this appointment was cancelled, so the page can offer its freed time to anyone awaiting. */
+  onCancelled?: (appointment: Appointment) => void;
   /** Sessions a series cancel would cancel (this one and the active ones after it), shown in its confirm. */
   seriesFollowingCount?: number;
   /** Opens "Start note" — notes now, service and payment later. */
   onStartNote?: (appointment: Appointment) => void;
   /** Page this panel is on, so a visit completed from it returns here. */
   returnTo?: NewVisitBackTarget;
+  /** Clinical roles only: names the note button beside Complete visit on an arrived appointment. */
+  arrivedNote?: ArrivedNoteContext;
 }) {
   const clinic = useClinic();
   const dialogRef = useDialogBehavior<HTMLElement>(Boolean(appointment), onClose);
@@ -105,7 +116,15 @@ export function AppointmentDetailsPanel({
   const [confirmSeries, setConfirmSeries] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  useEffect(() => setCopied(false), [appointment?.id]);
+  const isHome = useShowsHome(appointment);
+  const homeAddress = useLiveQuery(
+    async () => (isHome && appointment?.patientId ? (await repos.patients.get(appointment.patientId))?.address ?? null : null),
+    [isHome, appointment?.patientId]
+  );
+
+  useEffect(() => {
+    setCopied(false);
+  }, [appointment?.id]);
 
   if (!appointment) return null;
   const start = minutesOfDay(appointment.scheduledAt);
@@ -124,6 +143,10 @@ export function AppointmentDetailsPanel({
       : null;
   const open = !appointment.visitId && appointment.status !== 'cancelled' && appointment.status !== 'no_show';
   const arrived = appointment.status === 'arrived';
+  // A walk-in never held a booked slot: it is removed from the queue, not cancelled, and nobody needs a message.
+  const walkIn = appointment.source === 'walk_in';
+  // cancel_appointment takes a booked appointment before arrival, or a walk-in (always arrived) with no visit yet.
+  const removable = active || (walkIn && arrived && !appointment.visitId);
   const timeRange = `${minutesLabel(start)}–${minutesLabel(start + minutes)}`;
   const messageInput = {
     patientName: appointment.patientName,
@@ -178,6 +201,7 @@ export function AppointmentDetailsPanel({
             </h2>
             <div className="mt-1 flex flex-wrap items-center gap-2">
               <Pill tone={APPOINTMENT_STATUS_TONE[appointment.status]}>{APPOINTMENT_STATUS_LABEL[appointment.status]}</Pill>
+              <HomeBadge record={appointment} />
               {canManage && patientMrno && <span className="font-num text-xs text-[var(--muted)]" data-patient-id>{patientMrno}</span>}
               {seriesLabel && <span className="text-xs text-[var(--muted)]">{seriesLabel}</span>}
               {canManage && <PatientFlagPills flags={flags.filter((flag) => flag.key !== 'noshow')} />}
@@ -195,6 +219,21 @@ export function AppointmentDetailsPanel({
 
         {/* Facts in reading order. The patient's clinical lines sit in a soft card; then the therapist and the booking. The phone is not shown here: Call dials it and Remind uses it. */}
         <div className="mt-4 space-y-3 text-sm">
+          {canManage && isHome && (
+            <div className="rounded-xl bg-[var(--sky-light)] px-3 py-2.5">
+              <p className="text-xs font-semibold text-[var(--sky-strong)]">Home visit</p>
+              {homeAddress === undefined ? null : homeAddress ? (
+                <>
+                  <p className="mt-1 whitespace-pre-line text-[var(--ink)]">{homeAddress}</p>
+                  <div className="mt-2">
+                    <CopyAddressButton key={appointment.id} address={homeAddress} />
+                  </div>
+                </>
+              ) : (
+                <p className="mt-1 text-[var(--muted)]">No address on file. Add one from the patient profile.</p>
+              )}
+            </div>
+          )}
           {canManage && (condition || requestNotes) && (
             <dl className="space-y-2 rounded-xl bg-[var(--paper)] px-3 py-2.5">
               {condition && (
@@ -262,9 +301,9 @@ export function AppointmentDetailsPanel({
               </button>
             )}
             {arrived && (
-              <div className="flex items-center justify-between gap-3 rounded-lg bg-[var(--amber-light)] px-3 py-2 text-xs text-[var(--amber)]">
+              <div className="flex items-center justify-between gap-3 rounded-lg bg-[var(--amber-light)] px-3 py-2 text-xs text-[var(--amber-strong)]">
                 <span>Complete visit to add service and payment.</span>
-                {/* A walk-in was never booked, so there is nothing to go back to; it can be cancelled instead. */}
+                {/* A walk-in was never booked, so there is nothing to go back to; it is removed from the queue instead. */}
                 {appointment.source !== 'walk_in' && (
                   <button
                     type="button"
@@ -277,30 +316,56 @@ export function AppointmentDetailsPanel({
                 )}
               </div>
             )}
-            <div className="flex gap-2">
-              {onStartNote && (
-                <button type="button" className={`${actionCls} flex-1 text-[var(--teal)]`} onClick={() => onStartNote(appointment)}>
-                  Add note
-                </button>
-              )}
-              <Link
-                to="/visits/new"
-                search={{
-                  appointmentId: appointment.id,
-                  prefillName: appointment.patientName,
-                  prefillPhone: appointment.patientPhone,
-                  ...(appointment.patientId ? { patientId: appointment.patientId } : {}),
-                  ...(returnTo ? { from: returnTo } : {}),
-                }}
-                className={
-                  arrived
-                    ? 'flex min-h-11 flex-1 items-center justify-center rounded-lg bg-[var(--teal)] px-3 text-sm font-medium text-white hover:bg-[var(--teal-strong)]'
-                    : `${actionCls} flex flex-1 items-center justify-center text-[var(--teal)]`
-                }
-              >
-                {arrived ? 'Complete visit' : 'Create visit'}
-              </Link>
-            </div>
+            {/* Arrived: Complete visit is the one big action; the note buttons sit under it as a quiet row of equal pills
+                (a 44px button beside 24px pills, all squeezed in one row, wrapped "Complete visit" onto two lines). */}
+            {arrived ? (
+              <div className="space-y-2">
+                <Link
+                  to="/visits/new"
+                  search={{
+                    appointmentId: appointment.id,
+                    prefillName: appointment.patientName,
+                    prefillPhone: appointment.patientPhone,
+                    ...(appointment.patientId ? { patientId: appointment.patientId } : {}),
+                    ...(returnTo ? { from: returnTo } : {}),
+                  }}
+                  className="flex min-h-11 w-full items-center justify-center rounded-lg bg-[var(--teal)] px-3 text-sm font-medium text-white hover:bg-[var(--teal-strong)]"
+                >
+                  Complete visit
+                </Link>
+                {(onStartNote || arrivedNote) && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <ArrivedNotePill appointment={appointment} context={arrivedNote} />
+                    {onStartNote && (
+                      <button type="button" className={pillSmNeutral} onClick={() => onStartNote(appointment)}>
+                        Add note
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                {onStartNote && (
+                  <button type="button" className={`${actionCls} flex-1 text-[var(--teal)]`} onClick={() => onStartNote(appointment)}>
+                    Add note
+                  </button>
+                )}
+                <Link
+                  to="/visits/new"
+                  search={{
+                    appointmentId: appointment.id,
+                    prefillName: appointment.patientName,
+                    prefillPhone: appointment.patientPhone,
+                    ...(appointment.patientId ? { patientId: appointment.patientId } : {}),
+                    ...(returnTo ? { from: returnTo } : {}),
+                  }}
+                  className={`${actionCls} flex flex-1 items-center justify-center text-[var(--teal)]`}
+                >
+                  Create visit
+                </Link>
+              </div>
+            )}
           </div>
         )}
 
@@ -369,7 +434,7 @@ export function AppointmentDetailsPanel({
           </div>
         )}
 
-        {appointment.status === 'cancelled' && canManage && (
+        {appointment.status === 'cancelled' && canManage && !walkIn && (
           <div className="mt-4 rounded-lg bg-[var(--paper)] p-3">
             <p className="text-sm text-[var(--ink)]">Let them know:</p>
             <div className="mt-2 flex flex-wrap gap-2">
@@ -391,9 +456,9 @@ export function AppointmentDetailsPanel({
           <button type="button" className="min-h-11 text-[var(--muted)] hover:text-[var(--ink)]" onClick={copyDetails}>
             {copied ? 'Copied' : 'Copy details'}
           </button>
-          {active && canManage && (
+          {removable && canManage && (
             <button type="button" disabled={busy} className="min-h-11 font-medium text-[var(--rust)] hover:underline disabled:opacity-50" onClick={() => setConfirmCancel(true)}>
-              Cancel appointment
+              {walkIn ? 'Remove from queue' : 'Cancel appointment'}
             </button>
           )}
         </div>
@@ -403,8 +468,11 @@ export function AppointmentDetailsPanel({
       </aside>
       <ConfirmDialog
         open={confirmCancel}
-        title="Cancel this appointment?"
+        title={walkIn ? `Remove ${appointment.patientName} from today's queue?` : 'Cancel this appointment?'}
         message={
+          walkIn ? (
+            'If they come back later, add them again with Add to queue.'
+          ) : (
           <>
             {appointment.patientName} · {dateLabel}, {minutesLabel(start)}. The time becomes free again.
             {onCancelSeries && (
@@ -420,14 +488,19 @@ export function AppointmentDetailsPanel({
               </button>
             )}
           </>
+          )
         }
-        confirmLabel="Cancel appointment"
+        confirmLabel={walkIn ? 'Remove' : 'Cancel appointment'}
         cancelLabel="Keep"
         destructive
         onCancel={() => setConfirmCancel(false)}
         onConfirm={() => {
           setConfirmCancel(false);
-          void run(() => bookingService.cancelAppointment(appointment.id));
+          void run(async () => {
+            await bookingService.cancelAppointment(appointment.id);
+            // Only a booked slot frees time to offer to someone awaiting.
+            if (!walkIn) onCancelled?.(appointment);
+          });
         }}
       />
       <ConfirmDialog

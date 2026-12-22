@@ -44,7 +44,7 @@ describe('ServiceCatalogTemplateEditor — Step 11 look', () => {
     render(<StatefulEditor />);
     const namesBefore = screen.getAllByRole('textbox', { name: 'Service name' }).map((el) => (el as HTMLInputElement).value);
     expect(namesBefore[0]).toBe('Initial Consultation');
-    expect(namesBefore[1]).toBe('Follow-up Consultation');
+    expect(namesBefore[1]).toBe('Physiotherapy Session');
 
     // Adding a new service appends it at the bottom instead of jumping to the top of the group
     await userEvent.click(screen.getByRole('button', { name: 'One visit' }));
@@ -154,5 +154,22 @@ describe('ServiceCatalogTemplateEditor — Step 11 look', () => {
         expect.objectContaining({ name: '', sessionCount: 5, enabled: true }),
       ])
     );
+  });
+
+  it('selects the whole value on focus for a suggested price, and does not auto-select once edited (S2)', () => {
+    const drafts = createStarterCatalogDrafts().map((d, i) =>
+      i === 0 ? { ...d, suggestedPrice: true } : { ...d, suggestedPrice: false }
+    );
+    render(<ServiceCatalogTemplateEditor drafts={drafts} onChange={vi.fn()} />);
+    const boxes = screen.getAllByLabelText('Price in rupees') as HTMLInputElement[];
+
+    const selectSuggested = vi.spyOn(boxes[0], 'select');
+    const selectEdited = vi.spyOn(boxes[1], 'select');
+
+    boxes[0].focus();
+    expect(selectSuggested).toHaveBeenCalledTimes(1);
+
+    boxes[1].focus();
+    expect(selectEdited).not.toHaveBeenCalled();
   });
 });

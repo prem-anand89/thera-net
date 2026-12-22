@@ -1,5 +1,5 @@
 import { confirmAndDeleteVisit } from '@/features/visits/confirmDeleteVisit';
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { repos, dashboardService, feedbackService } from '@/services';
@@ -8,15 +8,24 @@ import { toLocalDateStr } from '@/domain/schedule';
 import { db } from '@/lib/db';
 import { syncStatus } from '@/sync/status';
 import { useClinic } from '@/app/clinicContext';
+import { useSession } from '@/app/useSession';
+import { clinicToday } from '@/domain/clinicRegion';
+import { useDepartment } from '@/app/DepartmentContext';
+import { useVisitColumnPrefs } from '@/app/useVisitColumnPrefs';
+import { inDepartment } from '@/domain/departments';
+import { offersLocationChoice } from '@/domain/careLocations';
+import { canBillInpatientStay, inpatientVisitBillingMode } from '@/domain/departmentMoney';
 import { usePermissions } from '@/app/usePermissions';
 import { useWorkspaceScope } from '@/app/useWorkspaceScope';
 import { useGoogleReviewEligibleRequestIds } from '@/features/schedule/scheduleSignals';
-import { formatINR } from '@/domain/money';
+import { formatAmount } from '@/domain/money';
 import { formatDateDMY, formatDateDM, currentWeekRange } from '@/domain/fiscalYear';
 import { visitsToCsv, type VisitsCsvRow } from '@/domain/visitsCsv';
 import { computeVisitPaymentState, hasDue } from '@/domain/paymentState';
 import { summariseTotals } from './ledgerTotals';
 import { noteForVisit } from '@/domain/noteLinks';
+import { noteTargetFor } from '@/domain/noteEntry';
+import { canAskForFeedbackOnVisit } from '@/domain/patientComms';
 import { syncFreshnessCaption } from '@/domain/syncCopy';
 import {
   clinicBillingConfig,
@@ -30,67 +39,64 @@ import {
   type UUID,
   type Visit,
 } from '@/domain/types';
-import {
-  btnPrimary,
-  pillPrimary,
-  th,
-  thNum,
-  td,
-  tdNum,
-  SectionCard,
-  StatTile,
-  CountBadge,
-  KebabMenu,
-  menuItem,
-  chipSelectChevron,
-} from '@/components/ui';
+import { btnPrimary, pillPrimary, th, thNum, td, tdNum, SectionCard, StatTile, KebabMenu, menuItem, chipSelectChevron, pillSmPrimary, pillSmNeutral, pillSmDanger } from '@/components/ui';
 import { Pager, usePagination } from '@/components/Pager';
 import { EmptyState } from '@/components/EmptyState';
 import { loadLedgerPrefs, presetRange, saveLedgerPrefs } from './ledgerPrefs';
 import { PatientOverview } from './PatientOverview';
 import { useDueLandingScope } from './useDueLandingScope';
 import { EditVisitModal } from './EditVisitModal';
-import { ResponsiveVisitList, type VisitCardData } from '@/components/VisitCard';
+import { ResponsiveVisitList, VisitColumnPicker, type VisitCardData } from '@/components/VisitCard';
 import { RevenueShareEditorLoader } from '@/components/RevenueShareEditorLoader';
-import { visitPermissions } from './visitPermissions';
+import { canRemoveMistakenLog, visitPermissions } from './visitPermissions';
 import { splitDisplay, useVisitDetails, type VisitDetails } from './visitDetails';
 import { useAssistedVisits } from './assistedVisits';
-import { AssistedVisitList } from './AssistedVisitList';
+import type { AssistedVisitDisplay } from './AssistedVisitList';
+import { therapistColor } from '@/components/schedule/scheduleColors';
 import { TakePaymentDialog } from '@/components/TakePaymentDialog';
 import { IssueInvoiceDialog, type IssueInvoiceTarget } from '@/components/IssueInvoiceDialog';
 import { EditPatientModal } from '@/features/patients/EditPatientModal';
 import { VoidInvoiceDialog } from '@/components/VoidInvoiceDialog';
+import { CreditsTab } from './CreditsTab';
 import { InvoicesPage } from '@/features/invoices/InvoicesPage';
 import { PatientsList } from '@/features/patients/PatientsPage';
 import { DaybookPage } from './DaybookPage';
 import { DatePresetBar, DATE_PRESETS, type DatePreset } from '@/components/DatePresetBar';
+import { ToolbarFilterToggle, ToolbarSearchInput } from '@/components/ToolbarControls';
 import { partnerPaymentsByVisit } from '@/domain/paymentMethods';
 
 const PATIENT_SEARCH_LIMIT = 6;
 
-export type RecordsView = 'visits' | 'patients' | 'invoices' | 'daybook';
+export type RecordsView = 'visits' | 'patients' | 'invoices' | 'daybook' | 'credits';
 
 export const LEDGER_TAB_ITEMS = [
   { key: 'visits', label: 'Visits' },
   { key: 'patients', label: 'Patients' },
   { key: 'invoices', label: 'Invoices' },
   { key: 'daybook', label: 'Daybook' },
+  { key: 'credits', label: 'Credits' },
 ] as const;
 
 export function filterLedgerTabs({
   canBill,
   canViewPastInvoices = false,
   canCollectPayment = false,
+  canViewCredits = false,
   entitlementsLoading,
+  hideBillingTabs = false,
 }: {
   canBill: boolean;
   /** A clinic whose plan no longer issues invoices still finds the ones it already issued (read-only). */
   canViewPastInvoices?: boolean;
   /** Daybook is a register of payments received, not of invoices: anyone who can collect sees it. */
   canCollectPayment?: boolean;
+  canViewCredits?: boolean;
   entitlementsLoading: boolean;
+  hideBillingTabs?: boolean;
 }) {
   return LEDGER_TAB_ITEMS.filter((v) => {
+    if (v.key === 'credits') return canViewCredits;
+    if (hideBillingTabs && (v.key === 'invoices' || v.key === 'daybook')) return false;
     if (entitlementsLoading) return true;
     if (v.key === 'invoices') return canBill || canViewPastInvoices;
     if (v.key === 'daybook') return canBill || canCollectPayment;
@@ -135,7 +141,11 @@ export function visitToCardData(
   googleReviewEligibleIds: Set<UUID>,
   googleReviewUrl: string | null,
   details?: VisitDetails,
-  partnerPaymentByVisitId?: Map<UUID, number>
+  partnerPaymentByVisitId?: Map<UUID, number>,
+  inpatientBilling?: 'stay_bill' | 'partner_billed' | null,
+  _offersChoice = false,
+  isManager = false,
+  mistake?: { userId: string | null; today: string }
 ): VisitCardData {
   const p = patientById.get(v.patientId);
   const editedBy =
@@ -151,13 +161,32 @@ export function visitToCardData(
   // Pre-flight mirror of the visit policies: admin and front desk may correct any visit, a therapist
   // only their own (as its primary); delete stays admin / own, before invoicing. An assisting therapist
   // sees no edit controls on a colleague's visit.
-  const { canModify, canDelete, isOwn } = visitPermissions({
+  const { canModify, canDelete } = visitPermissions({
     isAdmin,
     isFrontDesk,
+    isManager,
     myTherapistId,
     visitTherapistId: v.therapistId,
     invoiced: Boolean(v.invoiceId),
   });
+  // A logger who cannot update the visit at all (a therapist who logged a colleague's visit) is refused by RLS.
+  const collectedHere = directPaymentByVisitId.get(v.id) ?? 0;
+  const canRemoveOwnLog =
+    !canDelete &&
+    canModify &&
+    Boolean(mistake) &&
+    canRemoveMistakenLog({
+      userId: mistake?.userId,
+      createdBy: v.createdBy,
+      visitDate: v.visitDate,
+      today: mistake?.today ?? '',
+      invoiced: Boolean(v.invoiceId),
+      collectedPaise: collectedHere,
+      // Front desk never receives notes; the visit's own link covers them.
+      hasCompletedNote:
+        Boolean(v.consultationNoteId) ||
+        (consultationNotes ?? []).some((n) => n.visitId === v.id && n.status === 'completed'),
+    });
   const split = splitDisplay(details, v);
   const needsNote = v.clinicalStatus === 'pending';
   const linkedNote = noteForVisit(consultationNotes ?? [], v.id, v.patientId, needsNote);
@@ -174,6 +203,8 @@ export function visitToCardData(
     age: p?.age ?? null,
     sex: p?.sex ?? null,
     condition: v.condition ?? null,
+    // Ledger is already filtered by active department (visible in subheader pill / department switcher)
+    placeLabel: null,
     serviceName: serviceName.get(v.serviceCatalogId) ?? '-',
     sessionIndex: v.sessionIndex ?? null,
     packageTotal: v.packageTotal ?? null,
@@ -204,12 +235,22 @@ export function visitToCardData(
     sharedPct: split.legacySplit ? (v.sharedPct ?? null) : null,
     sharedTherapistName:
       split.legacySplit && v.sharedTherapistId ? (therapistName.get(v.sharedTherapistId) ?? null) : null,
-    canDelete,
+    canDelete: canDelete || canRemoveOwnLog,
+    removeAsMistakenLog: canRemoveOwnLog,
     needsNote,
     canViewNotes: canViewClinicalNotes,
     consultationNoteId: linkedNote?.id ?? null,
     noteStatus: linkedNote?.status ?? null,
-    canAskForFeedback: enablePatientComms && (isAdmin || isOwn),
+    noteTarget: noteTargetFor((consultationNotes ?? []).filter((n) => n.patientId === v.patientId)),
+    // The same rule as the server and Workspace: admin, front desk, or the visit's own therapist.
+    canAskForFeedback: canAskForFeedbackOnVisit({
+      enablePatientComms,
+      isAdmin,
+      isFrontDesk,
+      isManager,
+      myTherapistId,
+      visitTherapistId: v.therapistId,
+    }),
     feedbackRequest: feedbackRequest
       ? {
         id: feedbackRequest.id,
@@ -225,6 +266,8 @@ export function visitToCardData(
       }
       : null,
     googleReviewUrl,
+    inpatientBilling,
+    canCollect: (v.location === 'ward' || Boolean(v.admissionId)) ? false : undefined,
     packageInvoicePending:
       v.actualBillPaise === 0 &&
       !!v.sessionIndex &&
@@ -256,24 +299,24 @@ function DueToggle({
     <button
       type="button"
       aria-pressed={active}
-      aria-label={`Due ${formatINR(outstanding)} across ${unpaidCount} unpaid visit${unpaidCount === 1 ? '' : 's'}`}
+      aria-label={`Due ${formatAmount(outstanding)} across ${unpaidCount} unpaid visit${unpaidCount === 1 ? '' : 's'}`}
       title={active ? 'Showing unpaid visits only. Tap to show all.' : 'Show only unpaid visits'}
-      className={`min-h-8 rounded-md px-2.5 py-1 font-num font-bold transition-colors ${
-        active
-          ? 'bg-[var(--rust)] text-white hover:bg-[var(--rust)]/90'
-          : 'bg-[var(--rust-light)] text-[var(--rust)] hover:bg-[var(--rust-light)]/80'
-      }`}
+      className={`min-h-8 rounded-md px-2.5 py-1 font-num font-bold transition-colors ${active
+        ? 'bg-[var(--rust)] text-white hover:bg-[var(--rust)]/90'
+        : 'bg-[var(--rust-light)] text-[var(--rust)] hover:bg-[var(--rust-light)]/80'
+        }`}
       onClick={onToggle}
     >
       {long
-        ? `Due ${formatINR(outstanding)} · ${unpaidCount} unpaid visit${unpaidCount === 1 ? '' : 's'}`
-        : `Due ${formatINR(outstanding)} (${unpaidCount})`}
+        ? `Due ${formatAmount(outstanding)} · ${unpaidCount} unpaid visit${unpaidCount === 1 ? '' : 's'}`
+        : `Due ${formatAmount(outstanding)} (${unpaidCount})`}
     </button>
   );
 }
 
 export function LedgerPage() {
   const clinic = useClinic();
+  const { session } = useSession();
   const { canBill, invoicingOnPlan, invoiceRoleOk, canCollectPayment, isAdmin, canViewClinicalNotes, canViewPayouts, entitlementsLoading } =
     usePermissions();
   // Past invoices of a plan that no longer issues them: findable, read-only. Only when there are some to find.
@@ -283,18 +326,39 @@ export function LedgerPage() {
     [clinic.id, invoicingOnPlan]
   );
   const canViewPastInvoices = !invoicingOnPlan && invoiceRoleOk && anyInvoices === true;
-  const { myTherapistId, isClinicWideView, isFrontDesk } = useWorkspaceScope();
+  const { myTherapistId, isClinicWideView, isFrontDesk, isManager } = useWorkspaceScope();
   const { partnerSplit, therapistSplit } = clinicBillingConfig(clinic);
+  const therapists = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
+  // The share editor needs someone to share with: split on and more than one active therapist.
+  const canShareRevenue = therapistSplit && (therapists ?? []).filter((t) => t.active).length > 1;
+  // A therapist (or an admin who treats) sees their own; an admin without a therapist row sees the whole clinic.
+  const canViewCredits = Boolean(canShareRevenue && (myTherapistId || isAdmin));
   const navigate = useNavigate();
-  const search = useSearch({ strict: false }) as { patientId?: string; tab?: RecordsView; filter?: 'not_collected' };
+  const search = useSearch({ strict: false }) as { patientId?: string; tab?: RecordsView; filter?: 'not_collected' | 'not_documented' };
   // Workspace's Dues tile lands here: unpaid visits, every date.
   const dueLanding = search.filter === 'not_collected';
+  // The pending-notes sheet's "+N older" lands here: visits without a note, every date.
+  const notDocumentedLanding = search.filter === 'not_documented';
+  // Either landing wins over remembered filters and never overwrites them.
+  const filterLanding = dueLanding || notDocumentedLanding;
 
   // URL is the source of truth (not local state) so the /invoices redirect,
   // and any bookmark/shared link with ?tab=, land on the right sub-tab
   // instead of always Visits. replace: true so tab switches don't pile up
   // browser-back history entries.
   const recordsView: RecordsView = search.tab ?? 'visits';
+  // Keep the open tab in view when the strip scrolls (five tabs do not fit a 360px phone): on first show and on every
+  // change, centre it inside the strip. Only the strip scrolls, never the page.
+  const tabStripRef = useRef<HTMLDivElement>(null);
+  const firstTabScroll = useRef(true);
+  useEffect(() => {
+    const strip = tabStripRef.current;
+    const tab = strip?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    if (!strip || !tab || strip.scrollWidth <= strip.clientWidth) return;
+    const left = tab.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2;
+    strip.scrollTo({ left, behavior: firstTabScroll.current ? 'auto' : 'smooth' });
+    firstTabScroll.current = false;
+  }, [recordsView]);
   const setRecordsView = useCallback(
     (next: RecordsView) => {
       void navigate({
@@ -305,6 +369,8 @@ export function LedgerPage() {
     },
     [navigate, search.patientId]
   );
+  const { department } = useDepartment();
+  const hideBillingTabs = department === 'ward' && !canBillInpatientStay(clinic);
   // An admin flipping invoicingAccess mid-session (synced live from another
   // device) shouldn't leave someone stranded on a tab that just disappeared.
   // Wait for entitlementsLoading to clear first — canBill reads fail-closed
@@ -314,31 +380,37 @@ export function LedgerPage() {
   // entitled admin off the Invoices tab on every page load.
   useEffect(() => {
     if (entitlementsLoading) return;
+    if (hideBillingTabs && (recordsView === 'invoices' || recordsView === 'daybook')) {
+      setRecordsView('visits');
+      return;
+    }
     if (recordsView === 'invoices' && shouldLeaveInvoicesTab({ canBill, canViewPastInvoices, anyInvoices })) setRecordsView('visits');
     if (recordsView === 'daybook' && !canBill && !canCollectPayment) setRecordsView('visits');
-  }, [recordsView, canBill, canViewPastInvoices, anyInvoices, canCollectPayment, entitlementsLoading, setRecordsView]);
+    if (recordsView === 'credits' && therapists !== undefined && !canViewCredits) setRecordsView('visits');
+  }, [recordsView, canBill, canViewPastInvoices, anyInvoices, canCollectPayment, therapists, canViewCredits, entitlementsLoading, setRecordsView, hideBillingTabs]);
   // The last tab and Visits filters are remembered per clinic on this device. A Dues landing
   // (or a patient deep link) always wins and never overwrites what was remembered.
-  const [prefs] = useState(() => (dueLanding ? {} : loadLedgerPrefs(clinic.id)));
-  const initialPreset: DatePreset = dueLanding ? 'all' : (prefs.datePreset ?? 'week');
+  const [prefs] = useState(() => (filterLanding ? {} : loadLedgerPrefs(clinic.id)));
+  const initialPreset: DatePreset = filterLanding ? 'all' : (prefs.datePreset ?? 'month');
   const initialRange =
     initialPreset === 'custom'
       ? { from: prefs.from ?? '', to: prefs.to ?? '' }
-      : (presetRange(initialPreset) ?? currentWeekRange());
+      : (presetRange(initialPreset) ?? presetRange('month') ?? currentWeekRange());
   const [from, setFrom] = useState(initialRange.from);
   const [to, setTo] = useState(initialRange.to);
   const [datePreset, setDatePreset] = useState<DatePreset>(initialPreset);
   // A therapist landing from their own Dues sees just their visits.
   const [therapistId, setTherapistId] = useState(prefs.therapistId ?? '');
   // A therapist landing from their own Dues sees just their visits.
-  useDueLandingScope({ dueLanding, isClinicWideView, myTherapistId, setTherapistId });
+  useDueLandingScope({ dueLanding: filterLanding, isClinicWideView, myTherapistId, setTherapistId });
   const [onlyCollectedNoReceipt, setOnlyCollectedNoReceipt] = useState(prefs.onlyCollectedNoReceipt ?? false);
   const [onlyNotCollected, setOnlyNotCollected] = useState(dueLanding || (prefs.onlyNotCollected ?? false));
-  const [onlyNotDocumented, setOnlyNotDocumented] = useState(prefs.onlyNotDocumented ?? false);
+  const [onlyNotDocumented, setOnlyNotDocumented] = useState(notDocumentedLanding || (prefs.onlyNotDocumented ?? false));
+  const [showAssisted, setShowAssisted] = useState(prefs.showAssisted ?? true);
   // Phones fold therapist + the three "only" checkboxes behind a Filters
   // button (with a count of what's on); from sm: they're always shown.
   const [filtersOpen, setFiltersOpen] = useState(
-    dueLanding || Boolean(prefs.therapistId || prefs.onlyCollectedNoReceipt || prefs.onlyNotCollected || prefs.onlyNotDocumented)
+    filterLanding || Boolean(prefs.therapistId || prefs.onlyCollectedNoReceipt || prefs.onlyNotCollected || prefs.onlyNotDocumented)
   );
   const [patientQuery, setPatientQuery] = useState('');
   const [invoicing, setInvoicing] = useState<InvoicingTarget | null>(null);
@@ -363,35 +435,39 @@ export function LedgerPage() {
   // Restore the last tab when arriving with no tab/patient/dues in the URL (the entitlement
   // guard above still bounces a tab the user can no longer see). Runs once.
   useEffect(() => {
-    if (!search.tab && !search.patientId && !dueLanding && prefs.tab && prefs.tab !== 'visits') {
+    if (!search.tab && !search.patientId && !filterLanding && prefs.tab && prefs.tab !== 'visits') {
       setRecordsView(prefs.tab);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const therapists = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
   const patients = useLiveQuery(() => repos.patients.list(clinic.id), [clinic.id]);
   const visits = useLiveQuery(
-    () =>
-      repos.visits.list({
+    async () => {
+      const list = await repos.visits.list({
         clinicId: clinic.id,
         from: from || undefined,
         to: to || undefined,
         therapistId: therapistId || undefined,
         patientId: search.patientId,
-      }),
-    [clinic.id, from, to, therapistId, search.patientId]
+      });
+      return list.filter((v) => inDepartment(department, v));
+    },
+    [clinic.id, from, to, therapistId, search.patientId, department]
   );
 
   const therapistName = useMemo(
     () => new Map((therapists ?? []).map((t) => [t.id, t.name])),
     [therapists]
   );
+  const therapistColorById = useMemo(
+    () => new Map((therapists ?? []).map((t) => [t.id, therapistColor(t.id, t.color)])),
+    [therapists]
+  );
   const visitIds = useMemo(() => (visits ?? []).map((v) => v.id), [visits]);
   const nameOfTherapist = useCallback((id: UUID) => therapistName.get(id) ?? 'Therapist', [therapistName]);
-  // The share editor needs someone to share with: split on and more than one active therapist.
-  const canShareRevenue = therapistSplit && (therapists ?? []).filter((t) => t.active).length > 1;
-  const visitDetails = useVisitDetails(visitIds, nameOfTherapist, therapistSplit);
+  const colorOfTherapist = useCallback((id: UUID) => therapistColorById.get(id) ?? therapistColor(id), [therapistColorById]);
+  const visitDetails = useVisitDetails(visitIds, nameOfTherapist, therapistSplit, colorOfTherapist);
   // Visits the filtered (or signed-in) therapist assisted on: listed below the visits, but never in the
   // visit list's totals, Dues or Collected -- those belong to the primary's own visits only.
   // Only loaded when filtered to a therapist (the unfiltered list already shows every visit in full).
@@ -404,7 +480,8 @@ export function LedgerPage() {
     { from: from || undefined, to: to || undefined, patientId: search.patientId },
     nameOfTherapist,
     therapistSplit,
-    listedVisitIds
+    listedVisitIds,
+    department
   );
   const therapistNameByUserId = useMemo(
     () =>
@@ -413,7 +490,28 @@ export function LedgerPage() {
   );
   const patientById = useMemo(() => new Map((patients ?? []).map((p) => [p.id, p])), [patients]);
   const assistedPatientName = useCallback((id: UUID) => patientById.get(id)?.name ?? 'Patient', [patientById]);
+  const assistantRingColor = useMemo(() => {
+    const t = (therapists ?? []).find((x) => x.id === assistantId);
+    return therapistColor(assistantId ?? '', t?.color);
+  }, [therapists, assistantId]);
+  const displayedAssistedRows: AssistedVisitDisplay[] = useMemo(() => {
+    if (!showAssisted || onlyCollectedNoReceipt || onlyNotCollected || onlyNotDocumented) return [];
+    return assistedVisits.map((visit) => ({
+      visit,
+      patientName: assistedPatientName(visit.patientId),
+      ringColor: assistantRingColor,
+    }));
+  }, [
+    showAssisted,
+    onlyCollectedNoReceipt,
+    onlyNotCollected,
+    onlyNotDocumented,
+    assistedVisits,
+    assistedPatientName,
+    assistantRingColor,
+  ]);
   const visitById = useMemo(() => new Map((visits ?? []).map((v) => [v.id, v])), [visits]);
+  const { prefs: visitColumnPrefs, setPref: setVisitColumnPref } = useVisitColumnPrefs();
   const failedVisitSyncs = useLiveQuery(
     () => db.outbox.filter((e) => e.table === 'visits' && !!e.error).toArray(),
     []
@@ -535,12 +633,9 @@ export function LedgerPage() {
     [openPackages]
   );
   const outstanding = useLiveQuery(
-    () => dashboardService.outstandingInvoices(clinic.id),
-    [clinic.id]
+    () => dashboardService.outstandingInvoices(clinic.id, department),
+    [clinic.id, department]
   );
-  // 1.7's needs-receipt queue count — same underlying call InvoicesPage's
-  // own section uses, so the tab badge and the section can never disagree.
-  const needsReceipt = useLiveQuery(() => dashboardService.needsReceipt(clinic.id), [clinic.id]);
 
   // Candidate ₹0 package rows whose OWN invoiceId is null — for each
   // distinct packageGroupId among them, check the full group (not just
@@ -603,7 +698,11 @@ export function LedgerPage() {
           googleReviewEligibleIds,
           clinic.googleReviewUrl ?? null,
           visitDetails.get(v.id),
-          partnerPaymentByVisitId
+          partnerPaymentByVisitId,
+          inpatientVisitBillingMode(v, clinic),
+          offersLocationChoice(clinic),
+          isManager,
+          { userId: session?.user?.id ?? null, today: clinicToday(clinic) }
         )
       ),
     [
@@ -622,16 +721,17 @@ export function LedgerPage() {
       issuedAtByInvoiceId,
       isAdmin,
       isFrontDesk,
+      isManager,
+      session?.user?.id,
       myTherapistId,
       canViewClinicalNotes,
       invoicedSiblingGroupIds,
       consultationNotes,
-      clinic.enablePatientComms,
       feedbackRequestByVisitId,
       responseByRequestId,
       googleReviewEligibleIds,
-      clinic.googleReviewUrl,
       visitDetails,
+      clinic,
     ]
   );
 
@@ -646,7 +746,7 @@ export function LedgerPage() {
   );
 
   useEffect(() => {
-    if (dueLanding) return;
+    if (filterLanding) return;
     saveLedgerPrefs(clinic.id, {
       tab: recordsView,
       datePreset,
@@ -655,8 +755,9 @@ export function LedgerPage() {
       onlyCollectedNoReceipt,
       onlyNotCollected,
       onlyNotDocumented,
+      showAssisted,
     });
-  }, [clinic.id, dueLanding, recordsView, datePreset, from, to, therapistId, onlyCollectedNoReceipt, onlyNotCollected, onlyNotDocumented]);
+  }, [clinic.id, filterLanding, recordsView, datePreset, from, to, therapistId, onlyCollectedNoReceipt, onlyNotCollected, onlyNotDocumented, showAssisted]);
 
   // A remembered therapist who has since been removed would silently hide every visit.
   useEffect(() => {
@@ -664,9 +765,9 @@ export function LedgerPage() {
   }, [therapistId, therapists]);
 
   const filtersAreDefault =
-    datePreset === 'week' && !therapistId && !onlyCollectedNoReceipt && !onlyNotCollected && !onlyNotDocumented;
+    datePreset === 'month' && !therapistId && !onlyCollectedNoReceipt && !onlyNotCollected && !onlyNotDocumented;
   function resetFilters() {
-    applyDatePreset('week');
+    applyDatePreset('month');
     setTherapistId('');
     setOnlyCollectedNoReceipt(false);
     setOnlyNotCollected(false);
@@ -685,7 +786,7 @@ export function LedgerPage() {
 
   const visitsPager = usePagination(
     visibleRows,
-    `${from}|${to}|${therapistId}|${filteredPatient?.id ?? ''}|${onlyCollectedNoReceipt}|${onlyNotCollected}|${onlyNotDocumented}`,
+    `${from}|${to}|${therapistId}|${department}|${filteredPatient?.id ?? ''}|${onlyCollectedNoReceipt}|${onlyNotCollected}|${onlyNotDocumented}`,
     'ledger-visits'
   );
 
@@ -781,32 +882,29 @@ export function LedgerPage() {
     </select>
   );
 
+
   return (
     <div className="space-y-4">
       {/* The nav tab already names the page, so the title is for screen
           readers only. Row 1: the Visits / Invoices / Daybook switch, a
-          patient filter chip when one is set, and New visit (from sm:; the
-          phone bar's + is New visit). */}
+          patient filter chip when one is set, and Log visit (from sm:; the
+          phone bar's + is Log visit). */}
       <h1 className="sr-only">Ledger</h1>
       <div className="flex flex-wrap items-center gap-2">
-        <div role="tablist" aria-label="Ledger sections" className="hide-scrollbar flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5 sm:gap-1 sm:p-1">
-          {filterLedgerTabs({ canBill, canViewPastInvoices, canCollectPayment, entitlementsLoading }).map((v) => (
+        <div ref={tabStripRef} role="tablist" aria-label="Ledger sections" className="hide-scrollbar flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5 sm:gap-1 sm:p-1">
+          {filterLedgerTabs({ canBill, canViewPastInvoices, canCollectPayment, canViewCredits, entitlementsLoading, hideBillingTabs }).map((v) => (
             <button
               key={v.key}
               type="button"
               role="tab"
               aria-selected={recordsView === v.key}
-              className={`whitespace-nowrap rounded-full px-2 py-1 text-xs font-medium transition-colors sm:px-4 sm:py-1.5 sm:text-sm ${
-                recordsView === v.key
-                  ? 'bg-[var(--teal)] text-white shadow-sm'
-                  : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
-              }`}
+              className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition-colors last:mr-1.5 sm:px-4 sm:py-1.5 sm:text-sm sm:last:mr-0 ${recordsView === v.key
+                ? 'bg-[var(--teal)] text-white shadow-sm'
+                : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
+                }`}
               onClick={() => setRecordsView(v.key)}
             >
               {v.label}
-              {v.key === 'invoices' && canBill && (
-                <CountBadge count={needsReceipt?.length ?? 0} tone="amber" />
-              )}
             </button>
           ))}
         </div>
@@ -825,9 +923,13 @@ export function LedgerPage() {
             </Link>
           </span>
         )}
-        <Link to="/visits/new" search={{ from: '/ledger' }} className={`${btnPrimary} ml-auto hidden items-center sm:inline-flex`}>
-          + New visit
-        </Link>
+        {recordsView === 'visits' && (
+          <div className="ml-auto hidden items-center gap-2 sm:flex">
+            <Link to="/visits/new" search={{ from: '/ledger' }} className={`${btnPrimary} inline-flex items-center`}>
+              + Log visit
+            </Link>
+          </div>
+        )}
       </div>
 
       {recordsView === 'visits' && (
@@ -864,41 +966,14 @@ export function LedgerPage() {
             )}
             <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
               <div className="relative min-w-0 flex-1 sm:w-60 sm:flex-none">
-                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-[var(--muted)]">
-                  <svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 20 20"
-                    fill="none"
-                    aria-hidden="true"
-                    className="h-4 w-4"
-                  >
-                    <circle cx="9" cy="9" r="6" stroke="currentColor" strokeWidth="1.8" />
-                    <path d="M13.5 13.5L18 18" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-                  </svg>
-                </div>
-                <input
-                  type="search"
-                  aria-label="Find patient"
-                  className="h-10 min-h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] pl-9 pr-8 text-sm text-[var(--ink)] placeholder-[var(--muted)] transition-colors hover:border-[var(--muted)] focus:border-[var(--teal)] focus:outline-none focus:ring-2 focus:ring-[var(--teal)]/20 [&::-webkit-search-cancel-button]:hidden"
-                  placeholder="Search patient or ID"
+                <ToolbarSearchInput
                   value={patientQuery}
-                  onChange={(e) => setPatientQuery(e.target.value)}
+                  onChange={setPatientQuery}
+                  placeholder="Search patient or ID"
+                  ariaLabel="Find patient"
+                  className="w-full"
                   onBlur={() => setTimeout(() => setPatientQuery(''), 150)}
                 />
-                {patientQuery && (
-                  <button
-                    type="button"
-                    aria-label="Clear search"
-                    className="absolute inset-y-0 right-0 flex items-center pr-2.5 text-xs text-[var(--muted)] hover:text-[var(--ink)]"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      setPatientQuery('');
-                    }}
-                  >
-                    ✕
-                  </button>
-                )}
                 {patientMatches.length > 0 && (
                   <div className="absolute left-0 sm:left-auto sm:right-0 z-10 mt-1 w-64 rounded-md border border-[var(--border)] bg-[var(--surface)] shadow-md">
                     {patientMatches.map((p) => (
@@ -923,40 +998,18 @@ export function LedgerPage() {
                   </div>
                 )}
               </div>
-              <div className="hidden sm:block">{therapistSelect}</div>
-              <button
-                type="button"
-                aria-expanded={filtersOpen}
-                onClick={() => setFiltersOpen((current) => !current)}
-                className={`flex h-10 min-h-10 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium transition-colors ${
-                  activeFilterCount > 0
-                    ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal)]'
-                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
-                }`}
-              >
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  aria-hidden="true"
-                  className="h-3.5 w-3.5"
-                >
-                  <path
-                    d="M2 3.5h12M4.5 8h7M7 12.5h2"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    strokeLinecap="round"
-                  />
-                </svg>
-                <span>Filters</span>
-                {activeFilterCount > 0 && (
-                  <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--teal)] px-1 text-[11px] font-semibold text-white">
-                    {activeFilterCount}
-                  </span>
-                )}
-                <span className="text-xs opacity-60">{filtersOpen ? '▲' : '▼'}</span>
-              </button>
+              <div className="hidden gap-2 sm:flex">{therapistSelect}</div>
+              <ToolbarFilterToggle
+                open={filtersOpen}
+                activeCount={activeFilterCount}
+                onToggle={() => setFiltersOpen((current) => !current)}
+              />
+              <div className="hidden tab:block">
+                <VisitColumnPicker
+                  columnPrefs={visitColumnPrefs}
+                  onColumnPrefsChange={setVisitColumnPref}
+                />
+              </div>
               <div className="flex min-h-10 shrink-0 items-center">
                 <KebabMenu ariaLabel="More ledger options">
                   {(close) => (
@@ -978,25 +1031,29 @@ export function LedgerPage() {
 
           {filtersOpen && (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-sm text-[var(--ink)] shadow-sm">
-              <div className="sm:hidden">{therapistSelect}</div>
-              <label className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 transition-colors hover:bg-[var(--paper)]">
-                <input
-                  type="checkbox"
-                  className="rounded text-[var(--teal)] focus:ring-[var(--teal)]"
-                  checked={onlyCollectedNoReceipt}
-                  onChange={(e) => setOnlyCollectedNoReceipt(e.target.checked)}
-                />
-                <span>Collected, no invoice</span>
-              </label>
-              <label className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 transition-colors hover:bg-[var(--paper)]">
-                <input
-                  type="checkbox"
-                  className="rounded text-[var(--teal)] focus:ring-[var(--teal)]"
-                  checked={onlyNotCollected}
-                  onChange={(e) => setOnlyNotCollected(e.target.checked)}
-                />
-                <span>Not collected</span>
-              </label>
+              <div className="flex flex-col gap-2 sm:hidden">{therapistSelect}</div>
+              {department !== 'ward' && (
+                <>
+                  <label className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 transition-colors hover:bg-[var(--paper)]">
+                    <input
+                      type="checkbox"
+                      className="rounded text-[var(--teal)] focus:ring-[var(--teal)]"
+                      checked={onlyCollectedNoReceipt}
+                      onChange={(e) => setOnlyCollectedNoReceipt(e.target.checked)}
+                    />
+                    <span>Collected, no invoice</span>
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 transition-colors hover:bg-[var(--paper)]">
+                    <input
+                      type="checkbox"
+                      className="rounded text-[var(--teal)] focus:ring-[var(--teal)]"
+                      checked={onlyNotCollected}
+                      onChange={(e) => setOnlyNotCollected(e.target.checked)}
+                    />
+                    <span>Not collected</span>
+                  </label>
+                </>
+              )}
               {clinic.clinicalDocsEnabled && (
                 <label className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 transition-colors hover:bg-[var(--paper)]">
                   <input
@@ -1013,144 +1070,158 @@ export function LedgerPage() {
 
           {/* The header's sync dot covers "all synced"; the caption only
               shows while visits are still waiting to sync. */}
-          {syncCaption && unsyncedVisitCount > 0 && <p className="text-xs text-[var(--amber)]">{syncCaption}</p>}
+          {syncCaption && unsyncedVisitCount > 0 && <p className="text-xs text-[var(--amber-strong)]">{syncCaption}</p>}
 
           {filteredPatient && <PatientOverview patient={filteredPatient} />}
         </>
       )}
 
-      {recordsView === 'visits' && outstanding && outstanding.rows.length > 0 && (
-        <SectionCard title="Unpaid invoices">
-          <div className="mb-4 flex gap-4">
-            <StatTile label="Invoiced, unpaid" value={formatINR(outstanding.totalPaise)} />
-            <StatTile label="Invoices" value={outstanding.count} />
-          </div>
-          {canBill && (
-            <p className="mb-3 text-xs text-[var(--muted)]">
-              Take payment on each row, or void an invoice whose visit was removed. All dates, not just this week.
-            </p>
-          )}
-          {/* Below tab: — boxed cards instead of forcing this 5-column
+      {recordsView === 'visits' &&
+        department !== 'ward' &&
+        outstanding &&
+        outstanding.rows.length > 0 && (
+          <SectionCard title="Unpaid invoices">
+            <div className="mb-4 flex gap-4">
+              <StatTile label="Invoiced, unpaid" value={formatAmount(outstanding.totalPaise)} />
+              <StatTile label="Invoices" value={outstanding.count} />
+            </div>
+            {canBill && (
+              <p className="mb-3 text-xs text-[var(--muted)]">
+                Take payment on each row, or void an invoice whose visit was removed. All dates, not just this week.
+              </p>
+            )}
+            {/* Below tab: — boxed cards instead of forcing this 5-column
               table to scroll sideways on a phone. */}
-          <div className="tab:hidden space-y-2">
-            {outstanding.rows.map((r) => (
-              <div
-                key={r.invoiceId}
-                className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5 shadow-sm"
-              >
-                <Link
-                  to="/invoices/$invoiceId/print"
-                  params={{ invoiceId: r.invoiceId }}
-                  search={{ from: '/ledger' }}
-                  className="block"
+            <div className="tab:hidden space-y-2">
+              {outstanding.rows.map((r) => (
+                <div
+                  key={r.invoiceId}
+                  className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5 shadow-sm"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="font-display text-sm font-medium text-[var(--ink)]">
-                        {r.patientName}{' '}
-                        <span className="text-xs font-normal text-[var(--muted)]">{r.mrno}</span>
+                  <Link
+                    to="/invoices/$invoiceId/print"
+                    params={{ invoiceId: r.invoiceId }}
+                    search={{ from: '/ledger' }}
+                    className="block"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-display text-sm font-medium text-[var(--ink)]">
+                          {r.patientName}{' '}
+                          <span className="text-xs font-normal text-[var(--muted)]">{r.mrno}</span>
+                        </div>
+                        <div className="text-xs text-[var(--teal)]">{r.invoiceNo}</div>
                       </div>
-                      <div className="text-xs text-[var(--teal)]">{r.invoiceNo}</div>
+                      <span className="font-num shrink-0 text-right text-sm font-medium text-[var(--ink)]">
+                        {formatAmount(r.remainingPaise)}
+                        {r.paidPaise > 0 && (
+                          <span className="block text-[11px] font-normal text-[var(--muted)]">of {formatAmount(r.totalPaise)}</span>
+                        )}
+                      </span>
                     </div>
-                    <span className="font-num shrink-0 text-right text-sm font-medium text-[var(--ink)]">
-                      {formatINR(r.remainingPaise)}
-                      {r.paidPaise > 0 && (
-                        <span className="block text-[11px] font-normal text-[var(--muted)]">of {formatINR(r.totalPaise)}</span>
-                      )}
-                    </span>
-                  </div>
-                  <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--muted)]">
-                    <span>Issued {formatDateDM(r.issuedAt)}</span>
-                    <span className="font-num">{r.daysOutstanding} days outstanding</span>
-                  </div>
-                </Link>
-                {canBill && (
-                  <div className="mt-2 border-t border-[var(--border)] pt-2">
-                    <OutstandingInvoiceActions
-                      row={r}
-                      onTakePayment={setTakingInvoicePayment}
-                      onVoid={(row) => setVoidingInvoice(invoiceById.get(row.invoiceId) ?? null)}
-                    />
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
+                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--muted)]">
+                      <span>Issued {formatDateDM(r.issuedAt)}</span>
+                      <span className="font-num">{r.daysOutstanding} days outstanding</span>
+                    </div>
+                  </Link>
+                  {canBill && (
+                    <div className="mt-2 border-t border-[var(--border)] pt-2">
+                      <OutstandingInvoiceActions
+                        row={r}
+                        onTakePayment={setTakingInvoicePayment}
+                        onVoid={(row) => setVoidingInvoice(invoiceById.get(row.invoiceId) ?? null)}
+                      />
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
 
-          <div className="hidden tab:block overflow-x-auto">
-            <table className="min-w-full divide-y divide-[var(--border)] text-sm">
-              <thead>
-                <tr>
-                  <th className={th}>Invoice №</th>
-                  <th className={th}>Patient</th>
-                  <th className={thNum}>Amount</th>
-                  <th className={th}>Issued</th>
-                  <th className={thNum}>Days outstanding</th>
-                  {canBill && <th className={th}>Action</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border)]">
-                {outstanding.rows.map((r) => (
-                  <tr key={r.invoiceId} className="hover:bg-[var(--paper)]">
-                    <td className={td}>
-                      <Link
-                        to="/invoices/$invoiceId/print"
-                        params={{ invoiceId: r.invoiceId }}
-                        search={{ from: '/ledger' }}
-                        className="text-[var(--teal)] hover:underline"
-                      >
-                        {r.invoiceNo}
-                      </Link>
-                    </td>
-                    <td className={td}>
-                      <span className="font-display">{r.patientName}</span>{' '}
-                      <span className="text-xs text-[var(--muted)]">{r.mrno}</span>
-                    </td>
-                    <td className={tdNum}>
-                      {formatINR(r.remainingPaise)}
-                      {r.paidPaise > 0 && (
-                        <span className="block text-[11px] font-normal text-[var(--muted)]">of {formatINR(r.totalPaise)}</span>
-                      )}
-                    </td>
-                    <td className={td}>{formatDateDM(r.issuedAt)}</td>
-                    <td className={tdNum}>{r.daysOutstanding}</td>
-                    {canBill && (
-                      <td className={td}>
-                        <OutstandingInvoiceActions
-                          row={r}
-                          onTakePayment={setTakingInvoicePayment}
-                          onVoid={(row) => setVoidingInvoice(invoiceById.get(row.invoiceId) ?? null)}
-                        />
-                      </td>
-                    )}
+            <div className="hidden tab:block overflow-x-auto">
+              <table className="min-w-full divide-y divide-[var(--border)] text-sm">
+                <thead>
+                  <tr>
+                    <th className={th}>Invoice №</th>
+                    <th className={th}>Patient</th>
+                    <th className={thNum}>Amount</th>
+                    <th className={th}>Issued</th>
+                    <th className={thNum}>Days outstanding</th>
+                    {canBill && <th className={th}>Action</th>}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </SectionCard>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)]">
+                  {outstanding.rows.map((r) => (
+                    <tr key={r.invoiceId} className="hover:bg-[var(--paper)]">
+                      <td className={td}>
+                        <Link
+                          to="/invoices/$invoiceId/print"
+                          params={{ invoiceId: r.invoiceId }}
+                          search={{ from: '/ledger' }}
+                          className="text-[var(--teal)] hover:underline"
+                        >
+                          {r.invoiceNo}
+                        </Link>
+                      </td>
+                      <td className={td}>
+                        <span className="font-display">{r.patientName}</span>{' '}
+                        <span className="text-xs text-[var(--muted)]">{r.mrno}</span>
+                      </td>
+                      <td className={tdNum}>
+                        {formatAmount(r.remainingPaise)}
+                        {r.paidPaise > 0 && (
+                          <span className="block text-[11px] font-normal text-[var(--muted)]">of {formatAmount(r.totalPaise)}</span>
+                        )}
+                      </td>
+                      <td className={td}>{formatDateDM(r.issuedAt)}</td>
+                      <td className={tdNum}>{r.daysOutstanding}</td>
+                      {canBill && (
+                        <td className={td}>
+                          <OutstandingInvoiceActions
+                            row={r}
+                            onTakePayment={setTakingInvoicePayment}
+                            onVoid={(row) => setVoidingInvoice(invoiceById.get(row.invoiceId) ?? null)}
+                          />
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </SectionCard>
+        )}
+
+      {recordsView === 'visits' && assistedVisits.length > 0 && (
+        <div className="flex items-center justify-end gap-2">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={showAssisted}
+            onClick={() => setShowAssisted((v) => !v)}
+            className="inline-flex min-h-9 items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-xs font-medium text-[var(--ink)] hover:border-[var(--teal)]"
+          >
+            <span>Show assisted</span>
+            <span
+              aria-hidden="true"
+              className={`inline-flex h-4 w-7 items-center rounded-full p-0.5 transition-colors ${showAssisted ? 'bg-[var(--teal)] justify-end' : 'bg-[var(--border)] justify-start'}`}
+            >
+              <span className="h-3 w-3 rounded-full bg-white shadow-xs" />
+            </span>
+          </button>
+        </div>
       )}
 
-      {recordsView === 'visits' && assistedVisits.length > 0 && !onlyCollectedNoReceipt && !onlyNotCollected && !onlyNotDocumented && (
-        <SectionCard title={`Assisted visits · ${assistedVisits.length}`}>
-          <AssistedVisitList
-            rows={assistedVisits}
-            patientName={assistedPatientName}
-            assistantName={therapistName.get(assistantId ?? '') ?? 'Therapist'}
-            viewerIsAssistant={Boolean(assistantId) && assistantId === myTherapistId}
-          />
-        </SectionCard>
-      )}
-
-      {recordsView === 'visits' && visits && visits.length > 0 && (
+      {recordsView === 'visits' && ((visits && visits.length > 0) || displayedAssistedRows.length > 0) && (
         <div className="space-y-4">
-          {visibleRows.length > 0 ? (
+          {visibleRows.length > 0 || displayedAssistedRows.length > 0 ? (
             <>
               <ResponsiveVisitList
                 rows={visitsPager.visible}
+                assistedRows={displayedAssistedRows}
                 showDate={true}
                 showPatient={true}
                 groupByDate={true}
+                showColumnPicker={false}
                 onInvoice={(row) => {
                   setError(null);
                   setInvoicing({
@@ -1233,39 +1304,53 @@ export function LedgerPage() {
                     <span className="font-medium text-[var(--ink)]">
                       {totals.visitCount} visit{totals.visitCount === 1 ? '' : 's'}
                     </span>
-                    {totals.state === 'dues' && (
+                    {department === 'ward' ? null : (
                       <>
-                        <span className="text-[var(--muted)]">·</span>
-                        <span>
-                          Billed <strong className="font-num text-[var(--ink)]">{formatINR(totals.bill)}</strong>
-                        </span>
-                      </>
-                    )}
-                    {totals.state === 'clear' && (
-                      <>
-                        <span className="text-[var(--muted)]">·</span>
-                        <span>
-                          <strong className="font-num font-medium text-[var(--moss-strong)]">{formatINR(totals.collected)}</strong> collected
-                        </span>
-                        <span className="text-[var(--muted)]">·</span>
-                        <span className="font-medium text-[var(--moss-strong)]">All clear ✓</span>
-                      </>
-                    )}
-                    {totals.state === 'no_charge' && (
-                      <>
-                        <span className="text-[var(--muted)]">·</span>
-                        <span className="text-[var(--muted)]">no charges</span>
+                        {totals.state === 'dues' && (
+                          <>
+                            <span className="text-[var(--muted)]">·</span>
+                            <span>
+                              Billed <strong className="font-num text-[var(--ink)]">{formatAmount(totals.bill)}</strong>
+                            </span>
+                          </>
+                        )}
+                        {totals.state === 'clear' && (
+                          <>
+                            <span className="text-[var(--muted)]">·</span>
+                            <span>
+                              <strong className="font-num font-medium text-[var(--moss-strong)]">{formatAmount(totals.collected)}</strong> collected
+                            </span>
+                            <span className="text-[var(--muted)]">·</span>
+                            <span className="font-medium text-[var(--moss-strong)]">All clear ✓</span>
+                          </>
+                        )}
+                        {totals.state === 'no_charge' && (
+                          <>
+                            <span className="text-[var(--muted)]">·</span>
+                            <span className="text-[var(--muted)]">no charges</span>
+                          </>
+                        )}
                       </>
                     )}
                   </div>
-                  {totals.state === 'dues' && (
+                  {department === 'ward' ? (
+                    canBillInpatientStay(clinic) ? (
+                      <span className="whitespace-nowrap font-medium text-[var(--teal-strong)]">
+                        IP Bill <span className="font-num">{formatAmount(totals.outstanding)}</span>
+                      </span>
+                    ) : (
+                      <span className="whitespace-nowrap font-medium text-[var(--ink)]">
+                        Logged <span className="font-num">{formatAmount(totals.bill)}</span>
+                      </span>
+                    )
+                  ) : totals.state === 'dues' ? (
                     <DueToggle
                       active={onlyNotCollected}
                       outstanding={totals.outstanding}
                       unpaidCount={totals.unpaidCount}
                       onToggle={toggleUnpaid}
                     />
-                  )}
+                  ) : null}
                 </div>
 
                 {/* iPad / Desktop (sm+): single row, left visits count, right aligned figures */}
@@ -1277,39 +1362,58 @@ export function LedgerPage() {
                     {visitsPager.pageCount > 1 && ' across all pages'}
                   </span>
                   <div className="flex items-center gap-x-3 text-right">
-                    {totals.state === 'dues' && (
+                    {department === 'ward' ? (
+                      canBillInpatientStay(clinic) ? (
+                        <span className="font-medium text-[var(--teal-strong)]">
+                          IP Bill <span className="font-num">{formatAmount(totals.outstanding)}</span>
+                        </span>
+                      ) : (
+                        <span>
+                          Logged <strong className="font-num text-[var(--ink)]">{formatAmount(totals.bill)}</strong>
+                        </span>
+                      )
+                    ) : (
                       <>
-                        <span>
-                          Billed <strong className="font-num text-[var(--ink)]">{formatINR(totals.bill)}</strong>
-                        </span>
-                        <span className="text-[var(--muted)]">·</span>
-                        <span>
-                          Collected <strong className="font-num text-[var(--moss-strong)]">{formatINR(totals.collected)}</strong>
-                        </span>
-                        <span className="text-[var(--muted)]">·</span>
-                        <DueToggle
-                          active={onlyNotCollected}
-                          outstanding={totals.outstanding}
-                          unpaidCount={totals.unpaidCount}
-                          onToggle={toggleUnpaid}
-                          long
-                        />
+                        {totals.state === 'dues' && (
+                          <>
+                            <span>
+                              Billed <strong className="font-num text-[var(--ink)]">{formatAmount(totals.bill)}</strong>
+                            </span>
+                            <span className="text-[var(--muted)]">·</span>
+                            <span>
+                              Collected <strong className="font-num text-[var(--moss-strong)]">{formatAmount(totals.collected)}</strong>
+                            </span>
+                            <span className="text-[var(--muted)]">·</span>
+                            <DueToggle
+                              active={onlyNotCollected}
+                              outstanding={totals.outstanding}
+                              unpaidCount={totals.unpaidCount}
+                              onToggle={toggleUnpaid}
+                              long
+                            />
+                          </>
+                        )}
+                        {totals.state === 'clear' && (
+                          <>
+                            <span>
+                              <strong className="font-num text-[var(--moss-strong)]">{formatAmount(totals.collected)}</strong> collected
+                            </span>
+                            <span className="text-[var(--muted)]">·</span>
+                            <span className="font-medium text-[var(--moss-strong)]">All clear ✓</span>
+                          </>
+                        )}
+                        {totals.state === 'no_charge' && (
+                          <span className="text-[var(--muted)]">no charges</span>
+                        )}
                       </>
-                    )}
-                    {totals.state === 'clear' && (
-                      <>
-                        <span>
-                          <strong className="font-num text-[var(--moss-strong)]">{formatINR(totals.collected)}</strong> collected
-                        </span>
-                        <span className="text-[var(--muted)]">·</span>
-                        <span className="font-medium text-[var(--moss-strong)]">All clear ✓</span>
-                      </>
-                    )}
-                    {totals.state === 'no_charge' && (
-                      <span className="text-[var(--muted)]">no charges</span>
                     )}
                   </div>
                 </div>
+                {displayedAssistedRows.length > 0 && (
+                  <p className="mt-1 border-t border-[var(--border)]/60 pt-1 text-[11px] text-[var(--muted)]">
+                    Totals: your own visits only · assisted rows not counted
+                  </p>
+                )}
               </div>
             </>
           ) : (
@@ -1322,14 +1426,14 @@ export function LedgerPage() {
         </div>
       )}
 
-      {recordsView === 'visits' && visits?.length === 0 && (
+      {recordsView === 'visits' && visits?.length === 0 && displayedAssistedRows.length === 0 && (
         <EmptyState
           title={datePreset === 'all' ? 'No visits logged yet' : 'No visits in this date range'}
-          hint={datePreset === 'all' ? 'Log the first one with New visit.' : 'Widen the range, or log a visit.'}
+          hint={datePreset === 'all' ? 'Log the first one with Log visit.' : 'Widen the range, or log a visit.'}
           actions={emptyActions}
         >
           <Link to="/visits/new" search={{ from: '/ledger' }} className={pillPrimary}>
-            + New visit
+            + Log visit
           </Link>
         </EmptyState>
       )}
@@ -1337,6 +1441,7 @@ export function LedgerPage() {
       {recordsView === 'patients' && <PatientsList />}
       {recordsView === 'invoices' && <InvoicesPage canIssue={canBill} />}
       {recordsView === 'daybook' && <DaybookPage />}
+      {recordsView === 'credits' && canViewCredits && <CreditsTab myTherapistId={myTherapistId} isAdmin={isAdmin} />}
 
       {invoicing && (
         <IssueInvoiceDialog
@@ -1421,7 +1526,7 @@ function OutstandingInvoiceActions({
     return (
       <button
         type="button"
-        className="inline-flex min-h-8 items-center rounded-full bg-[var(--teal)] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[var(--teal-strong)]"
+        className={pillSmPrimary}
         onClick={() => onTakePayment(row)}
       >
         Take payment
@@ -1432,21 +1537,17 @@ function OutstandingInvoiceActions({
     <div className="space-y-1.5">
       <p className="text-xs text-[var(--muted)]">Its visit was removed, so no payment can be recorded.</p>
       <div className="flex items-center gap-2">
-        <button
-          type="button"
-          className="inline-flex min-h-8 items-center rounded-full border border-[var(--rust)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--rust)] transition-colors hover:bg-[var(--rust-light)]"
-          onClick={() => onVoid(row)}
-        >
-          Void invoice
-        </button>
         <Link
           to="/invoices/$invoiceId/print"
           params={{ invoiceId: row.invoiceId }}
           search={{ from: '/ledger' }}
-          className="inline-flex min-h-8 items-center rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--muted)] transition-colors hover:bg-[var(--paper)] hover:text-[var(--ink)]"
+          className={pillSmNeutral}
         >
           Review
         </Link>
+        <button type="button" className={pillSmDanger} onClick={() => onVoid(row)}>
+          Void invoice
+        </button>
       </div>
     </div>
   );

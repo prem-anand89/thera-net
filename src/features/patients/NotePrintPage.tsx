@@ -7,9 +7,26 @@ import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { LockedSectionNotice } from '@/features/settings/settingsShared';
 import { formatDateDMY } from '@/domain/fiscalYear';
+import { dmy } from '@/domain/assessment/sentences/secondary';
 import { publicLogoUrl } from '@/lib/supabase';
+import { printedRegistrationNo, printedSignature } from '@/domain/documentIdentity';
+import { PrintLetterhead } from '@/features/invoices/printChrome';
+import { clinicTimezone } from '@/domain/clinicRegion';
+import { PAYLOAD_VERSION_V14 } from '@/domain/assessment/payload';
+import { editedAfterCompletionLine, notePrintTitle } from '@/domain/notePrintTitle';
+import { clinicToday } from '@/features/hep/useHepData';
+import { upcastToV14 } from '@/domain/assessment/upcast';
+import { AssessmentPrintDocument } from './assessment/print/AssessmentPrintDocument';
+import { hasPrintableBodyMarks } from './assessment/print/PrintBodyMap';
 import { btnPrimary, btnSecondary, inputCls } from '@/components/ui';
-import type { Clinic, ConsultationNote, Patient, Therapist } from '@/domain/types';
+import { PRINT_BACK_TOUCH, PRINT_EARLY_RETURN_SAFE, PRINT_TOOLBAR_SAFE } from '@/lib/safeArea';
+import {
+  REFERRING_SOURCE_LABELS,
+  type Clinic,
+  type ConsultationNote,
+  type Patient,
+  type Therapist,
+} from '@/domain/types';
 import {
   upcastPayload,
   outcomeInstrumentDef,
@@ -19,6 +36,7 @@ import {
   YELLOW_FLAG_ITEMS,
   type CoreAssessmentPayload,
 } from '@/domain/coreAssessment';
+import { patientAge } from '@/domain/athleteProfile';
 
 /** One label/value row; omitted entirely when value is empty — printed
  *  documents shouldn't carry blank placeholders for fields nobody filled. */
@@ -59,15 +77,59 @@ export function NoteContent({
   therapist,
   clinic,
   logoUrl,
-  signatureUrl,
+  partnerLogoUrl,
+  referredBy,
+  includePageRules = false,
+  includeBodyMap = true,
+  includePsychosocial = false,
+  audience = 'clinical',
 }: {
   note: ConsultationNote;
   patient: Patient;
   therapist: Therapist | undefined;
   clinic: Clinic;
   logoUrl: string | null;
-  signatureUrl: string | null;
+  partnerLogoUrl: string | null;
+  referredBy?: string | null;
+  /** True on standalone NotePrintPage; false when embedded inside InsurerPacketPage. */
+  includePageRules?: boolean;
+  /** v1.4 Assessment only: print toolbar "Include body map". */
+  includeBodyMap?: boolean;
+  /** v1.4 Assessment only: print toolbar "Include psychosocial notes" (default off). */
+  includePsychosocial?: boolean;
+  /** v1.4 Assessment only: `insurer` inside the insurer packet. */
+  audience?: 'clinical' | 'insurer';
 }) {
+  // A clinical record is signed by the treating therapist: their own signature, or a blank line — never the clinic's
+  // (documentIdentity.ts, owner 2026-11-26).
+  const signer = printedSignature(clinic, therapist, 'clinical');
+  const signatureUrl = publicLogoUrl(signer.imagePath);
+  // A v1.4 Assessment prints through its own A4 AssessmentPrintDocument layout; the legacy layout below reads
+  // v1.3 fields (screening.yellowFlags, history.anticoagulant …) that a v1.4 note does not have.
+  const v14 =
+    note.assessmentPayload?.version === PAYLOAD_VERSION_V14
+      ? upcastToV14(note.assessmentPayload)
+      : null;
+
+  if (v14) {
+    return (
+      <AssessmentPrintDocument
+        clinic={clinic}
+        patient={patient}
+        note={note}
+        payload={v14}
+        therapist={therapist}
+        referredBy={referredBy}
+        logoUrl={logoUrl}
+        partnerLogoUrl={partnerLogoUrl}
+        includePageRules={includePageRules}
+        includeBodyMap={includeBodyMap}
+        includePsychosocial={includePsychosocial}
+        audience={audience}
+      />
+    );
+  }
+
   const payload: CoreAssessmentPayload | null = note.assessmentPayload
     ? upcastPayload(note.assessmentPayload)
     : null;
@@ -83,31 +145,26 @@ export function NoteContent({
           payload.screening.yellowFlags[f] === 'significant-concern'
       )
     : [];
+  const editedLine = editedAfterCompletionLine(note.editedAfterCompletionAt, clinicTimezone(clinic));
 
   return (
-    <div className="mx-auto max-w-3xl bg-[var(--surface)] p-8 print:max-w-none print:p-0">
-      {/* Letterhead */}
-      <header className="flex items-start justify-between border-b border-[var(--border)] pb-4">
-        <div className="flex items-center gap-3">
-          {logoUrl && <img src={logoUrl} alt="" className="h-14 w-auto object-contain" />}
-          <div>
-            <h1 className="font-display text-xl font-bold text-[var(--ink)]">{clinic.name}</h1>
-            {clinic.address && <p className="text-xs text-[var(--muted)]">{clinic.address}</p>}
-            <p className="text-xs text-[var(--muted)]">
-              {[clinic.phone, clinic.email].filter(Boolean).join(' · ')}
-            </p>
-          </div>
-        </div>
-      </header>
+    <div className="doc-paper mx-auto max-w-3xl bg-[var(--surface)] p-8 print:max-w-none print:p-0">
+      <PrintLetterhead
+        clinic={clinic}
+        logoUrl={logoUrl}
+        partnerLogoUrl={partnerLogoUrl}
+        registrationNo={printedRegistrationNo(clinic, null).letterhead}
+        hideGst
+      />
 
       {/* Note meta + patient */}
       <section className="mt-4 flex justify-between text-sm">
         <div>
           <p className="font-display font-semibold text-[var(--ink)]">{patient.name}</p>
           <p className="text-[var(--muted)]">Patient ID: {patient.mrno}</p>
-          {(patient.age != null || patient.sex) && (
+          {(patientAge(patient) != null || patient.sex) && (
             <p className="text-[var(--muted)]">
-              {[patient.age != null ? `${patient.age}y` : null, patient.sex]
+              {[patientAge(patient) != null ? `${patientAge(patient)}y` : null, patient.sex]
                 .filter(Boolean)
                 .join(' / ')}
             </p>
@@ -131,6 +188,14 @@ export function NoteContent({
           >
             {note.status === 'completed' ? 'COMPLETED' : note.status.toUpperCase()}
           </p>
+          {editedLine && (
+            <p
+              data-testid="note-edited-after-completion"
+              className="mt-1 text-[11px] text-[var(--muted)]"
+            >
+              {editedLine}
+            </p>
+          )}
         </div>
       </section>
 
@@ -165,7 +230,7 @@ export function NoteContent({
               label="Onset"
               value={
                 cc.onset === 'post-surgical' && cc.postSurgical
-                  ? `Post-surgical — ${cc.postSurgical.surgeryType || 'surgery'}${cc.postSurgical.surgeryDate ? ` on ${formatDateDMY(cc.postSurgical.surgeryDate)}` : ''}${cc.postSurgical.postOpWeek != null ? ` (post-op week ${cc.postSurgical.postOpWeek})` : ''}`
+                  ? `Post-surgical — ${cc.postSurgical.surgeryType || 'surgery'}${cc.postSurgical.surgeryDate ? ` on ${dmy(cc.postSurgical.surgeryDate)}` : ''}${cc.postSurgical.postOpWeek != null && /^\d{4}-\d{2}-\d{2}$/.test(cc.postSurgical.surgeryDate ?? '') ? ` (post-op week ${cc.postSurgical.postOpWeek})` : ''}`
                   : cc.onset || null
               }
             />
@@ -210,7 +275,7 @@ export function NoteContent({
               )}
               {yellowFlagsPresent.length > 0 && (
                 <p className="text-sm">
-                  <span className="font-semibold text-[var(--amber)]">Yellow flags: </span>
+                  <span className="font-semibold text-[var(--amber-strong)]">Yellow flags: </span>
                   <span className="text-[var(--ink)]">{yellowFlagsPresent.join(', ')}</span>
                 </p>
               )}
@@ -309,16 +374,9 @@ export function NoteContent({
             <Row label="Notes" value={payload.treatment.notes} />
           </Section>
 
-          {payload.hep.exercises.length > 0 && (
+          {payload.hep.compliance && (
             <Section title="Home Exercise Program">
-              {payload.hep.exercises.map((ex, i) => (
-                <Row
-                  key={i}
-                  label={ex.name}
-                  value={`${ex.sets} × ${ex.reps} ${ex.unit}, ${ex.frequency}`}
-                />
-              ))}
-              <Row label="Compliance" value={payload.hep.compliance || null} />
+              <Row label="Compliance" value={payload.hep.compliance} />
             </Section>
           )}
 
@@ -372,12 +430,6 @@ export function NoteContent({
       <footer className="mt-12 flex items-end justify-between border-t border-[var(--border)] pt-4 text-xs text-[var(--muted)]">
         <div>
           <p>Issued {formatDateDMY(note.updatedAt)}</p>
-          {therapist && (
-            <p>
-              Therapist: {therapist.name}
-              {therapist.registrationNo && ` · Reg. No. ${therapist.registrationNo}`}
-            </p>
-          )}
         </div>
         <div className="text-center">
           {signatureUrl ? (
@@ -389,7 +441,9 @@ export function NoteContent({
           ) : (
             <div className="mb-1 h-10 w-40 border-b border-[var(--border)]" />
           )}
-          <p>Authorised signature</p>
+          <p>Signature</p>
+          {signer.name && <p className="font-semibold text-[var(--ink)]">{signer.name}</p>}
+          {signer.detail && <p>{signer.detail}</p>}
         </div>
       </footer>
     </div>
@@ -400,45 +454,72 @@ export function NotePrintPage() {
   const clinic = useClinic();
   const { canPrintNotes, entitlementsLoading } = usePermissions();
   const { noteId } = useParams({ strict: false }) as { noteId: string };
-  const { from: backTo } = useSearch({ strict: false }) as { from?: PatientProfileBackTarget };
+  const { from: backTo, returnToNote } = useSearch({ strict: false }) as {
+    from?: PatientProfileBackTarget;
+    returnToNote?: '1';
+  };
   const note = useLiveQuery(() => repos.consultationNotes.get(noteId), [noteId]);
   const patient = useLiveQuery(
     () => (note ? repos.patients.get(note.patientId) : undefined),
     [note?.patientId]
   );
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
+  const referringSources = useLiveQuery(
+    () => repos.referringSourceCatalog.list(clinic.id),
+    [clinic.id]
+  );
   const [paper, setPaper] = useState<'A4' | 'A5'>('A4');
+  // Print-only choice, never stored in the note: a text-only report for a referral letter.
+  const [includeBodyMap, setIncludeBodyMap] = useState(true);
+  // Print-only, never stored: the therapist decides whether yellow-flag notes go on this copy (owner, 2026-11-27).
+  const [includePsychosocial, setIncludePsychosocial] = useState(false);
 
   const logoUrl = useMemo(() => publicLogoUrl(clinic.logoPath), [clinic.logoPath]);
-  const signatureUrl = useMemo(() => publicLogoUrl(clinic.signaturePath), [clinic.signaturePath]);
+  const partnerLogoUrl = useMemo(
+    () => publicLogoUrl(clinic.partnerHospitalLogoPath),
+    [clinic.partnerHospitalLogoPath]
+  );
 
   useEffect(() => {
     if (!note || !patient) return;
     const previousTitle = document.title;
-    document.title = `${patient.name} - ${patient.mrno}`;
+    // "Save as PDF" file name: patient, MRN, type and date (clinic's zone) so files never overwrite each other.
+    document.title = notePrintTitle({
+      patientName: patient.name,
+      mrno: patient.mrno,
+      noteMode: note.noteMode,
+      isV14: note.assessmentPayload?.version === PAYLOAD_VERSION_V14,
+      phase: (note.assessmentPayload as { plan?: { phase?: string } } | null)?.plan?.phase,
+      date: clinicToday(clinic, new Date(note.updatedAt)),
+    });
     return () => {
       document.title = previousTitle;
     };
-  }, [note, patient]);
+  }, [note, patient, clinic]);
 
   if (!canPrintNotes) {
     // Direct URL visits get the same answer as the missing button; while the plan is still loading, show nothing rather than a false lock.
     return entitlementsLoading ? null : (
-      <div className="mx-auto max-w-xl p-8">
-        <LockedSectionNotice feature="notePrinting" sectionLabel="Printing and PDF export of notes" />
+      <div className={`mx-auto max-w-xl ${PRINT_EARLY_RETURN_SAFE}`}>
+        <LockedSectionNotice
+          feature="notePrinting"
+          sectionLabel="Printing and PDF export of notes"
+        />
       </div>
     );
   }
 
   if (!note || patient === undefined) {
     return (
-      <div className="p-8 text-sm text-[var(--muted)]">Note not found (or not yet synced).</div>
+      <div className={`${PRINT_EARLY_RETURN_SAFE} text-sm text-[var(--muted)]`}>
+        Note not found (or not yet synced).
+      </div>
     );
   }
 
   if (note.noteMode === 'session') {
     return (
-      <div className="p-8 text-sm text-[var(--muted)]">
+      <div className={`${PRINT_EARLY_RETURN_SAFE} text-sm text-[var(--muted)]`}>
         Session notes print from the multi-visit session log, not individually.{' '}
         <Link
           to="/patients/$patientId"
@@ -453,29 +534,92 @@ export function NotePrintPage() {
   }
 
   const therapist = therapists?.find((t) => t.id === note.therapistId);
+  const isV14 = note.assessmentPayload?.version === PAYLOAD_VERSION_V14;
+  const referredBy = resolveReferredBy(patient, referringSources);
+  const hasPsychosocial = Boolean(
+    isV14 &&
+    ((note.assessmentPayload as { chiefComplaint?: { psychosocial?: unknown[] } } | null)
+      ?.chiefComplaint?.psychosocial?.length ?? 0) > 0
+  );
+  const hasBodyMarks =
+    isV14 && note.assessmentPayload
+      ? hasPrintableBodyMarks(
+          upcastToV14(note.assessmentPayload),
+          clinicToday(clinic, new Date(note.updatedAt))
+        )
+      : false;
 
   return (
     <div className="min-h-screen bg-[var(--paper)] print:bg-[var(--surface)]">
-      <style>{`@page { size: ${paper}; margin: ${paper === 'A5' ? '10mm' : '16mm'}; }`}</style>
+      {!isV14 && (
+        <style>{`@page { size: ${paper}; margin: ${paper === 'A5' ? '10mm' : '16mm'}; }`}</style>
+      )}
 
-      <div className="no-print mx-auto flex max-w-3xl items-center gap-2 px-4 py-3">
-        <Link
-          to="/patients/$patientId"
-          params={{ patientId: patient.id }}
-          search={backTo ? { from: backTo } : undefined}
-          className={btnSecondary}
-        >
-          ← Back
-        </Link>
-        <div className="ml-auto flex items-center gap-2">
-          <select
-            className={inputCls}
-            value={paper}
-            onChange={(e) => setPaper(e.target.value as 'A4' | 'A5')}
+      <div
+        className={`no-print mx-auto flex ${isV14 ? 'max-w-[210mm]' : 'max-w-3xl'} flex-wrap items-center gap-2 ${PRINT_TOOLBAR_SAFE}`}
+      >
+        {returnToNote === '1' || note.status === 'draft' ? (
+          <>
+            <Link
+              to="/patients/$patientId/notes/$noteId"
+              params={{ patientId: patient.id, noteId: note.id }}
+              search={backTo ? { from: backTo } : undefined}
+              className={`${btnSecondary} ${PRINT_BACK_TOUCH}`}
+            >
+              ← Back to assessment
+            </Link>
+            <Link
+              to="/patients/$patientId"
+              params={{ patientId: patient.id }}
+              search={backTo ? { from: backTo } : undefined}
+              className="px-2 py-1 text-xs font-medium text-[var(--muted)] hover:text-[var(--ink)] hover:underline"
+            >
+              Patient profile
+            </Link>
+          </>
+        ) : (
+          <Link
+            to="/patients/$patientId"
+            params={{ patientId: patient.id }}
+            search={backTo ? { from: backTo } : undefined}
+            className={`${btnSecondary} ${PRINT_BACK_TOUCH}`}
           >
-            <option value="A4">A4</option>
-            <option value="A5">A5</option>
-          </select>
+            ← Back
+          </Link>
+        )}
+        <div className="ml-auto flex items-center gap-2">
+          {!isV14 && (
+            <select
+              className={inputCls}
+              value={paper}
+              onChange={(e) => setPaper(e.target.value as 'A4' | 'A5')}
+            >
+              <option value="A4">A4</option>
+              <option value="A5">A5</option>
+            </select>
+          )}
+          {hasPsychosocial && (
+            <label className="inline-flex items-center gap-2 text-sm text-[var(--ink)]">
+              <input
+                type="checkbox"
+                checked={includePsychosocial}
+                onChange={(e) => setIncludePsychosocial(e.target.checked)}
+                className="h-4 w-4 accent-[var(--teal)]"
+              />
+              Include psychosocial notes
+            </label>
+          )}
+          {hasBodyMarks && (
+            <label className="inline-flex items-center gap-2 text-sm text-[var(--ink)]">
+              <input
+                type="checkbox"
+                checked={includeBodyMap}
+                onChange={(e) => setIncludeBodyMap(e.target.checked)}
+                className="h-4 w-4 accent-[var(--teal)]"
+              />
+              Include body map
+            </label>
+          )}
           <button type="button" className={btnPrimary} onClick={() => window.print()}>
             Print / Save PDF
           </button>
@@ -488,8 +632,25 @@ export function NotePrintPage() {
         therapist={therapist}
         clinic={clinic}
         logoUrl={logoUrl}
-        signatureUrl={signatureUrl}
+        partnerLogoUrl={partnerLogoUrl}
+        referredBy={referredBy}
+        includePageRules={isV14}
+        includeBodyMap={includeBodyMap}
+        includePsychosocial={includePsychosocial}
       />
     </div>
   );
+}
+
+/** "Referred by" as printed: the clinic's referral source name (or the built-in label) and any detail typed. */
+export function resolveReferredBy(
+  patient: Pick<Patient, 'referringSourceId' | 'referringSource' | 'referringSourceDetail'>,
+  referringSources: readonly { id: string; name: string }[] | undefined
+): string | null {
+  const matched = patient.referringSourceId
+    ? referringSources?.find((s) => s.id === patient.referringSourceId)?.name
+    : patient.referringSource
+      ? REFERRING_SOURCE_LABELS[patient.referringSource]
+      : undefined;
+  return [matched, patient.referringSourceDetail?.trim()].filter(Boolean).join(' — ') || null;
 }

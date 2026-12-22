@@ -2,14 +2,20 @@ import { notify } from '@/lib/notify';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useLeaveLookup } from '@/features/leave/useLeaveLookup';
 import { BookSlotSheet, type BookedSlot } from '@/components/BookSlotSheet';
 import { BookedStrip } from '@/components/schedule/BookedStrip';
+import { AwaitingOpenedStrip, useAwaitingOpening, type OpenedSlot } from '@/components/schedule/AwaitingOpenedStrip';
 import type { RequestGhost } from '@/components/schedule/RequestGhostBlock';
 import { RequestDeclinedStrip, type DeclinedRequest } from '@/components/schedule/RequestDeclinedStrip';
 import { MiniCalendarStrip } from '@/components/MiniCalendarStrip';
 import { ConfirmDialog, Panel } from '@/components/ui';
 import { useClinic } from '@/app/clinicContext';
 import { useWorkspaceScope } from '@/app/useWorkspaceScope';
+import { useDepartment } from '@/app/DepartmentContext';
+import { departmentHours, closedDateAppliesTo } from '@/domain/departmentHours';
+import { inDepartment, therapistsInDepartment } from '@/domain/departments';
+import { useDialogBehavior } from '@/components/dialogBehavior';
 import { toFriendlyMessage } from '@/lib/errors';
 import { repos, bookingService } from '@/services';
 import {
@@ -35,14 +41,13 @@ import {
   type SlotHoursStatus,
   type ClosedRange,
   dayLoad,
-  startStepMinutes,
   clockTextMinutes,
   requestedSlotTime,
   firstAvailableSlot,
   clinicIntervals,
   clinicGaps,
 } from '@/domain/schedule';
-import type { Appointment, AppointmentRequest, UUID, WorkingHours } from '@/domain/types';
+import type { Admission, Appointment, AppointmentRequest, Patient, UUID, WorkingHours } from '@/domain/types';
 import { InstallAppBanner } from '@/components/InstallAppBanner';
 import { StartVisitSheet } from '@/components/StartVisitSheet';
 import { usePermissions } from '@/app/usePermissions';
@@ -50,11 +55,18 @@ import { ReminderSheet } from '@/components/schedule/ReminderSheet';
 import { WorkingHoursSheet } from '@/components/schedule/WorkingHoursSheet';
 import { ShiftRequestSheet } from '@/components/schedule/ShiftRequestSheet';
 import { AssignShiftSheet } from '@/components/schedule/AssignShiftSheet';
+import { phoneKey } from '@/domain/phoneDigits';
+import { awaitingMessage, awaitingWants, bookedNoteFor } from '@/domain/awaiting';
+import { clinicCountryCode, clinicTimezone, clinicToday } from '@/domain/clinicRegion';
+import { enquiryKind, isAppointmentRequest } from '@/domain/enquiry';
 import { RequestsInbox, requestWants } from '@/components/schedule/RequestsInbox';
+import { EnquiriesList } from '@/components/schedule/EnquiriesList';
+import { useEnquiryActions, useReferralSources } from '@/components/schedule/EnquiryActions';
 import { PendingRequestsBar } from '@/components/schedule/PendingRequestsBar';
 import { TherapistFilter } from '@/components/schedule/TherapistFilter';
 import { HistoryView } from '@/components/schedule/HistoryView';
 import { usePatientFlagContext } from '@/components/schedule/usePatientFlagContext';
+import { FlagLegend } from '@/components/schedule/BlockFlagBadges';
 import { usePatientDirectory } from '@/components/usePatientDirectory';
 import { appointmentsOutsideHours } from './hoursConflicts';
 import {
@@ -77,6 +89,7 @@ import { useIsPhone } from './useIsPhone';
 import { isActiveAppointmentStatus } from '@/domain/appointmentStatus';
 import { appointmentReason, patientFlags } from '@/domain/patientFlags';
 import { ScheduleTabs, type ScheduleTab } from './ScheduleTabs';
+import { NoTherapistsNotice } from './NoTherapistsNotice';
 import { AppointmentDetailsPanel } from '@/components/schedule/AppointmentDetailsPanel';
 import { ClosedDaysSheet } from '@/components/schedule/ClosedDaysSheet';
 import { AddToWaitlistSheet } from '@/components/schedule/AddToWaitlistSheet';
@@ -112,7 +125,10 @@ type SheetState = {
   onlyTherapistIds?: UUID[];
   /** Open with this length selected (the stretch they are free for) instead of the default slot length. */
   lengthMinutes?: number;
+  admissionId?: UUID;
+  patientId?: UUID;
   requestId?: UUID;
+  requestAsked?: string;
   patientName?: string;
   patientPhone?: string;
   requestNotes?: string;
@@ -120,6 +136,69 @@ type SheetState = {
   /** Snapshot taken when the sheet opens, so a sync mid-edit can't reset it. */
   reschedule?: Appointment;
 };
+
+function PickAdmittedPatientDialog({
+  isOpen,
+  onClose,
+  onPick,
+  clinicId,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  onPick: (stay: Admission, patient: Patient) => void;
+  clinicId: UUID;
+}) {
+  const dialogRef = useDialogBehavior<HTMLDivElement>(isOpen, onClose);
+  const stays = useLiveQuery(() => (isOpen ? repos.admissions.listOpen(clinicId) : undefined), [clinicId, isOpen]);
+  const patients = useLiveQuery(() => (isOpen ? repos.patients.list(clinicId) : undefined), [clinicId, isOpen]);
+
+  if (!isOpen) return null;
+
+  const byPatient = new Map((patients ?? []).map((p) => [p.id, p]));
+  const openStays = stays ?? [];
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="ward-book-title" className="w-full max-w-md rounded-xl bg-[var(--surface)] p-5 shadow-xl">
+        <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
+          <h2 id="ward-book-title" className="text-base font-semibold text-[var(--ink)]">Book ward rounds</h2>
+          <button type="button" onClick={onClose} className="rounded-lg p-1 text-[var(--muted)] hover:text-[var(--ink)]" aria-label="Close">
+            ✕
+          </button>
+        </div>
+        <div className="mt-3 max-h-80 overflow-y-auto">
+          {openStays.length === 0 ? (
+            <p className="py-4 text-center text-sm text-[var(--muted)]">
+              Nobody is currently admitted. Admit a patient first before booking ward rounds.
+            </p>
+          ) : (
+            <ul className="divide-y divide-[var(--border)]">
+              {openStays.map((stay) => {
+                const patient = byPatient.get(stay.patientId);
+                if (!patient) return null;
+                return (
+                  <li key={stay.id}>
+                    <button
+                      type="button"
+                      onClick={() => onPick(stay, patient)}
+                      className="flex w-full items-center justify-between p-3 text-left hover:bg-[var(--paper)]"
+                    >
+                      <div>
+                        <p className="font-medium text-[var(--ink)]">{patient.name}</p>
+                        {stay.wardBed && <p className="text-xs text-[var(--muted)]">{stay.wardBed}</p>}
+                      </div>
+                      <span className="text-xs font-medium text-[var(--teal)]">Select →</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function longDate(date: string) {
   return new Date(`${date}T00:00:00`).toLocaleDateString('en-IN', {
@@ -171,7 +250,7 @@ export function ScheduleBookingsView({
   const clinic = useClinic();
   const navigate = useNavigate();
   const scope = useWorkspaceScope();
-  const { canViewClinicalNotes } = usePermissions();
+  const { canViewClinicalNotes, canManageHr } = usePermissions();
   const search = useSearch({ from: '/schedule' }) as ScheduleSearch;
   const now = useNowMinutes();
   const today = now.today;
@@ -180,24 +259,46 @@ export function ScheduleBookingsView({
   const canManageAll = scope.isClinicWideView;
   const isTherapist = scope.role === 'therapist';
   const myTherapistId = scope.myTherapistId;
-  const slotMinutes = clinic.slotDurationMinutes || 30;
-  // Staff start times come every 15 minutes; the slot length stays the default length.
-  const stepMinutes = startStepMinutes();
-  const hours = useMemo(
-    () => ({ startHour: clinic.bookingStartHour ?? 9, endHour: clinic.bookingEndHour ?? 17, operating: clinic.operatingHours ?? null }),
-    [clinic.bookingStartHour, clinic.bookingEndHour, clinic.operatingHours]
-  );
+  const { department } = useDepartment();
+  const deptHours = useMemo(() => departmentHours(clinic, department), [clinic, department]);
+  const slotMinutes = deptHours.slotMinutes;
+  const stepMinutes = deptHours.startStepMinutes;
+  const hours = deptHours.clinicHours;
+  const closedWeekdays = deptHours.closedWeekdays;
 
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
+  const deptTherapists = useMemo(
+    () => therapistsInDepartment(department, therapists ?? []),
+    [department, therapists]
+  );
   const allAppointments = useLiveQuery(() => repos.appointments.listByClinic(clinic.id), [clinic.id]);
+  const scopedAppointments = useMemo(
+    () =>
+      (allAppointments ?? []).filter((a) => {
+        if (department === 'ward') return inDepartment('ward', a);
+        return inDepartment('clinic', a) || inDepartment('home', a);
+      }),
+    [allAppointments, department]
+  );
   const flagContext = usePatientFlagContext(clinic.id, allAppointments ?? EMPTY_APPOINTMENTS);
-  const { mrnoFor } = usePatientDirectory(clinic.id);
+  const { mrnoFor, patients: directoryPatients } = usePatientDirectory(clinic.id);
+  const doNotMessagePhones = useMemo(
+    () => new Set(directoryPatients.filter((p) => p.doNotMessage && p.phone).map((p) => phoneKey(p.phone, clinicCountryCode(clinic)))),
+    [directoryPatients, clinic]
+  );
+  const canMessageRequest = (request: AppointmentRequest) => !doNotMessagePhones.has(phoneKey(request.phone, clinicCountryCode(clinic)));
   const reasonFor = useCallback((appointment: Appointment) => appointmentReason(appointment, flagContext)?.text ?? null, [flagContext]);
   const requests = useLiveQuery(
     () => (canManageAll ? repos.appointmentRequests.listByClinic(clinic.id) : undefined),
     [canManageAll, clinic.id]
   );
   const closedDates = useLiveQuery(() => repos.clinicClosedDates.listByClinic(clinic.id), [clinic.id]);
+  const leaveFor = useLeaveLookup(clinic.id);
+  const leaveNote = (parts: readonly string[]) => (parts.includes('full') ? 'On leave' : parts.length > 0 ? 'Part-day leave' : null);
+  const deptClosedDates = useMemo(
+    () => (closedDates ?? []).filter((c) => closedDateAppliesTo(c, department)),
+    [closedDates, department]
+  );
   const shiftAssignments = useLiveQuery(
     () => (canManageAll ? repos.therapistShiftAssignments.listByClinic(clinic.id) : undefined),
     [canManageAll, clinic.id]
@@ -209,15 +310,15 @@ export function ScheduleBookingsView({
 
   const roster = useMemo(
     () =>
-      [...(therapists ?? [])]
+      [...deptTherapists]
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((therapist) => ({ id: therapist.id, name: therapist.name, active: therapist.active, phone: therapist.phone ?? null, workingHours: therapist.workingHours ?? null, color: therapistColor(therapist.id, therapist.color) })),
-    [therapists]
+    [deptTherapists]
   );
   const rosterById = useMemo(() => new Map(roster.map((t) => [t.id, t])), [roster]);
   const workingFor = useCallback(
-    (therapistId: string, day: string) => workingIntervals(rosterById.get(therapistId)?.workingHours, day, hours),
-    [rosterById, hours]
+    (therapistId: string, day: string) => workingIntervals(rosterById.get(therapistId)?.workingHours, day, hours, leaveFor(therapistId, day)),
+    [rosterById, hours, leaveFor]
   );
   const colorFor = useCallback(
     (appointment: Appointment) =>
@@ -238,7 +339,7 @@ export function ScheduleBookingsView({
     if (!canManageAll || isTherapist || search.therapist || (search.mode ?? 'day') !== 'day' || showOffToday) return null;
     const activeIds = roster.filter((t) => t.active !== false).map((t) => t.id);
     const withAppointments = new Set(
-      (allAppointments ?? [])
+      (scopedAppointments)
         .filter((a) => a.status !== 'cancelled' && a.therapistId && dateForAppointment(a) === date)
         .map((a) => a.therapistId as string)
     );
@@ -247,7 +348,7 @@ export function ScheduleBookingsView({
       activeIds,
       workingIds: workingTodayIds(activeIds, (id) => workingFor(id, date).length > 0, withAppointments),
     });
-  }, [canManageAll, isTherapist, search.therapist, search.mode, showOffToday, roster, allAppointments, date, workingFor, clinic.id]);
+  }, [canManageAll, isTherapist, search.therapist, search.mode, showOffToday, roster, scopedAppointments, date, workingFor, clinic.id]);
   const therapistParam = search.therapist ?? (implicitSelection?.ids.length ? implicitSelection.ids.join(',') : undefined);
   const offTodayCount = implicitSelection?.offCount ?? 0;
 
@@ -272,7 +373,6 @@ export function ScheduleBookingsView({
     );
   }, [scope.role, myTherapistId, search.therapist, roster]);
   const [showCancelled, setShowCancelled] = useState(false);
-  const scopedAppointments = useMemo(() => allAppointments ?? [], [allAppointments]);
   const monthAppointments = useMemo(
     () =>
       scopedAppointments.filter(
@@ -404,16 +504,16 @@ export function ScheduleBookingsView({
   );
 
   const closedFor = useCallback(
-    (day: string) => isClosedDay(day, clinic.closedWeekdays, closedDates ?? []),
-    [clinic.closedWeekdays, closedDates]
+    (day: string) => isClosedDay(day, closedWeekdays, deptClosedDates),
+    [closedWeekdays, deptClosedDates]
   );
   const closedToday = closedFor(date);
   // The clinic's midday closure on a date, drawn on the grid even over a therapist whose own hours run through it.
   const closuresFor = useCallback((day: string) => clinicGaps(clinicIntervals(hours, day)), [hours]);
   const dayNow = date === today ? now.minutes : null;
   const closures = useMemo(
-    () => groupClosedRanges(closedDates ?? []).filter((range) => range.to >= today).slice(0, 8),
-    [closedDates, today]
+    () => groupClosedRanges(deptClosedDates).filter((range) => range.to >= today).slice(0, 8),
+    [deptClosedDates, today]
   );
 
   // Column headers + rail: how full each therapist's day is (capacity bar +
@@ -461,7 +561,11 @@ export function ScheduleBookingsView({
     () => (requests ?? []).filter((r) => r.status === 'pending').sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     [requests]
   );
+  // The calendar, rail and strip show only requests for an appointment; a general enquiry has no day or time to place.
+  const appointmentRequestsPending = useMemo(() => pendingRequests.filter(isAppointmentRequest), [pendingRequests]);
+  const referralSources = useReferralSources(clinic.id);
   const requestById = useMemo(() => new Map((requests ?? []).map((r) => [r.id, r])), [requests]);
+  const awaitingOpening = useAwaitingOpening(pendingRequests);
 
 
   const [sheet, setSheet] = useState<SheetState | null>(null);
@@ -480,7 +584,6 @@ export function ScheduleBookingsView({
   const [closedSheetOpen, setClosedSheetOpen] = useState(false);
   const [addWaitlistOpen, setAddWaitlistOpen] = useState(false);
   const [removing, setRemoving] = useState<ClosedRange | null>(null);
-  const [declining, setDeclining] = useState<{ id: UUID; name: string } | null>(null);
   const [reminderOpen, setReminderOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [hoursTherapistId, setHoursTherapistId] = useState<UUID | null>(null);
@@ -516,7 +619,7 @@ export function ScheduleBookingsView({
         }
         const todayIso = toLocalDateStr(new Date());
         const conflicts = appointmentsOutsideHours({
-          appointments: allAppointments ?? [],
+          appointments: scopedAppointments,
           therapistId,
           hours: value,
           clinicHours: hours,
@@ -529,7 +632,7 @@ export function ScheduleBookingsView({
         }
         setPendingHoursSave({ therapistId, value, count: conflicts.length, resolve, reject });
       }),
-    [hoursTherapistId, allAppointments, hours, slotMinutes]
+    [hoursTherapistId, scopedAppointments, hours, slotMinutes]
   );
   const [startNoteFor, setStartNoteFor] = useState<Appointment | null>(null);
   const [pendingMove, setPendingMove] = useState<{
@@ -545,6 +648,21 @@ export function ScheduleBookingsView({
   }, [undo]);
   const [confirmed, setConfirmed] = useState<BookedSlot | null>(null);
   const [declined, setDeclined] = useState<DeclinedRequest | null>(null);
+  const enquiryActions = useEnquiryActions({
+    today: clinicToday(clinic),
+    therapists: roster.filter((t) => t.active !== false),
+    onBook: (request) => {
+      setSchedule({ view: 'schedule' });
+      confirmRequest(request);
+    },
+    // Only a request for an appointment offers the "tell them" message; a question has nothing to cancel.
+    onClosed: (request) => {
+      if (!isAppointmentRequest(request)) return;
+      setDeclined({ name: request.name, phone: request.phone, requestedFor: requestWants(request), doNotMessage: !canMessageRequest(request) });
+    },
+  });
+  const [pickAdmittedOpen, setPickAdmittedOpen] = useState(false);
+  const [pendingWardSlot, setPendingWardSlot] = useState<SheetState | null>(null);
 
   const selectedAppointment = selectedId ? scopedAppointments.find((a) => a.id === selectedId) ?? null : null;
   const seriesLabel = useMemo(() => {
@@ -557,9 +675,9 @@ export function ScheduleBookingsView({
   const selectedAttendance = useMemo(
     () =>
       selectedAppointment
-        ? patientAttendance(allAppointments ?? [], { patientId: selectedAppointment.patientId, phone: selectedAppointment.patientPhone }, new Date(), { excludeId: selectedAppointment.id })
+        ? patientAttendance(allAppointments ?? [], { patientId: selectedAppointment.patientId, phone: selectedAppointment.patientPhone }, new Date(), { excludeId: selectedAppointment.id, countryCode: clinicCountryCode(clinic) })
         : null,
-    [selectedAppointment, allAppointments]
+    [selectedAppointment, allAppointments, clinic]
   );
 
   const setSchedule = useCallback(
@@ -621,7 +739,37 @@ export function ScheduleBookingsView({
     });
   }
 
-  function confirmRequest(request: AppointmentRequest) {
+  function handleStartBooking(slotParams: SheetState = {}) {
+    if (department === 'ward' && !slotParams.admissionId) {
+      setPendingWardSlot(slotParams);
+      setPickAdmittedOpen(true);
+    } else {
+      openBooking(slotParams);
+    }
+  }
+
+  const bookedNoteForRequest = (request: AppointmentRequest) => bookedNoteFor(request, allAppointments ?? [], new Date(), clinicTimezone(clinic), clinicCountryCode(clinic));
+
+  function messageAwaiting(request: AppointmentRequest) {
+    bookingService.sendText(awaitingMessage({ patientName: request.name, clinicName: clinic.name, kind: enquiryKind(request) }), request.phone);
+  }
+
+  function confirmRequest(request: AppointmentRequest, opened?: OpenedSlot | null) {
+    if (opened) {
+      // From the "a time opened" strip: the freed time, not the person's own wish.
+      openBooking({
+        date: opened.date,
+        time: opened.time,
+        requestId: request.id,
+        patientName: request.name,
+        patientPhone: request.phone,
+        therapistId: (opened.therapistId ?? request.preferredTherapistId ?? undefined) as UUID | undefined,
+        requestNotes: request.notes ?? undefined,
+        requestPreferredTimeText: request.preferredTimeText ?? undefined,
+        requestAsked: awaitingWants(request, today),
+      });
+      return;
+    }
     const wantedDate = request.preferredDate && request.preferredDate >= today ? request.preferredDate : null;
     let openOn = wantedDate ?? date;
     let time = requestedSlotTime(request, allAppointments ?? [], today, slotMinutes) ?? undefined;
@@ -662,6 +810,7 @@ export function ScheduleBookingsView({
       therapistId,
       requestNotes: request.notes ?? undefined,
       requestPreferredTimeText: request.preferredTimeText ?? undefined,
+      requestAsked: awaitingWants(request, today),
     });
   }
 
@@ -671,7 +820,7 @@ export function ScheduleBookingsView({
   const soleTherapistId = roster.filter((t) => t.active !== false).length === 1 ? roster.find((t) => t.active !== false)!.id : null;
   const requestGhosts: RequestGhost[] = useMemo(() => {
     if (!canManageAll) return [];
-    return pendingRequests.flatMap((request) => {
+    return appointmentRequestsPending.flatMap((request) => {
       const minutes = clockTextMinutes(request.preferredTimeText);
       const therapistId = request.preferredTherapistId ?? soleTherapistId;
       if (minutes === null || !request.preferredDate || !therapistId) return [];
@@ -684,13 +833,13 @@ export function ScheduleBookingsView({
           therapistId,
           highlight: request.id === highlightRequestId,
           onConfirm: () => confirmRequest(request),
-          onDecline: () => setDeclining({ id: request.id, name: request.name }),
+          onDecline: () => enquiryActions.closeRequest(request),
         },
       ];
     });
     // confirmRequest only reads values that change with the request list and the date
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canManageAll, pendingRequests, soleTherapistId, highlightRequestId, date]);
+  }, [canManageAll, appointmentRequestsPending, soleTherapistId, highlightRequestId, date]);
 
   /** Sidebar card tapped: go to the requested day, make sure its therapist's column is shown, ring the marker. */
   function showRequestOnCalendar(request: AppointmentRequest) {
@@ -699,6 +848,10 @@ export function ScheduleBookingsView({
     if (therapistId && selectedIds.length && !selectedIds.includes(therapistId)) setTherapists([...selectedIds, therapistId]);
     setHighlightRequestId(request.id);
     setTimeout(() => setHighlightRequestId((current) => (current === request.id ? null : current)), 5000);
+    // Nothing to draw without a day, a time and a column: say so. Anything on the calendar is a real booking.
+    if (!requestGhosts.some((ghost) => ghost.id === request.id)) {
+      notify.info(`${request.name} didn't ask for a specific day and time, so nothing is marked on the calendar. Use Book to choose one.`);
+    }
   }
 
   const canManageAppointment = (appointment: Appointment) =>
@@ -721,6 +874,7 @@ export function ScheduleBookingsView({
     try {
       await bookingService.rescheduleAppointment(appointment.id, localDateTimeToIso(target.date, minutesToTime(target.start)), target.duration, reassign);
       const resized = target.start === minutesOfDay(appointment.scheduledAt) && target.date === dateForAppointment(appointment) && !reassign;
+      if (!resized) awaitingOpening.freed(previous);
       setUndo({
         message: resized
           ? `${appointment.patientName} is now ${formatMinutes(target.duration)}.`
@@ -782,16 +936,6 @@ export function ScheduleBookingsView({
     return () => window.removeEventListener('keydown', onKey);
   }, [view, sheet, selectedId, closedSheetOpen, reminderOpen, hoursTherapistId, myHoursOpen, setSchedule, step, weekAvailable]);
 
-  async function decline(requestId: UUID) {
-    const request = requestById.get(requestId);
-    try {
-      await bookingService.declineAppointmentRequest(requestId);
-      if (request) setDeclined({ name: request.name, phone: request.phone, requestedFor: requestWants(request) });
-    } catch (error) {
-      notify.error(toFriendlyMessage(error));
-    }
-  }
-
   const dayState = useCallback(
     (day: string) =>
       monthDayState(day, {
@@ -830,13 +974,13 @@ export function ScheduleBookingsView({
   const noShow = liveDay.filter((a) => a.status === 'no_show').length;
   const daySummary = liveDay.length
     ? [
-        `${liveDay.length} booked`,
-        upcoming ? `${upcoming} to come` : '',
-        arrived ? `${arrived} arrived` : '',
-        noShow ? `${noShow} no-show` : '',
-      ]
-        .filter(Boolean)
-        .join(' · ')
+      `${liveDay.length} booked`,
+      upcoming ? `${upcoming} to come` : '',
+      arrived ? `${arrived} arrived` : '',
+      noShow ? `${noShow} no-show` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ')
     : 'No appointments';
   const closureForDate = closures.find((range) => range.from <= date && range.to >= date)
     ?? groupClosedRanges(closedDates ?? []).find((range) => range.from <= date && range.to >= date);
@@ -860,15 +1004,15 @@ export function ScheduleBookingsView({
     // On tablet and desktop Find a time / Reminders live in the page's own controls.
     ...(isPhone
       ? [
-          {
-            id: 'find-time',
-            label: findTime ? 'Back to schedule' : 'Find a time',
-            hint: findTime ? undefined : 'Free times by therapist',
-            icon: 'find' as const,
-            group: 'view' as const,
-            onSelect: () => setFindTime((current) => !current),
-          },
-        ]
+        {
+          id: 'find-time',
+          label: findTime ? 'Back to schedule' : 'Find a time',
+          hint: findTime ? undefined : 'Free times by therapist',
+          icon: 'find' as const,
+          group: 'view' as const,
+          onSelect: () => setFindTime((current) => !current),
+        },
+      ]
       : []),
     {
       id: 'show-cancelled',
@@ -879,14 +1023,14 @@ export function ScheduleBookingsView({
     },
     ...(canManageAll
       ? ([
-          ...(isPhone
-            ? [{ id: 'reminders', label: 'Send reminders', hint: 'WhatsApp, one tap each', icon: 'bell' as const, group: 'actions' as const, onSelect: () => setReminderOpen(true) }]
-            : []),
-          { id: 'waitlist', label: 'Add to waitlist', hint: 'For an earlier slot', icon: 'waitlist', group: 'actions', onSelect: () => setAddWaitlistOpen(true) },
-          { id: 'closed-days', label: 'Set closed days', hint: 'Clinic holidays', icon: 'closed', group: 'manage', onSelect: () => setClosedSheetOpen(true) },
-          { id: 'assign-shift', label: 'Assign shift…', hint: 'Per therapist', icon: 'shift', group: 'manage', onSelect: () => chooseTherapist('shift') },
-          { id: 'working-hours', label: 'Working hours…', hint: 'Hours and breaks', icon: 'hours', group: 'manage', onSelect: () => chooseTherapist('hours') },
-        ] satisfies ScheduleMenuItem[])
+        ...(isPhone
+          ? [{ id: 'reminders', label: 'Send reminders', hint: 'WhatsApp, one tap each', icon: 'bell' as const, group: 'actions' as const, onSelect: () => setReminderOpen(true) }]
+          : []),
+        { id: 'waitlist', label: 'New appointment request', hint: 'For an earlier slot', icon: 'waitlist', group: 'actions', onSelect: () => setAddWaitlistOpen(true) },
+        { id: 'closed-days', label: 'Set closed days', hint: 'Clinic holidays', icon: 'closed', group: 'manage', onSelect: () => setClosedSheetOpen(true) },
+        { id: 'assign-shift', label: 'Assign shift…', hint: 'Per therapist', icon: 'shift', group: 'manage', onSelect: () => chooseTherapist('shift') },
+        { id: 'working-hours', label: 'Working hours…', hint: 'Hours and breaks', icon: 'hours', group: 'manage', onSelect: () => chooseTherapist('hours') },
+      ] satisfies ScheduleMenuItem[])
       : []),
     // Phones: "My hours" lives here so the tab row stays just Schedule · History.
     ...(isPhone && isTherapist && myTherapistId
@@ -895,6 +1039,16 @@ export function ScheduleBookingsView({
     { id: 'shortcuts', label: 'Keyboard shortcuts', icon: 'keys', group: 'view', desktopOnly: true, onSelect: () => setShortcutsOpen(true) },
   ];
   const moreMenu = <ScheduleMenu items={menuItems} isPhone={isPhone} />;
+
+  // Nobody on the roster yet: send the admin to add one instead of showing an empty grid.
+  if (therapists !== undefined && !therapists.some((t) => t.active !== false)) {
+    return (
+      <div className="space-y-4 pb-24 tab:pb-20">
+        <ScheduleTabs {...tabs} />
+        <NoTherapistsNotice canManage={canManageAll} />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4 pb-24 tab:pb-20">
@@ -912,7 +1066,7 @@ export function ScheduleBookingsView({
                 Reminders
               </button>
             )}
-            <button type="button" className={`${tabPrimary} hidden tab:inline-flex`} onClick={() => openBooking()}>+ Book</button>
+            <button type="button" className={`${tabPrimary} hidden tab:inline-flex`} onClick={() => handleStartBooking()}>+ Book</button>
           </>
         }
       />
@@ -949,10 +1103,13 @@ export function ScheduleBookingsView({
                 canManageAll ? (
                   <RequestsInbox
                     variant="rail"
-                    requests={pendingRequests}
+                    requests={appointmentRequestsPending}
                     therapistNameFor={(id) => (id ? rosterById.get(id)?.name ?? null : null)}
                     onConfirm={confirmRequest}
-                    onDecline={(request) => setDeclining({ id: request.id, name: request.name })}
+                    onDecline={enquiryActions.closeRequest}
+                    onMessage={messageAwaiting}
+                    canMessage={canMessageRequest}
+                    bookedNoteFor={bookedNoteForRequest}
                     onSeeAll={() => setSchedule({ view: 'requests' })}
                     onFocus={showRequestOnCalendar}
                     limit={3}
@@ -968,10 +1125,13 @@ export function ScheduleBookingsView({
               <div className={showRail ? 'desktop:hidden' : ''}>
                 <RequestsInbox
                   variant="strip"
-                  requests={pendingRequests}
+                  requests={appointmentRequestsPending}
                   therapistNameFor={(id) => (id ? rosterById.get(id)?.name ?? null : null)}
                   onConfirm={confirmRequest}
-                  onDecline={(request) => setDeclining({ id: request.id, name: request.name })}
+                  onDecline={enquiryActions.closeRequest}
+                  onMessage={messageAwaiting}
+                  canMessage={canMessageRequest}
+                  bookedNoteFor={bookedNoteForRequest}
                   onSeeAll={() => setSchedule({ view: 'requests' })}
                 />
               </div>
@@ -992,8 +1152,8 @@ export function ScheduleBookingsView({
                         summary: threeDayCountLabel(scopedAppointments, t.id, threeDays, showCancelled),
                       }))}
                       visibleIds={[]}
-                      onToggle={() => {}}
-                      onShowAll={() => {}}
+                      onToggle={() => { }}
+                      onShowAll={() => { }}
                       showLabel
                       sheet
                       single={{ selectedId: threeDayTherapist?.id ?? null, onSelect: setThreeDayPick }}
@@ -1096,12 +1256,12 @@ export function ScheduleBookingsView({
               </div>
             )}
 
-            {scope.role === 'admin' && pendingShiftRequestCount > 0 && (
+            {(scope.role === 'admin' || canManageHr) && pendingShiftRequestCount > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--teal-light)] px-3 py-2 text-sm text-[var(--teal-strong)]">
                 <span>
                   <strong>{pendingShiftRequestCount}</strong> shift request{pendingShiftRequestCount === 1 ? '' : 's'} pending.
                 </span>
-                <Link to="/settings" search={{ tab: 'team', teamView: 'shifts' }} className="text-xs font-medium underline hover:no-underline">
+                <Link to="/team" search={{ tab: 'hours' }} className="text-xs font-medium underline hover:no-underline">
                   Review
                 </Link>
               </div>
@@ -1112,10 +1272,10 @@ export function ScheduleBookingsView({
             {canManageAll && showRail && (
               <div className="hidden desktop:block">
                 <PendingRequestsBar
-                  requests={pendingRequests}
+                  requests={appointmentRequestsPending}
                   therapistNameFor={(id) => (id ? rosterById.get(id)?.name ?? null : null)}
                   onConfirm={confirmRequest}
-                  onDecline={(request) => setDeclining({ id: request.id, name: request.name })}
+                  onDecline={enquiryActions.closeRequest}
                   onFocus={showRequestOnCalendar}
                   onSeeAll={() => setSchedule({ view: 'requests' })}
                 />
@@ -1150,9 +1310,10 @@ export function ScheduleBookingsView({
                     selectedId={selectedId}
                     onSelect={(a) => setSelectedId(a.id)}
                     canBookFor={canBookFor}
-                    onBook={({ time, therapistId }) => openBooking({ date, time, therapistId })}
+                    onBook={({ time, therapistId }) => handleStartBooking({ date, time, therapistId })}
                     summaryFor={summaryFor}
                     workingFor={(therapistId) => workingFor(therapistId, date)}
+                    leaveNoteFor={(therapistId) => leaveNote(leaveFor(therapistId, date))}
                     drag={dragOptions}
                     ghosts={requestGhosts}
                     closuresFor={closuresFor}
@@ -1172,7 +1333,7 @@ export function ScheduleBookingsView({
                     colorFor={colorFor}
                     selectedId={selectedId}
                     onSelect={(a) => setSelectedId(a.id)}
-                    onBook={({ date: day, time }) => openBooking({ date: day, time, therapistId: threeDayTherapist.id })}
+                    onBook={({ date: day, time }) => handleStartBooking({ date: day, time, therapistId: threeDayTherapist.id })}
                     isColleague={!canBookFor(threeDayTherapist.id)}
                     onOpenDay={(day) => {
                       setPhoneView('day');
@@ -1203,7 +1364,7 @@ export function ScheduleBookingsView({
                       colorFor={colorFor}
                       selectedId={selectedId}
                       onSelect={(a) => setSelectedId(a.id)}
-                      onBook={canBookFor(singleTherapist.id) ? ({ date: day, time }) => openBooking({ date: day, time, therapistId: singleTherapist.id }) : undefined}
+                      onBook={canBookFor(singleTherapist.id) ? ({ date: day, time }) => handleStartBooking({ date: day, time, therapistId: singleTherapist.id }) : undefined}
                       onOpenDay={(day) => setSchedule({ date: day, mode: 'day' })}
                       workingFor={(day) => workingFor(singleTherapist.id, day)}
                       drag={dragOptions}
@@ -1234,7 +1395,7 @@ export function ScheduleBookingsView({
                         canBookFor,
                         workingForTherapist: (therapistId, day) => workingFor(therapistId, day),
                         onBookFree: ({ date: day, time, freeTherapistIds, lengthMinutes }) =>
-                          openBooking({ date: day, time, onlyTherapistIds: freeTherapistIds as UUID[], lengthMinutes }),
+                          handleStartBooking({ date: day, time, onlyTherapistIds: freeTherapistIds as UUID[], lengthMinutes }),
                       }}
                     />
                   )
@@ -1255,9 +1416,10 @@ export function ScheduleBookingsView({
                     selectedId={selectedId}
                     onSelect={(a) => setSelectedId(a.id)}
                     canBookFor={canBookFor}
-                    onBook={({ time, therapistId }) => openBooking({ date, time, therapistId })}
+                    onBook={({ time, therapistId }) => handleStartBooking({ date, time, therapistId })}
                     summaryFor={summaryFor}
                     workingFor={(therapistId) => workingFor(therapistId, date)}
+                    leaveNoteFor={(therapistId) => leaveNote(leaveFor(therapistId, date))}
                     drag={dragOptions}
                     ghosts={requestGhosts}
                     closuresFor={closuresFor}
@@ -1275,31 +1437,34 @@ export function ScheduleBookingsView({
                 stepMinutes={stepMinutes}
                 closed={closedToday}
                 nowMinutes={dayNow}
-                onPick={({ therapistId, time }) => { setFindTime(false); openBooking({ date, time, therapistId }); }}
+                onPick={({ therapistId, time }) => { setFindTime(false); handleStartBooking({ date, time, therapistId }); }}
                 workingFor={(therapistId) => workingFor(therapistId, date)}
               />
             )}
+            {flagContext && <FlagLegend />}
           </div>
         </div>
       )}
 
-      <Panel open={requestsPanelOpen} onClose={() => setSchedule({ view: 'schedule' })} title={`Booking requests (${pendingRequests.length})`}>
-        {pendingRequests.length === 0 ? (
-          <p className="py-6 text-center text-sm text-[var(--muted)]">No requests.</p>
-        ) : (
-          <RequestsInbox
-            variant="list"
-            requests={pendingRequests}
-            limit={pendingRequests.length}
-            therapistNameFor={(id) => (id ? rosterById.get(id)?.name ?? null : null)}
-            onConfirm={(request) => {
-              setSchedule({ view: 'schedule' });
-              confirmRequest(request);
-            }}
-            onDecline={(request) => setDeclining({ id: request.id, name: request.name })}
-            onSeeAll={() => {}}
-          />
-        )}
+      <Panel open={requestsPanelOpen} onClose={() => setSchedule({ view: 'schedule' })} title={`Enquiries (${pendingRequests.length})`}>
+        <EnquiriesList
+          requests={requests ?? []}
+          today={clinicToday(clinic)}
+          zone={clinicTimezone(clinic)}
+          countryCode={clinicCountryCode(clinic)}
+          limit={Number.MAX_SAFE_INTEGER}
+          therapistNameFor={(id) => (id ? rosterById.get(id)?.name ?? null : null)}
+          sourceNameFor={referralSources.nameFor}
+          onBook={enquiryActions.bookRequest}
+          onContacted={enquiryActions.contactRequest}
+          onHistory={enquiryActions.historyRequest}
+          onClose={enquiryActions.closeRequest}
+          onReopen={enquiryActions.reopenRequest}
+          onMessage={messageAwaiting}
+          canMessage={canMessageRequest}
+          bookedNoteFor={bookedNoteForRequest}
+          onSeeAll={() => { }}
+        />
       </Panel>
 
       {activeView === 'history' && (
@@ -1317,6 +1482,7 @@ export function ScheduleBookingsView({
 
       {declined && <RequestDeclinedStrip declined={declined} clinicName={clinic.name} onDismiss={() => setDeclined(null)} />}
 
+      <AwaitingOpenedStrip matches={awaitingOpening.matches} onBook={(request) => confirmRequest(request, awaitingOpening.slot)} onDismiss={awaitingOpening.clear} />
       {confirmed && (
         <BookedStrip
           booked={confirmed}
@@ -1341,24 +1507,25 @@ export function ScheduleBookingsView({
         seriesFollowingCount={
           selectedAppointment?.seriesId
             ? (allAppointments ?? []).filter(
-                (a) =>
-                  a.seriesId === selectedAppointment.seriesId &&
-                  a.scheduledAt >= selectedAppointment.scheduledAt &&
-                  isActiveAppointmentStatus(a.status)
-              ).length
+              (a) =>
+                a.seriesId === selectedAppointment.seriesId &&
+                a.scheduledAt >= selectedAppointment.scheduledAt &&
+                isActiveAppointmentStatus(a.status)
+            ).length
             : undefined
         }
         onCancelSeries={
           selectedAppointment?.seriesId
             ? (appointment) =>
-                void bookingService
-                  .cancelAppointmentSeries(appointment.seriesId!, appointment.scheduledAt)
-                  .catch((error) => notify.error(toFriendlyMessage(error)))
+              void bookingService
+                .cancelAppointmentSeries(appointment.seriesId!, appointment.scheduledAt)
+                .catch((error) => notify.error(toFriendlyMessage(error)))
             : undefined
         }
         slotMinutes={slotMinutes}
         canManage={selectedAppointment ? canManageAppointment(selectedAppointment) : false}
         onClose={() => setSelectedId(null)}
+        onCancelled={awaitingOpening.freed}
         onReschedule={(appointment) => {
           setSelectedId(null);
           setConfirmed(null);
@@ -1367,9 +1534,9 @@ export function ScheduleBookingsView({
         onStartNote={
           clinic.clinicalDocsEnabled && canViewClinicalNotes
             ? (appointment) => {
-                setSelectedId(null);
-                setStartNoteFor(appointment);
-              }
+              setSelectedId(null);
+              setStartNoteFor(appointment);
+            }
             : undefined
         }
       />
@@ -1400,14 +1567,42 @@ export function ScheduleBookingsView({
         onlyTherapistIds={sheet?.onlyTherapistIds}
         prefilledPatientName={sheet?.patientName}
         prefilledPatientPhone={sheet?.patientPhone}
+        prefilledPatientId={sheet?.patientId}
+        prefilledAdmissionId={sheet?.admissionId}
         requestId={sheet?.requestId}
         requestNotes={sheet?.requestNotes}
         requestPreferredTimeText={sheet?.requestPreferredTimeText}
+        requestAsked={sheet?.requestAsked}
         lockTherapist={isTherapist}
         rescheduleAppointment={sheet?.reschedule}
         onBooked={(result) => {
+          const old = sheet?.reschedule;
+          if (old && (old.scheduledAt !== result.scheduledAt || (old.therapistId ?? null) !== (result.therapistId ?? null))) {
+            awaitingOpening.freed(old);
+          }
           setConfirmed(result);
           setSchedule({ view: 'schedule', date: toLocalDateStr(new Date(result.scheduledAt)) });
+        }}
+      />
+
+      <PickAdmittedPatientDialog
+        isOpen={pickAdmittedOpen}
+        clinicId={clinic.id}
+        onClose={() => {
+          setPickAdmittedOpen(false);
+          setPendingWardSlot(null);
+        }}
+        onPick={(stay, patient) => {
+          setPickAdmittedOpen(false);
+          const pending = pendingWardSlot ?? {};
+          setPendingWardSlot(null);
+          openBooking({
+            ...pending,
+            admissionId: stay.id,
+            patientId: stay.patientId,
+            patientName: patient.name,
+            patientPhone: patient.phone ?? undefined,
+          });
         }}
       />
 
@@ -1427,7 +1622,7 @@ export function ScheduleBookingsView({
         open={hoursTherapistId !== null}
         therapistName={hoursTherapistId ? rosterById.get(hoursTherapistId)?.name ?? '' : ''}
         value={hoursTherapistId ? rosterById.get(hoursTherapistId)?.workingHours : null}
-        clinic={{ ...hours, closedWeekdays: clinic.closedWeekdays }}
+        clinic={{ ...hours, closedWeekdays }}
         onSave={handleHoursSave}
         onClose={() => setHoursTherapistId(null)}
       />
@@ -1439,7 +1634,7 @@ export function ScheduleBookingsView({
           therapistName={rosterById.get(myTherapistId)?.name ?? ''}
           clinicId={clinic.id}
           currentWorkingHours={rosterById.get(myTherapistId)?.workingHours ?? null}
-          clinic={{ ...hours, closedWeekdays: clinic.closedWeekdays }}
+          clinic={{ ...hours, closedWeekdays }}
           onClose={() => setMyHoursOpen(false)}
         />
       )}
@@ -1449,7 +1644,7 @@ export function ScheduleBookingsView({
         therapistId={assignShiftTherapistId ?? ''}
         therapistName={assignShiftTherapistId ? rosterById.get(assignShiftTherapistId)?.name ?? '' : ''}
         clinicId={clinic.id}
-        closedWeekdays={clinic.closedWeekdays}
+        closedWeekdays={closedWeekdays}
         onClose={() => setAssignShiftTherapistId(null)}
       />
 
@@ -1476,7 +1671,13 @@ export function ScheduleBookingsView({
         open={addWaitlistOpen}
         clinicId={clinic.id}
         initialDate={date < today ? today : date}
+        today={clinicToday(clinic)}
+        zone={clinicTimezone(clinic)}
+        countryCode={clinicCountryCode(clinic)}
         therapists={roster.filter((t) => t.active !== false)}
+        pending={pendingRequests}
+        appointments={allAppointments ?? []}
+        sources={referralSources.active}
         onClose={() => setAddWaitlistOpen(false)}
       />
 
@@ -1504,25 +1705,23 @@ export function ScheduleBookingsView({
             ? 'Move outside clinic hours?'
             : pendingMove?.status === 'outside_therapist'
               ? (rosterById.get(pendingMove.target.therapistId ?? pendingMove.appointment.therapistId ?? '')?.name
-                  ? `Move outside ${rosterById.get(pendingMove.target.therapistId ?? pendingMove.appointment.therapistId ?? '')!.name}'s hours?`
-                  : 'Move outside working hours?')
+                ? `Move outside ${rosterById.get(pendingMove.target.therapistId ?? pendingMove.appointment.therapistId ?? '')!.name}'s hours?`
+                : 'Move outside working hours?')
               : pendingMove && pendingMove.target.therapistId !== pendingMove.appointment.therapistId
                 ? 'Move to another therapist?'
                 : 'Move to another date?'
         }
         message={
           pendingMove
-            ? `${pendingMove.appointment.patientName} → ${
-                pendingMove.target.therapistId !== pendingMove.appointment.therapistId
-                  ? `${rosterById.get(pendingMove.target.therapistId ?? '')?.name ?? 'another therapist'}, `
-                  : ''
-              }${shortDate(pendingMove.target.date)}, ${minutesLabel(pendingMove.target.start)}.${
-                pendingMove.status === 'outside_clinic'
-                  ? ' Outside clinic hours.'
-                  : pendingMove.status === 'outside_therapist'
-                    ? ' Outside working hours.'
-                    : ''
-              }`
+            ? `${pendingMove.appointment.patientName} → ${pendingMove.target.therapistId !== pendingMove.appointment.therapistId
+              ? `${rosterById.get(pendingMove.target.therapistId ?? '')?.name ?? 'another therapist'}, `
+              : ''
+            }${shortDate(pendingMove.target.date)}, ${minutesLabel(pendingMove.target.start)}.${pendingMove.status === 'outside_clinic'
+              ? ' Outside clinic hours.'
+              : pendingMove.status === 'outside_therapist'
+                ? ' Outside working hours.'
+                : ''
+            }`
             : ''
         }
         confirmLabel="Move"
@@ -1534,19 +1733,7 @@ export function ScheduleBookingsView({
         }}
       />
 
-      <ConfirmDialog
-        open={declining !== null}
-        title="Decline this request?"
-        message={declining ? `Removes ${declining.name}'s request. You can message them right after.` : ''}
-        confirmLabel="Decline"
-        destructive
-        onCancel={() => setDeclining(null)}
-        onConfirm={() => {
-          const request = declining;
-          setDeclining(null);
-          if (request) void decline(request.id);
-        }}
-      />
+      {enquiryActions.sheets}
 
       <ConfirmDialog
         open={pendingHoursSave !== null}
@@ -1584,7 +1771,7 @@ export function ScheduleBookingsView({
 
       {/* Phones: Book is a round floating button above the bottom nav (the tab-row button starts at `tab:`). */}
       {isPhone && activeView === 'schedule' && (
-        <BookFab onClick={() => openBooking()} />
+        <BookFab onClick={() => handleStartBooking()} />
       )}
     </div>
   );

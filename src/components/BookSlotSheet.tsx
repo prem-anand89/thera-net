@@ -3,16 +3,23 @@ import { askConfirm } from '@/lib/notify';
 import { useUnsavedWorkProbe } from '@/lib/unsavedWork';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useLeaveLookup } from '@/features/leave/useLeaveLookup';
 import { repos, bookingService, dashboardService } from '@/services';
 import { toFriendlyMessage } from '@/lib/errors';
-import { ErrorNote, Field, inputCls, btnPrimary, ConfirmDialog } from '@/components/ui';
+import { ErrorNote, Field, inputCls, btnPrimary, ConfirmDialog, pillSmAccent } from '@/components/ui';
 import { PhoneField } from '@/components/PhoneField';
 import { SimilarPatients } from '@/components/SimilarPatients';
 import { usePatientDirectory } from '@/components/usePatientDirectory';
-import { findSimilarPatients, patientSummary } from '@/domain/similarPatients';
+import { certainPatientMatch, findSimilarPatients, patientSummary } from '@/domain/similarPatients';
 import { SearchableSelect } from '@/components/SearchableSelect';
 import { useClinic } from '@/app/clinicContext';
+import { clinicCountryCode } from '@/domain/clinicRegion';
+import { linkableEnquiry } from '@/domain/enquiry';
 import { useWorkspaceScope } from '@/app/useWorkspaceScope';
+import { useDepartment } from '@/app/DepartmentContext';
+import { DepartmentPill } from '@/components/DepartmentSwitch';
+import { departmentHours, closedDateAppliesTo } from '@/domain/departmentHours';
+import { therapistsInDepartment } from '@/domain/departments';
 import {
   addDays,
   appointmentMinutes,
@@ -21,7 +28,6 @@ import {
   patientAttendance,
   lengthLabel,
   generateScheduleSlots,
-  startStepMinutes,
   isClosedDay,
   isTherapistSlotOccupied,
   localDateTime,
@@ -40,7 +46,7 @@ import {
   clockTextMinutes,
   minutesToTime,
 } from '@/domain/schedule';
-import type { Appointment, UUID, Patient } from '@/domain/types';
+import type { Appointment, CareLocation, UUID, Patient } from '@/domain/types';
 import { AttendanceNote } from '@/components/schedule/AppointmentDetailsPanel';
 import { therapistColor } from '@/components/schedule/scheduleColors';
 
@@ -70,9 +76,12 @@ type BookSlotSheetProps = {
   prefilledPatientPhone?: string;
   /** An existing patient to book (e.g. from the Patients list). */
   prefilledPatientId?: UUID;
+  prefilledAdmissionId?: UUID;
   requestId?: UUID;
   requestNotes?: string;
   requestPreferredTimeText?: string;
+  /** What the person originally asked for ("Fri, 6 Nov, morning" / "Was for 3 Nov"), so it stays in view when the sheet opens on another time. */
+  requestAsked?: string;
   /** Therapist logins book only for themselves. */
   lockTherapist?: boolean;
   /** Offer only these therapists (e.g. the ones free at a time picked in the multi-therapist week grid). */
@@ -102,31 +111,39 @@ export function BookSlotSheet({
   prefilledPatientName,
   prefilledPatientPhone,
   prefilledPatientId,
+  prefilledAdmissionId,
   requestId,
   requestNotes,
   requestPreferredTimeText,
+  requestAsked,
   lockTherapist = false,
   onlyTherapistIds,
   rescheduleAppointment,
 }: BookSlotSheetProps) {
   const clinic = useClinic();
-  const { myTherapistId } = useWorkspaceScope();
-  const slotMinutes = clinic.slotDurationMinutes || 30;
-  // Staff start times come every 15 minutes; the slot length stays the default length.
-  const stepMinutes = startStepMinutes();
-  const startHour = clinic.bookingStartHour ?? 9;
-  const endHour = clinic.bookingEndHour ?? 17;
-  // The clinic's hours with its real open intervals (a clinic that closes at midday), not just the outer envelope.
-  const clinicHoursIn = { startHour, endHour, operating: clinic.operatingHours ?? null };
+  // The reset below reads the clinic's places but must not rerun when a sync refreshes the clinic.
+  const clinicRef = useRef(clinic);
+  clinicRef.current = clinic;
+  const { myTherapistId, isClinicWideView } = useWorkspaceScope();
+  const { department } = useDepartment();
+  const deptHours = departmentHours(clinic, department);
+  const slotMinutes = deptHours.slotMinutes;
+  const stepMinutes = deptHours.startStepMinutes;
+  const clinicHoursIn = deptHours.clinicHours;
+  const closedWeekdays = deptHours.closedWeekdays;
+  const location: CareLocation = rescheduleAppointment?.location ?? department;
   const today = toLocalDateStr(new Date());
   const isReschedule = Boolean(rescheduleAppointment);
 
   const dialogRef = useDialogBehavior<HTMLDivElement>(isOpen, () => void requestClose(), () => !busy);
   const [selectedDate, setSelectedDate] = useState(today);
   const [selectedTime, setSelectedTime] = useState<string | null>(null);
-  const [lengthMinutes, setLengthMinutes] = useState(slotMinutes);
+  const [lengthMinutes, setLengthMinutes] = useState(prefilledLengthMinutes ?? slotMinutes);
   const [therapistId, setTherapistId] = useState<UUID | ''>('');
   const [patientId, setPatientId] = useState<UUID | ''>('');
+  const [admissionId, setAdmissionId] = useState<UUID | ''>(
+    prefilledAdmissionId ?? (rescheduleAppointment?.admissionId ?? '')
+  );
   const [patientMode, setPatientMode] = useState<'find' | 'new'>('find');
   const [patientName, setPatientName] = useState('');
   const [patientPhone, setPatientPhone] = useState('');
@@ -166,28 +183,65 @@ export function BookSlotSheet({
   const [error, setError] = useState<string | null>(null);
 
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
-  const patients = useLiveQuery(() => repos.patients.list(clinic.id), [clinic.id]);
-  const services = useLiveQuery(() => repos.catalog.list(clinic.id), [clinic.id]);
-  // Optional visit type: a service that has a session length, so picking it sets the appointment length. Nothing else is
-  // stored (appointments carry no service); services with no length set are not listed.
-  const visitTypes = useMemo(
-    () => (services ?? []).filter((service) => service.active && service.durationMinutes).sort((a, b) => a.name.localeCompare(b.name)),
-    [services]
+  const deptTherapists = useMemo(
+    () => therapistsInDepartment(department, therapists ?? []),
+    [department, therapists]
   );
-  const [visitTypeId, setVisitTypeId] = useState('');
+  const patients = useLiveQuery(() => repos.patients.list(clinic.id), [clinic.id]);
+  const openAdmissions = useLiveQuery(
+    () => (department === 'ward' ? repos.admissions.listOpen(clinic.id) : undefined),
+    [clinic.id, department]
+  );
   const { lastVisitOn } = usePatientDirectory(clinic.id, true);
+  // Booked from the calendar for someone with an open enquiry: offer to mark that enquiry booked (on by default).
+  const openRequests = useLiveQuery(
+    () => (isOpen && isClinicWideView && !requestId && !rescheduleAppointment && department !== 'ward' ? repos.appointmentRequests.listByClinic(clinic.id) : undefined),
+    [isOpen, isClinicWideView, requestId, rescheduleAppointment, department, clinic.id]
+  );
+  const [skipEnquiryLink, setSkipEnquiryLink] = useState(false);
+  useEffect(() => {
+    if (isOpen) setSkipEnquiryLink(false);
+  }, [isOpen]);
+  const linkPhone = patientMode === 'find' ? (patientId ? patients?.find((p) => p.id === patientId) : undefined)?.phone || patientPhone : patientPhone;
+  const linkableRequest = !repeat && openRequests ? linkableEnquiry(openRequests, linkPhone, clinicCountryCode(clinic)) : null;
+  const linkedRequestId = linkableRequest && !skipEnquiryLink ? linkableRequest.id : null;
   // A new patient typed in may already be on file: ask before booking them as someone new.
   const similar = useMemo(
-    () => (patientMode === 'new' ? findSimilarPatients(patients ?? [], patientName, patientPhone) : []),
-    [patientMode, patients, patientName, patientPhone]
+    () => (patientMode === 'new' ? findSimilarPatients(patients ?? [], patientName, patientPhone, 3, clinicCountryCode(clinic)) : []),
+    [patientMode, patients, patientName, patientPhone, clinic]
   );
   const similarKey = similar.map((m) => m.patient.id).join(',');
   const [differentKey, setDifferentKey] = useState<string | null>(null);
   const differentConfirmed = similar.length > 0 && differentKey === similarKey;
   const closedDates = useLiveQuery(() => repos.clinicClosedDates.listByClinic(clinic.id), [clinic.id]);
+  const leaveFor = useLeaveLookup(clinic.id);
+  const deptClosedDates = useMemo(
+    () => (closedDates ?? []).filter((c) => closedDateAppliesTo(c, department)),
+    [closedDates, department]
+  );
+
+  useEffect(() => {
+    if (prefilledAdmissionId) {
+      setAdmissionId(prefilledAdmissionId);
+    }
+  }, [prefilledAdmissionId]);
+
+  useEffect(() => {
+    if (department === 'ward' && admissionId && openAdmissions && patients) {
+      const stay = openAdmissions.find((s) => s.id === admissionId);
+      if (stay) {
+        setPatientId(stay.patientId);
+        const p = patients.find((pt) => pt.id === stay.patientId);
+        if (p) {
+          setPatientName(p.name);
+          setPatientPhone(p.phone ?? '');
+        }
+      }
+    }
+  }, [department, admissionId, openAdmissions, patients]);
   const openPackages = useLiveQuery(
-    () => (isOpen && repeat && patientId ? dashboardService.openPackages(clinic.id) : undefined),
-    [isOpen, repeat, patientId, clinic.id]
+    () => (isOpen && repeat && patientId ? dashboardService.openPackages(clinic.id, department) : undefined),
+    [isOpen, repeat, patientId, clinic.id, department]
   );
   const packageLeft = useMemo(() => {
     const row = (openPackages ?? []).find((p) => p.patientId === patientId);
@@ -211,10 +265,9 @@ export function BookSlotSheet({
           ...LENGTH_OPTIONS,
           slotMinutes,
           rescheduleAppointment ? appointmentMinutes(rescheduleAppointment, slotMinutes) : slotMinutes,
-          ...visitTypes.map((service) => service.durationMinutes!),
         ]),
       ].sort((a, b) => a - b),
-    [slotMinutes, rescheduleAppointment, visitTypes]
+    [slotMinutes, rescheduleAppointment]
   );
 
   useEffect(() => {
@@ -233,7 +286,6 @@ export function BookSlotSheet({
       setSelectedDate(date);
       setSelectedTime(prefilledTime ? prefilledTime.slice(0, 5) : null);
       setLengthMinutes(prefilledLengthMinutes ?? slotMinutes);
-      setVisitTypeId('');
       setTherapistId(prefilledTherapistId ?? '');
       setTherapistTouched(Boolean(prefilledTherapistId));
       setShowLater(date < today || date > addDays(today, 6));
@@ -252,6 +304,22 @@ export function BookSlotSheet({
     setBusy(false);
     setError(null);
   }, [isOpen, rescheduleAppointment, prefilledDate, prefilledPatientId, prefilledPatientName, prefilledPatientPhone, prefilledTherapistId, prefilledTime, prefilledLengthMinutes, today, slotMinutes]);
+  // After the reset above, which starts a request on New patient.
+  // A request from someone already on file opens on that patient, once per opening (switching to New patient sticks).
+  const autoLinkedRequest = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isOpen) {
+      autoLinkedRequest.current = null;
+      return;
+    }
+    if (!requestId || prefilledPatientId || !patients || autoLinkedRequest.current === requestId) return;
+    autoLinkedRequest.current = requestId;
+    const match = certainPatientMatch(patients, prefilledPatientName ?? '', prefilledPatientPhone ?? '', clinicCountryCode(clinicRef.current));
+    if (match) {
+      setPatientMode('find');
+      setPatientId(match.id);
+    }
+  }, [isOpen, requestId, prefilledPatientId, prefilledPatientName, prefilledPatientPhone, patients]);
 
   // Solo clinics and therapist logins shouldn't have to pick themselves.
   useEffect(() => {
@@ -276,20 +344,20 @@ export function BookSlotSheet({
     const lastAppt = appointments
       .filter((a) => a.patientId === patientId && a.status !== 'cancelled' && a.status !== 'no_show' && a.scheduledAt < new Date().toISOString())
       .sort((a, b) => b.scheduledAt.localeCompare(a.scheduledAt))[0];
-    
-    if (lastAppt) {
+
+    // Only a booking with no time yet is filled in from the patient's history. A time picked on the calendar (or by
+    // hand) is a deliberate choice: it, and the length and therapist it was picked with, stay as they are.
+    if (lastAppt && !selectedTime) {
       if (lastAppt.therapistId && !therapistTouched && !lockTherapist) {
         setTherapistId(lastAppt.therapistId);
       }
-      const pastLength = appointmentMinutes(lastAppt, slotMinutes);
-      setLengthMinutes(pastLength);
-      setSelectedTime(null);
+      setLengthMinutes(appointmentMinutes(lastAppt, slotMinutes));
     }
-  }, [isOpen, patientId, rescheduleAppointment, appointments, therapistTouched, lockTherapist, slotMinutes]);
+  }, [isOpen, patientId, rescheduleAppointment, appointments, therapistTouched, lockTherapist, slotMinutes, selectedTime]);
 
   if (!isOpen) return null;
 
-  const closed = isClosedDay(selectedDate, clinic.closedWeekdays, closedDates ?? []);
+  const closed = isClosedDay(selectedDate, closedWeekdays, deptClosedDates);
   const isPast = (time: string) => localDateTime(selectedDate, time).getTime() < Date.now();
   const occupied = (time: string) =>
     Boolean(therapistId) && isTherapistSlotOccupied(appointments, therapistId, selectedDate, time, lengthMinutes, {
@@ -299,9 +367,9 @@ export function BookSlotSheet({
   // The time the patient asked for was taken in the meantime (nothing is locked at request time): say why it wasn't pre-selected.
   const askedMinutes = requestId ? clockTextMinutes(requestPreferredTimeText) : null;
   const askedTimeTaken = askedMinutes !== null && occupied(minutesToTime(askedMinutes));
-  const therapistRow = (therapists ?? []).find((t) => t.id === therapistId);
+  const therapistRow = (deptTherapists ?? []).find((t) => t.id === therapistId);
   const therapistName = therapistRow?.name;
-  const workingNow = workingIntervals(therapistRow?.workingHours, selectedDate, clinicHoursIn);
+  const workingNow = workingIntervals(therapistRow?.workingHours, selectedDate, clinicHoursIn, leaveFor(therapistId, selectedDate));
   const clinicOpenNow = clinicIntervals(clinicHoursIn, selectedDate);
   const bufferHours = clinic.staffBookingBufferHours ?? 3;
   const slotWindow = bookableWindow({
@@ -344,11 +412,11 @@ export function BookSlotSheet({
     : patientMode === 'find'
       ? chosenPatient ? { patientId: chosenPatient.id, phone: chosenPatient.phone } : null
       : patientPhone.replace(/\D/g, '').length >= 10 ? { phone: patientPhone } : null;
-  const attendance = who ? patientAttendance(appointments, who, now, { excludeId: rescheduleAppointment?.id }) : null;
-  const alreadyBooked = who && !rescheduleAppointment ? nextAppointmentFor(appointments, who, now) : null;
+  const attendance = who ? patientAttendance(appointments, who, now, { excludeId: rescheduleAppointment?.id, countryCode: clinicCountryCode(clinic) }) : null;
+  const alreadyBooked = who && !rescheduleAppointment ? nextAppointmentFor(appointments, who, now, clinicCountryCode(clinic)) : null;
 
   function pickFirstAvailable() {
-    const candidates = therapistLocked || therapistId ? [therapistId].filter(Boolean) : (therapists ?? []).map((t) => t.id);
+    const candidates = therapistLocked || therapistId ? [therapistId].filter(Boolean) : (deptTherapists ?? []).map((t) => t.id);
     const found = firstAvailableSlot({
       appointments,
       therapistIds: candidates as string[],
@@ -358,10 +426,10 @@ export function BookSlotSheet({
       slotMinutes,
       lengthMinutes,
       now,
-      isClosed: (date) => isClosedDay(date, clinic.closedWeekdays, closedDates ?? []).closed,
+      isClosed: (date) => isClosedDay(date, closedWeekdays, deptClosedDates).closed,
       ignoreAppointmentId: rescheduleAppointment?.id,
       workingFor: (id, date) =>
-        workingIntervals((therapists ?? []).find((t) => t.id === id)?.workingHours, date, clinicHoursIn),
+        workingIntervals((deptTherapists ?? []).find((t) => t.id === id)?.workingHours, date, clinicHoursIn, leaveFor(id, date)),
     });
     if (!found) return setError('No free time in 3 weeks for this length.');
     setError(null);
@@ -372,20 +440,53 @@ export function BookSlotSheet({
     setSelectedTime(found.time);
   }
 
-  const isClosedDate = (date: string) => isClosedDay(date, clinic.closedWeekdays, closedDates ?? []).closed;
-  const workingOn = (date: string) => workingIntervals(therapistRow?.workingHours, date, clinicHoursIn);
+  /**
+   * Whether the time picked so far can still be booked once the date, therapist or length above it changes. Changing
+   * one of those used to wipe the time even when it was still free, so the person had to find it again; now it goes
+   * only when it no longer works (closed day, past, clashes, or outside what that therapist can be booked for).
+   */
+  function timeStillWorks(time: string | null, next: { date?: string; therapistId?: string; length?: number }): boolean {
+    if (!time) return false;
+    const date = next.date ?? selectedDate;
+    const who = next.therapistId ?? therapistId;
+    const length = next.length ?? lengthMinutes;
+    if (isClosedDay(date, closedWeekdays, deptClosedDates).closed) return false;
+    if (localDateTime(date, time).getTime() < Date.now()) return false;
+    if (
+      who &&
+      isTherapistSlotOccupied(appointments, who, date, time, length, {
+        fallbackMinutes: slotMinutes,
+        ignoreAppointmentId: rescheduleAppointment?.id,
+      })
+    ) {
+      return false;
+    }
+    const row = (deptTherapists ?? []).find((t) => t.id === who);
+    const window = bookableWindow({
+      clinicHours: clinicHoursIn,
+      bufferHours,
+      working: workingIntervals(row?.workingHours, date, clinicHoursIn, leaveFor(who, date)),
+    });
+    return generateScheduleSlots(stepMinutes, window.startHour, window.endHour).some((slot) => slot.time === time);
+  }
+  const keepTimeIf = (next: { date?: string; therapistId?: string; length?: number }) => {
+    if (!timeStillWorks(selectedTime, next)) setSelectedTime(null);
+  };
+
+  const isClosedDate = (date: string) => isClosedDay(date, closedWeekdays, deptClosedDates).closed;
+  const workingOn = (date: string) => workingIntervals(therapistRow?.workingHours, date, clinicHoursIn, leaveFor(therapistId, date));
   const plannedRows =
     repeat && selectedTime && therapistId
       ? seriesDates({ startDate: selectedDate, weekdays: repeatDays, count: repeatCount, isClosed: isClosedDate }).map((date) => {
-          const override = rowOverrides[date] ?? {};
-          const time = override.time ?? selectedTime;
-          return {
-            date,
-            time,
-            skipped: Boolean(override.skipped),
-            problem: seriesProblem({ appointments, therapistId, date, time, lengthMinutes, slotMinutes, now, working: workingOn(date) }),
-          };
-        })
+        const override = rowOverrides[date] ?? {};
+        const time = override.time ?? selectedTime;
+        return {
+          date,
+          time,
+          skipped: Boolean(override.skipped),
+          problem: seriesProblem({ appointments, therapistId, date, time, lengthMinutes, slotMinutes, now, working: workingOn(date) }),
+        };
+      })
       : [];
   const activeRows = plannedRows.filter((row) => !row.skipped);
   const unresolved = activeRows.filter((row) => row.problem !== null).length;
@@ -411,15 +512,19 @@ export function BookSlotSheet({
     if (!selectedTime) return setError('Choose a time.');
 
     if (!rescheduleAppointment) {
-      const existing = patientId ? patients?.find((patient) => patient.id === patientId) : undefined;
-      const finalName = patientMode === 'find' ? existing?.name ?? '' : patientName.trim();
-      const finalPhone = patientMode === 'find' ? (existing?.phone || patientPhone).trim() : patientPhone.trim();
-      if (patientMode === 'find' && !existing) return setError('Choose a patient, or switch to New patient.');
-      if (!finalName) return setError('Enter a patient name.');
-      if (patientMode === 'new' && similar.length > 0 && !differentConfirmed) {
-        return setError('This patient may already be on file. Choose "Use this patient" or "Different person".');
+      if (department === 'ward') {
+        if (!admissionId) return setError('Choose an admitted patient first.');
+      } else {
+        const existing = patientId ? patients?.find((patient) => patient.id === patientId) : undefined;
+        const finalName = patientMode === 'find' ? existing?.name ?? '' : patientName.trim();
+        const finalPhone = patientMode === 'find' ? (existing?.phone || patientPhone).trim() : patientPhone.trim();
+        if (patientMode === 'find' && !existing) return setError('Choose a patient, or switch to New patient.');
+        if (!finalName) return setError('Enter a patient name.');
+        if (patientMode === 'new' && similar.length > 0 && !differentConfirmed) {
+          return setError('This patient may already be on file. Choose "Use this patient" or "Different person".');
+        }
+        if (!finalPhone) return setError('No phone on file. Enter one to confirm the booking.');
       }
-      if (!finalPhone) return setError('No phone on file. Enter one to confirm the booking.');
 
       if (repeat) {
         if (activeRows.length < 2) return setError('Repeat bookings need 2 or more sessions.');
@@ -440,9 +545,9 @@ export function BookSlotSheet({
       const confirmMsg =
         hoursStatus === 'outside_clinic'
           ? (() => {
-              const closure = closureOverlapping(clinicOpenNow, scheduledMinutes, lengthMinutes);
-              return closure ? `The clinic is closed ${minutesLabel(closure.start)} – ${minutesLabel(closure.end)}. Book anyway?` : 'Outside clinic hours. Book anyway?';
-            })()
+            const closure = closureOverlapping(clinicOpenNow, scheduledMinutes, lengthMinutes);
+            return closure ? `The clinic is closed ${minutesLabel(closure.start)} – ${minutesLabel(closure.end)}. Book anyway?` : 'Outside clinic hours. Book anyway?';
+          })()
           : workingNow.length > 0
             ? `Outside ${therapistName ? `${therapistName}'s` : 'working'} hours (${workingNow.map((i) => `${minutesLabel(i.start)}–${minutesLabel(i.end)}`).join(', ')}). Book anyway?`
             : `${therapistName ? `${therapistName}` : 'This therapist'} isn't working this day. Book anyway?`;
@@ -489,6 +594,37 @@ export function BookSlotSheet({
     const finalName = patientMode === 'find' ? existing?.name ?? '' : patientName.trim();
     const finalPhone = patientMode === 'find' ? (existing?.phone || patientPhone).trim() : patientPhone.trim();
 
+    if (department === 'ward') {
+      setBusy(true);
+      setError(null);
+      try {
+        const starts = repeat ? activeRows.map((row) => localDateTimeToIso(row.date, row.time)) : [scheduledAt];
+        const appointmentId = await bookingService.bookWardRounds({
+          clinicId: clinic.id,
+          admissionId: admissionId as UUID,
+          therapistId,
+          starts,
+          durationMinutes: lengthMinutes,
+        });
+        onBooked?.({
+          kind: 'booked',
+          appointmentId,
+          scheduledAt: starts[0],
+          durationMinutes: lengthMinutes,
+          patientName: finalName,
+          patientPhone: finalPhone,
+          therapistId,
+          ...(repeat ? { sessions: starts.length } : {}),
+        });
+        onClose();
+      } catch (submitError) {
+        setError(toFriendlyMessage(submitError));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
     if (repeat) {
       setBusy(true);
       setError(null);
@@ -502,6 +638,7 @@ export function BookSlotSheet({
           therapistId,
           starts,
           durationMinutes: lengthMinutes,
+          location,
         });
         onBooked?.({
           kind: 'booked',
@@ -532,8 +669,9 @@ export function BookSlotSheet({
         patientPhone: finalPhone,
         therapistId,
         scheduledAt,
-        requestId: requestId ?? null,
+        requestId: requestId ?? linkedRequestId,
         durationMinutes: lengthMinutes,
+        location,
       });
       onBooked?.({
         kind: 'booked',
@@ -558,7 +696,7 @@ export function BookSlotSheet({
   const summary = selectedTime
     ? `${displayDate(selectedDate)}, ${timeLabel} · ${lengthLabel(lengthMinutes)}${therapistName ? ` · ${therapistName}` : ''}`
     : null;
-  const roster = [...(therapists ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+  const roster = [...(deptTherapists ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   const colorOf = (id: string) => {
     const t = roster.find((t) => t.id === id);
     return t ? therapistColor(t.id, t.color) : 'var(--slate)';
@@ -574,8 +712,7 @@ export function BookSlotSheet({
     { label: 'Evening', slots: outsideSlots.filter((slot) => slot.minutes >= 17 * 60) },
   ].filter((part) => part.slots.length > 0);
   const chip = (on: boolean) =>
-    `flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium ${
-      on ? 'border-[var(--teal)] bg-[var(--teal)] text-white' : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]/50'
+    `flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium ${on ? 'border-[var(--teal)] bg-[var(--teal)] text-white' : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]/50'
     }`;
 
   return (
@@ -591,7 +728,10 @@ export function BookSlotSheet({
         <div className="flex items-start justify-between gap-3 border-b border-[var(--border)] px-4 pb-3 pt-3 sm:px-6 sm:pt-5">
           <div className="min-w-0">
             <span aria-hidden className="mx-auto mb-2 block h-1 w-10 rounded-full bg-[var(--border)] sm:hidden" />
-            <h2 id="book-slot-title" className="font-display text-lg font-semibold text-[var(--ink)]">{title}</h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 id="book-slot-title" className="font-display text-lg font-semibold text-[var(--ink)]">{title}</h2>
+              <DepartmentPill department={department} full />
+            </div>
             {rescheduleAppointment && (
               <p className="truncate text-sm text-[var(--muted)]">
                 <span className="font-display font-medium text-[var(--ink)]">{rescheduleAppointment.patientName}</span>, now{' '}
@@ -607,8 +747,13 @@ export function BookSlotSheet({
         </div>
 
         <div className="flex-1 space-y-6 overflow-y-auto px-4 py-4 sm:px-6">
-          {requestId && (requestNotes || requestPreferredTimeText) && (
+          {requestId && (requestNotes || requestPreferredTimeText || requestAsked) && (
             <div className="rounded-xl bg-[var(--amber-light)] px-3 py-2.5 text-sm text-[var(--ink)]">
+              {requestAsked && (
+                <p>
+                  <span className="text-[var(--muted)]">Asked for</span> {requestAsked}
+                </p>
+              )}
               {requestPreferredTimeText && (
                 <p>
                   <span className="text-[var(--muted)]">Requested</span> {requestPreferredTimeText}
@@ -619,7 +764,48 @@ export function BookSlotSheet({
             </div>
           )}
 
-          {!isReschedule && (
+          {!isReschedule && department === 'ward' && (
+            <section aria-labelledby="book-patient">
+              <h3 id="book-patient" className={`${sectionTitle} mb-2`}>Admitted patient</h3>
+              <label className="block text-xs font-medium text-[var(--muted)]">
+                Patient (live stay)
+                <select
+                  className={`mt-1 block ${inputCls}`}
+                  value={admissionId}
+                  onChange={(e) => {
+                    const aid = e.target.value as UUID;
+                    setAdmissionId(aid);
+                    const stay = (openAdmissions ?? []).find((s) => s.id === aid);
+                    if (stay) {
+                      setPatientId(stay.patientId);
+                      const p = (patients ?? []).find((pt) => pt.id === stay.patientId);
+                      if (p) {
+                        setPatientName(p.name);
+                        setPatientPhone(p.phone ?? '');
+                      }
+                    }
+                  }}
+                >
+                  <option value="">Select admitted patient...</option>
+                  {(openAdmissions ?? []).map((stay) => {
+                    const p = (patients ?? []).find((pt) => pt.id === stay.patientId);
+                    return (
+                      <option key={stay.id} value={stay.id}>
+                        {p?.name ?? 'Unknown'} {stay.wardBed ? `(${stay.wardBed})` : ''}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+              {(openAdmissions ?? []).length === 0 && (
+                <p className="mt-1.5 text-xs text-[var(--rust)]">
+                  Nobody is currently admitted. Admit a patient first before booking ward rounds.
+                </p>
+              )}
+            </section>
+          )}
+
+          {!isReschedule && department !== 'ward' && (
             <section aria-labelledby="book-patient">
               <div className="mb-2 flex items-center justify-between gap-3">
                 <h3 id="book-patient" className={sectionTitle}>Patient</h3>
@@ -645,7 +831,7 @@ export function BookSlotSheet({
                   )}
                 </div>
               ) : (
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <Field label="Patient name"><input className={inputCls} autoComplete="name" value={patientName} onChange={(event) => setPatientName(event.target.value)} /></Field>
                   <Field label="Phone" htmlFor="book-phone"><PhoneField id="book-phone" value={patientPhone} onChange={setPatientPhone} /></Field>
                   <div className="sm:col-span-2">
@@ -691,7 +877,7 @@ export function BookSlotSheet({
                     type="button"
                     role="radio"
                     aria-checked={therapistId === therapist.id}
-                    onClick={() => { setTherapistId(therapist.id); setTherapistTouched(true); setSelectedTime(null); }}
+                    onClick={() => { setTherapistId(therapist.id); setTherapistTouched(true); keepTimeIf({ therapistId: therapist.id }); }}
                     className={chip(therapistId === therapist.id)}
                   >
                     <span aria-hidden className="h-2.5 w-2.5 rounded-full ring-2 ring-white/70" style={{ background: colorOf(therapist.id) }} />
@@ -700,29 +886,10 @@ export function BookSlotSheet({
                 ))}
               </div>
             )}
-            {visitTypes.length > 0 && !isReschedule && (
-              <label className="mb-2 block text-xs font-medium text-[var(--muted)]">
-                Visit type (sets the length)
-                <select
-                  className="mt-1 block min-h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-sm text-[var(--ink)]"
-                  value={visitTypeId}
-                  onChange={(e) => {
-                    const chosen = visitTypes.find((service) => service.id === e.target.value);
-                    setVisitTypeId(e.target.value);
-                    if (chosen?.durationMinutes) {
-                      setLengthMinutes(chosen.durationMinutes);
-                      setSelectedTime(null);
-                    }
-                  }}
-                >
-                  <option value="">Not set</option>
-                  {visitTypes.map((service) => (
-                    <option key={service.id} value={service.id}>
-                      {service.name} · {lengthLabel(service.durationMinutes!)}
-                    </option>
-                  ))}
-                </select>
-              </label>
+            {location === 'home' && chosenPatient && (
+              <p className="mb-2 rounded-lg bg-[var(--teal-light)] px-2.5 py-1.5 text-xs text-[var(--teal-strong)]">
+                {chosenPatient.address ? chosenPatient.address : 'No address on file yet. Add one from the patient profile.'}
+              </p>
             )}
             <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Length">
               {lengthOptions.map((minutes) => (
@@ -731,10 +898,9 @@ export function BookSlotSheet({
                   type="button"
                   role="radio"
                   aria-checked={lengthMinutes === minutes}
-                  onClick={() => { setLengthMinutes(minutes); setSelectedTime(null); }}
-                  className={`min-h-9 min-w-14 rounded-lg border px-2.5 text-xs font-medium ${
-                    lengthMinutes === minutes ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]' : 'border-[var(--border)] text-[var(--muted)] hover:text-[var(--ink)]'
-                  }`}
+                  onClick={() => { setLengthMinutes(minutes); keepTimeIf({ length: minutes }); }}
+                  className={`min-h-9 min-w-14 rounded-lg border px-2.5 text-xs font-medium ${lengthMinutes === minutes ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]' : 'border-[var(--border)] text-[var(--muted)] hover:text-[var(--ink)]'
+                    }`}
                 >
                   {lengthLabel(minutes)}
                 </button>
@@ -751,7 +917,7 @@ export function BookSlotSheet({
             </div>
             <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0" role="radiogroup" aria-label="Day">
               {quickDates.map((date, index) => {
-                const dayClosed = isClosedDay(date, clinic.closedWeekdays, closedDates ?? []).closed;
+                const dayClosed = isClosedDay(date, closedWeekdays, deptClosedDates).closed;
                 const value = new Date(`${date}T00:00:00`);
                 const on = selectedDate === date;
                 return (
@@ -761,10 +927,9 @@ export function BookSlotSheet({
                     role="radio"
                     aria-checked={on}
                     aria-label={`${index === 0 ? 'Today' : index === 1 ? 'Tomorrow' : displayDate(date)}${dayClosed ? ', closed' : ''}`}
-                    onClick={() => { setSelectedDate(date); setSelectedTime(null); }}
-                    className={`flex h-14 w-12 shrink-0 flex-col items-center justify-center rounded-xl border text-center leading-none sm:w-auto sm:flex-1 ${
-                      on ? 'border-[var(--teal)] bg-[var(--teal)] text-white' : dayClosed ? 'border-[var(--border)] bg-[var(--slate-light)] text-[var(--muted)]' : 'border-[var(--border)] text-[var(--ink)] hover:border-[var(--teal)]/50'
-                    }`}
+                    onClick={() => { setSelectedDate(date); keepTimeIf({ date }); }}
+                    className={`flex h-14 w-12 shrink-0 flex-col items-center justify-center rounded-xl border text-center leading-none sm:w-auto sm:flex-1 ${on ? 'border-[var(--teal)] bg-[var(--teal)] text-white' : dayClosed ? 'border-[var(--border)] bg-[var(--slate-light)] text-[var(--muted)]' : 'border-[var(--border)] text-[var(--ink)] hover:border-[var(--teal)]/50'
+                      }`}
                   >
                     <span className={`text-[10px] font-medium ${on ? 'text-white/80' : 'text-[var(--muted)]'}`}>
                       {index === 0 ? 'Today' : value.toLocaleDateString('en-IN', { weekday: 'short' })}
@@ -775,14 +940,14 @@ export function BookSlotSheet({
               })}
             </div>
             {(showLater || !quickDates.includes(selectedDate)) && (
-              <input type="date" aria-label="Date" className={`${inputCls} mt-3`} value={selectedDate} onChange={(event) => { setSelectedDate(event.target.value); setSelectedTime(null); }} />
+              <input type="date" aria-label="Date" className={`${inputCls} mt-3`} value={selectedDate} onChange={(event) => { setSelectedDate(event.target.value); keepTimeIf({ date: event.target.value }); }} />
             )}
           </section>
 
           <section aria-labelledby="book-time">
             <div className="mb-2 flex items-center justify-between">
               <h3 id="book-time" className={sectionTitle}>Time</h3>
-              <button type="button" className="flex min-h-9 items-center gap-1 rounded-full bg-[var(--teal-light)] px-3 text-xs font-medium text-[var(--teal-strong)] hover:bg-[var(--teal)] hover:text-white" onClick={pickFirstAvailable}>
+              <button type="button" className={pillSmAccent} onClick={pickFirstAvailable}>
                 First available
               </button>
             </div>
@@ -905,9 +1070,8 @@ export function BookSlotSheet({
                       {plannedRows.map((row, index) => (
                         <li
                           key={row.date}
-                          className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs ${
-                            row.skipped ? 'bg-[var(--paper)] text-[var(--muted)] line-through' : row.problem ? 'bg-[var(--rust-light)] text-[var(--rust)]' : 'bg-[var(--moss-light)] text-[var(--ink)]'
-                          }`}
+                          className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs ${row.skipped ? 'bg-[var(--paper)] text-[var(--muted)] line-through' : row.problem ? 'bg-[var(--rust-light)] text-[var(--rust)]' : 'bg-[var(--moss-light)] text-[var(--ink)]'
+                            }`}
                         >
                           <span>
                             {index + 1}. {displayDate(row.date)}, {minutesLabel(Number(row.time.slice(0, 2)) * 60 + Number(row.time.slice(3, 5)))}
@@ -950,6 +1114,12 @@ export function BookSlotSheet({
         {/* Footer — what will be booked, then the action. */}
         <div className="border-t border-[var(--border)] bg-[var(--surface)] px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:pb-4">
           <ErrorNote message={error} />
+          {linkableRequest && (
+            <label className="mb-2 flex items-start gap-2 text-xs text-[var(--ink)]">
+              <input type="checkbox" className="mt-0.5" checked={!skipEnquiryLink} onChange={(event) => setSkipEnquiryLink(!event.target.checked)} />
+              <span>Also mark {linkableRequest.name}&apos;s open enquiry as booked</span>
+            </label>
+          )}
           <p className="mb-2 truncate text-sm text-[var(--ink)]" aria-live="polite">
             {summary ?? <span className="text-[var(--muted)]">Pick a time to continue</span>}
           </p>

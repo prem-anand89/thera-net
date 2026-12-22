@@ -1,15 +1,19 @@
 export const MIN_VISITS_FOR_RANKING = 20;
 
-export type RankMetric = 'net' | 'visits' | 'retention' | 'utilisation';
+export type RankMetric = 'net' | 'visits' | 'visitsPerDay' | 'avgPerVisit' | 'retention' | 'utilisation';
 
 export type RankableRow = {
   therapistName: string;
   netPostTaxPaise: number;
   /** Visits the therapist delivered a service on (assisted ones included), each once. */
   patientsTreated: number;
+  /** Distinct days the therapist delivered clinical work in the period. */
+  activeDays?: number;
   retentionPct: number | null;
   /** 0-1 */
   utilisation?: number | null;
+  /** True when personal shift hours aren't set (excluded from utilisation ranking). */
+  utilisationClinicHours?: boolean;
 };
 
 export function metricValue(row: RankableRow, metric: RankMetric): number | null {
@@ -18,10 +22,14 @@ export function metricValue(row: RankableRow, metric: RankMetric): number | null
       return row.netPostTaxPaise;
     case 'visits':
       return row.patientsTreated;
+    case 'visitsPerDay':
+      return row.activeDays && row.activeDays > 0 ? row.patientsTreated / row.activeDays : row.patientsTreated;
+    case 'avgPerVisit':
+      return row.patientsTreated > 0 ? row.netPostTaxPaise / row.patientsTreated : null;
     case 'retention':
       return row.retentionPct;
     case 'utilisation':
-      return row.utilisation ?? null;
+      return row.utilisationClinicHours ? null : (row.utilisation ?? null);
   }
 }
 
@@ -36,7 +44,14 @@ export function columnLeaders(
   metrics: RankMetric[],
   minVisits = MIN_VISITS_FOR_RANKING
 ): Record<RankMetric, Set<string>> {
-  const result = { net: new Set<string>(), visits: new Set<string>(), retention: new Set<string>(), utilisation: new Set<string>() };
+  const result: Record<RankMetric, Set<string>> = {
+    net: new Set<string>(),
+    visits: new Set<string>(),
+    visitsPerDay: new Set<string>(),
+    avgPerVisit: new Set<string>(),
+    retention: new Set<string>(),
+    utilisation: new Set<string>(),
+  };
   const eligible = rows.filter((r) => r.patientsTreated >= minVisits);
   for (const metric of metrics) {
     const scored = eligible

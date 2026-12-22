@@ -5,9 +5,12 @@ import { getSupabase } from '@/lib/supabase';
 import { domainToRow, rowToDomain } from '@/repositories/rowMapping';
 import { onLocalWrite } from '@/repositories/local';
 import { syncStatus, isPermanentFailure } from './status';
-import { coerceReferringSource, type Patient } from '@/domain/types';
+import { coerceReferringSource, type Admission, type Patient } from '@/domain/types';
+import { isDuplicateOpenAdmission } from '@/domain/admissions';
+import { mergeDuplicateAdmission } from './admissionMerge';
 import { isMrnoCollision, reissueWalkInMrno } from '@/domain/walkInMrno';
 import { notify } from '@/lib/notify';
+import { applyPlanChange } from './planCache';
 
 /** Shown (and matched by toFriendlyMessage) when the server can't be reached. */
 const LAST_SUCCESS_META_KEY = 'lastSuccessAt';
@@ -68,6 +71,9 @@ const NUMERIC_FIELDS: Partial<Record<SyncedTable, string[]>> = {
 function normalize(table: SyncedTable, obj: Record<string, unknown>) {
   for (const f of NUMERIC_FIELDS[table] ?? []) {
     if (obj[f] != null) obj[f] = Number(obj[f]);
+  }
+  if (table === 'clinics') {
+    obj.starterCurator = obj.starterCurator === true;
   }
   return obj;
 }
@@ -143,6 +149,9 @@ export function rowsToDelete(
     })
     .map((t) => ({ table: t.table as SyncedTable, rowId: t.rowId }));
 }
+
+/** Tables whose local row is never reverted to server truth on a permanent push failure (clinical text). */
+const KEEP_LOCAL_ON_PERMANENT_FAILURE: ReadonlySet<SyncedTable> = new Set<SyncedTable>(['consultation_notes']);
 
 export class SyncEngine {
   private supabase = getSupabase();
@@ -227,6 +236,9 @@ export class SyncEngine {
         this.schedule()
       );
     }
+    this.channel.on('postgres_changes', { event: '*', schema: 'public', table: 'clinic_plans' }, (payload) => {
+      void applyPlanChange(payload.new as Record<string, unknown>).catch(() => {});
+    });
     this.channel.subscribe();
 
     // Fallback poll in case a realtime event is missed
@@ -357,11 +369,37 @@ export class SyncEngine {
       .select('clinic_id, role')
       .eq('user_id', userId);
     if (error) return; // best-effort — next sync cycle gets another chance
-    // Remembered with the role, so a role change (front desk -> therapist) re-pulls rows the old role couldn't see.
-    const nowIds = (data ?? []).map((r) => membershipKey(r.clinic_id as string, r.role as string)).sort();
-    // Front desk can't read clinical notes on the server; drop any this device cached under an earlier role.
-    for (const r of data ?? []) {
-      if (r.role === 'front_desk') await db.consultation_notes.where('clinicId').equals(r.clinic_id as string).delete();
+    const rows = (data ?? []) as { clinic_id: string; role: string }[];
+    // Pure Ops Managers (role = 'manager' with no active linked therapists row) cannot read clinical notes on
+    // the server, same as Front Desk. Look up active therapist rows only when the user holds a manager role.
+    const managerClinicIds = rows.filter((r) => r.role === 'manager').map((r) => r.clinic_id);
+    const clinicalManagerClinics = new Set<string>();
+    if (managerClinicIds.length > 0) {
+      const { data: tRows, error: tErr } = await supabase
+        .from('therapists')
+        .select('clinic_id')
+        .eq('user_id', userId)
+        .in('clinic_id', managerClinicIds)
+        .neq('active', false);
+      if (tErr) return; // best-effort — wait for next sync cycle rather than purging a Clinical Manager's notes
+      for (const t of (tRows ?? []) as { clinic_id: string }[]) {
+        clinicalManagerClinics.add(t.clinic_id);
+      }
+    }
+    // Remembered with the role (and clinical flag for managers), so gaining clinical access re-pulls notes.
+    const nowIds = rows
+      .map((r) =>
+        membershipKey(
+          r.clinic_id,
+          r.role === 'manager' && clinicalManagerClinics.has(r.clinic_id) ? 'manager:clinical' : r.role
+        )
+      )
+      .sort();
+    // Front desk and pure Ops Managers can't read clinical notes on the server; drop any cached under an earlier role.
+    for (const r of rows) {
+      const nonClinical = r.role === 'front_desk' || (r.role === 'manager' && !clinicalManagerClinics.has(r.clinic_id));
+      if (nonClinical) await db.consultation_notes.where('clinicId').equals(r.clinic_id).delete();
+      // Pay rules and payments: only an admin reads colleagues' rows. Anyone else keeps just their own therapist's.
     }
     const knownRaw = (await db.meta.get('knownClinicIds'))?.value ?? '[]';
     let knownIds: string[];
@@ -457,7 +495,11 @@ export class SyncEngine {
       // Server-owned columns a full-row upsert must not carry: working hours
       // are written only by set_therapist_working_hours, and a stale local
       // copy (pending edit to the same row) would silently revert them.
-      if (entry.table === 'therapists') delete payload.working_hours;
+      // The signature is written only by therapistSignatureService (straight to the server), for the same reason.
+      if (entry.table === 'therapists') {
+        delete payload.working_hours;
+        delete payload.signature_path;
+      }
       let { error } = await supabase.from(entry.table).upsert(payload);
       // Two devices that were offline can mint the same walk-in ID. The server
       // rejects the later one; give it the next free number and push again
@@ -467,6 +509,16 @@ export class SyncEngine {
         const reissued = await this.reissuePatientMrno(row as Patient);
         if (!reissued) break;
         ({ error } = await supabase.from(entry.table).upsert(domainToRow(reissued as unknown as Record<string, unknown>)));
+      }
+      // Two devices admitted the same patient while offline and the server kept the first stay. Keep that one:
+      // move this device's visits onto it, drop the losing stay, and tell staff (retrying would fail forever, and
+      // reverting would strand the visits logged against the losing stay).
+      if (error && entry.table === 'admissions' && isDuplicateOpenAdmission(error)) {
+        const merged = await this.mergeLosingAdmission(row as Admission);
+        if (merged !== null) {
+          await this.clearOutbox(entry.table, entry.rowId, maxSeq);
+          continue;
+        }
       }
       if (error) {
         // Network-level failures throw to stop the drain; server rejections
@@ -491,7 +543,15 @@ export class SyncEngine {
         // A patient-ID collision is the exception: there is no server row under
         // this id, so reverting would delete the patient locally and strand its
         // visits. Keep the patient; the error stays visible until the ID is fixed.
-        if (isPermanentFailure(error.code, error.message) && !(entry.table === 'patients' && isMrnoCollision(error))) {
+        // Clinical notes are the other exception (2026-11-29): a rejected note save (e.g. RLS 42501 — the note is
+        // filed under a colleague) would otherwise overwrite what the clinician typed with the older server copy,
+        // and the outbox keeps no payload to recover it from. Keep the local text; the failure stays visible and
+        // the note syncs once an admin fixes its ownership.
+        if (
+          isPermanentFailure(error.code, error.message) &&
+          !(entry.table === 'patients' && isMrnoCollision(error)) &&
+          !KEEP_LOCAL_ON_PERMANENT_FAILURE.has(entry.table)
+        ) {
           await this.revertToServerTruth(entry.table, entry.rowId);
         }
         continue;
@@ -536,6 +596,37 @@ export class SyncEngine {
       notify.info(`Patient ID ${oldMrno} was already taken on another device, so ${updated.name} is now ${fresh}.`);
     }
     return updated;
+  }
+
+  /** The patient's open stay on the server, merged in over this device's duplicate; null when it can't be found. */
+  private async mergeLosingAdmission(losing: Admission): Promise<number | null> {
+    // A stay the server already has under this id is not a second admission: the refusal is a Reopen that now clashes with
+    // a newer open stay. Its visits belong to it, so nothing is merged; this device just takes the server's version.
+    const known = await this.supabase!.from('admissions').select('id').eq('id', losing.id).maybeSingle();
+    if (!known.error && known.data) {
+      await this.revertToServerTruth('admissions', losing.id);
+      notify.info('This patient was admitted again on another device, so the earlier stay could not be reopened.');
+      return 0;
+    }
+    const { data, error } = await this.supabase!
+      .from('admissions')
+      .select('*')
+      .eq('clinic_id', losing.clinicId)
+      .eq('patient_id', losing.patientId)
+      .is('discharged_on', null)
+      .eq('deleted', false)
+      .limit(1)
+      .maybeSingle();
+    if (error || !data) return null;
+    const surviving = normalize('admissions', rowToDomain<Record<string, unknown>>(data)) as unknown as Admission;
+    if (surviving.id === losing.id) return null;
+    const moved = await mergeDuplicateAdmission(losing, surviving);
+    notify.info(
+      moved > 0
+        ? 'This patient was already admitted on another device. Their sessions here were moved to that stay.'
+        : 'This patient was already admitted on another device, so that stay is the one kept.'
+    );
+    return moved;
   }
 
   private async revertToServerTruth(table: SyncedTable, rowId: string) {

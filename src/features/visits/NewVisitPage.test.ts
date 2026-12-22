@@ -11,8 +11,6 @@ function input(over: Partial<NewVisitSignatureInput> = {}): NewVisitSignatureInp
   return {
     rows: [{ key: 'r1', assistingTherapistId: null }],
     patientId: null,
-    creatingPatient: false,
-    newPatientName: '',
     condition: '',
     notes: '',
     pendingNote: '',
@@ -41,7 +39,7 @@ describe('isNewVisitDirty', () => {
   });
 
   it('a touched form that still equals its prefilled start is not dirty (open from a patient / appointment, then Cancel)', () => {
-    const prefilled = sig({ patientId: 'p1', treatmentIds: ['t1'], creatingPatient: true, newPatientName: 'Asha' });
+    const prefilled = sig({ patientId: 'p1', treatmentIds: ['t1'] });
     expect(dirty(prefilled, prefilled)).toBe(false);
   });
 
@@ -58,11 +56,6 @@ describe('isNewVisitDirty', () => {
   it('typing and then undoing is not dirty; whitespace is ignored; treatment order does not matter', () => {
     const start = sig({ treatmentIds: ['a', 'b'] });
     expect(dirty(start, sig({ treatmentIds: ['b', 'a'], notes: '   ' }))).toBe(false);
-  });
-
-  it('a new patient being typed counts, an empty name does not', () => {
-    expect(dirty(sig(), sig({ creatingPatient: true, newPatientName: 'Alice' }))).toBe(true);
-    expect(dirty(sig(), sig({ creatingPatient: true, newPatientName: '   ' }))).toBe(false);
   });
 
   it('is never dirty once the visit is saved', () => {
@@ -155,5 +148,17 @@ describe('paymentStillDue (the saved screen)', () => {
   });
   it('is nothing without billing access', () => {
     expect(paymentStillDue({ ...base, canCollect: false })).toBe(0);
+  });
+});
+
+describe('newVisitSignature — times done and extra days', () => {
+  it('changes when a row is done twice or extra days are added, so leaving asks first', () => {
+    const base = sig();
+    expect(sig({ rows: [{ key: 'r1', assistingTherapistId: null, quantity: 2 }] })).not.toBe(base);
+    expect(sig({ repeatDates: ['2026-12-01'] })).not.toBe(base);
+    expect(dirty(base, sig({ repeatDates: ['2026-12-01'] }))).toBe(true);
+  });
+  it('does not depend on the order the days were added in', () => {
+    expect(sig({ repeatDates: ['2026-12-02', '2026-12-01'] })).toBe(sig({ repeatDates: ['2026-12-01', '2026-12-02'] }));
   });
 });

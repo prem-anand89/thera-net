@@ -35,7 +35,6 @@ function setup(over: Partial<Parameters<typeof ReviewsPanel>[0]> = {}) {
         noShows: [{ appointment: noShow, patient: patient({ id: 'p2', name: 'Meera', phone: '9811111111', followUpOn: null }) }],
       }}
       clinicName="BM Physio"
-      canMessage
       therapistNameFor={(id) => (id === 't1' ? 'Dr Asha' : null)}
       onBook={onBook}
       {...over}
@@ -61,9 +60,9 @@ describe('ReviewsPanel', () => {
 
   it('opens on Due with counts on every filter', () => {
     setup();
-    expect(screen.getByRole('button', { name: 'Due (1)' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: 'Missed (1)' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'No-shows (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Due 1' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Missed 1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'No-shows 1' })).toBeInTheDocument();
     expect(screen.getByText('Kavin P')).toBeInTheDocument();
     expect(screen.getByText(/due today/)).toBeInTheDocument();
     expect(screen.getByText('reassess knee')).toBeInTheDocument();
@@ -135,8 +134,4 @@ describe('ReviewsPanel', () => {
     expect(screen.queryByText(/Showing/)).toBeNull();
   });
 
-  it('hides Message when the clinic has patient messaging off', () => {
-    setup({ canMessage: false });
-    expect(screen.queryByRole('button', { name: 'Message patient' })).toBeNull();
-  });
 });

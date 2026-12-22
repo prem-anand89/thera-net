@@ -1,0 +1,178 @@
+{
+  "case": "K-internal-complaint",
+  "description": "No MSK region: digestive symptoms lead the note",
+  "export": {
+    "payloadDraft": "1.4",
+    "region": "",
+    "headFaceProblems": [],
+    "lenses": {
+      "msk": true,
+      "neuro": false,
+      "cardio": false,
+      "internal": false
+    },
+    "schools": {
+      "fm": false,
+      "vm": false,
+      "cst": false,
+      "nkt": false,
+      "dns": false
+    },
+    "sections": {
+      "sec-chief-complaint": {
+        "fields": [
+          {
+            "label": "Presenting problem",
+            "value": "Bloating and constipation for 2 months"
+          }
+        ],
+        "fold": "Presenting problem: Bloating and constipation for 2 months. Bloating / abdominal discomfort (lower abdomen and pelvis).",
+        "print": "Presenting problem: Bloating and constipation for 2 months. Bloating / abdominal discomfort (lower abdomen and pelvis)."
+      },
+      "sec-history": {
+        "fields": [],
+        "fold": "",
+        "print": ""
+      },
+      "sec-safety-checkpoint": {
+        "fields": [],
+        "fold": "",
+        "print": ""
+      },
+      "sec-objective": {
+        "fields": [],
+        "fold": "",
+        "print": ""
+      },
+      "sec-clinical-impression": {
+        "fields": [],
+        "fold": "",
+        "print": ""
+      },
+      "sec-intervention": {
+        "fields": [],
+        "fold": "",
+        "print": ""
+      },
+      "sec-plan-goals": {
+        "fields": [],
+        "fold": "",
+        "print": ""
+      },
+      "cc-secondary": {
+        "fold": "",
+        "print": ""
+      }
+    },
+    "exam": {
+      "rom": [],
+      "strength": [],
+      "jointMobility": [],
+      "muscleLength": [],
+      "functionalScreen": [],
+      "specialTests": [],
+      "secondaryRegions": {
+        "rom": [],
+        "strength": [],
+        "specialTests": []
+      }
+    },
+    "flags": {
+      "statements": {
+        "noRelevantHistory": false,
+        "screenedNoOtherDeficits": false,
+        "noPsychosocialConcerns": false,
+        "noRedFlags": false
+      },
+      "yellow": []
+    },
+    "notes": {
+      "subjective": "",
+      "objective": ""
+    },
+    "pins": [],
+    "hep": [],
+    "interventionDosage": [],
+    "modules": {
+      "neuro": {
+        "version": "1.0",
+        "enabled": false,
+        "conditions": [],
+        "tools": {},
+        "basicExam": []
+      },
+      "fm": {
+        "enabled": false,
+        "segments": [
+          {
+            "id": "seg-<id>",
+            "segment": "LU",
+            "side": "N/A",
+            "duration": "",
+            "trauma": "",
+            "vrs": null,
+            "painfulMovements": "Digestive / GI: Bloating / abdominal discomfort",
+            "autoFilled": true,
+            "role": "Int"
+          },
+          {
+            "id": "seg-<id>",
+            "segment": "PV",
+            "side": "N/A",
+            "duration": "",
+            "trauma": "",
+            "vrs": null,
+            "painfulMovements": "Digestive / GI: Bloating / abdominal discomfort",
+            "autoFilled": true,
+            "role": "Int"
+          }
+        ],
+        "history": [],
+        "pv": [],
+        "hypothesis": {
+          "steps": [],
+          "derived": "None",
+          "tags": [],
+          "reasoning": ""
+        },
+        "moVe": [
+          {
+            "segId": "seg-<id>",
+            "key": "LU_N/A",
+            "segment": "LU",
+            "side": "N/A",
+            "movement": "Digestive / GI: Bloating / abdominal discomfort",
+            "pre": null,
+            "post": null
+          },
+          {
+            "segId": "seg-<id>",
+            "key": "PV_N/A",
+            "segment": "PV",
+            "side": "N/A",
+            "movement": "Digestive / GI: Bloating / abdominal discomfort",
+            "pre": null,
+            "post": null
+          }
+        ],
+        "palpatoryRecheck": [],
+        "internalDysfunction": {
+          "notes": "",
+          "apparatuses": [],
+          "tensileStructures": [],
+          "targets": [],
+          "sequences": [],
+          "catenary": ""
+        },
+        "sessionResponse": [],
+        "treatmentNotes": ""
+      },
+      "vmInhibition": []
+    },
+    "narrativeOverrides": {},
+    "keyFindings": [],
+    "hints": "",
+    "printedText": "Core AssessmentPriya Reddy · Patient ID: 00214 · Draft preview — not a signed record Assessment <date> · Initial assessment · Therapist: Dr. A. Kumar, PT Chief Complaint & Origin Presenting problem: Bloating and constipation for 2 months. Bloating / abdominal discomfort (lower abdomen and pelvis)."
+  },
+  "hintsSchoolsOn": ""
+}

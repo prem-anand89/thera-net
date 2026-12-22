@@ -4,7 +4,7 @@ import {
   VISIT_OPTIONAL_COLUMN_ORDER,
   type VisitColumnKey,
 } from '@/domain/types';
-import { formatINR } from '@/domain/money';
+import { formatAmount } from '@/domain/money';
 import { formatDateDM } from '@/domain/fiscalYear';
 import { PackageThread, th, thNum, td, tdNum, TherapistPill } from '@/components/ui';
 import type { PatientProfileBackTarget } from '@/app/router';
@@ -13,10 +13,14 @@ import type { VisitCardData, VisitSelectionProps } from './types';
 import { treatmentsDisplayText } from './formatters';
 import { PatientNameBlock } from './VisitPatientBlock';
 import { SharedSplitLine, SharesRing } from './VisitSharedSplit';
-import { VisitServicesList, hasServiceDetails } from './VisitServiceDetails';
+import { VisitServicesList, VisitPlacePill, hasServiceDetails } from './VisitServiceDetails';
 import { PaymentStatusDisplay } from './VisitPaymentDisplay';
 import { NoteCell } from './VisitNotesFeedback';
 import { RowActionsMenu } from './VisitRowActions';
+import {
+  AssistedVisitTableRow,
+  type AssistedVisitDisplay,
+} from '@/features/visits/AssistedVisitList';
 
 /** Every visit-table `<td>` shares the row's `--td-bg` (set on `<tr>`)
  *  so sticky cells stripe and hover the same as the rest of the row. */
@@ -89,6 +93,8 @@ export function VisitTable({
   selection,
   backTo,
   showColumnPicker = true,
+  assistedRows = [],
+  assistedPlacement = 'chronological',
 }: {
   rows: VisitCardData[];
   showDate: boolean;
@@ -109,7 +115,42 @@ export function VisitTable({
   selection?: VisitSelectionProps;
   backTo?: PatientProfileBackTarget;
   showColumnPicker?: boolean;
+  assistedRows?: AssistedVisitDisplay[];
+  assistedPlacement?: 'chronological' | 'after';
 }) {
+  // The Actions column holds the note link and the feedback links. When nobody on screen may use either (front desk with
+  // patient messages off), an empty column would only take width, so it is left out.
+  const showActionsColumn = rows.some((r) => r.canViewNotes || r.canAskForFeedback);
+
+  type TableEntry =
+    | { kind: 'visit'; row: VisitCardData; date: string; order: number }
+    | { kind: 'assisted'; item: AssistedVisitDisplay; date: string; order: number };
+
+  const mergedEntries: TableEntry[] =
+    assistedRows.length === 0
+      ? rows.map((row, i) => ({ kind: 'visit', row, date: row.visitDate, order: i }))
+      : assistedPlacement === 'after'
+        ? [
+            ...rows.map((row, i) => ({ kind: 'visit' as const, row, date: row.visitDate, order: i })),
+            ...assistedRows.map((item, i) => ({
+              kind: 'assisted' as const,
+              item,
+              date: item.visit.visitDate,
+              order: rows.length + i,
+            })),
+          ]
+        : [
+            ...rows.map((row, i) => ({ kind: 'visit' as const, row, date: row.visitDate, order: i })),
+            ...assistedRows.map((item, i) => ({
+              kind: 'assisted' as const,
+              item,
+              date: item.visit.visitDate,
+              order: rows.length + i,
+            })),
+          ].sort((a, b) => {
+            const cmp = b.date.localeCompare(a.date);
+            return cmp !== 0 ? cmp : a.order - b.order;
+          });
   return (
     <div>
       {showColumnPicker && (
@@ -137,7 +178,10 @@ export function VisitTable({
               {VISIT_OPTIONAL_COLUMN_ORDER.map(
                 (key) =>
                   columnPrefs[key] && (
-                    <th key={key} className={th}>
+                    <th
+                      key={key}
+                      className={`${th} ${key === 'condition' || key === 'treatments' ? 'hidden desktop:table-cell' : ''}`}
+                    >
                       {VISIT_COLUMN_LABELS[key]}
                     </th>
                   )
@@ -157,12 +201,30 @@ export function VisitTable({
               >
                 Status
               </th>
-              <th className={th}>Actions</th>
+              {showActionsColumn && <th className={th}>Actions</th>}
               <th className={th}></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--border)]">
-            {rows.map((row, i) => (
+            {mergedEntries.map((entry, i) => {
+              if (entry.kind === 'assisted') {
+                return (
+                  <AssistedVisitTableRow
+                    key={`assisted-${entry.item.visit.visitId}`}
+                    visit={entry.item.visit}
+                    patientName={entry.item.patientName}
+                    ringColor={entry.item.ringColor}
+                    showDate={showDate}
+                    showPatient={showPatient}
+                    columnPrefs={columnPrefs}
+                    hasSelection={Boolean(selection)}
+                    showActionsColumn={showActionsColumn}
+                    backTo={backTo}
+                  />
+                );
+              }
+              const row = entry.row;
+              return (
               <tr
                 key={row.visitId}
                 className="group align-top bg-[var(--td-bg)] hover:bg-[var(--teal-light)]"
@@ -218,11 +280,23 @@ export function VisitTable({
                   switch (key) {
                     case 'service':
                       return (
-                        <td key={key} className={`${td} ${VISIT_ROW_CELL_BG}`}>
+                        <td key={key} className={`${td} ${VISIT_ROW_CELL_BG} min-w-[11rem]`}>
                           {hasServiceDetails(row.details) && row.details.services.length > 0 ? (
-                            <VisitServicesList services={row.details.services} max={2} />
+                            <VisitServicesList
+                              services={row.details.services}
+                              max={2}
+                              trailing={row.placeLabel ? <VisitPlacePill label={row.placeLabel} /> : undefined}
+                            />
                           ) : (
-                            <div>{row.serviceName}</div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span>{row.serviceName}</span>
+                              {row.placeLabel && <span className="shrink-0"><VisitPlacePill label={row.placeLabel} /></span>}
+                            </div>
+                          )}
+                          {row.notePreview && (
+                            <div className="mt-1 max-w-[16rem] truncate text-xs text-[var(--muted)]" title={row.notePreview}>
+                              ✎ {row.notePreview}
+                            </div>
                           )}
                           {row.sessionIndex && row.packageTotal && (
                             <div className="mt-1 flex items-center gap-1.5 text-xs text-[var(--muted)]">
@@ -245,9 +319,10 @@ export function VisitTable({
                             {row.details?.shares && (
                               <SharesRing
                                 shares={row.details.shares}
+                                primaryId={row.therapistId}
                                 primaryName={row.therapistName}
                                 edited={row.creditsManual}
-                services={row.details?.services}
+                                services={row.details?.services}
                                 onEdit={row.canSplit && onSplit ? () => onSplit(row) : undefined}
                               />
                             )}
@@ -262,21 +337,26 @@ export function VisitTable({
                       );
                     case 'condition':
                       return (
-                        <td key={key} className={`${td} ${VISIT_ROW_CELL_BG}`}>
-                          {row.condition ?? '—'}
+                        <td key={key} className={`${td} ${VISIT_ROW_CELL_BG} hidden desktop:table-cell`}>
+                          <div className="line-clamp-2 max-w-[11rem]" title={row.condition ?? undefined}>
+                            {row.condition ?? '—'}
+                          </div>
                         </td>
                       );
                     case 'treatments':
                       return (
-                        <td key={key} className={`${td} ${VISIT_ROW_CELL_BG}`}>
-                          <div className="max-w-[200px]">
+                        <td key={key} className={`${td} ${VISIT_ROW_CELL_BG} hidden desktop:table-cell`}>
+                          <div
+                            className="line-clamp-2 max-w-[200px]"
+                            title={treatmentsDisplayText(row.treatmentNames, row.treatmentNotes) || undefined}
+                          >
                             {treatmentsDisplayText(row.treatmentNames, row.treatmentNotes)}
                           </div>
                         </td>
                       );
                   }
                 })}
-                <td className={`${tdNum} ${VISIT_ROW_CELL_BG}`}>{formatINR(row.billPaise)}</td>
+                <td className={`${tdNum} ${VISIT_ROW_CELL_BG}`}>{formatAmount(row.billPaise)}</td>
                 <td
                   className={`sticky right-0 z-[1] border-l border-[var(--border)] align-top ${td} ${VISIT_ROW_CELL_BG}`}
                 >
@@ -287,17 +367,19 @@ export function VisitTable({
                     canCollect={canCollect}
                   />
                 </td>
-                <td className={`${td} ${VISIT_ROW_CELL_BG}`}>
-                  <NoteCell
-                    data={row}
-                    backTo={backTo}
-                    onAskForFeedback={onAskForFeedback ? () => onAskForFeedback(row) : undefined}
-                    onResendFeedback={onResendFeedback ? () => onResendFeedback(row) : undefined}
-                    onAskForGoogleReview={
-                      onAskForGoogleReview ? () => onAskForGoogleReview(row) : undefined
-                    }
-                  />
-                </td>
+                {showActionsColumn && (
+                  <td className={`${td} ${VISIT_ROW_CELL_BG}`}>
+                    <NoteCell
+                      data={row}
+                      backTo={backTo}
+                      onAskForFeedback={onAskForFeedback ? () => onAskForFeedback(row) : undefined}
+                      onResendFeedback={onResendFeedback ? () => onResendFeedback(row) : undefined}
+                      onAskForGoogleReview={
+                        onAskForGoogleReview ? () => onAskForGoogleReview(row) : undefined
+                      }
+                    />
+                  </td>
+                )}
                 <td className={`${td} ${VISIT_ROW_CELL_BG}`}>
                   <RowActionsMenu
                     data={row}
@@ -310,8 +392,9 @@ export function VisitTable({
                   />
                 </td>
               </tr>
-            ))}
-            {rows.length === 0 && (
+              );
+            })}
+            {mergedEntries.length === 0 && (
               <tr>
                 <td
                   colSpan={
@@ -319,7 +402,7 @@ export function VisitTable({
                     (showDate ? 1 : 0) +
                     (showPatient ? 1 : 0) +
                     VISIT_OPTIONAL_COLUMN_ORDER.filter((key) => columnPrefs[key]).length +
-                    4
+                    (showActionsColumn ? 4 : 3)
                   }
                   className="px-3 py-8 text-center text-sm text-[var(--muted)]"
                 >

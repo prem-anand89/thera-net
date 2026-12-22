@@ -1,8 +1,8 @@
-import { PatientFollowUpLine } from '@/features/followUp/PatientFollowUpLine';
-import { askConfirm } from '@/lib/notify';
-import { useMemo, useState, useCallback } from 'react';
+import { confirmAndDeleteVisit } from '@/features/visits/confirmDeleteVisit';
+import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { BackLink } from '@/components/BackLink';
-import { Link, useParams, useSearch } from '@tanstack/react-router';
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
+import { patientsReferredBy, referrerLabel, referrerState } from '@/domain/patientReferral';
 import { patientsBackLink, type PatientProfileBackTarget } from '@/app/router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
@@ -12,47 +12,68 @@ import {
   advanceService,
 } from '@/services';
 import { useClinic } from '@/app/clinicContext';
+import { PatientInvoicesList } from './PatientInvoicesList';
+import { PatientViewTabs, type PatientView } from './PatientViewTabs';
+import { PatientNotesTab } from './PatientNotesTab';
+import { HomeProgramTab } from '@/features/hep/HomeProgramTab';
+import { useHomeProgramDot } from '@/features/hep/useHomeProgramDot';
+import { invoicesForPatient } from '@/domain/patientInvoices';
+import { remindToPay } from '@/features/invoices/remindToPay';
 import { useVisitDetails } from '@/features/visits/visitDetails';
 import { useAssistedVisits } from '@/features/visits/assistedVisits';
-import { AssistedVisitList } from '@/features/visits/AssistedVisitList';
+import type { AssistedVisitDisplay } from '@/features/visits/AssistedVisitList';
+import { therapistColor } from '@/components/schedule/scheduleColors';
 import { usePermissions } from '@/app/usePermissions';
+import { PatientHeaderCard } from './PatientHeaderCard';
+import { PatientClinicalPicture, type HomeProgramSummary } from './PatientClinicalPicture';
+import { AthleteCard } from './AthleteCard';
+import { PatientStatusStrip } from './PatientStatusStrip';
+import { PatientAdmissionBar } from './PatientAdmissionBar';
+import { PatientFollowUpLine } from '@/features/followUp/PatientFollowUpLine';
+import { splitMissingNotes } from '@/domain/missingNotes';
+import { dayOfStay, openAdmissionOf } from '@/domain/admissions';
 import { useWorkspaceScope } from '@/app/useWorkspaceScope';
-import { Pill, btnPrimary, btnSecondary } from '@/components/ui';
+import { useSession } from '@/app/useSession';
+import { addDaysISO } from '@/domain/hep';
+import { hepService } from '@/services/hepService';
+import { buildProgramRow } from '@/features/hep/programRows';
+import { clinicToday, useOnline } from '@/features/hep/useHepData';
+import { Button } from '@/components/Button';
+import { Pager, usePagination } from '@/components/Pager';
+import { btnPrimary, linkChip, pillSmPrimary } from '@/components/ui';
 import { ResponsiveVisitList, type VisitCardData } from '@/components/VisitCard';
-import { formatDateDMY, formatDateDM } from '@/domain/fiscalYear';
+import { clinicCareLocations, placeLabelFor } from '@/domain/careLocations';
+import { useDepartment } from '@/app/DepartmentContext';
+import { useEntitlements } from '@/app/useEntitlements';
+import { DEPARTMENT_LABELS, departmentOf, inDepartment, invoiceDepartment } from '@/domain/departments';
+import { canBillInpatientStay, inpatientVisitBillingMode, isInpatientVisit } from '@/domain/departmentMoney';
+import { advancesForDepartment } from '@/domain/departmentMoney';
 import { upcastPayload } from '@/domain/coreAssessment';
-import { computeVisitPaymentState, hasDue, isCollected } from '@/domain/paymentState';
+import { PAYLOAD_VERSION_V14 } from '@/domain/assessment/payload';
+import { upcastToV14 } from '@/domain/assessment/upcast';
+import { clinicalPicture } from '@/domain/assessment/clinicalPicture';
+import { hasOpenDraft, headerNoteAction, noteSummary, noteTargetFor } from '@/domain/noteEntry';
+import { computeVisitPaymentState, hasDue, isCollected, visitDuePaise } from '@/domain/paymentState';
 import { noteForVisit } from '@/domain/noteLinks';
 import {
   REFERRING_SOURCE_LABELS,
   clinicBillingConfig,
-  type ConsultationNote,
-  type ConsultationNoteStatus,
+  type Invoice,
 } from '@/domain/types';
-import { formatINR } from '@/domain/money';
+import { formatAmount, currencySymbol } from '@/domain/money';
 import { EditPatientModal } from './EditPatientModal';
-import { AddPatientDetailsModal } from '@/features/visits/AddPatientDetailsModal';
-import { partnerPaymentsByVisit, isFullyPartnerCollected } from '@/domain/paymentMethods';
+import { AdmissionSheet } from './AdmissionSheet';
+import { partnerPaymentsByVisit } from '@/domain/paymentMethods';
+import { clinicTimezone } from '@/domain/clinicRegion';
+import { toLocalDateStr } from '@/domain/schedule';
+import { daysSince } from '@/domain/packageTracking';
+import { selectableForBilling, unbilledInRange, type BillingRange } from './billingSelection';
 import { RecordAdvanceDialog } from '@/components/RecordAdvanceDialog';
 import { IssueInvoiceDialog, type IssueInvoiceTarget } from '@/components/IssueInvoiceDialog';
 import { TakePaymentDialog } from '@/components/TakePaymentDialog';
 import { BulkCollectDialog } from '@/components/BulkCollectDialog';
-import { IconPhone, IconMessage } from '@/components/StatIcons';
-import { openPatientWhatsAppChat } from '@/lib/pdfShare';
 import { BookSlotSheet } from '@/components/BookSlotSheet';
-
-/** How many notes the side panel lists before collapsing the rest into a
- *  "+N older" line — the full history stays reachable by opening any note. */
-const NOTE_LIST_LIMIT = 6;
-
-const NOTE_STATUS_PILL: Record<
-  ConsultationNoteStatus,
-  { tone: 'green' | 'amber' | 'slate'; label: string }
-> = {
-  draft: { tone: 'amber', label: 'Draft' },
-  completed: { tone: 'green', label: 'Completed' },
-  archived: { tone: 'slate', label: 'Archived' },
-};
+import { patientAge } from '@/domain/athleteProfile';
 
 /**
  * Patient Hub — the patient-centric home of the app. One patient's identity,
@@ -61,17 +82,44 @@ const NOTE_STATUS_PILL: Record<
  */
 export function PatientProfilePage() {
   const clinic = useClinic();
-  const { canBill, canCollectPayment, canViewClinicalNotes, canPrintNotes, isAdmin } = usePermissions();
-  const { myTherapistId, isClinicWideView } = useWorkspaceScope();
+  const { canBill, canCollectPayment, canViewClinicalNotes, canPrintNotes, canUseExercises, isAdmin, invoicingOnPlan, invoiceRoleOk } =
+    usePermissions();
+  const { myTherapistId, isClinicWideView, isFrontDesk } = useWorkspaceScope();
+  const { session } = useSession();
+  const online = useOnline();
+  const [homeProgramSummary, setHomeProgramSummary] = useState<HomeProgramSummary | null>(null);
   const { patientId } = useParams({ strict: false }) as { patientId: string };
-  const { from: backTo } = useSearch({ strict: false }) as { from?: PatientProfileBackTarget };
+  const { from: backTo, view: viewParam } = useSearch({ strict: false }) as {
+    from?: PatientProfileBackTarget;
+    view?: 'invoices' | 'home-program' | 'notes';
+  };
+  const navigate = useNavigate();
   const [editOpen, setEditOpen] = useState(false);
   const [editPatientId, setEditPatientId] = useState<string | null>(null);
-  const [newPatientId, setNewPatientId] = useState<string | null>(null);
   const [selectedVisitIds, setSelectedVisitIds] = useState<Set<string>>(new Set());
   const [invoicing, setInvoicing] = useState<IssueInvoiceTarget | null>(null);
   const [takingPayment, setTakingPayment] = useState<VisitCardData | null>(null);
+  const [takingInvoicePayment, setTakingInvoicePayment] = useState<Invoice | null>(null);
   const [bulkCollecting, setBulkCollecting] = useState(false);
+  const [bulkCollectAll, setBulkCollectAll] = useState(false);
+  const [selectMenuOpen, setSelectMenuOpen] = useState(false);
+  const selectMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!selectMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (selectMenuRef.current && !selectMenuRef.current.contains(e.target as Node)) setSelectMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [selectMenuOpen]);
 
   const referringSources = useLiveQuery(
     () => repos.referringSourceCatalog.list(clinic.id),
@@ -84,8 +132,26 @@ export function PatientProfilePage() {
   const [hideZeroBilled, setHideZeroBilled] = useState(false);
   const [recordingAdvance, setRecordingAdvance] = useState(false);
   const [bookingOpen, setBookingOpen] = useState(false);
+  const [admitOpen, setAdmitOpen] = useState(false);
 
+  const { department, departments, setDepartment } = useDepartment();
+  const entitlements = useEntitlements(clinic.id);
   const patient = useLiveQuery(() => repos.patients.get(patientId), [patientId]);
+  // Referrals (R1): who referred this patient, and whom this patient referred (this clinic's registered patients).
+  const clinicPatients = useLiveQuery(() => repos.patients.list(clinic.id), [clinic.id]);
+  const referrer = useMemo(() => {
+    const state = referrerState(patient?.referredByPatientId, (id) => clinicPatients?.find((p) => p.id === id));
+    const text = referrerLabel(state);
+    if (!text) return null;
+    return {
+      text,
+      ...(state.kind === 'found' || state.kind === 'archived' ? { patientId: state.patient.id } : {}),
+    };
+  }, [patient?.referredByPatientId, clinicPatients]);
+  const referredPatients = useMemo(
+    () => (clinicPatients ? patientsReferredBy(clinicPatients, patientId) : []),
+    [clinicPatients, patientId]
+  );
   // Billing & Notes Rebuild Phase 1, 1.6 — total open-advance balance for
   // this patient, re-runs on any local write (a new advance, a draw-down
   // payment) via the same live-query mechanism every other count here uses.
@@ -93,12 +159,19 @@ export function PatientProfilePage() {
     () => advanceService.openAdvancesWithBalance(clinic.id, patientId),
     [clinic.id, patientId]
   );
-  const advanceBalancePaise = (openAdvances ?? []).reduce((sum, a) => sum + a.remainingPaise, 0);
+  const deptAdvances = useMemo(
+    () => advancesForDepartment(department, openAdvances ?? []),
+    [department, openAdvances]
+  );
+  const advanceBalancePaise = deptAdvances.reduce((sum, a) => sum + a.remainingPaise, 0);
   const editPatient = useLiveQuery(
     () => (editPatientId ? repos.patients.get(editPatientId) : undefined),
     [editPatientId]
   );
-  const openPackages = useLiveQuery(() => dashboardService.openPackages(clinic.id), [clinic.id]);
+  const openPackages = useLiveQuery(
+    () => dashboardService.openPackages(clinic.id, department),
+    [clinic.id, department]
+  );
   const notes = useLiveQuery(
     () => consultationNoteService.listByPatient(clinic.id, patientId),
     [clinic.id, patientId]
@@ -111,6 +184,13 @@ export function PatientProfilePage() {
     () => repos.patientModuleEnrollments.getActive(clinic.id, patientId, 'consultation_notes'),
     [clinic.id, patientId]
   );
+
+  // The patient's stays, for the header's "Admitted · {ward} · day N" pill (the Stay card in the rail reads its own).
+  const stays = useLiveQuery(() => repos.admissions.listByPatient(clinic.id, patientId), [clinic.id, patientId]);
+  const openStay = openAdmissionOf(stays ?? []);
+  const admittedLabel = openStay
+    ? ['Admitted', openStay.wardBed, `day ${dayOfStay(openStay.admittedOn, toLocalDateStr(new Date()))}`].filter(Boolean).join(' · ')
+    : null;
 
   const visits = useLiveQuery(
     () => repos.visits.list({ clinicId: clinic.id, patientId }),
@@ -149,6 +229,52 @@ export function PatientProfilePage() {
     () => new Map((invoices ?? []).map((inv) => [inv.id, inv.issuedAt])),
     [invoices]
   );
+  const invoiceNoById = useMemo(() => new Map((invoices ?? []).map((inv) => [inv.id, inv.invoiceNo])), [invoices]);
+  // The patient's bills: who may see them, which ones are theirs, and what has been collected on each.
+  // In IP, if the hospital partner bills, the clinic does not bill stays or show invoice tabs.
+  const ipCanBill = department !== 'ward' || canBillInpatientStay(clinic);
+  const showInvoicesTab = invoicingOnPlan && invoiceRoleOk && ipCanBill;
+  const activeView: PatientView = canViewClinicalNotes && viewParam === 'notes' ? 'notes' : canUseExercises && viewParam === 'home-program' ? 'home-program' : showInvoicesTab && viewParam === 'invoices' ? 'invoices' : 'visits';
+  const homeProgramDot = useHomeProgramDot(patientId, canUseExercises);
+  const supersededInvoiceIds = useMemo(
+    () => new Set((invoices ?? []).map((i) => i.supersedesInvoiceId).filter((id): id is string => Boolean(id))),
+    [invoices]
+  );
+  const deptVisits = useMemo(
+    () => (visits ?? []).filter((v) => inDepartment(department, v)),
+    [visits, department]
+  );
+  const deptInvoices = useMemo(
+    () => (invoices ?? []).filter((inv) => invoiceDepartment(inv) === department),
+    [invoices, department]
+  );
+  const patientInvoices = useMemo(
+    () => invoicesForPatient(patientId, deptInvoices, deptVisits),
+    [patientId, deptInvoices, deptVisits]
+  );
+  const activeInvoiceCount = patientInvoices.filter((i) => !supersededInvoiceIds.has(i.id)).length;
+  const { recordedByInvoiceId, visitIdByInvoiceId } = useMemo(() => {
+    const recorded = new Map<string, number>();
+    const visitIds = new Map<string, string>();
+    for (const v of deptVisits) {
+      if (v.deleted || !v.invoiceId) continue;
+      recorded.set(v.invoiceId, (recorded.get(v.invoiceId) ?? 0) + (directPaymentByVisitId.get(v.id) ?? 0));
+      if (!visitIds.has(v.invoiceId)) visitIds.set(v.invoiceId, v.id);
+    }
+    return { recordedByInvoiceId: recorded, visitIdByInvoiceId: visitIds };
+  }, [deptVisits, directPaymentByVisitId]);
+  const setView = (next: PatientView) => {
+    void navigate({
+      to: '/patients/$patientId',
+      params: { patientId },
+      search: {
+        ...(backTo ? { from: backTo } : {}),
+        ...(next === 'invoices' ? { view: 'invoices' as const } : next === 'home-program' ? { view: 'home-program' as const } : next === 'notes' ? { view: 'notes' as const } : {}),
+      },
+      replace: true,
+    });
+  };
+
   const nameOfTherapist = useCallback((id: string) => therapistName.get(id) ?? 'Therapist', [therapistName]);
   // Visits a colleague billed where the signed-in therapist delivered a service: shown to them as
   // "Assisted" rows (their share only), not as the colleague's full visit with its bill.
@@ -160,6 +286,19 @@ export function PatientProfilePage() {
     clinicBillingConfig(clinic).therapistSplit
   );
   const assistedIds = useMemo(() => new Set(assistedVisits.map((a) => a.visitId)), [assistedVisits]);
+  const myTherapistColor = useMemo(() => {
+    const me = (therapists ?? []).find((t) => t.id === myTherapistId);
+    return therapistColor(myTherapistId ?? '', me?.color);
+  }, [therapists, myTherapistId]);
+  const assistedDisplayRows: AssistedVisitDisplay[] = useMemo(
+    () =>
+      assistedVisits.map((visit) => ({
+        visit,
+        patientName: patient?.name ?? 'Patient',
+        ringColor: myTherapistColor,
+      })),
+    [assistedVisits, patient?.name, myTherapistColor]
+  );
   const visitRows = useMemo(
     () =>
       [...(visits ?? [])]
@@ -168,7 +307,11 @@ export function PatientProfilePage() {
     [visits, assistedIds]
   );
   const visitIds = useMemo(() => visitRows.map((v) => v.id), [visitRows]);
-  const visitDetails = useVisitDetails(visitIds, nameOfTherapist, clinicBillingConfig(clinic).therapistSplit);
+  const colorOfTherapist = useCallback(
+    (id: string) => therapistColor(id, (therapists ?? []).find((t) => t.id === id)?.color),
+    [therapists]
+  );
+  const visitDetails = useVisitDetails(visitIds, nameOfTherapist, clinicBillingConfig(clinic).therapistSplit, colorOfTherapist);
   const allAppointments = useLiveQuery(
     () => repos.appointments.listByClinic(clinic.id),
     [clinic.id]
@@ -227,9 +370,11 @@ export function PatientProfilePage() {
     let totalBilled = 0;
     let totalCollected = 0;
     let outstandingBalance = 0;
-    for (const v of visits ?? []) {
+    for (const v of deptVisits) {
       if (v.deleted) continue;
       totalBilled += v.actualBillPaise;
+      const ipMode = inpatientVisitBillingMode(v, clinic);
+      if (ipMode === 'partner_billed' || ipMode === 'stay_bill') continue;
       const state = computeVisitPaymentState(
         v.actualBillPaise,
         v.invoiceId ?? null,
@@ -244,7 +389,7 @@ export function PatientProfilePage() {
       if (!isCollected(state) && state !== 'zero_session') outstandingBalance += v.actualBillPaise;
     }
     return { totalBilled, totalCollected, outstandingBalance };
-  }, [visits, statusByInvoiceId, directPaymentByVisitId]);
+  }, [deptVisits, clinic, statusByInvoiceId, directPaymentByVisitId]);
 
   const openPackageIds = useMemo(
     () => new Set((openPackages ?? []).map((p) => p.packageGroupId)),
@@ -255,18 +400,6 @@ export function PatientProfilePage() {
   // patient's full history including drafts — no extra query needed,
   // unlike Ledger/Workspace which join against a separate clinic-wide fetch.
 
-  // The standalone "Write session notes" entry point's queue — every visit
-  // still flagged for documentation, oldest first (so the batch flow walks
-  // the episode in chronological order, matching how a therapist actually
-  // thinks about "catching up").
-  const needsNoteVisitIds = useMemo(
-    () =>
-      [...visitRows]
-        .filter((v) => v.clinicalStatus === 'pending')
-        .sort((a, b) => a.visitDate.localeCompare(b.visitDate))
-        .map((v) => v.id),
-    [visitRows]
-  );
   const hasSessionNotes = (notes ?? []).some(
     (n) => n.noteMode === 'session' && n.status === 'completed'
   );
@@ -294,21 +427,25 @@ export function PatientProfilePage() {
     return ids;
   }, [visits]);
 
+  const ageNow = patientAge(patient);
   const visitCardRows: VisitCardData[] = useMemo(
     () =>
       visitRows.map((v) => {
         const needsNote = v.clinicalStatus === 'pending';
         const linkedNote = noteForVisit(notes ?? [], v.id, patientId, needsNote);
+        // The visit's own note only (noteForVisit may fall back to the patient's open draft, which isn't this visit's).
+        const ownNote = (notes ?? []).find((n) => n.visitId === v.id);
         return {
           visitId: v.id,
           visitDate: v.visitDate,
           patientId,
           patientName: patient?.name ?? '—',
           mrno: patient?.mrno ?? '—',
-          age: patient?.age,
+          age: ageNow,
           sex: patient?.sex,
           condition: v.condition ?? null,
           serviceName: serviceName.get(v.serviceCatalogId) ?? '—',
+          placeLabel: clinicCareLocations(clinic).length > 1 ? DEPARTMENT_LABELS[departmentOf(v)] : null,
           details: visitDetails.get(v.id),
           sessionIndex: v.sessionIndex ?? null,
           packageTotal: v.packageTotal ?? null,
@@ -324,10 +461,13 @@ export function PatientProfilePage() {
             directPaymentByVisitId.get(v.id) ?? 0,
             v.invoiceId ? statusByInvoiceId.get(v.invoiceId) : undefined
           ),
+          inpatientBilling: inpatientVisitBillingMode(v, clinic),
           invoiceId: v.invoiceId ?? null,
+          invoiceNo: showInvoicesTab && v.invoiceId ? (invoiceNoById.get(v.invoiceId) ?? null) : null,
           collectedPaise: directPaymentByVisitId.get(v.id) ?? 0,
           partnerCollectedPaise: partnerPaymentByVisitId.get(v.id) ?? 0,
           issuedAt: v.invoiceId ? (issuedAtByInvoiceId.get(v.invoiceId) ?? null) : null,
+          canCollect: canCollectPayment && inDepartment(department, v) && !isInpatientVisit(v),
           canRepeat: openPackageIds.has(v.packageGroupId ?? ''),
           // Pre-flight mirror of visits_delete's RLS check (is_clinic_admin or
           // is_own_therapist) — a patient's history is clinic-wide (any
@@ -338,6 +478,8 @@ export function PatientProfilePage() {
           canViewNotes: canViewClinicalNotes,
           consultationNoteId: linkedNote?.id ?? null,
           noteStatus: linkedNote?.status ?? null,
+          noteTarget: noteTargetFor(notes ?? []),
+          notePreview: canViewClinicalNotes && ownNote ? noteSummary(ownNote) || null : null,
           packageInvoicePending:
             v.actualBillPaise === 0 &&
             !!v.sessionIndex &&
@@ -352,7 +494,7 @@ export function PatientProfilePage() {
       patientId,
       patient?.name,
       patient?.mrno,
-      patient?.age,
+      ageNow,
       patient?.sex,
       serviceName,
       therapistName,
@@ -368,6 +510,11 @@ export function PatientProfilePage() {
       invoicedPackageGroupIds,
       notes,
       visitDetails,
+      clinic,
+      showInvoicesTab,
+      invoiceNoById,
+      department,
+      canCollectPayment,
     ]
   );
 
@@ -377,16 +524,7 @@ export function PatientProfilePage() {
   );
 
   const handleVisitDelete = useCallback(async (visitId: string) => {
-    const ok = await askConfirm({ title: 'Delete this visit?', message: 'It is removed from the records.', confirmLabel: 'Delete visit', destructive: true });
-    if (!ok) return;
-    try {
-      const visit = await repos.visits.get(visitId);
-      if (visit && !visit.invoiceId) {
-        await repos.visits.softDelete(visitId);
-      }
-    } catch (e) {
-      console.error('Failed to delete visit:', e);
-    }
+    await confirmAndDeleteVisit(visitId);
   }, []);
 
   const toggleVisitSelection = useCallback((visitId: string) => {
@@ -404,19 +542,33 @@ export function PatientProfilePage() {
   // What a row can be selected for: an invoice (billing users, not yet
   // invoiced) or, without billing, a payment (still owed). Anything else
   // drops out of the selection on its own, e.g. visits that just got invoiced.
-  const isSelectableRow = useCallback(
-    (row: VisitCardData) =>
-      canBill
-        ? !row.invoiceId && !isFullyPartnerCollected(row.billPaise, row.partnerCollectedPaise)
-        : canCollectPayment && hasDue(row.paymentState),
-    [canBill, canCollectPayment]
+  // Scoped strictly to the active department.
+  const visitById = useMemo(() => new Map((visits ?? []).map((v) => [v.id, v])), [visits]);
+  const selectableVisits = useMemo(
+    () =>
+      visitCardRows.filter((r) => {
+        const v = visitById.get(r.visitId);
+        return v ? inDepartment(department, v) : false;
+      }),
+    [visitCardRows, visitById, department]
   );
+  const selectableIds = useMemo(
+    () =>
+      new Set(
+        selectableForBilling(selectableVisits, {
+          canBill: canBill && ipCanBill,
+          canCollect: canCollectPayment && department !== 'ward',
+        }).map((r) => r.visitId)
+      ),
+    [selectableVisits, canBill, canCollectPayment, ipCanBill, department]
+  );
+  const isSelectableRow = useCallback((row: VisitCardData) => selectableIds.has(row.visitId), [selectableIds]);
   const selectedRows = useMemo(
     () => visibleVisitCardRows.filter((r) => selectedVisitIds.has(r.visitId) && isSelectableRow(r)),
     [visibleVisitCardRows, selectedVisitIds, isSelectableRow]
   );
   const selectedBillPaise = selectedRows.reduce((sum, r) => sum + r.billPaise, 0);
-  const selectedDuePaise = selectedRows.reduce((sum, r) => sum + Math.max(0, r.billPaise - r.collectedPaise), 0);
+  const selectedDuePaise = selectedRows.reduce((sum, r) => sum + visitDuePaise(r.paymentState, r.billPaise, r.collectedPaise), 0);
 
   const startBulkAction = useCallback(() => {
     if (selectedRows.length === 0) return;
@@ -442,8 +594,20 @@ export function PatientProfilePage() {
   const safetyFlags = useMemo(() => {
     const latest = (notes ?? []).find((n) => n.assessmentPayload);
     if (!latest?.assessmentPayload) return [];
-    const payload = upcastPayload(latest.assessmentPayload);
     const flags: string[] = [];
+    if (latest.assessmentPayload.version === PAYLOAD_VERSION_V14) {
+      // v1.4 keeps these in Safety (screening), not in History
+      const s = upcastToV14(latest.assessmentPayload).screening;
+      if (s.bloodThinner?.yes) {
+        flags.push('On blood thinner — caution with dry needling and manual therapy (bleeding risk)');
+      }
+      if (s.implants?.yes) {
+        flags.push('Implants/pacemaker — avoid electrotherapy modalities (TENS, IFC, ultrasound over the site)');
+      }
+      if (s.pregnancy === 'Yes') flags.push('Pregnant — avoid contraindicated modalities and positions');
+      return flags;
+    }
+    const payload = upcastPayload(latest.assessmentPayload);
     if (payload.history.anticoagulant.onBloodThinner) {
       flags.push('On blood thinner — caution with dry needling and manual therapy (bleeding risk)');
     }
@@ -458,6 +622,91 @@ export function PatientProfilePage() {
     return flags;
   }, [notes]);
 
+  const visitsPaged = usePagination(
+    visibleVisitCardRows,
+    `${patientId}:${department}:${hideZeroBilled}`,
+    'patientVisits',
+    25
+  );
+
+  const todayIso = clinicToday(clinic);
+  const missingNotes = useMemo(
+    () =>
+      splitMissingNotes(
+        visitRows.map((v) => ({ id: v.id, visitDate: v.visitDate, clinicalStatus: v.clinicalStatus })),
+        todayIso,
+        30
+      ),
+    [visitRows, todayIso]
+  );
+  const outstandingVisitRows = useMemo(
+    () => selectableVisits.filter((r) => hasDue(r.paymentState)),
+    [selectableVisits]
+  );
+  // What "Collect" will actually record: only visits that still owe (an invoice settled another way, or a ₹0 session, owes nothing).
+  const outstandingDuePaise = outstandingVisitRows.reduce(
+    (sum, r) => sum + visitDuePaise(r.paymentState, r.billPaise, r.collectedPaise),
+    0
+  );
+  const wardOn = clinicCareLocations(clinic).includes('ward');
+  const hasAnyStay = Boolean(
+    (wardOn || (stays ?? []).length > 0) && (openStay || (stays ?? []).some((s) => s.dischargedOn))
+  );
+  const newestVisit = visitRows[0];
+  const oldestVisit = visitRows[visitRows.length - 1];
+  const lastVisitDaysAgo = newestVisit ? Math.max(0, daysSince(newestVisit.visitDate, todayIso)) : 0;
+  const visitDates = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const v of visits ?? []) {
+      if (v.id && v.visitDate) map.set(v.id, v.visitDate);
+    }
+    return map;
+  }, [visits]);
+  const picture = useMemo(
+    () => (canViewClinicalNotes ? clinicalPicture(notes ?? [], todayIso, undefined, visitDates) : null),
+    [canViewClinicalNotes, notes, todayIso, visitDates]
+  );
+
+  useEffect(() => {
+    if (!canViewClinicalNotes || !canUseExercises || !online || !patientId) {
+      setHomeProgramSummary(null);
+      return;
+    }
+    let live = true;
+    const today = clinicToday(clinic);
+    const windowStart = addDaysISO(today, -14);
+    hepService
+      .listPatientPrograms(patientId, windowStart)
+      .then((list) => {
+        if (!live) return;
+        const cur = list.find((b) => b.program.status !== 'completed') ?? null;
+        if (!cur) {
+          setHomeProgramSummary(null);
+          return;
+        }
+        const row = buildProgramRow(cur, { today, windowStart });
+        setHomeProgramSummary({ habitPercent: row.habitPercent, exerciseCount: row.exerciseCount });
+      })
+      .catch(() => {
+        if (live) setHomeProgramSummary(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, [canViewClinicalNotes, canUseExercises, online, patientId, clinic]);
+  const noteAction = useMemo(
+    () =>
+      canViewClinicalNotes
+        ? headerNoteAction({
+            notes: notes ?? [],
+            isAdmin,
+            myTherapistId,
+            reassessDue: Boolean(picture?.reassessDue),
+          })
+        : null,
+    [canViewClinicalNotes, notes, isAdmin, myTherapistId, picture?.reassessDue]
+  );
+
   if (!patient) {
     return (
       <div className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-8 text-sm text-[var(--muted)]">
@@ -465,17 +714,6 @@ export function PatientProfilePage() {
       </div>
     );
   }
-
-  const initials = patient.name
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase() ?? '')
-    .join('');
-
-  const ageSex = [
-    patient.age != null ? `${patient.age} yrs` : null,
-    patient.sex,
-  ].filter(Boolean).join(' · ');
 
   const matchedReferralName = patient.referringSourceId
     ? referringSources.find((s) => s.id === patient.referringSourceId)?.name
@@ -485,8 +723,8 @@ export function PatientProfilePage() {
 
   const referral = matchedReferralName
     ? [matchedReferralName, patient.referringSourceDetail]
-        .filter(Boolean)
-        .join(' — ')
+      .filter(Boolean)
+      .join(' — ')
     : null;
 
   const back = patientsBackLink(backTo);
@@ -520,353 +758,358 @@ export function PatientProfilePage() {
         </div>
       )}
 
-      {/* Patient identity header */}
-      <section className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-5">
-        <div className="flex flex-wrap items-start gap-4">
-          <div className="flex h-13 w-13 shrink-0 items-center justify-center rounded-xl bg-[var(--teal-light)] font-display text-lg font-semibold text-[var(--teal)]">
-            {initials || '?'}
-          </div>
-          <div className="min-w-[12rem] flex-1">
-            <div className="flex items-center gap-2">
-              <h1 className="font-display text-xl font-semibold text-[var(--ink)]">
-                {patient.name}
-              </h1>
-              <button
-                type="button"
-                onClick={() => setEditOpen(true)}
-                className="text-[var(--muted)] hover:text-[var(--ink)]"
-                title="Edit patient"
-              >
-                ✎
-              </button>
-            </div>
-            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--muted)]">
-              <span>
-                <span className="text-[var(--muted)]/70">Patient ID</span>{' '}
-                <span className="font-num">{patient.mrno}</span>
-              </span>
-              {ageSex && <span className="font-num">{ageSex}</span>}
-              {patient.phone && (
-                <span className="inline-flex items-center gap-2">
-                  <a
-                    href={`tel:${patient.phone}`}
-                    className="font-num inline-flex items-center gap-1 text-[var(--ink)] hover:text-[var(--teal)] hover:underline"
-                    title="Call patient"
-                  >
-                    <IconPhone className="h-3.5 w-3.5 text-[var(--teal)]" />
-                    {patient.phone}
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => openPatientWhatsAppChat(`Hello ${patient.name}, this is ${clinic.name}.`, patient.phone)}
-                    className="inline-flex items-center gap-1 rounded-full bg-[var(--teal-light)] px-2 py-0.5 text-xs font-medium text-[var(--teal)] transition-colors hover:bg-[var(--teal)] hover:text-white"
-                    title="Chat on WhatsApp"
-                  >
-                    <IconMessage className="h-3 w-3" />
-                    WhatsApp
-                  </button>
-                </span>
-              )}
-            </div>
-            <PatientFollowUpLine patient={patient} />
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
-              {billingSummary.outstandingBalance > 0 && (
-                <span className="rounded-full bg-[var(--rust-light)] px-2.5 py-0.5 text-xs font-medium text-[var(--rust)]">
-                  ₹{(billingSummary.outstandingBalance / 100).toFixed(0)} outstanding
-                </span>
-              )}
-              {patient.primaryCondition && (
-                <span className="rounded-full bg-[var(--teal-light)] px-2.5 py-0.5 text-xs font-medium text-[var(--teal)]">
-                  {patient.primaryCondition}
-                </span>
-              )}
-              {referral && (
-                <span className="rounded-full bg-[var(--paper)] px-2.5 py-0.5 text-xs font-medium text-[var(--ink)]">
-                  Ref: {referral}
-                </span>
-              )}
-              {patient.mrnoSource === 'auto' && <Pill tone="slate">walk-in</Pill>}
-              {advanceBalancePaise > 0 && (
-                <span className="rounded-full bg-[var(--teal-light)] px-2.5 py-0.5 text-xs font-medium text-[var(--teal)]">
-                  {formatINR(advanceBalancePaise)} advance available
-                </span>
-              )}
-            </div>
-            {upcomingAppointments.length > 0 && (
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--paper)] px-3 py-2 text-xs text-[var(--ink)]">
-                <div className="flex items-center gap-2">
-                  <span className="h-2 w-2 rounded-full bg-[var(--teal)]" />
-                  <span className="font-medium text-[var(--teal)]">Next appointment:</span>
-                  <span className="font-num font-semibold">
-                    {new Date(upcomingAppointments[0].scheduledAt).toLocaleDateString('en-IN', {
-                      weekday: 'short',
-                      day: 'numeric',
-                      month: 'short',
-                    })}{' '}
-                    at{' '}
-                    {new Date(upcomingAppointments[0].scheduledAt).toLocaleTimeString('en-IN', {
-                      hour: 'numeric',
-                      minute: '2-digit',
-                      hour12: true,
-                    })}
-                  </span>
-                  {therapistName.get(upcomingAppointments[0].therapistId ?? '') && (
-                    <span className="text-[var(--muted)]">
-                      · {therapistName.get(upcomingAppointments[0].therapistId ?? '')}
-                    </span>
-                  )}
-                </div>
+      <PatientHeaderCard
+        patient={patient}
+        referral={referral}
+        referralSource={matchedReferralName}
+        referralDetail={patient.referringSourceDetail}
+        referrer={referrer}
+        admittedLabel={admittedLabel}
+        painReported={homeProgramDot}
+        canRecordAdvance={canCollectPayment && department !== 'ward'}
+        isFrontDesk={isFrontDesk || !canViewClinicalNotes}
+        noteAction={noteAction}
+        backTo={effectiveBack}
+        onEdit={() => setEditOpen(true)}
+        onBook={() => setBookingOpen(true)}
+        onRecordAdvance={() => setRecordingAdvance(true)}
+        onAdmit={
+          !openStay && !hasAnyStay && clinicCareLocations(clinic).includes('ward') && departments.includes('ward') && entitlements.can('inpatient')
+            ? () => setAdmitOpen(true)
+            : undefined
+        }
+      />
+
+      {referredPatients.length > 0 && (
+        <details data-testid="referred-patients" className="px-1 text-sm text-[var(--muted)]">
+          <summary className="cursor-pointer">
+            Referred {referredPatients.length} {referredPatients.length === 1 ? 'patient' : 'patients'}
+          </summary>
+          <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+            {referredPatients.map((p) => (
+              <li key={p.id}>
                 <Link
-                  to="/schedule"
-                  search={{ date: upcomingAppointments[0].scheduledAt.slice(0, 10) }}
-                  className="font-medium text-[var(--teal)] hover:underline"
+                  to="/patients/$patientId"
+                  params={{ patientId: p.id }}
+                  className="text-[var(--teal-strong)] hover:underline"
                 >
-                  View in schedule →
+                  {p.name}
                 </Link>
-              </div>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              className={btnSecondary}
-              onClick={() => setBookingOpen(true)}
-            >
-              Book appointment
-            </button>
-            {canCollectPayment && (
-              <button
-                type="button"
-                className={btnSecondary}
-                onClick={() => setRecordingAdvance(true)}
-              >
-                Record advance
-              </button>
-            )}
-            <Link to="/visits/new" search={{ patientId }} className={btnPrimary}>
-              New visit
-            </Link>
-          </div>
-        </div>
-      </section>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
 
-      {/* Both columns pin to row 1 explicitly. Without `lg:row-start-1`,
-          grid auto-placement puts the side column (first in DOM, at
-          col-start-2) in row 1, then finds its cursor already past column 1
-          and drops the main column to row 2 — leaving a tall blank gap on
-          the left and pushing Visit history below the side cards. */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        {/* Side column — rendered first on mobile for proper ordering */}
-        <div className="order-1 space-y-4 lg:order-none lg:col-start-2 lg:row-start-1">
-          {/* One bordered panel instead of stacked separate cards — a
-              therapist opening a profile mid-visit wants notes, money, and
-              care-plan progress read together as one "where things stand"
-              snapshot, not three disconnected boxes. */}
-          <div className="divide-y divide-[var(--border)] rounded-[10px] border border-[var(--border)] bg-[var(--surface)]">
-            {/* Front desk keeps read access to `notes` for the safety-flags
-                banner above (blood thinners, implants, pregnancy) — that's a
-                narrow derived subset, not clinical documentation. The full
-                note list/authoring entry point is gated separately, matching
-                canViewClinicalNotes's "reception has no clinical-documentation
-                need" (NoteEditorPage enforces the same gate for anyone who
-                navigates to a note URL directly). */}
-            {canViewClinicalNotes && (
-              <ConsultationNotePanel patientId={patientId} notes={notes ?? []} backTo={backTo} />
-            )}
+      {canViewClinicalNotes && patient && (
+        <AthleteCard
+          patient={patient}
+          notes={notes ?? []}
+          activeEnrollmentId={activeEnrollment?.id}
+          visitDates={visitDates}
+          today={todayIso}
+          timezone={clinicTimezone(clinic)}
+          backTo={effectiveBack}
+        />
+      )}
 
-            {visitRows.length > 0 && (
-              <PaymentsSummarySection
-                billed={billingSummary.totalBilled}
-                collected={billingSummary.totalCollected}
-                outstanding={billingSummary.outstandingBalance}
-              />
-            )}
+      {canViewClinicalNotes && picture && (
+        <PatientClinicalPicture
+          patientId={patientId}
+          picture={picture}
+          therapistName={therapistName.get(picture.therapistId)}
+          today={todayIso}
+          userId={session?.user?.id}
+          homeProgram={homeProgramSummary}
+          backTo={effectiveBack}
+          onOpenHomeProgram={canUseExercises ? () => setView('home-program') : undefined}
+        />
+      )}
 
-            <SideCard title="Care plan">
-              {patientPackages.length === 0 ? (
-                <p className="text-sm text-[var(--muted)]">No open package.</p>
-              ) : (
-                <ul className="space-y-3">
-                  {patientPackages.map((p) => {
-                    const pct = Math.min(
-                      100,
-                      Math.round((p.sessionsLogged / p.packageTotal) * 100)
-                    );
-                    return (
-                      <li key={p.packageGroupId}>
-                        <div className="flex items-center justify-between text-sm font-medium text-[var(--ink)]">
-                          <span>{p.serviceName}</span>
-                          {p.stale ? (
-                            <Pill tone="amber">⚠ Stale</Pill>
-                          ) : (
-                            p.nearingCompletion && <Pill tone="amber">Renew soon</Pill>
-                          )}
-                        </div>
-                        <div className="my-1.5 h-2 overflow-hidden rounded-full bg-[var(--paper)]">
-                          <span
-                            className="block h-full rounded-full bg-[var(--teal)]"
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                        <div className="font-num flex justify-between text-xs text-[var(--muted)]">
-                          <span>
-                            {p.sessionsLogged} of {p.packageTotal} sessions
-                          </span>
-                          <span>
-                            last {formatDateDMY(p.lastVisitOn)} · {p.daysSinceLastVisit}d ago
-                          </span>
-                        </div>
-                        {treatmentCountsByPackage.get(p.packageGroupId) && (
-                          <div className="mt-1.5 flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-[var(--muted)]">
-                            {[...treatmentCountsByPackage.get(p.packageGroupId)!.entries()].map(
-                              ([name, count]) => (
-                                <span key={name}>
-                                  {name}: {count}
-                                </span>
-                              )
-                            )}
-                          </div>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </SideCard>
-          </div>
-        </div>
+      <PatientStatusStrip
+        patientId={patientId}
+        backTo={effectiveBack}
+        roles={{
+          clinical: canViewClinicalNotes,
+          canCollect: canCollectPayment && department !== 'ward',
+        }}
+        payments={
+          visitRows.length > 0 || advanceBalancePaise > 0
+            ? {
+                billedPaise: billingSummary.totalBilled,
+                collectedPaise: billingSummary.totalCollected,
+                outstandingPaise: billingSummary.outstandingBalance,
+                collectDuePaise: outstandingVisitRows.length > 0 ? outstandingDuePaise : undefined,
+                billCount: showInvoicesTab ? activeInvoiceCount : 0,
+                advancePaise: advanceBalancePaise,
+                onViewBills: () => setView('invoices'),
+                onRecordAdvance: canCollectPayment ? () => setRecordingAdvance(true) : undefined,
+                onCollect:
+                  canCollectPayment &&
+                  billingSummary.outstandingBalance > 0 &&
+                  (outstandingVisitRows.length > 0 || showInvoicesTab)
+                    ? () => {
+                        if (outstandingVisitRows.length > 0) {
+                          setBulkCollectAll(true);
+                          setBulkCollecting(true);
+                        } else {
+                          setView('invoices');
+                        }
+                      }
+                    : undefined,
+              }
+            : null
+        }
+        packages={patientPackages}
+        treatmentCounts={treatmentCountsByPackage}
+        schedule={{
+          next: upcomingAppointments[0],
+          nextMore: Math.max(0, upcomingAppointments.length - 1),
+          nextPlace: upcomingAppointments[0] ? (placeLabelFor(clinic, upcomingAppointments[0]) ?? undefined) : undefined,
+          nextTherapist: therapistName.get(upcomingAppointments[0]?.therapistId ?? ''),
+          lastVisit: newestVisit
+            ? {
+                date: newestVisit.visitDate,
+                daysAgo: lastVisitDaysAgo,
+                therapist: therapistName.get(newestVisit.therapistId) ?? 'Therapist',
+              }
+            : undefined,
+          totalVisits: visitRows.length,
+          firstVisitOn: oldestVisit?.visitDate,
+        }}
+        followUp={
+          <PatientFollowUpLine
+            patient={patient}
+            label={patient.followUpOn ? 'Follow-up' : ''}
+            emptyText="No follow-up planned ·"
+          />
+        }
+        onBook={() => setBookingOpen(true)}
+        stay={hasAnyStay ? <PatientAdmissionBar patient={patient} bare /> : null}
+        attention={
+          canViewClinicalNotes
+            ? {
+                recentMissing: missingNotes.recentIds.length,
+                olderMissing: missingNotes.olderIds.length,
+                painToReview: homeProgramDot,
+                batchVisitIds: missingNotes.recentIds,
+                onReviewPain: () => setView('home-program'),
+                onOpenNotesTab: () => setView('notes'),
+              }
+            : null
+        }
+      />
 
-        {/* Main column */}
-        <div className="order-2 space-y-4 lg:order-none lg:col-start-1 lg:row-start-1">
-          {/* Standalone session-notes entry point — previously two small
-              text links buried at the bottom of the side-panel "Clinical
-              notes" card, only shown once a session note already existed.
-              Promoted to the main column so a therapist scanning the
-              profile sees at a glance whether documentation is caught up,
-              and gets a direct way to catch up on all of it at once. */}
-          {canViewClinicalNotes && visitRows.length > 0 && (
-            <section className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="font-display text-sm font-semibold text-[var(--ink)]">
-                    Session notes
-                  </h2>
-                  <p className="text-xs text-[var(--muted)]">
-                    {needsNoteVisitIds.length > 0
-                      ? `${needsNoteVisitIds.length} session${needsNoteVisitIds.length === 1 ? '' : 's'} need${needsNoteVisitIds.length === 1 ? 's' : ''} a note`
-                      : 'All session notes up to date'}
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  {needsNoteVisitIds.length > 0 && (
-                    <Link
-                      to="/patients/$patientId/notes/session-batch"
-                      params={{ patientId }}
-                      search={{ visitIds: needsNoteVisitIds, from: effectiveBack }}
-                      className={btnPrimary}
-                    >
-                      Write session notes
-                    </Link>
-                  )}
-                  {hasSessionNotes && sessionNotesEnrollmentId && canPrintNotes && (
-                    <>
-                      <Link
-                        to="/patients/$patientId/session-log/$enrollmentId"
-                        params={{ patientId, enrollmentId: sessionNotesEnrollmentId }}
-                        search={{ from: effectiveBack }}
-                        className="text-xs font-medium text-[var(--teal)] hover:underline"
-                      >
-                        View session log
-                      </Link>
-                      <Link
-                        to="/patients/$patientId/insurer-packet/$enrollmentId"
-                        params={{ patientId, enrollmentId: sessionNotesEnrollmentId }}
-                        search={{ from: effectiveBack }}
-                        className="text-xs font-medium text-[var(--teal)] hover:underline"
-                      >
-                        Insurer packet
-                      </Link>
-                    </>
-                  )}
-                </div>
-              </div>
-            </section>
+      <div className="min-w-0 space-y-4">
+          {(showInvoicesTab || canUseExercises || canViewClinicalNotes) && (
+            <PatientViewTabs
+              active={activeView}
+              visitCount={visitRows.length}
+              invoiceCount={activeInvoiceCount}
+              notesCount={(notes ?? []).length}
+              notesMissing={missingNotes.recentIds.length}
+              showInvoices={showInvoicesTab}
+              showNotes={canViewClinicalNotes}
+              notesDot={hasOpenDraft(notes ?? [])}
+              showHomeProgram={canUseExercises}
+              homeProgramDot={homeProgramDot}
+              onChange={setView}
+            />
           )}
-
-          <div className="flex items-center justify-between">
-            <SectionLabel>Visit history</SectionLabel>
-            {visitRows.length > 0 && (
-              <label className="flex items-center gap-1.5 text-xs text-[var(--muted)]">
-                <input
-                  type="checkbox"
-                  checked={hideZeroBilled}
-                  onChange={(e) => setHideZeroBilled(e.target.checked)}
-                />
-                Hide ₹0 visits (package sessions)
-              </label>
-            )}
-          </div>
-          <section className="divide-y divide-[var(--border)] rounded-[10px] border border-[var(--border)] bg-[var(--surface)]">
-            {selectedRows.length > 0 && (
-              <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--teal-light)] px-4 py-2.5">
-                <span className="text-sm font-medium text-[var(--teal)]">
-                  {selectedRows.length} selected · {formatINR(canBill ? selectedBillPaise : selectedDuePaise)}
+          {activeView === 'notes' ? (
+            <PatientNotesTab
+              patientId={patientId}
+              notes={notes ?? []}
+              therapistName={nameOfTherapist}
+              needsNoteVisitIds={missingNotes.recentIds}
+              olderNeedsNoteVisitIds={missingNotes.olderIds}
+              timezone={clinicTimezone(clinic)}
+              canWriteNotes={canViewClinicalNotes && visitRows.length > 0}
+              noteAction={noteAction}
+              backTo={backTo}
+              effectiveBack={effectiveBack}
+              sessionLogEnrollmentId={
+                visitRows.length > 0 && hasSessionNotes && canPrintNotes ? sessionNotesEnrollmentId : null
+              }
+            />
+          ) : activeView === 'home-program' ? (
+            <HomeProgramTab patientId={patientId} />
+          ) : activeView === 'invoices' ? (
+            <section className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)]">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--border)] px-4 py-2.5 text-xs text-[var(--muted)]" data-testid="invoices-totals-bar">
+                <span>
+                  Billed <strong className="font-num text-[var(--ink)]">{formatAmount(billingSummary.totalBilled)}</strong>
                 </span>
-                <button
-                  type="button"
-                  className="rounded-full bg-[var(--teal)] px-3 py-1 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
-                  onClick={startBulkAction}
-                >
-                  {canBill ? 'Issue invoice / collect' : `Collect ${formatINR(selectedDuePaise)}`}
-                </button>
+                <span aria-hidden="true">·</span>
+                <span>
+                  Collected <strong className="font-num text-[var(--teal-strong)]">{formatAmount(billingSummary.totalCollected)}</strong>
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  Outstanding{' '}
+                  <strong className={`font-num ${billingSummary.outstandingBalance > 0 ? 'text-[var(--rust)]' : 'text-[var(--ink)]'}`}>
+                    {formatAmount(billingSummary.outstandingBalance)}
+                  </strong>
+                </span>
               </div>
-            )}
-            {assistedVisits.length > 0 && (
-              <div className="border-b border-[var(--border)] px-5 pb-2">
-                <AssistedVisitList
-                  rows={assistedVisits}
-                  patientName={() => patient?.name ?? 'Patient'}
-                  assistantName={nameOfTherapist(myTherapistId ?? '')}
-                  viewerIsAssistant
-                />
+              <PatientInvoicesList
+                invoices={patientInvoices}
+                statusByInvoiceId={statusByInvoiceId}
+                recordedByInvoiceId={recordedByInvoiceId}
+                supersededInvoiceIds={supersededInvoiceIds}
+                visitIdByInvoiceId={visitIdByInvoiceId}
+                patientId={patientId}
+                canCollect={canCollectPayment}
+                onTakePayment={setTakingInvoicePayment}
+                onRemind={(inv, remainingPaise) =>
+                  remindToPay({ clinic, invoice: inv, remainingPaise, phone: patient?.phone ?? inv.patientSnapshot?.phone })
+                }
+              />
+            </section>
+          ) : (
+            <>
+              <div className="flex items-center justify-between">
+                <SectionLabel>Visit history</SectionLabel>
+                {visitRows.length > 0 && (
+                  <label className="flex items-center gap-1.5 text-xs text-[var(--muted)]">
+                    <input
+                      type="checkbox"
+                      checked={hideZeroBilled}
+                      onChange={(e) => setHideZeroBilled(e.target.checked)}
+                    />
+                    Hide {currencySymbol()}0 visits (package sessions)
+                  </label>
+                )}
               </div>
-            )}
-            {visitRows.length === 0 && assistedVisits.length > 0 ? null : visitRows.length === 0 ? (
-              <div className="p-8 text-center">
-                <p className="text-sm text-[var(--muted)]">No visits recorded yet.</p>
-                <div className="mt-3">
-                  <Link to="/visits/new" search={{ patientId }} className={btnPrimary}>
-                    Record first visit
-                  </Link>
+              {selectableIds.size > 0 && (
+                <div ref={selectMenuRef} className="relative inline-block">
+                  <Button
+                    type="button"
+                    className={linkChip}
+                    aria-haspopup="menu"
+                    aria-expanded={selectMenuOpen}
+                    onClick={() => setSelectMenuOpen((o) => !o)}
+                  >
+                    Select unbilled ▾
+                  </Button>
+                  {selectMenuOpen && (
+                    <div
+                      role="menu"
+                      aria-label="Select unbilled visits"
+                      className="absolute left-0 top-full z-20 mt-1 min-w-[160px] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] py-1 shadow-lg"
+                    >
+                      {(
+                        [
+                          ['all', 'All unbilled'],
+                          ['this_month', 'This month'],
+                          ['last_month', 'Last month'],
+                        ] as [BillingRange, string][]
+                      ).map(([range, label]) => (
+                        <Button
+                          key={range}
+                          type="button"
+                          role="menuitem"
+                          className="flex min-h-9 w-full items-center px-3 text-left text-xs font-medium text-[var(--ink)] hover:bg-[var(--paper)]"
+                          onClick={() => {
+                            setSelectedVisitIds(
+                              new Set(
+                                unbilledInRange(
+                                  selectableVisits,
+                                  { canBill, canCollect: canCollectPayment },
+                                  range,
+                                  toLocalDateStr(new Date())
+                                )
+                              )
+                            );
+                            setSelectMenuOpen(false);
+                          }}
+                        >
+                          {label}
+                        </Button>
+                      ))}
+                      {selectedVisitIds.size > 0 && (
+                        <Button
+                          type="button"
+                          role="menuitem"
+                          className="flex min-h-9 w-full items-center border-t border-[var(--border)] px-3 text-left text-xs font-medium text-[var(--muted)] hover:bg-[var(--paper)]"
+                          onClick={() => {
+                            setSelectedVisitIds(new Set());
+                            setSelectMenuOpen(false);
+                          }}
+                        >
+                          Clear
+                        </Button>
+                      )}
+                    </div>
+                  )}
                 </div>
-              </div>
-            ) : visibleVisitCardRows.length === 0 ? (
-              <p className="p-4 text-sm text-[var(--muted)]">
-                All visits are ₹0 (package sessions) — uncheck "Hide ₹0 visits" to see them.
-              </p>
-            ) : (
-              <div className="p-5">
-                <ResponsiveVisitList
-                  rows={visibleVisitCardRows}
-                  showDate={true}
-                  showPatient={false}
-                  onInvoice={() => {}}
-                  onTakePayment={(row) => setTakingPayment(row)}
-                  onEditPatient={(row) => setEditPatientId(row.patientId)}
-                  onDelete={(row) => handleVisitDelete(row.visitId)}
-                  canInvoice={canBill}
-                  canCollect={canCollectPayment}
-                  selection={{
-                    selectedIds: selectedVisitIds,
-                    onToggle: toggleVisitSelection,
-                    isSelectable: isSelectableRow,
-                  }}
-                  backTo={backTo}
-                />
-              </div>
-            )}
-          </section>
-        </div>
+              )}
+              <section className="divide-y divide-[var(--border)] rounded-[10px] border border-[var(--border)] bg-[var(--surface)]">
+                {selectedRows.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--teal-light)] px-4 py-2.5">
+                    <span className="text-sm font-medium text-[var(--teal)]">
+                      {selectedRows.length} selected · {formatAmount(canBill ? selectedBillPaise : selectedDuePaise)}
+                    </span>
+                    <button
+                      type="button"
+                      className={pillSmPrimary}
+                      disabled={canBill && selectedBillPaise <= 0}
+                      title={canBill && selectedBillPaise <= 0 ? 'These visits have no charge to bill' : undefined}
+                      onClick={startBulkAction}
+                    >
+                      {canBill ? 'Issue invoice / collect' : `Collect ${formatAmount(selectedDuePaise)}`}
+                    </button>
+                    {canBill && selectedBillPaise <= 0 && (
+                      <span className="text-xs text-[var(--muted)]">These visits have no charge to bill</span>
+                    )}
+                  </div>
+                )}
+                {visitRows.length === 0 && assistedDisplayRows.length === 0 ? (
+                  <div className="p-8 text-center">
+                    <p className="text-sm text-[var(--muted)]">No visits recorded yet.</p>
+                    <div className="mt-3">
+                      <Link to="/visits/new" search={{ patientId }} className={`${btnPrimary} inline-flex items-center justify-center`}>
+                        Record first visit
+                      </Link>
+                    </div>
+                  </div>
+                ) : visibleVisitCardRows.length === 0 && assistedDisplayRows.length === 0 ? (
+                  <p className="p-4 text-sm text-[var(--muted)]">
+                    All visits are {currencySymbol()}0 (package sessions) — uncheck "Hide {currencySymbol()}0 visits" to see them.
+                  </p>
+                ) : (
+                  <div className="p-5 space-y-4">
+                    <ResponsiveVisitList
+                      rows={visitsPaged.visible}
+                      assistedRows={visitsPaged.page === visitsPaged.pageCount ? assistedDisplayRows : []}
+                      assistedPlacement="after"
+                      showDate={true}
+                      showPatient={false}
+                      columnRole={isFrontDesk || !canViewClinicalNotes ? 'front_desk' : 'clinical'}
+                      onInvoice={() => { }}
+                      onTakePayment={(row) => {
+                        const v = visitById.get(row.visitId);
+                        if (inDepartment(department, v)) {
+                          setTakingPayment(row);
+                        }
+                      }}
+                      onEditPatient={(row) => setEditPatientId(row.patientId)}
+                      onDelete={(row) => handleVisitDelete(row.visitId)}
+                      canInvoice={canBill}
+                      canCollect={canCollectPayment}
+                      selection={{
+                        selectedIds: selectedVisitIds,
+                        onToggle: toggleVisitSelection,
+                        isSelectable: isSelectableRow,
+                      }}
+                      backTo={backTo}
+                    />
+                    <Pager list={visitsPaged} noun="visits" />
+                  </div>
+                )}
+              </section>
+            </>
+          )}
       </div>
 
       {invoicing && (
@@ -892,15 +1135,32 @@ export function PatientProfilePage() {
         />
       )}
 
+      {takingInvoicePayment && (
+        <TakePaymentDialog
+          clinicId={clinic.id}
+          visitId={visitIdByInvoiceId.get(takingInvoicePayment.id) ?? ''}
+          invoiceId={takingInvoicePayment.id}
+          amountPaise={takingInvoicePayment.totalPaise}
+          visitDate={toLocalDateStr(new Date())}
+          patientLabel={takingInvoicePayment.patientSnapshot.name}
+          mrno={takingInvoicePayment.patientSnapshot.mrno}
+          patientId={patientId}
+          onClose={() => setTakingInvoicePayment(null)}
+        />
+      )}
+
       {bulkCollecting && (
         <BulkCollectDialog
           clinicId={clinic.id}
           patientLabel={patient?.name ?? ''}
-          rows={selectedRows.map((r) => ({
+          rows={(bulkCollectAll ? outstandingVisitRows : selectedRows).map((r) => ({
             visitId: r.visitId,
-            duePaise: Math.max(0, r.billPaise - r.collectedPaise),
+            duePaise: visitDuePaise(r.paymentState, r.billPaise, r.collectedPaise),
           }))}
-          onClose={() => setBulkCollecting(false)}
+          onClose={() => {
+            setBulkCollecting(false);
+            setBulkCollectAll(false);
+          }}
         />
       )}
 
@@ -926,14 +1186,6 @@ export function PatientProfilePage() {
         />
       )}
 
-      {newPatientId && (
-        <AddPatientDetailsModal
-          patientId={newPatientId}
-          onClose={() => setNewPatientId(null)}
-          onOpenEdit={() => setEditPatientId(newPatientId)}
-        />
-      )}
-
       {recordingAdvance && patient && (
         <RecordAdvanceDialog
           clinicId={clinic.id}
@@ -955,167 +1207,26 @@ export function PatientProfilePage() {
           prefilledTherapistId={latestTherapistId ?? myTherapistId ?? undefined}
         />
       )}
+
+      {admitOpen && (
+        <AdmissionSheet
+          open={admitOpen}
+          onClose={() => setAdmitOpen(false)}
+          patient={patient}
+          onSaved={() => setDepartment('ward')}
+        />
+      )}
     </div>
   );
 }
 
 /* -------------------------------------------------------------------------- */
 
-/**
- * Entry point into consultation notes — always the HEAVY editor (C5), one
- * open heavy draft per patient at a time (v1 constraint), surfaced instead
- * of offering to start a second. Deliberately ignores any open LIGHT
- * (session) draft: those surface on their own visit row instead, and
- * "Continue draft" here should never silently open a session note under a
- * button whose contract is "always heavy."
- */
-function ConsultationNotePanel({
-  patientId,
-  notes,
-  backTo,
-}: {
-  patientId: string;
-  notes: ConsultationNote[];
-  backTo?: PatientProfileBackTarget;
-}) {
-  const draft = notes.find(
-    (n) =>
-      n.status === 'draft' &&
-      (n.noteMode == null || n.noteMode === 'initial' || n.noteMode === 'followup')
-  );
-  const visible = notes.slice(0, NOTE_LIST_LIMIT);
-  const hiddenCount = notes.length - visible.length;
-  const backSearch = backTo ? { from: backTo } : undefined;
-
-  return (
-    <SideCard
-      title="Clinical notes"
-      action={
-        <Link
-          to={draft ? '/patients/$patientId/notes/$noteId' : '/patients/$patientId/notes/new'}
-          params={draft ? { patientId, noteId: draft.id } : { patientId }}
-          search={backSearch}
-          className={btnSecondary}
-        >
-          {draft ? 'Continue draft' : 'New assessment'}
-        </Link>
-      }
-    >
-      {notes.length === 0 ? (
-        <p className="text-sm text-[var(--muted)]">No notes yet.</p>
-      ) : (
-        // Every note gets the same row shape — date, Initial/Follow-up,
-        // status — instead of the previous "latest note is a special
-        // header, older ones are bare dates" split, which gave the older
-        // entries no mode and no way to tell an evaluation from a
-        // follow-up without opening each one.
-        <ul className="divide-y divide-[var(--border)] text-xs">
-          {visible.map((n) => (
-            <li key={n.id} className="py-1.5 first:pt-0 last:pb-0">
-              <Link
-                to="/patients/$patientId/notes/$noteId"
-                params={{ patientId, noteId: n.id }}
-                search={backSearch}
-                className="flex items-center justify-between gap-2 hover:underline"
-              >
-                <span className="min-w-0">
-                  <span className="font-num text-[var(--ink)]">
-                    {formatDateDM(n.updatedAt.slice(0, 10))}
-                  </span>
-                  <span className="ml-1.5 text-[var(--muted)]">
-                    {n.noteMode === 'session'
-                      ? 'Session'
-                      : n.noteMode === 'followup'
-                        ? 'Follow-up'
-                        : 'Initial'}
-                  </span>
-                </span>
-                <Pill tone={NOTE_STATUS_PILL[n.status].tone}>
-                  {NOTE_STATUS_PILL[n.status].label}
-                </Pill>
-              </Link>
-            </li>
-          ))}
-          {hiddenCount > 0 && (
-            <li className="pt-1.5 text-[var(--muted)]">
-              +{hiddenCount} older note{hiddenCount === 1 ? '' : 's'}
-            </li>
-          )}
-        </ul>
-      )}
-    </SideCard>
-  );
-}
-
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
-    <div className="px-0.5 text-[11px] font-bold uppercase tracking-wider text-[var(--muted)]/80">
+    <div className="px-0.5 text-hint font-bold uppercase tracking-wider text-[var(--muted)]/80">
       {children}
     </div>
-  );
-}
-
-/** One section of the side panel — border/background live on the shared
- *  wrapper (see the patient snapshot panel above), this just supplies the
- *  header + padding so Notes / Payments / Care plan read as one connected
- *  panel with divider lines instead of three separate boxes. */
-function SideCard({
-  title,
-  action,
-  children,
-}: {
-  title: string;
-  action?: React.ReactNode;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="p-4">
-      <div className="mb-2.5 flex items-center justify-between">
-        <h3 className="font-display text-sm font-semibold text-[var(--ink)]">{title}</h3>
-        {action}
-      </div>
-      {children}
-    </div>
-  );
-}
-
-/** Lifetime billed / collected / outstanding for this patient — the
- *  header's outstanding pill only tells half the story; this gives the
- *  full picture in one glance without leaving the profile. */
-function PaymentsSummarySection({
-  billed,
-  collected,
-  outstanding,
-}: {
-  billed: number;
-  collected: number;
-  outstanding: number;
-}) {
-  return (
-    <SideCard title="Payments">
-      <div className="grid grid-cols-3 gap-2 text-center">
-        <div>
-          <div className="font-num text-sm font-semibold text-[var(--ink)]">
-            ₹{(billed / 100).toFixed(0)}
-          </div>
-          <div className="text-[10px] uppercase tracking-wide text-[var(--muted)]">Billed</div>
-        </div>
-        <div>
-          <div className="font-num text-sm font-semibold text-[var(--teal)]">
-            ₹{(collected / 100).toFixed(0)}
-          </div>
-          <div className="text-[10px] uppercase tracking-wide text-[var(--muted)]">Collected</div>
-        </div>
-        <div>
-          <div
-            className={`font-num text-sm font-semibold ${outstanding > 0 ? 'text-[var(--rust)]' : 'text-[var(--ink)]'}`}
-          >
-            ₹{(outstanding / 100).toFixed(0)}
-          </div>
-          <div className="text-[10px] uppercase tracking-wide text-[var(--muted)]">Outstanding</div>
-        </div>
-      </div>
-    </SideCard>
   );
 }
 

@@ -32,7 +32,7 @@ describe('activePhoneTab', () => {
 
 describe('pageTitleFor', () => {
   it('names the current page', () => {
-    expect(pageTitleFor('/insights')).toBe('Reports');
+    expect(pageTitleFor('/insights')).toBe('Numbers');
     expect(pageTitleFor('/patients/abc')).toBe('Patients');
     expect(pageTitleFor('/unknown')).toBeNull();
   });

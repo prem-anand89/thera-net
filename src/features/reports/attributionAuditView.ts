@@ -1,4 +1,5 @@
-import { formatINR, type Paise } from '@/domain/money';
+import { csvMinimal } from '@/domain/csv';
+import { formatAmount, type Paise, currencySymbol } from '@/domain/money';
 import { formatDateDMY } from '@/domain/fiscalYear';
 import type { UUID } from '@/domain/types';
 import type { AttributionEntry } from '@/services/attributionAuditService';
@@ -13,32 +14,19 @@ export const MECHANISM_LABEL: Record<AttributionEntry['mechanism'], string> = {
 export function basisText(e: AttributionEntry, nameOf: (id: UUID) => string): string {
   switch (e.mechanism) {
     case 'manual_split':
-      return `${e.sharedPct}% of ${formatINR(e.visitBillPaise ?? 0)} bill`;
+      return `${e.sharedPct}% of ${formatAmount(e.visitBillPaise ?? 0)} bill`;
     case 'line_share':
-      return `Share of ${formatINR(e.visitBillPaise ?? 0)} bill`;
+      return `Share of ${formatAmount(e.visitBillPaise ?? 0)} bill`;
     case 'package_attribution':
       return (
         `Session ${e.sessionIndex ?? '?'} of ${e.packageSessionCount ?? '?'} · ` +
         (e.packageRole === 'helper'
           ? `${nameOf(e.toTherapistId)} helped (${e.sessionSharePct}%)`
           : `run by ${nameOf(e.toTherapistId)}${e.sessionSharePct ? ` (keeps ${100 - e.sessionSharePct}%)` : ''}`) +
-        ` · from ${nameOf(e.fromTherapistId)}'s ${formatINR(e.packageTotalPaise ?? 0)} package` +
+        ` · from ${nameOf(e.fromTherapistId)}'s ${formatAmount(e.packageTotalPaise ?? 0)} package` +
         (e.billingVisitDate ? ` billed ${formatDateDMY(e.billingVisitDate)}` : '')
       );
   }
-}
-
-/** Entries where `therapistId` gave or received money, and whose patient name contains `query`. */
-export function filterEntries(
-  entries: AttributionEntry[],
-  opts: { therapistId?: UUID | ''; query?: string; patientName: (id: UUID) => string }
-): AttributionEntry[] {
-  const q = (opts.query ?? '').trim().toLowerCase();
-  return entries.filter(
-    (e) =>
-      (!opts.therapistId || e.fromTherapistId === opts.therapistId || e.toTherapistId === opts.therapistId) &&
-      (!q || opts.patientName(e.patientId).toLowerCase().includes(q))
-  );
 }
 
 /** Per therapist: post-tax money given away and received. The two columns net to each therapist's Net change. */
@@ -55,26 +43,29 @@ export function summarize(entries: AttributionEntry[]): { therapistId: UUID; giv
   return [...m].map(([therapistId, v]) => ({ therapistId, ...v }));
 }
 
-const csvCell = (v: string | number) => {
-  const t = String(v);
-  return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
-};
+const csvCell = csvMinimal;
 
+/**
+ * The entries as CSV. With `includeBill` false (the default) it carries no bill amount or package price:
+ * the reason is the bill-free `myBasisText` and there is no Gross column. Pass true only where the
+ * viewer has chosen to see bill amounts.
+ */
 export function toAuditCsv(
   entries: AttributionEntry[],
   nameOf: (id: UUID) => string,
-  patientName: (id: UUID) => string
+  patientName: (id: UUID) => string,
+  includeBill = false
 ): string {
+  const head = ['Date', 'Patient', 'From', 'To', 'Mechanism', ...(includeBill ? ['Basis', `Gross (${currencySymbol()})`] : ['Reason']), `Post-tax (${currencySymbol()})`];
   const rows = [
-    ['Date', 'Patient', 'From', 'To', 'Mechanism', 'Basis', 'Gross (₹)', 'Post-tax (₹)'],
+    head,
     ...entries.map((e) => [
       e.visitDate,
       patientName(e.patientId),
       nameOf(e.fromTherapistId),
       nameOf(e.toTherapistId),
       MECHANISM_LABEL[e.mechanism] + (e.repaired ? ' (repaired)' : ''),
-      basisText(e, nameOf),
-      e.grossPaise == null ? '' : e.grossPaise / 100,
+      ...(includeBill ? [basisText(e, nameOf), e.grossPaise == null ? '' : e.grossPaise / 100] : [myBasisText(e, nameOf)]),
       e.postTaxPaise / 100,
     ]),
   ];

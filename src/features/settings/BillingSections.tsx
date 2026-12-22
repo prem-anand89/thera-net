@@ -3,10 +3,14 @@ import { visitService } from '@/services';
 import { getSupabase, publicLogoUrl } from '@/lib/supabase';
 import { clinicShareLabels, type Clinic } from '@/domain/types';
 import type { TdsBasis } from '@/domain/split';
+import { clinicCareLocations } from '@/domain/careLocations';
+import { PlaceSplitFields, cleanPlaceSplits } from './PlaceSplitFields';
 import { btnSecondary, ConfirmDialog, ErrorNote, Field, inputCls, SectionCard, InfoTip } from '@/components/ui';
 import { PLAN_TIER_LABELS, minimumTierFor } from '@/domain/plans';
+import { clinicDepartments, effectiveIpInvoicePrefix } from '@/domain/departments';
+import { fiscalYearOf } from '@/domain/fiscalYear';
 import { toFriendlyMessage } from '@/lib/errors';
-import { useClinicSectionForm, SectionSaveBar, SwitchRow } from './settingsShared';
+import { useClinicSectionForm, SectionSaveBar, SavedIndicator, SwitchRow } from './settingsShared';
 
 type BillingFields = Pick<
   Clinic,
@@ -15,7 +19,7 @@ type BillingFields = Pick<
 >;
 
 export function BillingSection({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) {
-  const { form, set, save, cancel, dirty, saved, busy, error, showSaveBar } =
+  const { clinic, form, set, save, cancel, saveFieldNow, dirty, saved, savedKey, busy, error, showSaveBar } =
     useClinicSectionForm<BillingFields>(
       (c) => ({
         gstNo: c.gstNo,
@@ -23,9 +27,6 @@ export function BillingSection({ onDirtyChange }: { onDirtyChange: (dirty: boole
       }),
       onDirtyChange
     );
-  async function saveBilling() {
-    await save();
-  }
 
   return (
     <SectionCard
@@ -33,59 +34,138 @@ export function BillingSection({ onDirtyChange }: { onDirtyChange: (dirty: boole
       title="Invoicing"
     >
       <fieldset disabled={busy} className="contents">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <Field
-          label={
-            <>
-              GST number (optional)
-              <InfoTip text="Your clinic's tax registration number, printed on invoices. Not the same as the Tax/TDS % under Partner revenue share, which is a revenue-share percentage." />
-            </>
-          }
-        >
-          <input
-            className={inputCls}
-            value={form.gstNo ?? ''}
-            onChange={(e) => set({ gstNo: e.target.value || null })}
-          />
-        </Field>
-        <Field
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field
             label={
               <>
-                Who can issue invoices
-                <InfoTip text="Everyone: any team member can bill a visit. Front desk and admins only: therapists log visits and clinical notes; billing happens separately." />
+                GST number (optional)
+                <InfoTip text="Your clinic's tax registration number, printed on invoices. Not the same as the Tax/TDS % under Partner revenue share, which is a revenue-share percentage." />
               </>
+            }
+          >
+            <input
+              className={`${inputCls} uppercase`}
+              placeholder="e.g. 29ABCDE1234F1Z5"
+              value={form.gstNo ?? ''}
+              onChange={(e) => set({ gstNo: e.target.value.toUpperCase().trim() || null })}
+            />
+            {Boolean(form.gstNo?.trim()) && form.gstNo!.trim().length !== 15 && (
+              <p className="mt-1 text-hint text-[var(--amber-strong)]">
+                A GST number is usually 15 characters — check for a typo before saving.
+              </p>
+            )}
+          </Field>
+          <Field
+            label={
+              <span className="inline-flex items-center gap-2">
+                <span>
+                  Who can issue invoices
+                  <InfoTip text="Everyone who logs visits: any team member can bill and collect. Only front desk, admins and managers: therapists log visits and clinical notes; the desk collects payment from the Workspace's To collect list." />
+                </span>
+                <SavedIndicator show={savedKey === 'invoicingAccess'} />
+              </span>
             }
           >
             <select
               className={inputCls}
               value={form.invoicingAccess}
               onChange={(e) =>
-                set({ invoicingAccess: e.target.value as 'everyone' | 'billing_staff' })
+                void saveFieldNow({ invoicingAccess: e.target.value as 'everyone' | 'billing_staff' }, 'invoicingAccess')
               }
             >
-              <option value="everyone">Everyone</option>
-              <option value="billing_staff">Front desk and admins only</option>
+              <option value="everyone">Everyone who logs visits</option>
+              <option value="billing_staff">Only front desk, admins and managers</option>
             </select>
           </Field>
-      </div>
+        </div>
 
       </fieldset>
-      {dirty && (
+      {(form.gstNo ?? '') !== (clinic.gstNo ?? '') && (
         <p className="mt-3 rounded-lg bg-[var(--amber-light)] px-3 py-2 text-xs text-[var(--ink)]">
           The GST number applies to invoices issued from now on. Invoices already issued keep their numbers and rates.
         </p>
       )}
       {showSaveBar && (
-      <SectionSaveBar
-        dirty={dirty}
-        saved={saved}
-        busy={busy}
-        onSave={() => void saveBilling()}
-        onCancel={() => {
-          cancel();
-        }}
-        error={error}
-      />
+        <SectionSaveBar
+          dirty={dirty}
+          saved={saved}
+          busy={busy}
+          onSave={() => void save()}
+          onCancel={() => {
+            cancel();
+          }}
+          error={error}
+        />
+      )}
+    </SectionCard>
+  );
+}
+
+type IpInvoicePrefixFields = Pick<Clinic, 'ipInvoicePrefix'>;
+
+/** Inpatient invoice prefix — lives under Payments & billing → Advanced, shown only when the clinic has the ward department. */
+export function IpInvoicePrefixSection({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) {
+  const { clinic, form, set, save, cancel, dirty, saved, busy, error, showSaveBar } =
+    useClinicSectionForm<IpInvoicePrefixFields>(
+      (c) => ({ ipInvoicePrefix: c.ipInvoicePrefix ?? null }),
+      onDirtyChange
+    );
+
+  const hasIp = clinicDepartments(clinic).includes('ward');
+  if (!hasIp) return null;
+
+  const prefix = clinic.invoicePrefix ?? '';
+  const currentFy = fiscalYearOf(new Date(), clinic.fyStartMonth);
+  const rawIpPrefix = form.ipInvoicePrefix ?? '';
+  const trimmedIpPrefix = rawIpPrefix.trim().toUpperCase();
+  let ipPrefixError: string | null = null;
+  if (trimmedIpPrefix !== '') {
+    if (!/^[A-Z0-9]{2,10}$/.test(trimmedIpPrefix)) {
+      ipPrefixError = 'Use 2–10 letters or digits (no spaces or slashes)';
+    } else if (trimmedIpPrefix === prefix.trim().toUpperCase()) {
+      ipPrefixError = 'IP invoice prefix must differ from the main invoice prefix';
+    }
+  }
+
+  async function saveIpPrefix() {
+    if (ipPrefixError) return;
+    await save();
+  }
+
+  return (
+    <SectionCard id="settings-card-billing-ip-prefix" title="Inpatient invoice prefix">
+      <fieldset disabled={busy} className="contents">
+        <Field
+          label="IP invoice prefix (optional)"
+          hint={`Sample IP invoice number: ${effectiveIpInvoicePrefix({ invoicePrefix: prefix, ipInvoicePrefix: trimmedIpPrefix })}/${currentFy.label}/0001. Leave blank to use ${prefix}IP.`}
+        >
+          <input
+            className={inputCls}
+            maxLength={10}
+            placeholder={`${prefix}IP`}
+            value={form.ipInvoicePrefix ?? ''}
+            onChange={(e) => {
+              const val = e.target.value.toUpperCase().trim();
+              set({ ipInvoicePrefix: val === '' ? null : val });
+            }}
+          />
+          {ipPrefixError && (
+            <p role="alert" className="mt-1 text-hint text-[var(--rust)]">
+              {ipPrefixError}
+            </p>
+          )}
+        </Field>
+      </fieldset>
+      {showSaveBar && (
+        <SectionSaveBar
+          dirty={dirty}
+          saved={saved}
+          busy={busy}
+          onSave={() => void saveIpPrefix()}
+          saveDisabled={Boolean(ipPrefixError)}
+          onCancel={() => cancel()}
+          error={error}
+        />
       )}
     </SectionCard>
   );
@@ -103,19 +183,21 @@ type PartnerFields = Pick<
   | 'clinicSplitPct'
   | 'taxPct'
   | 'tdsBasis'
+  | 'placeSplits'
   | 'lastSplitChangeAt'
 >;
 
 /** True when a saved change to these fields moves the split of visits not yet invoiced. */
 export function partnerSplitChanged(
-  before: Pick<Clinic, 'hasPartner' | 'clinicSplitPct' | 'taxPct' | 'tdsBasis'>,
-  after: Pick<Clinic, 'hasPartner' | 'clinicSplitPct' | 'taxPct' | 'tdsBasis'>
+  before: Pick<Clinic, 'hasPartner' | 'clinicSplitPct' | 'taxPct' | 'tdsBasis' | 'placeSplits'>,
+  after: Pick<Clinic, 'hasPartner' | 'clinicSplitPct' | 'taxPct' | 'tdsBasis' | 'placeSplits'>
 ): boolean {
   return (
     Boolean(before.hasPartner) !== Boolean(after.hasPartner) ||
     before.clinicSplitPct !== after.clinicSplitPct ||
     before.taxPct !== after.taxPct ||
-    before.tdsBasis !== after.tdsBasis
+    before.tdsBasis !== after.tdsBasis ||
+    JSON.stringify(cleanPlaceSplits(before.placeSplits)) !== JSON.stringify(cleanPlaceSplits(after.placeSplits))
   );
 }
 
@@ -130,7 +212,7 @@ export function partnerSplitChanged(
  * invoiced (invoiced visits keep the rates they were billed under).
  */
 export function PartnerSection({ onDirtyChange, allowed }: { onDirtyChange: (dirty: boolean) => void; allowed: boolean }) {
-  const { clinic, form, set, save, cancel, saveFieldNow, dirty, saved, busy, error, setError, showSaveBar } =
+  const { clinic, form, set, save, cancel, saveFieldNow, dirty, saved, savedKey, busy, error, setError, showSaveBar } =
     useClinicSectionForm<PartnerFields>(
       (c) => ({
         hasPartner: c.hasPartner ?? false,
@@ -143,10 +225,12 @@ export function PartnerSection({ onDirtyChange, allowed }: { onDirtyChange: (dir
         clinicSplitPct: c.clinicSplitPct,
         taxPct: c.taxPct,
         tdsBasis: c.tdsBasis,
+        placeSplits: c.placeSplits ?? null,
       }),
       onDirtyChange
     );
   const labels = clinicShareLabels(form);
+  const splitPlaces = (['home', 'ward'] as const).filter((p) => clinicCareLocations(clinic).includes(p));
   const [recomputeMsg, setRecomputeMsg] = useState<string | null>(null);
   // Report column names and the TDS basis are rarely changed: tucked under "More options" unless already customised.
   const [moreOpenByHand, setMoreOpen] = useState(false);
@@ -187,6 +271,7 @@ export function PartnerSection({ onDirtyChange, allowed }: { onDirtyChange: (dir
         clinicSplitPct: settings.clinicSplitPct,
         taxPct: settings.taxPct,
         tdsBasis: settings.tdsBasis,
+        placeSplits: cleanPlaceSplits(settings.placeSplits),
       });
     } catch (e) {
       setError(toFriendlyMessage(e));
@@ -292,7 +377,7 @@ export function PartnerSection({ onDirtyChange, allowed }: { onDirtyChange: (dir
             hint={`Share revenue with a hospital or centre. Available on the ${planName} plan and above.`}
             checked={false}
             disabled
-            onChange={() => {}}
+            onChange={() => { }}
           />
         )}
         {splitConfirm}
@@ -310,7 +395,14 @@ export function PartnerSection({ onDirtyChange, allowed }: { onDirtyChange: (dir
           label="We work with a partner"
           hint="A hospital or centre you share each visit's revenue with."
           checked={Boolean(form.hasPartner)}
-          onChange={(v) => set({ hasPartner: v })}
+          saved={savedKey === 'hasPartner'}
+          onChange={(v) => {
+            const nextSettings: PartnerFields = { ...form, hasPartner: v };
+            void confirmIfVisitsChange(nextSettings, async () => {
+              const ok = await saveFieldNow({ hasPartner: v }, 'hasPartner');
+              if (ok) await recomputeSplits();
+            });
+          }}
         />
 
         {form.hasPartner && (
@@ -393,41 +485,47 @@ export function PartnerSection({ onDirtyChange, allowed }: { onDirtyChange: (dir
             </div>
             {moreOpen && (
               <>
-              <Field label="Your share label (report column, e.g. Clinic)">
-                <input
-                  className={inputCls}
-                  placeholder="Clinic"
-                  value={form.ownShareLabel ?? ''}
-                  onChange={(e) => set({ ownShareLabel: e.target.value || null })}
-                />
-              </Field>
-              <Field label="Partner share label (report column, e.g. Hospital)">
-                <input
-                  className={inputCls}
-                  placeholder="Hospital"
-                  value={form.partnerShareLabel ?? ''}
-                  onChange={(e) => set({ partnerShareLabel: e.target.value || null })}
-                />
-              </Field>
-              {form.taxPct > 0 && (
-                <Field
-                  label={
-                    <>
-                      TDS basis
-                      <InfoTip text="Whether the tax % is calculated on the full bill (standard format) or only on the clinic's own share. Both produce the same final clinic payout." />
-                    </>
-                  }
-                >
-                  <select className={inputCls} value={form.tdsBasis} onChange={(e) => set({ tdsBasis: e.target.value as TdsBasis })}>
-                    <option value="gross_bill">
-                      {form.taxPct}% on the full bill (matches {labels.partner} sheet)
-                    </option>
-                    <option value="clinic_share">On your share only</option>
-                  </select>
+                <Field label="Your share label (report column, e.g. Clinic)">
+                  <input
+                    className={inputCls}
+                    placeholder="Clinic"
+                    value={form.ownShareLabel ?? ''}
+                    onChange={(e) => set({ ownShareLabel: e.target.value || null })}
+                  />
                 </Field>
-              )}
+                <Field label="Partner share label (report column, e.g. Hospital)">
+                  <input
+                    className={inputCls}
+                    placeholder="Hospital"
+                    value={form.partnerShareLabel ?? ''}
+                    onChange={(e) => set({ partnerShareLabel: e.target.value || null })}
+                  />
+                </Field>
+                {form.taxPct > 0 && (
+                  <Field
+                    label={
+                      <>
+                        TDS basis
+                        <InfoTip text="Whether the tax % is calculated on the full bill (standard format) or only on the clinic's own share. Both produce the same final clinic payout." />
+                      </>
+                    }
+                  >
+                    <select className={inputCls} value={form.tdsBasis} onChange={(e) => set({ tdsBasis: e.target.value as TdsBasis })}>
+                      <option value="gross_bill">
+                        {form.taxPct}% on the full bill (matches {labels.partner} sheet)
+                      </option>
+                      <option value="clinic_share">On your share only</option>
+                    </select>
+                  </Field>
+                )}
               </>
             )}
+            <PlaceSplitFields
+              places={splitPlaces}
+              value={form.placeSplits}
+              clinic={form}
+              onChange={(placeSplits) => set({ placeSplits })}
+            />
           </div>
         )}
         {recomputeMsg && <p className="mt-1 text-xs text-[var(--moss)]">{recomputeMsg}</p>}

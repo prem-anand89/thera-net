@@ -1,54 +1,214 @@
-import type { ReactNode } from 'react';
+import { useMediaQuery } from '@/components/useMediaQuery';
+import { SessionFmPanel } from './SessionFmPanel';
+import { fmTreatmentLine } from '@/domain/fm/fmPrint';
+import { useState, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
+import { useClinic } from '@/app/clinicContext';
+import { Button } from '@/components/Button';
 import { ScaleWidget } from '@/components/ScaleWidget';
-import { MultiToggle, SingleToggle } from '@/components/ui';
-import { SESSION_INTERVENTION_OPTIONS } from '@/domain/treatmentOptions';
+import { pillAccent, pillAttention, pillPrimary, pillSmAccent, pillSmPrimary, linkChip } from '@/components/ui';
+import { dateInZone } from '@/domain/assessment/clinicalPicture';
+import { pinnedMeasures } from '@/domain/assessment/pins';
+import { clinicTimezone } from '@/domain/clinicRegion';
+import { formatDateDM } from '@/domain/fiscalYear';
+import { addDaysISO } from '@/domain/hep';
 import {
-  SESSION_ASSESSMENT_OPTIONS,
-  SESSION_PLAN_OPTIONS,
+  SESSION_HEP_ADHERENCE_OPTIONS,
+  SESSION_PROGRESSION_OPTIONS,
+  SESSION_RESPONSE_OPTIONS,
+  SESSION_SINCE_LAST_OPTIONS,
   type SessionNotePayload,
 } from '@/domain/sessionNote';
-import { useSessionNoteEditor } from './useSessionNoteEditor';
+import {
+  MANUAL_THERAPY_OPTIONS,
+  MODALITY_OPTIONS,
+  THERAPEUTIC_EXERCISE_OPTIONS,
+} from '@/domain/treatmentOptions';
+import { HomeProgramNoteLine } from '@/features/hep/HomeProgramNoteLine';
+import { toFriendlyMessage } from '@/lib/errors';
+import { repos } from '@/services';
+import { revealChipCls } from './assessment/AssessmentControls';
+import { isAclPathwayEnabled } from '@/domain/sports/aclSwitch';
+import { phaseBattery } from '@/domain/sports/batteryPlan';
+import { unlockedPacks } from '@/domain/sports/packs';
+import { SessionContextCard } from './SessionContextCard';
+import { SessionMeasuresCard, type SessionSportsContext } from './SessionMeasuresCard';
+import { SessionSportsStrip } from './SessionSportsStrip';
+import { SessionProgressReviewCard } from './SessionProgressReviewCard';
+import { useSessionNoteEditor, type SessionNoteEditor } from './useSessionNoteEditor';
+
+const SAFETY_CLINIC_FLAGS = [
+  'Post-session soreness / flare',
+  'New precaution',
+  'Red flag / medical concern',
+] as const;
+const SAFETY_HOME_FLAGS = [
+  'Calf pain / swelling (DVT)',
+  'Wound concern',
+  'Fall / near-fall',
+  'Home hazard',
+] as const;
+const SAFETY_ACTIONS = ['Monitored', 'Modified', 'Advised', 'Referred', 'Stopped'] as const;
+const MOBILITY_AIDS = [
+  ['frame', 'Frame'],
+  ['crutches', 'Crutches'],
+  ['stick', 'Stick'],
+  ['none', 'None'],
+] as const;
+const STAIR_OPTIONS = [
+  ['unable', 'Unable'],
+  ['rail', 'With rail'],
+  ['step_to', 'Step-to'],
+  ['reciprocal', 'Reciprocal'],
+] as const;
+const CAREGIVER_ED_OPTIONS = ['Exercises', 'Transfers', 'Precautions'] as const;
+
+function paramLabelFor(tx: string): string {
+  if ((MANUAL_THERAPY_OPTIONS as readonly string[]).includes(tx)) return 'technique / grade';
+  if ((THERAPEUTIC_EXERCISE_OPTIONS as readonly string[]).includes(tx)) return 'sets × reps · load';
+  return 'parameters';
+}
+
+const KNOWN_TREATMENT_OPTIONS = new Set<string>([
+  ...MANUAL_THERAPY_OPTIONS,
+  ...THERAPEUTIC_EXERCISE_OPTIONS,
+  ...MODALITY_OPTIONS,
+]);
+
+function groupForOptions(
+  label: string,
+  options: readonly string[],
+  selected: readonly string[],
+  carriedSet: ReadonlySet<string>,
+  expanded: boolean,
+  readOnly: boolean,
+  onToggleExpand: () => void,
+  onToggleTx: (tx: string) => void
+) {
+  const base = expanded ? options : options.slice(0, 4);
+  const visible = expanded
+    ? base
+    : [...base, ...options.slice(4).filter((tx) => selected.includes(tx))];
+  const hasMore = !expanded && options.length > visible.length;
+  return (
+    <div key={label}>
+      <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">{label}</p>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {visible.map((tx) => {
+          const active = selected.includes(tx);
+          const isCarried = active && carriedSet.has(tx);
+          return (
+            <Button
+              key={tx}
+              type="button"
+              disabled={readOnly}
+              aria-pressed={active}
+              onClick={() => onToggleTx(tx)}
+              className={`min-h-8 rounded-full border px-3 text-xs font-medium transition-colors ${
+                isCarried
+                  ? 'border-dashed border-[var(--teal)] bg-[var(--teal-mist)] text-[var(--teal-strong)]'
+                  : active
+                    ? 'border-[var(--teal)] bg-[var(--teal)] font-semibold text-white'
+                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
+              }`}
+            >
+              {tx}
+              {isCarried && <span className="ml-1 text-[10px] uppercase opacity-75">carried</span>}
+            </Button>
+          );
+        })}
+        {hasMore && (
+          <Button type="button" className={revealChipCls} onClick={onToggleExpand}>
+            + more
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
 
 /**
- * The actual SOAP form + autosave/save-bar for one session note, shared by
- * the single-visit route (SessionNoteEditorPage) and the batch flow
- * (SessionNoteBatchPage). The batch page mounts this with a `key` tied to
- * the current visit id so switching visits gets a fresh hook instance —
- * simpler and safer than trying to reset useSessionNoteEditor's internal
- * state (therapist default, payload, etc.) in place across a changing
- * visitId, and it keeps this component agnostic of whether it's mounted
- * once (single) or many times in sequence (batch).
+ * Props of the presentational form. It never mounts `useSessionNoteEditor` itself: the single-note page owns one
+ * editor (its sticky header needs the same state), and the batch flow gets one from `SessionNoteEditorBody` below.
+ * Mounting the hook twice would run two inits (two `getOrCreateActiveEnrollment` calls can create two episodes).
  */
-export function SessionNoteEditorBody({
-  patientId,
-  visitId,
-  noteId,
-  backTo,
-  onNoteIdResolved,
-  onSaved,
-  primaryActionLabel = 'Complete',
-  secondaryActionLabel = 'Save draft',
-  extraActions,
-}: {
+export interface SessionNoteEditorViewProps {
   patientId: string;
-  visitId: string | null;
-  noteId?: string;
+  editor: SessionNoteEditor;
   backTo?: PatientProfileBackTarget;
-  onNoteIdResolved?: (noteId: string) => void;
-  onSaved: () => void;
+  batchMode?: boolean;
+  contextOpen?: boolean;
   primaryActionLabel?: string;
   secondaryActionLabel?: string;
   extraActions?: ReactNode;
+}
+
+/**
+ * Batch-flow entry: owns its own editor instance (keyed per visit by SessionNoteBatchPage) and renders the form.
+ */
+export function SessionNoteEditorBody({
+  visitId,
+  appointmentId = null,
+  noteId,
+  onNoteIdResolved,
+  onSaved,
+  ...viewProps
+}: Omit<SessionNoteEditorViewProps, 'editor'> & {
+  visitId: string | null;
+  appointmentId?: string | null;
+  noteId?: string;
+  onNoteIdResolved?: (noteId: string) => void;
+  onSaved: (nextStatus?: 'draft' | 'completed') => void;
 }) {
-  const editor = useSessionNoteEditor({ patientId, visitId, noteId, onNoteIdResolved, onSaved });
+  const editor = useSessionNoteEditor({
+    patientId: viewProps.patientId,
+    visitId,
+    appointmentId,
+    noteId,
+    onNoteIdResolved,
+    onSaved,
+  });
+  return <SessionNoteEditorView {...viewProps} editor={editor} />;
+}
+
+/**
+ * The SOAP form + Context card + save bar for one session note, shared by the single-visit route
+ * (SessionNoteEditorPage) and the batch flow (SessionNoteBatchPage).
+ */
+export function SessionNoteEditorView({
+  patientId,
+  editor,
+  backTo,
+  batchMode = false,
+  contextOpen = false,
+  primaryActionLabel = 'Complete',
+  secondaryActionLabel = 'Save draft',
+  extraActions,
+}: SessionNoteEditorViewProps) {
+  const clinic = useClinic();
+  const isPhoneWidth = useMediaQuery('(max-width: 743px)');
+  const isTabletWidth = useMediaQuery('(max-width: 999px)');
+  const [showPainScale, setShowPainScale] = useState(false);
+  const [showCustomTx, setShowCustomTx] = useState(false);
+  const [customTxInput, setCustomTxInput] = useState('');
+  const [showProgResp, setShowProgResp] = useState(false);
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
+  const [carriedTx, setCarriedTx] = useState<Set<string>>(() => new Set());
+  const [checklistMissing, setChecklistMissing] = useState<string[] | null>(null);
+  const [followUpFeedback, setFollowUpFeedback] = useState<string | null>(null);
+
   const { ready, patient, therapists, canViewClinicalNotes, therapistId, payload } = editor;
+  // Pain starts collapsed across every lens, but opens automatically if a score is already recorded.
+  const painScaleOpen = showPainScale || payload.subjective.painNrs !== null;
+  const progRespOpen =
+    showProgResp || Boolean(payload.intervention.progression) || Boolean(payload.sessionResponse);
+  const customTreatments = payload.intervention.treatments.filter(
+    (tx) => !KNOWN_TREATMENT_OPTIONS.has(tx)
+  );
 
   if (!ready || patient === undefined) return null;
 
-  // Same display-level gate as NoteEditorPage — front desk has no
-  // clinical-documentation need.
   if (!canViewClinicalNotes) {
     return (
       <div className="space-y-4">
@@ -65,147 +225,1369 @@ export function SessionNoteEditorBody({
     );
   }
 
-  const { readOnly, busy, error, setError, saveIndicator, save, update, setTherapistId } = editor;
+  const {
+    readOnly,
+    readOnlyReason,
+    readOnlyBanner,
+    canChangeTherapist,
+    canStartOwnDraft,
+    startOwnDraft,
+    busy,
+    error,
+    setError,
+    saveIndicator,
+    syncError,
+    save,
+    update,
+    setTherapistId,
+    careSetting,
+    progressEvery,
+    updateEnrollmentSettings,
+    picture,
+    latestAssessment,
+    previousSession,
+    previousReview,
+    justCompleted,
+    setJustCompleted,
+    reopened,
+    canReopen,
+    reopen,
+    finishEditing,
+    completeVisitAppointment,
+    canPrintNotes,
+    canUseExercises,
+    enrollmentId,
+  } = editor;
+
+  const isProgressReview = payload.noteDepth === 'progress';
+  const isHomeVisit = careSetting === 'home';
+  const pins = latestAssessment ? pinnedMeasures(latestAssessment) : [];
+  const safety = payload.safety ?? null;
+  // Sports tests in the Objective card: beta switch on, and the episode has a pathway or the patient a sport pack.
+  const pathway = latestAssessment?.pathway;
+  const sportsOn =
+    isAclPathwayEnabled() &&
+    !!latestAssessment &&
+    (!!pathway || unlockedPacks(latestAssessment, patient ?? null).some((p) => p.id === 'sport'));
+  const complaintSide = latestAssessment?.chiefComplaint.side;
+  const sports: SessionSportsContext | undefined = sportsOn
+    ? {
+        involved: pathway?.side ?? (complaintSide === 'Right' ? 'R' : complaintSide === 'Left' ? 'L' : null),
+        episode: editor.earlierEpisode,
+        date: editor.visitDate ?? dateInZone(new Date(), clinicTimezone(clinic)),
+        suggestedMeasureIds: pathway ? phaseBattery(pathway.kind, pathway.phase).map((b) => b.measureId) : [],
+      }
+    : undefined;
+  const safetyOpen = safety !== null && !safety.ok;
+  const backSearch = backTo ? { from: backTo } : undefined;
+  const todayIso = dateInZone(new Date(), clinicTimezone(clinic));
+
+  function toggleTx(tx: string) {
+    const current = payload.intervention.treatments;
+    const exists = current.includes(tx);
+    const next = exists ? current.filter((x) => x !== tx) : [...current, tx];
+    const nextParams = { ...(payload.intervention.params ?? {}) };
+    if (exists) delete nextParams[tx];
+    setCarriedTx((prev) => {
+      const copy = new Set(prev);
+      copy.delete(tx);
+      return copy;
+    });
+    update('intervention', { ...payload.intervention, treatments: next, params: nextParams });
+  }
+
+  function addCustomTx() {
+    const label = customTxInput.trim();
+    if (!label) return;
+    if (!payload.intervention.treatments.includes(label)) {
+      update('intervention', {
+        ...payload.intervention,
+        treatments: [...payload.intervention.treatments, label],
+      });
+    }
+    setCustomTxInput('');
+    setShowCustomTx(false);
+  }
+
+  /** Adds what the last session did without touching what is already entered today: treatments are unioned, a parameter
+   *  or note typed today wins over the carried one. */
+  function repeatLastIntervention() {
+    if (!previousSession) return;
+    const prevInt = previousSession.payload.intervention;
+    const have = new Set(payload.intervention.treatments);
+    const added = prevInt.treatments.filter((tx) => !have.has(tx));
+    setCarriedTx((prev) => new Set([...prev, ...added]));
+    const nextNote =
+      payload.intervention.note?.trim()
+        ? payload.intervention.note
+        : prevInt.note?.trim()
+          ? prevInt.note
+          : payload.intervention.note;
+    const params = { ...(payload.intervention.params ?? {}) };
+    for (const [tx, val] of Object.entries(prevInt.params ?? {})) {
+      if (!params[tx]?.trim()) params[tx] = val;
+    }
+    update('intervention', {
+      ...payload.intervention,
+      treatments: [...payload.intervention.treatments, ...added],
+      params,
+      ...(nextNote !== undefined ? { note: nextNote } : {}),
+    });
+  }
+
+  function handleSinceLast(val: NonNullable<SessionNotePayload['sinceLast']>) {
+    const active = payload.sinceLast === val;
+    const next = active ? null : val;
+    update('sinceLast', next);
+    if (next === 'flare') {
+      const currentFlags = safety?.flags ?? [];
+      const flags = currentFlags.includes('Post-session soreness / flare')
+        ? currentFlags
+        : [...currentFlags, 'Post-session soreness / flare'];
+      update('safety', { ok: false, flags, action: safety?.action, note: safety?.note });
+    }
+  }
+
+  function handleCompleteClick() {
+    const missing: string[] = [];
+    const hasIntervention =
+      payload.intervention.treatments.length > 0 ||
+      Boolean(payload.intervention.note?.trim()) ||
+      Boolean(fmTreatmentLine(payload.fm));
+    if (!hasIntervention) missing.push('Intervention');
+    if (safety === null) missing.push('Safety screen');
+    if (isProgressReview) {
+      if (!payload.assessment) missing.push('Clinical impression');
+      if (!payload.plan) missing.push('Plan of care');
+    }
+    if (missing.length > 0) {
+      setChecklistMissing(missing);
+      return;
+    }
+    void confirmAndComplete();
+  }
+
+  const inProgressSaveStatus: 'draft' | 'completed' = reopened ? 'completed' : 'draft';
+
+  async function confirmAndComplete() {
+    setChecklistMissing(null);
+    // Clear carried markers on measures synchronously before persisting so the completed note never keeps carried: true.
+    const hasCarriedMeasures = Boolean(payload.measures?.some((m) => m.carried));
+    const cleanedPayload = hasCarriedMeasures
+      ? {
+          ...payload,
+          measures: payload.measures?.map((m) => ({ ...m, carried: false })),
+        }
+      : undefined;
+    setCarriedTx(new Set());
+    if (reopened) {
+      await finishEditing(cleanedPayload);
+    } else {
+      await save('completed', cleanedPayload);
+    }
+  }
+
+  async function scheduleNextFollowUp(days: number, label: string) {
+    if (!patient) return;
+    const iso = addDaysISO(todayIso, days);
+    try {
+      await repos.patients.put({ ...patient, followUpOn: iso, updatedAt: new Date().toISOString() });
+      setFollowUpFeedback(`Follow-up set for ${formatDateDM(iso)} (${label})`);
+    } catch (e) {
+      setError(`Could not update follow-up date: ${toFriendlyMessage(e)}`);
+    }
+  }
+
+  const contextEl = !batchMode ? (
+    <SessionContextCard
+      patientId={patientId}
+      backTo={backTo}
+      picture={picture}
+      latestAssessment={latestAssessment}
+      previousSession={previousSession}
+      careSetting={careSetting}
+      progressEvery={progressEvery}
+      visitDate={editor.visitDate}
+      readOnly={readOnly}
+      onChangeCareSetting={(c) => void updateEnrollmentSettings({ careSetting: c })}
+      onChangeProgressEvery={(pe) => void updateEnrollmentSettings({ progressEvery: pe })}
+    />
+  ) : null;
 
   return (
-    <div className="screen-body">
-      {error && (
-        <div
-          className="frozen-note"
-          style={{ background: 'var(--rust-light)', color: 'var(--rust)' }}
-        >
-          {error}
-          <button type="button" className="panel-close" onClick={() => setError(null)}>
-            ✕
-          </button>
-        </div>
-      )}
-      {readOnly && (
-        <div className="frozen-note">
-          ⚠ This note is completed and read-only. Corrections need a new dated addendum note.
-        </div>
-      )}
+    <div className="mx-auto max-w-5xl px-3 py-4 tab:px-5">
+      <div
+        className={`grid grid-cols-1 gap-4 ${
+          !batchMode && contextOpen ? 'desktop:grid-cols-[minmax(0,1fr)_296px]' : 'desktop:max-w-3xl desktop:mx-auto'
+        }`}
+      >
+        <div className="min-w-0 space-y-3">
+          {/* Phone / tablet collapsible Context drawer */}
+          {!batchMode && contextOpen && <div className="desktop:hidden">{contextEl}</div>}
 
-      <div className="setup-section open">
-        <div className="setup-section-body">
-          <p className="section-label">Attending therapist</p>
-          <select
-            className="field-input"
-            value={therapistId}
-            disabled={readOnly}
-            onChange={(e) => setTherapistId(e.target.value)}
+          {/* Batch-mode therapist selector (single-visit puts it in header ⋯) */}
+          {batchMode && (
+            <div className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-3">
+              <label className="block text-xs font-medium text-[var(--muted)]">
+                Attending therapist
+                <select
+                  aria-label="Attending therapist"
+                  className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-sm text-[var(--ink)]"
+                  value={therapistId}
+                  disabled={!canChangeTherapist}
+                  onChange={(e) => setTherapistId(e.target.value)}
+                >
+                  {(therapists ?? []).map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )}
+
+          {error && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--rust)]/40 bg-[var(--rust-light)] px-3.5 py-2 text-sm text-[var(--rust)]">
+              <span>{error}</span>
+              <Button type="button" onClick={() => setError(null)} aria-label="Dismiss error">
+                ✕
+              </Button>
+            </div>
+          )}
+
+          {saveIndicator === 'failed' && (
+            <div
+              role="alert"
+              data-testid="session-sync-failed-banner"
+              className="rounded-xl border border-[var(--rust)]/40 bg-[var(--rust-light)] px-3.5 py-2 text-sm text-[var(--rust)]"
+            >
+              <strong>Not synced — your changes are only on this device.</strong>
+              {syncError ? ` ${syncError}` : ''}
+            </div>
+          )}
+
+          {reopened && (
+            <div
+              role="status"
+              data-testid="session-reopened-bar"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--amber)]/35 bg-[var(--amber-light)]/70 px-3.5 py-2 text-xs text-[var(--amber-strong)]"
+            >
+              <span>Editing a completed note. Changes save as you go.</span>
+              <Button
+                type="button"
+                data-testid="session-reopened-finish-btn"
+                disabled={busy}
+                onClick={handleCompleteClick}
+                className={pillSmPrimary}
+              >
+                Finish editing
+              </Button>
+            </div>
+          )}
+
+          {justCompleted && !reopened && !batchMode && (
+            <div
+              role="status"
+              data-testid="session-completed-banner"
+              className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-[var(--teal)]/40 bg-[var(--teal-mist)] px-3.5 py-2.5 text-sm text-[var(--ink)]"
+            >
+              <span className="font-semibold text-[var(--teal-strong)]">Session note completed</span>
+              <span className="flex flex-1 flex-wrap items-center gap-2">
+                {completeVisitAppointment && (
+                  <Link
+                    to="/visits/new"
+                    search={{
+                      appointmentId: completeVisitAppointment.id,
+                      prefillName: completeVisitAppointment.patientName,
+                      prefillPhone: completeVisitAppointment.patientPhone,
+                      ...(completeVisitAppointment.patientId
+                        ? { patientId: completeVisitAppointment.patientId }
+                        : {}),
+                      from: '/workspace',
+                    }}
+                    className={pillSmPrimary}
+                  >
+                    Complete visit &amp; payment
+                  </Link>
+                )}
+                {canPrintNotes && enrollmentId && (
+                  <Link
+                    to="/patients/$patientId/session-log/$enrollmentId"
+                    params={{ patientId, enrollmentId }}
+                    search={backTo ? { from: backTo } : undefined}
+                    className={completeVisitAppointment ? pillSmAccent : pillSmPrimary}
+                  >
+                    Session log / Print
+                  </Link>
+                )}
+                {canUseExercises && (
+                  <Link
+                    to="/patients/$patientId"
+                    params={{ patientId }}
+                    search={{ view: 'home-program' }}
+                    className={pillSmAccent}
+                  >
+                    Home program
+                  </Link>
+                )}
+                <Link to="/workspace" className={linkChip}>
+                  Back to Today
+                </Link>
+                <Link to="/patients/$patientId" params={{ patientId }} className={linkChip}>
+                  View patient
+                </Link>
+              </span>
+              <Button
+                type="button"
+                aria-label="Dismiss"
+                onClick={() => setJustCompleted(false)}
+                className="ml-auto text-base text-[var(--muted)] hover:text-[var(--ink)]"
+              >
+                ×
+              </Button>
+            </div>
+          )}
+
+          {readOnlyReason === 'completed' && !justCompleted && (
+            <div
+              role="status"
+              data-testid="session-completed-lock-notice"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--paper)] px-3.5 py-2 text-xs text-[var(--muted)]"
+            >
+              <span>This note is completed and locked.</span>
+              {canReopen && (
+                <Button
+                  type="button"
+                  data-testid="session-body-reopen-btn"
+                  disabled={busy}
+                  onClick={() => void reopen()}
+                  className={pillSmPrimary}
+                >
+                  Edit
+                </Button>
+              )}
+            </div>
+          )}
+
+          {readOnlyBanner && (
+            <div
+              role="status"
+              data-testid="session-readonly-banner"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--paper)] px-3.5 py-2 text-xs text-[var(--ink)]"
+            >
+              <span>{readOnlyBanner}</span>
+              {canStartOwnDraft && (
+                <Button type="button" className={pillPrimary} onClick={() => void startOwnDraft()}>
+                  Start my own session note
+                </Button>
+              )}
+            </div>
+          )}
+
+          {/* Non-sticky top strips: Planned focus, Progress review due, Re-assessment due */}
+          {!batchMode && picture?.lastSession?.nextVisitMemo && (
+            <div
+              data-testid="planned-focus-banner"
+              className="rounded-xl border border-[var(--teal-light)] border-l-4 border-l-[var(--teal)] bg-[var(--teal-mist)] px-3.5 py-2.5 text-sm text-[var(--ink)]"
+            >
+              <span className="mr-2 text-[11px] font-bold uppercase tracking-wider text-[var(--teal-strong)]">
+                Planned focus ({formatDateDM(picture.lastSession.date)})
+              </span>
+              <span>“{picture.lastSession.nextVisitMemo}”</span>
+            </div>
+          )}
+
+          {!batchMode && !readOnly && picture?.progressReviewDue?.due && !isProgressReview && (
+            <div
+              data-testid="progress-review-due-bar"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--amber)]/35 bg-[var(--amber-light)] px-3.5 py-2 text-xs text-[var(--amber-strong)]"
+            >
+              <span>
+                <strong>Progress review due</strong> — {picture.progressReviewDue.visitsSince} sessions since the last one
+              </span>
+              <Button
+                type="button"
+                className={pillAttention}
+                onClick={() => update('noteDepth', 'progress')}
+              >
+                Add to this session
+              </Button>
+            </div>
+          )}
+
+          {!batchMode && picture?.reassessDue && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--amber)]/35 bg-[var(--amber-light)]/70 px-3.5 py-2 text-xs text-[var(--amber-strong)]">
+              <span>Re-assessment due</span>
+              <Link
+                to="/patients/$patientId/notes/new"
+                params={{ patientId }}
+                search={backSearch}
+                className={pillAttention}
+              >
+                Start re-assessment
+              </Link>
+            </div>
+          )}
+
+          {/* S — SUBJECTIVE */}
+          <section
+            aria-label="S — Subjective"
+            className="overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--surface)]"
           >
-            {(therapists ?? []).map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
+            <div className="flex items-center gap-2 border-b border-[var(--teal-light)] bg-[var(--teal-mist)] px-4 py-2.5">
+              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--teal)] text-[11px] font-bold text-white">
+                S
+              </span>
+              <h2 className="text-sm font-semibold text-[var(--ink)]">Subjective</h2>
+            </div>
 
-      <div className="setup-section open">
-        <div className="setup-section-body">
-          <p className="section-label">Subjective</p>
-          <label className="field-label">Pain (NRS)</label>
-          <ScaleWidget
-            variant="nrs"
-            value={payload.subjective.painNrs}
-            onChange={(n) => update('subjective', { ...payload.subjective, painNrs: n })}
-            endpoints={['No pain', 'Worst imaginable']}
-            disabled={readOnly}
-          />
-          <label className="field-label" style={{ marginTop: 10, display: 'block' }}>
-            Note (optional)
-          </label>
-          <textarea
-            className="field-input"
-            rows={2}
-            value={payload.subjective.oneLiner}
-            disabled={readOnly}
-            onChange={(e) =>
-              update('subjective', { ...payload.subjective, oneLiner: e.target.value })
-            }
-            placeholder="Short one-liner — how the patient reports feeling today"
-          />
-        </div>
-      </div>
+            <div className="space-y-3.5 p-4">
+              {/* #1: How are they doing? + Subjective note right at the top */}
+              <div className="space-y-2">
+                <span className="block text-xs font-semibold text-[var(--ink)]">
+                  How are they doing? <span className="font-normal text-[var(--muted)]">(since last session)</span>
+                </span>
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Change since last session">
+                  {SESSION_SINCE_LAST_OPTIONS.map((opt) => {
+                    const active = payload.sinceLast === opt.value;
+                    return (
+                      <Button
+                        key={opt.value}
+                        type="button"
+                        disabled={readOnly}
+                        aria-pressed={active}
+                        onClick={() => handleSinceLast(opt.value)}
+                        className={`min-h-9 rounded-full border px-3 text-xs font-medium ${
+                          active
+                            ? opt.value === 'flare' || opt.value === 'worse'
+                              ? 'border-[var(--amber)] bg-[var(--amber)] font-semibold text-white'
+                              : 'border-[var(--teal)] bg-[var(--teal)] font-semibold text-white'
+                            : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
+                        }`}
+                      >
+                        {opt.label}
+                      </Button>
+                    );
+                  })}
+                </div>
+                <input
+                  type="text"
+                  aria-label="Subjective note"
+                  disabled={readOnly}
+                  value={payload.subjective.oneLiner}
+                  onChange={(e) =>
+                    update('subjective', { ...payload.subjective, oneLiner: e.target.value })
+                  }
+                  placeholder="Subjective note — what changed? (symptoms, stiffness, function, sleep, tolerance…)"
+                  className="w-full max-w-[75ch] rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--ink)]"
+                />
+              </div>
 
-      <div className="setup-section open">
-        <div className="setup-section-body">
-          <p className="section-label">Objective</p>
-          <textarea
-            className="field-input"
-            rows={3}
-            value={payload.objective}
-            disabled={readOnly}
-            onChange={(e) => update('objective', e.target.value)}
-            placeholder="Findings on examination this session"
-          />
-        </div>
-      </div>
+              {/* Tracked symptoms from the latest assessment (C10) */}
+              {((picture?.trackedSymptoms?.length ?? 0) > 0 ||
+                (payload.trackedSymptoms?.length ?? 0) > 0) && (() => {
+                const defs = picture?.trackedSymptoms ?? [];
+                const recorded = payload.trackedSymptoms ?? [];
+                const items = defs.length
+                  ? defs
+                  : recorded
+                      .filter((r) => r.label)
+                      .map((r) => ({
+                        id: r.id,
+                        label: r.label!,
+                        measure: r.measure ?? ('0-10' as const),
+                        lastValue: r.previousValue,
+                        lastDate: undefined as string | undefined,
+                      }));
+                if (!items.length) return null;
+                return (
+                  <div
+                    data-testid="session-tracked-symptoms"
+                    className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--paper)]/50 p-3"
+                  >
+                    <span className="block text-xs font-semibold text-[var(--ink)]">
+                      Tracked symptoms
+                    </span>
+                    <div className="space-y-2">
+                      {items.map((item) => {
+                        const cur = recorded.find((r) => r.id === item.id);
+                        const todayVal = cur?.value;
+                        // This visit's own saved snapshot wins, so a completed or older note keeps its true previous → value trend.
+                        const prevVal = cur?.previousValue ?? item.lastValue;
+                        const unit = item.measure === 'per-week' ? '/wk' : '(0–10)';
+                        const trend =
+                          typeof todayVal === 'number' && typeof prevVal === 'number'
+                            ? `${prevVal} → ${todayVal}`
+                            : null;
+                        return (
+                          <div
+                            key={item.id}
+                            data-testid="session-tracked-symptom-row"
+                            className="flex flex-wrap items-center gap-2 text-xs"
+                          >
+                            <span className="min-w-0 flex-1 font-medium text-[var(--ink)]">
+                              {item.label}
+                            </span>
+                            {typeof prevVal === 'number' && (
+                              <span
+                                data-testid="session-tracked-last"
+                                className="font-num text-[var(--muted)] tabular-nums"
+                              >
+                                Last: {prevVal} {unit}
+                                {item.lastDate ? ` · ${formatDateDM(item.lastDate)}` : ''}
+                              </span>
+                            )}
+                            <input
+                              type="number"
+                              min={0}
+                              max={item.measure === '0-10' ? 10 : undefined}
+                              aria-label={`${item.label} today`}
+                              placeholder={item.measure === '0-10' ? '0–10' : 'count'}
+                              disabled={readOnly}
+                              value={todayVal ?? ''}
+                              onChange={(e) => {
+                                const raw = e.target.value.trim();
+                                const n = raw === '' ? undefined : Number(raw);
+                                const val =
+                                  n !== undefined && Number.isFinite(n) && n >= 0
+                                    ? item.measure === '0-10'
+                                      ? Math.min(10, Math.round(n))
+                                      : Math.round(n)
+                                    : undefined;
+                                const others = recorded.filter((r) => r.id !== item.id);
+                                const next =
+                                  val === undefined
+                                    ? others
+                                    : [
+                                        ...others,
+                                        {
+                                          id: item.id,
+                                          label: item.label,
+                                          measure: item.measure,
+                                          value: val,
+                                          ...(typeof prevVal === 'number'
+                                            ? { previousValue: prevVal }
+                                            : {}),
+                                        },
+                                      ];
+                                update('trackedSymptoms', next.length ? next : undefined);
+                              }}
+                              className="font-num w-16 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs tabular-nums"
+                            />
+                            {trend && (
+                              <span
+                                data-testid="session-tracked-trend"
+                                className={`font-num font-semibold tabular-nums ${
+                                  todayVal! < prevVal!
+                                    ? 'text-[var(--moss-strong)]'
+                                    : todayVal! > prevVal!
+                                      ? 'text-[var(--rust)]'
+                                      : 'text-[var(--muted)]'
+                                }`}
+                              >
+                                {trend}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
 
-      <div className="setup-section open">
-        <div className="setup-section-body">
-          <p className="section-label">Intervention</p>
-          <MultiToggle
-            options={SESSION_INTERVENTION_OPTIONS}
-            value={payload.intervention.treatments}
-            onChange={(v) => update('intervention', { treatments: v })}
-          />
-        </div>
-      </div>
+              {/* Collapsed Pain (0–10) by default across every lens */}
+              <div>
+                {!painScaleOpen && !readOnly ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      className={revealChipCls}
+                      onClick={() => setShowPainScale(true)}
+                    >
+                      + Pain (0–10)
+                    </Button>
+                    {typeof picture?.lastSession?.painNrs === 'number' && (
+                      <span className="font-num rounded-full bg-[var(--paper)] px-2 py-0.5 text-[11px] text-[var(--muted)]">
+                        Last: {picture.lastSession.painNrs}/10
+                      </span>
+                    )}
+                  </div>
+                ) : painScaleOpen ? (
+                  <div className="rounded-lg border border-[var(--border)] bg-[var(--paper)]/60 p-3">
+                    <div className="mb-1.5 flex items-baseline justify-between gap-2">
+                      <span className="text-xs font-semibold text-[var(--ink)]">Pain (NRS 0–10)</span>
+                      <div className="flex items-center gap-2">
+                        {typeof picture?.lastSession?.painNrs === 'number' && (
+                          <span className="font-num rounded-full bg-[var(--surface)] px-2 py-0.5 text-[11px] text-[var(--muted)]">
+                            Last: {picture.lastSession.painNrs}/10
+                          </span>
+                        )}
+                        {!readOnly && payload.subjective.painNrs === null && (
+                          <Button
+                            type="button"
+                            className="text-[11px] font-medium text-[var(--muted)] hover:text-[var(--ink)]"
+                            onClick={() => setShowPainScale(false)}
+                          >
+                            Hide
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                    <ScaleWidget
+                      variant="nrs"
+                      value={payload.subjective.painNrs}
+                      onChange={(n) => update('subjective', { ...payload.subjective, painNrs: n })}
+                      endpoints={['No pain', 'Worst imaginable']}
+                      disabled={readOnly}
+                    />
+                  </div>
+                ) : null}
+              </div>
 
-      <div className="setup-section open">
-        <div className="setup-section-body">
-          <p className="section-label">Assessment</p>
-          <SingleToggle
-            options={SESSION_ASSESSMENT_OPTIONS}
-            value={payload.assessment}
-            onChange={(v) => update('assessment', v as SessionNotePayload['assessment'])}
-          />
-        </div>
-      </div>
+              {canUseExercises && (
+                <div>
+                  <span className="mb-1.5 block text-xs font-semibold text-[var(--ink)]">HEP adherence</span>
+                  <div className="flex flex-wrap gap-1.5" role="group" aria-label="HEP adherence">
+                    {SESSION_HEP_ADHERENCE_OPTIONS.map((opt) => {
+                      const active = payload.hepAdherence === opt.value;
+                      return (
+                        <Button
+                          key={opt.value}
+                          type="button"
+                          disabled={readOnly}
+                          aria-pressed={active}
+                          onClick={() => update('hepAdherence', active ? null : opt.value)}
+                          className={`min-h-8 rounded-full border px-3 text-xs font-medium ${
+                            active
+                              ? 'border-[var(--teal)] bg-[var(--teal)] font-semibold text-white'
+                              : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
+                          }`}
+                        >
+                          {opt.label}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
-      <div className="setup-section open">
-        <div className="setup-section-body">
-          <p className="section-label">Plan</p>
-          <SingleToggle
-            options={SESSION_PLAN_OPTIONS}
-            value={payload.plan}
-            onChange={(v) => update('plan', v as SessionNotePayload['plan'])}
-          />
-        </div>
-      </div>
+              {isHomeVisit && (
+                <div>
+                  <span className="mb-1.5 block text-xs font-semibold text-[var(--ink)]">Present at visit</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        ['patient', 'Patient'],
+                        ['caregiver', 'Caregiver'],
+                      ] as const
+                    ).map(([val, label]) => {
+                      const present = payload.home?.present ?? [];
+                      const active = present.includes(val);
+                      return (
+                        <Button
+                          key={val}
+                          type="button"
+                          disabled={readOnly}
+                          aria-pressed={active}
+                          onClick={() =>
+                            update('home', {
+                              ...payload.home,
+                              present: active ? present.filter((x) => x !== val) : [...present, val],
+                            })
+                          }
+                          className={`min-h-8 rounded-full border px-3 text-xs font-medium ${
+                            active
+                              ? 'border-[var(--teal)] bg-[var(--teal)] text-white'
+                              : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]'
+                          }`}
+                        >
+                          {label}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
-      {!readOnly && (
-        <div className="ne-actionbar">
-          <span className="save-indicator">
-            {saveIndicator === 'saving'
-              ? 'Saving…'
-              : saveIndicator === 'unsaved'
-                ? 'Unsaved changes'
-                : 'Saved'}
-          </span>
-          {extraActions}
-          <button
-            type="button"
-            className="btn-secondary"
-            disabled={busy}
-            onClick={() => save('draft')}
+              {/* Safety screen */}
+              <div className="space-y-2 border-t border-dashed border-[var(--border)] pt-3">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-xs font-semibold text-[var(--ink)]">Safety screen</span>
+                  <span className="text-[11px] text-[var(--muted)]">Repeated every session</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    disabled={readOnly}
+                    aria-pressed={safety?.ok === true}
+                    onClick={() => update('safety', { ok: true, flags: [] })}
+                    className={`min-h-10 rounded-full border px-4 text-xs font-semibold ${
+                      safety?.ok === true
+                        ? 'border-[var(--moss)] bg-[var(--moss)] text-white'
+                        : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--moss)]'
+                    }`}
+                  >
+                    ✓ No concerns
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={readOnly}
+                    aria-pressed={safetyOpen}
+                    onClick={() =>
+                      update('safety', {
+                        ok: false,
+                        flags: safety?.flags ?? [],
+                        action: safety?.action,
+                        note: safety?.note,
+                      })
+                    }
+                    className={`min-h-10 rounded-full border px-4 text-xs font-semibold ${
+                      safetyOpen
+                        ? 'border-[var(--amber)] bg-[var(--amber)] text-white'
+                        : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--amber)]'
+                    }`}
+                  >
+                    ⚠ Flag a concern
+                  </Button>
+                </div>
+
+                {safetyOpen && (
+                  <div className="space-y-2.5 rounded-lg border border-[var(--border)] bg-[var(--paper)]/70 p-3 text-xs">
+                    <div className="flex flex-wrap gap-1.5">
+                      {[...SAFETY_CLINIC_FLAGS, ...(isHomeVisit ? SAFETY_HOME_FLAGS : [])].map((flag) => {
+                        const active = safety.flags.includes(flag);
+                        const isRed = flag === 'Red flag / medical concern' || flag === 'Calf pain / swelling (DVT)';
+                        return (
+                          <Button
+                            key={flag}
+                            type="button"
+                            disabled={readOnly}
+                            aria-pressed={active}
+                            onClick={() => {
+                              const nextFlags = active
+                                ? safety.flags.filter((f) => f !== flag)
+                                : [...safety.flags, flag];
+                              update('safety', { ...safety, ok: false, flags: nextFlags });
+                            }}
+                            className={`min-h-8 rounded-full border px-2.5 font-medium ${
+                              active
+                                ? isRed
+                                  ? 'border-[var(--rust)] bg-[var(--rust)] text-white'
+                                  : 'border-[var(--amber)] bg-[var(--amber)] text-white'
+                                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]'
+                            }`}
+                          >
+                            {flag}
+                          </Button>
+                        );
+                      })}
+                    </div>
+                    <div>
+                      <span className="mb-1 block font-medium text-[var(--muted)]">Action taken</span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {SAFETY_ACTIONS.map((act) => {
+                          const active = safety.action === act;
+                          return (
+                            <Button
+                              key={act}
+                              type="button"
+                              disabled={readOnly}
+                              aria-pressed={active}
+                              onClick={() =>
+                                update('safety', { ...safety, ok: false, action: active ? undefined : act })
+                              }
+                              className={`min-h-8 rounded-full border px-2.5 font-medium ${
+                                active
+                                  ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
+                                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]'
+                              }`}
+                            >
+                              {act}
+                            </Button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <input
+                      type="text"
+                      disabled={readOnly}
+                      value={safety.note ?? ''}
+                      onChange={(e) => update('safety', { ...safety, ok: false, note: e.target.value })}
+                      placeholder="Details of concern and action…"
+                      className="w-full max-w-[75ch] rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs text-[var(--ink)]"
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {sports && (
+            <SessionSportsStrip
+              weightKg={payload.weightKg}
+              participation={payload.participation}
+              readOnly={readOnly}
+              onWeight={(kg) => editor.setPayload(({ weightKg: _w, ...rest }) => (kg !== undefined ? { ...rest, weightKg: kg } : rest))}
+              onParticipation={(st) =>
+                editor.setPayload(({ participation: _p, ...rest }) => (st !== undefined ? { ...rest, participation: st } : rest))
+              }
+            />
+          )}
+
+          {/* O — OBJECTIVE */}
+          <SessionMeasuresCard
+            pins={pins}
+            previousMeasures={previousSession?.payload.measures}
+            measures={payload.measures ?? []}
+            objectiveText={payload.objective}
+            outcomes={payload.outcomes ?? []}
+            baselineOutcomes={latestAssessment?.outcomes}
+            assessmentRegion={latestAssessment?.chiefComplaint.anatomicalRegion ?? ''}
+            isProgressReview={isProgressReview}
+            readOnly={readOnly}
+            sports={sports}
+            onChangeMeasures={(m) => update('measures', m)}
+            onChangeObjective={(o) => update('objective', o)}
+            onChangeOutcomes={(oc) => update('outcomes', oc)}
+          />
+
+          {/* A — PROGRESS REVIEW (right below O when enabled for this session) */}
+          {isProgressReview && (
+            <SessionProgressReviewCard
+              patientId={patientId}
+              backTo={backTo}
+              picture={picture}
+              latestAssessment={latestAssessment}
+              previousReview={previousReview}
+              payload={payload}
+              progressEvery={progressEvery}
+              readOnly={readOnly}
+              onChangeAssessment={(a) => update('assessment', a)}
+              onChangePlan={(pl) => update('plan', pl)}
+              onChangeGoalCheckins={(gc) => update('goalCheckins', gc)}
+              onChangePlanOfCare={(poc) => update('planOfCare', poc)}
+              onChangeProgressEvery={(pe) => void updateEnrollmentSettings({ progressEvery: pe })}
+              onRemoveReview={() => update('noteDepth', 'visit')}
+            />
+          )}
+
+          {/* I — INTERVENTION */}
+          <section
+            aria-label="I — Intervention"
+            className="overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--surface)]"
           >
-            {secondaryActionLabel}
-          </button>
-          <button
-            type="button"
-            className="btn-primary"
-            disabled={busy}
-            onClick={() => save('completed')}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--teal-light)] bg-[var(--teal-mist)] px-4 py-2.5">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--teal)] text-[11px] font-bold text-white">
+                  I
+                </span>
+                <h2 className="text-sm font-semibold text-[var(--ink)]">Intervention</h2>
+              </div>
+              {previousSession &&
+                (previousSession.payload.intervention.treatments.length > 0 ||
+                  Boolean(previousSession.payload.intervention.note?.trim())) &&
+                !readOnly && (
+                  <Button type="button" className={pillAccent} onClick={repeatLastIntervention}>
+                    Repeat last session
+                  </Button>
+                )}
+            </div>
+
+            <div className="space-y-3 p-4">
+              {(
+                [
+                  ['Manual therapy', MANUAL_THERAPY_OPTIONS],
+                  ['Therapeutic exercise', THERAPEUTIC_EXERCISE_OPTIONS],
+                  ['Modalities', MODALITY_OPTIONS],
+                ] as const
+              ).map(([label, opts]) =>
+                groupForOptions(
+                  label,
+                  opts,
+                  payload.intervention.treatments,
+                  carriedTx,
+                  expandedGroups.has(label),
+                  readOnly,
+                  () =>
+                    setExpandedGroups((prev) => {
+                      const next = new Set(prev);
+                      next.add(label);
+                      return next;
+                    }),
+                  toggleTx
+                )
+              )}
+
+              {/* Custom techniques + "+ Other" */}
+              {(customTreatments.length > 0 || !readOnly) && (
+                <div>
+                  {customTreatments.length > 0 && (
+                    <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">
+                      Other techniques
+                    </p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {customTreatments.map((tx) => {
+                      const isCarried = carriedTx.has(tx);
+                      return (
+                        <Button
+                          key={tx}
+                          type="button"
+                          disabled={readOnly}
+                          aria-pressed={true}
+                          onClick={() => toggleTx(tx)}
+                          className={`min-h-8 rounded-full border px-3 text-xs font-medium transition-colors ${
+                            isCarried
+                              ? 'border-dashed border-[var(--teal)] bg-[var(--teal-mist)] text-[var(--teal-strong)]'
+                              : 'border-[var(--teal)] bg-[var(--teal)] font-semibold text-white'
+                          }`}
+                        >
+                          {tx}
+                          {isCarried && <span className="ml-1 text-[10px] uppercase opacity-75">carried</span>}
+                        </Button>
+                      );
+                    })}
+                    {!readOnly && !showCustomTx && (
+                      <Button
+                        type="button"
+                        className={revealChipCls}
+                        onClick={() => setShowCustomTx(true)}
+                      >
+                        + Other
+                      </Button>
+                    )}
+                  </div>
+                  {!readOnly && showCustomTx && (
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <input
+                        type="text"
+                        aria-label="Custom technique"
+                        value={customTxInput}
+                        onChange={(e) => setCustomTxInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            addCustomTx();
+                          }
+                        }}
+                        placeholder="e.g., Mulligan MWM, CST, PNF, Vestibular…"
+                        className="min-w-[12rem] flex-1 max-w-[24rem] rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-xs text-[var(--ink)]"
+                      />
+                      <Button type="button" className={pillSmAccent} onClick={addCustomTx}>
+                        Add
+                      </Button>
+                      <Button
+                        type="button"
+                        className="text-xs text-[var(--muted)] hover:text-[var(--ink)]"
+                        onClick={() => {
+                          setShowCustomTx(false);
+                          setCustomTxInput('');
+                        }}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Per-technique parameters */}
+              {payload.intervention.treatments.length > 0 && (
+                <div className="space-y-1.5 rounded-lg border border-[var(--border)] bg-[var(--paper)]/60 p-3">
+                  {payload.intervention.treatments.map((tx) => {
+                    const label = paramLabelFor(tx);
+                    const prevVal = previousSession?.payload.intervention.params?.[tx];
+                    return (
+                      <label key={tx} className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="min-w-[8.5rem] font-medium text-[var(--ink)]">
+                          {tx} <span className="text-[var(--muted)]">({label})</span>
+                        </span>
+                        <input
+                          type="text"
+                          disabled={readOnly}
+                          value={payload.intervention.params?.[tx] ?? ''}
+                          placeholder={prevVal ? `Last: ${prevVal}` : label}
+                          onChange={(e) =>
+                            update('intervention', {
+                              ...payload.intervention,
+                              params: { ...(payload.intervention.params ?? {}), [tx]: e.target.value },
+                            })
+                          }
+                          className="min-w-[10rem] flex-1 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs text-[var(--ink)]"
+                        />
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Free-text intervention note (works standalone or alongside pills) */}
+              <div>
+                <input
+                  type="text"
+                  aria-label="Intervention note"
+                  disabled={readOnly}
+                  value={payload.intervention.note ?? ''}
+                  onChange={(e) =>
+                    update('intervention', { ...payload.intervention, note: e.target.value })
+                  }
+                  placeholder="Intervention note / parameters (sets, reps, response, or anything not in pills)…"
+                  className="w-full max-w-[75ch] rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--ink)]"
+                />
+              </div>
+
+              {/* Fascial Manipulation: + FM / Continue FM opens the module; the log lists segments treated by date. */}
+              <SessionFmPanel
+                earlier={editor.fmEpisode.earlier}
+                assessment={editor.fmEpisode.assessment}
+                assessmentDate={editor.fmEpisode.assessmentDate}
+                assessmentDraft={editor.fmEpisode.assessmentDraft}
+                fm={payload.fm}
+                onFmChange={(next) => update('fm', next)}
+                readOnly={readOnly}
+                density={isPhoneWidth ? 'phone' : isTabletWidth ? 'tablet' : 'desktop'}
+                today={editor.fmEpisode.clinicalDate}
+                sessionResponse={payload.sessionResponse}
+                onSessionResponse={(r) => update('sessionResponse', r)}
+                painToday={payload.subjective.painNrs}
+                lastPain={editor.fmEpisode.lastPain}
+                sinceLast={payload.sinceLast}
+                onSinceLast={(v) => (v ? handleSinceLast(v) : update('sinceLast', null))}
+              />
+
+              {/* Compact optional Progression / Response */}
+              {!progRespOpen && !readOnly ? (
+                <div>
+                  <Button
+                    type="button"
+                    className={revealChipCls}
+                    onClick={() => setShowProgResp(true)}
+                  >
+                    + Progression / response
+                  </Button>
+                </div>
+              ) : progRespOpen ? (
+                <div className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--paper)]/60 p-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="min-w-[5.25rem] text-xs font-semibold text-[var(--muted)]">
+                      Progression
+                    </span>
+                    {SESSION_PROGRESSION_OPTIONS.map((opt) => {
+                      const active = payload.intervention.progression === opt.value;
+                      return (
+                        <Button
+                          key={opt.value}
+                          type="button"
+                          disabled={readOnly}
+                          aria-pressed={active}
+                          onClick={() =>
+                            update('intervention', {
+                              ...payload.intervention,
+                              progression: active ? null : opt.value,
+                            })
+                          }
+                          className={`min-h-8 rounded-full border px-3 text-xs font-medium ${
+                            active
+                              ? 'border-[var(--teal)] bg-[var(--teal)] text-white'
+                              : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]'
+                          }`}
+                        >
+                          {opt.label}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="min-w-[5.25rem] text-xs font-semibold text-[var(--muted)]">
+                      Response
+                    </span>
+                    {SESSION_RESPONSE_OPTIONS.map((opt) => {
+                      const active = payload.sessionResponse === opt.value;
+                      return (
+                        <Button
+                          key={opt.value}
+                          type="button"
+                          disabled={readOnly}
+                          aria-pressed={active}
+                          onClick={() => update('sessionResponse', active ? null : opt.value)}
+                          className={`min-h-8 rounded-full border px-3 text-xs font-medium ${
+                            active
+                              ? 'border-[var(--teal)] bg-[var(--teal)] text-white'
+                              : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]'
+                          }`}
+                        >
+                          {opt.label}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
+
+              {/* Home-visit extras */}
+              {isHomeVisit && (
+                <div className="space-y-2.5 rounded-lg border border-[var(--border)] bg-[var(--paper)]/60 p-3 text-xs">
+                  <div>
+                    <span className="mb-1 block font-semibold text-[var(--ink)]">
+                      Mobility aid
+                      {previousSession?.payload.home?.mobilityAid &&
+                        payload.home?.mobilityAid &&
+                        previousSession.payload.home.mobilityAid !== payload.home.mobilityAid && (
+                          <span className="ml-2 font-normal text-[var(--teal-strong)]">
+                            ↓ from {previousSession.payload.home.mobilityAid}
+                          </span>
+                        )}
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {MOBILITY_AIDS.map(([val, label]) => {
+                        const active = payload.home?.mobilityAid === val;
+                        return (
+                          <Button
+                            key={val}
+                            type="button"
+                            disabled={readOnly}
+                            aria-pressed={active}
+                            onClick={() =>
+                              update('home', { ...payload.home, mobilityAid: active ? undefined : val })
+                            }
+                            className={`min-h-8 rounded-full border px-2.5 font-medium ${
+                              active
+                                ? 'border-[var(--teal)] bg-[var(--teal)] text-white'
+                                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]'
+                            }`}
+                          >
+                            {label}
+                          </Button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div>
+                    <span className="mb-1 block font-semibold text-[var(--ink)]">Stair negotiation</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {STAIR_OPTIONS.map(([val, label]) => {
+                        const active = payload.home?.stairs === val;
+                        return (
+                          <Button
+                            key={val}
+                            type="button"
+                            disabled={readOnly}
+                            aria-pressed={active}
+                            onClick={() =>
+                              update('home', { ...payload.home, stairs: active ? undefined : val })
+                            }
+                            className={`min-h-8 rounded-full border px-2.5 font-medium ${
+                              active
+                                ? 'border-[var(--teal)] bg-[var(--teal)] text-white'
+                                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]'
+                            }`}
+                          >
+                            {label}
+                          </Button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div>
+                    <span className="mb-1 block font-semibold text-[var(--ink)]">Caregiver education</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {CAREGIVER_ED_OPTIONS.map((opt) => {
+                        const list = payload.home?.caregiverEducation ?? [];
+                        const active = list.includes(opt);
+                        return (
+                          <Button
+                            key={opt}
+                            type="button"
+                            disabled={readOnly}
+                            aria-pressed={active}
+                            onClick={() =>
+                              update('home', {
+                                ...payload.home,
+                                caregiverEducation: active
+                                  ? list.filter((x) => x !== opt)
+                                  : [...list, opt],
+                              })
+                            }
+                            className={`min-h-8 rounded-full border px-2.5 font-medium ${
+                              active
+                                ? 'border-[var(--teal)] bg-[var(--teal)] text-white'
+                                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]'
+                            }`}
+                          >
+                            {opt}
+                          </Button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="border-t border-dashed border-[var(--border)] pt-2.5">
+                <HomeProgramNoteLine patientId={patientId} startDate={editor.visitDate} />
+              </div>
+            </div>
+          </section>
+
+          {/* P — PLAN */}
+          <section
+            aria-label="P — Plan"
+            className="overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--surface)]"
           >
-            {primaryActionLabel}
-          </button>
+            <div className="flex items-center gap-2 border-b border-[var(--teal-light)] bg-[var(--teal-mist)] px-4 py-2.5">
+              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--teal)] text-[11px] font-bold text-white">
+                P
+              </span>
+              <h2 className="text-sm font-semibold text-[var(--ink)]">Plan</h2>
+            </div>
+
+            <div className="space-y-3 p-4">
+              <div>
+                <span className="mb-1.5 block text-xs font-semibold text-[var(--ink)]">
+                  Focus for next session
+                </span>
+                <div className="mb-2 flex flex-wrap gap-1.5">
+                  {['Re-measure key signs', 'Progress load', 'Review goals'].map((chip) => (
+                    <Button
+                      key={chip}
+                      type="button"
+                      disabled={readOnly}
+                      className={revealChipCls}
+                      onClick={() => {
+                        const cur = payload.nextVisitMemo?.trim() ?? '';
+                        update('nextVisitMemo', cur ? `${cur}; ${chip}` : chip);
+                      }}
+                    >
+                      + {chip}
+                    </Button>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  disabled={readOnly}
+                  value={payload.nextVisitMemo ?? ''}
+                  onChange={(e) => update('nextVisitMemo', e.target.value)}
+                  placeholder="Handover note for next session…"
+                  className="w-full max-w-[75ch] rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--ink)]"
+                />
+              </div>
+
+              {!batchMode && (
+                <div>
+                  <span className="mb-1.5 block text-xs font-semibold text-[var(--ink)]">
+                    Next appointment <span className="font-normal text-[var(--muted)]">(updates patient follow-up)</span>
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        [2, 'In 2 days'],
+                        [7, 'Next week'],
+                        [14, '2 weeks'],
+                      ] as const
+                    ).map(([days, label]) => (
+                      <Button
+                        key={days}
+                        type="button"
+                        disabled={readOnly}
+                        className="min-h-8 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--ink)] hover:border-[var(--teal)]"
+                        onClick={() => void scheduleNextFollowUp(days, label)}
+                      >
+                        {label}
+                      </Button>
+                    ))}
+                    <input
+                      type="date"
+                      aria-label="Pick next appointment date"
+                      disabled={readOnly}
+                      value={patient.followUpOn ?? ''}
+                      onChange={async (e) => {
+                        const nextDate = e.target.value;
+                        if (nextDate && patient) {
+                          try {
+                            await repos.patients.put({
+                              ...patient,
+                              followUpOn: nextDate,
+                              updatedAt: new Date().toISOString(),
+                            });
+                            setFollowUpFeedback(`Follow-up set for ${formatDateDM(nextDate)}`);
+                          } catch (err) {
+                            setError(`Could not update follow-up date: ${toFriendlyMessage(err)}`);
+                          }
+                        }
+                      }}
+                      className="min-h-8 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-xs text-[var(--ink)]"
+                    />
+                  </div>
+                  {followUpFeedback && (
+                    <p className="mt-1 text-xs text-[var(--teal-strong)]">{followUpFeedback}</p>
+                  )}
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* Soft checklist & sticky bottom bar */}
+          {!readOnly && (
+            <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-[5] rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm sm:bottom-2">
+              {checklistMissing && checklistMissing.length > 0 && (
+                <div
+                  role="status"
+                  className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--amber-light)] px-3 py-2 text-xs text-[var(--amber-strong)]"
+                >
+                  <span>Not answered yet: {checklistMissing.join(' · ')} (optional)</span>
+                  <Button type="button" className={pillSmPrimary} onClick={() => void confirmAndComplete()}>
+                    {reopened ? 'Finish editing anyway' : 'Complete anyway'}
+                  </Button>
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  data-testid="session-save-status"
+                  title={syncError ?? undefined}
+                  className={`mr-auto text-xs ${
+                    saveIndicator === 'failed'
+                      ? 'font-semibold text-[var(--rust)]'
+                      : saveIndicator === 'unsaved'
+                        ? 'font-medium text-[var(--amber-strong)]'
+                        : 'text-[var(--muted)]'
+                  }`}
+                >
+                  {saveIndicator === 'failed'
+                    ? 'Not synced'
+                    : saveIndicator === 'saving'
+                      ? 'Saving…'
+                      : saveIndicator === 'unsaved'
+                        ? 'Unsaved changes'
+                        : 'Saved'}
+                </span>
+                {extraActions}
+                <Button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={busy}
+                  onClick={() => void save(inProgressSaveStatus)}
+                >
+                  {reopened ? 'Save now' : secondaryActionLabel}
+                </Button>
+                <Button
+                  type="button"
+                  data-testid="session-complete-btn"
+                  className="btn-primary"
+                  disabled={busy}
+                  onClick={handleCompleteClick}
+                >
+                  {reopened ? 'Finish editing' : primaryActionLabel}
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
-      )}
+
+        {/* Desktop slim Context card */}
+        {!batchMode && contextOpen && <div className="hidden desktop:block desktop:sticky desktop:top-16">{contextEl}</div>}
+      </div>
     </div>
   );
 }

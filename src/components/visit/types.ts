@@ -25,6 +25,14 @@ export interface VisitCardData {
   sex?: 'M' | 'F' | 'Other' | null;
   condition: string | null;
   serviceName: string;
+  /** Where it happened ("Home visit", "Inpatient"), only for a clinic with more than one place and a visit away from the clinic. */
+  placeLabel?: string | null;
+  /**
+   * Set on inpatient (`ward`) visits, which are never collected or invoiced per individual session:
+   * - `'stay_bill'`: clinic/rehab centre bills the stay in a batch (at discharge or interim stay bill).
+   * - `'partner_billed'`: hospital/partner bills the patient; therapists only log sessions and rates.
+   */
+  inpatientBilling?: 'stay_bill' | 'partner_billed' | null;
   sessionIndex: number | null;
   packageTotal: number | null;
   therapistName: string;
@@ -34,6 +42,8 @@ export interface VisitCardData {
   billPaise: Paise;
   paymentState: VisitPaymentState;
   invoiceId: UUID | null;
+  /** The bill's number, set only where the viewer may open the bill (the patient profile): it then shows as a link to the bill. */
+  invoiceNo?: string | null;
   /** Sum of direct `payments` rows against this visit — required (not
    *  optional) so every builder is forced to assign it; only meaningfully
    *  read for the `partially_collected` "of" form and the Collect button's
@@ -52,6 +62,7 @@ export interface VisitCardData {
   canEdit?: boolean;
   canSplit?: boolean;
   hasSplit?: boolean;
+  canCollect?: boolean;
   /** The shares were edited by hand (credits_mode = manual). */
   creditsManual?: boolean;
   /** The assisting therapist's share, set together with `hasSplit` — the
@@ -61,8 +72,10 @@ export interface VisitCardData {
   sharedPct?: number | null;
   sharedTherapistName?: string | null;
   /** The visit's services (with assistants) and revenue shares, for the read-only details. */
-  details?: { services: { name: string; assistantName: string | null }[]; shares: { name: string; amountPaise: number }[] | null; hasShareRows?: boolean };
+  details?: { services: { name: string; assistantName: string | null }[]; shares: { therapistId?: string; name: string; amountPaise: number; color?: string }[] | null; hasShareRows?: boolean };
   canDelete: boolean;
+  /** Delete is allowed only as the logger's same-day "Remove mistaken log" (not as admin / own therapist). */
+  removeAsMistakenLog?: boolean;
   /** True when this visit is flagged for a clinical note that hasn't been completed yet. */
   needsNote?: boolean;
   /**
@@ -86,6 +99,12 @@ export interface VisitCardData {
    *  treating every existing note the same way. Unset/null when there's
    *  no note at all for this visit yet. */
   noteStatus?: ConsultationNoteStatus | null;
+  /** Which editor a "+ Note" on this row opens: the full assessment until the patient has one, then a session note
+   *  (`noteTargetFor`). Absent = the session note. */
+  noteTarget?: 'assessment' | 'session';
+  /** One-line `noteSummary` of that note, shown quietly under the services on Patient Profile visit history
+   *  (clinical roles only; unset elsewhere and when the note says nothing). */
+  notePreview?: string | null;
   /**
    * True for a ₹0 package-continuation visit whose OWN `invoiceId` is
    * null but a sibling session in the same package group already has

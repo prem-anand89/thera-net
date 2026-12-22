@@ -15,9 +15,10 @@ const setManualDone = vi.fn().mockResolvedValue(undefined);
 const signals: SetupSignals = {
   clinicProfileSet: true,
   servicesPriced: true,
+  hasTherapist: true,
   teamInvited: true,
   therapistsLinked: true,
-  visitLogged: true,
+  visitLogged: false,
   backedUp: false,
   unlinkedTherapistCount: 0,
   catalogEmpty: false,
@@ -26,6 +27,8 @@ vi.mock('./useSetupProgress', () => ({
   useSetupProgress: () => ({
     ...summarizeSetup(buildSetupSteps(false, true), signals, new Set()),
     nudgeVisible: false,
+    canHide: true,
+    hide: vi.fn(),
     setManualDone,
   }),
 }));
@@ -41,16 +44,16 @@ afterEach(() => {
 describe('SetupPage', () => {
   it('shows progress and marks the first unfinished step as next', () => {
     render(<SetupPage />);
-    expect(screen.getByText(/5 of 8 done/)).toBeInTheDocument();
-    expect(screen.getByText('Next: Wait for Synced before invoicing')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Essentials' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Your first week' })).toBeInTheDocument();
+    expect(screen.getByText(/2 of 7 done/)).toBeInTheDocument();
+    expect(screen.getByText('Next: Log your first visit')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Finish setting up' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'More you can set up' })).toBeInTheDocument();
   });
 
   it('lets an admin tick a manual step', () => {
     render(<SetupPage />);
     fireEvent.click(screen.getAllByRole('button', { name: 'Mark done' })[0]);
-    expect(setManualDone).toHaveBeenCalledWith('wait-synced', true);
+    expect(setManualDone).toHaveBeenCalledWith('clinical-notes', true);
   });
 
   it('tells non-admins setup is done by the admin', () => {

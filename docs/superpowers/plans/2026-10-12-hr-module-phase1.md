@@ -1,5 +1,16 @@
 # HR Module Phase 1 Implementation Plan (Gate, Manager Role, Compensation, Expenses, Payroll)
 
+**Status (2026-12-11):** Not started, and **needs rewriting before anyone builds it**. Read §0 of the spec first.
+
+- Therapist pay, payroll lock, adjustments, payslips and My pay now belong to the Payouts work, so Tasks 2, 3 (compensation and payroll parts), 9, 10, 12 and 13 shrink or go.
+- Compensation is replaced by `therapist_pay_rules`.
+- Billed totals from `reportService` are replaced by `therapistEarnings`.
+- The migration numbers below are stale.
+- Task 4 (receipts bucket) and the receipt parts of Task 11 are deferred: no receipt photos for now (owner, 2026-12-11).
+- A manager gets the clinic-wide scope, not the sentinel (spec §0.4), and sees all Payouts tabs.
+- Still valid as written: Task 1 (gate, role, predicates), Tasks 5–8 (role plumbing, invite, navigation, settings card), Task 11 (expenses, without receipts), Task 14, and the Global Constraints.
+- Do the Payouts plan (`2026-12-11-payouts-and-therapist-pay.md`) first.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Ship an opt-in HR module for a clinic: an admin enables `clinics.hr_enabled`, invites a `manager`, and admin or manager records therapist compensation, enters clinic expenses (with resized receipt photos in a private bucket), and runs monthly payroll as draft -> locked (only an admin finalizes or unlocks, unlock needs a reason and is audited). Therapists see only their own locked payslips.

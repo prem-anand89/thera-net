@@ -4,6 +4,8 @@ import { paiseToRupees } from '@/domain/money';
 import { attributablePackageGroupIds, payBaseByTherapist, type PayBaseInput } from '@/domain/payBase';
 import { treatedTherapists } from '@/domain/visitLines';
 import { monthDateRange, monthName, type FyMonth } from '@/domain/fiscalYear';
+import { csvQuoted } from '@/domain/csv';
+import { inDepartment, type Department } from '@/domain/departments';
 import type { Repos } from '@/repositories/types';
 
 export interface TherapistMonthRow {
@@ -160,12 +162,14 @@ export function createReportService(repos: Repos) {
   async function totalsForRange(
     clinicId: UUID,
     from: string,
-    to: string
+    to: string,
+    department?: Department
   ): Promise<Pick<MonthlyReport, 'rows' | 'total'>> {
-      const [visits, therapists] = await Promise.all([
+      const [allVisits, therapists] = await Promise.all([
         repos.visits.list({ clinicId, from, to }),
         repos.therapists.list(clinicId, true),
       ]);
+      const visits = department ? allVisits.filter((v) => inDepartment(department, v)) : allVisits;
       const therapistName = new Map(therapists.map((t) => [t.id, t.name]));
 
       const rowsById = new Map<string, TherapistMonthRow>();
@@ -263,9 +267,9 @@ export function createReportService(repos: Repos) {
   }
 
   return {
-    async monthly(clinicId: UUID, month: FyMonth): Promise<MonthlyReport> {
+    async monthly(clinicId: UUID, month: FyMonth, department?: Department): Promise<MonthlyReport> {
       const { from, to } = monthDateRange(month);
-      const { rows, total } = await totalsForRange(clinicId, from, to);
+      const { rows, total } = await totalsForRange(clinicId, from, to, department);
       return {
         month,
         title: `${monthName(month.month)} ${month.year}`,
@@ -289,6 +293,8 @@ export function createReportService(repos: Repos) {
          *  backward compatibility; pass false to drop the column. */
         showPostTax?: boolean;
         therapistSplit?: boolean;
+        departmentSections?: { label: string; report: MonthlyReport }[];
+        allDepartmentsTotal?: TherapistMonthRow;
       } = {}
     ): string {
       const labels = opts.labels ?? { own: 'Clinic', partner: 'Partner' };
@@ -318,8 +324,22 @@ export function createReportService(repos: Repos) {
         r.visitCount,
         r.uniquePatients,
       ];
+
+      if (opts.departmentSections && opts.departmentSections.length > 1 && opts.allDepartmentsTotal) {
+        const rows: (string | number)[][] = [header];
+        for (const { label, report: sectionReport } of opts.departmentSections) {
+          rows.push([label, ...Array(header.length - 1).fill('')]);
+          rows.push(...sectionReport.rows.map(line));
+          rows.push(line({ ...sectionReport.total, therapistName: `${label} Total` }));
+        }
+        rows.push(line({ ...opts.allDepartmentsTotal, therapistName: 'All departments' }));
+        return rows
+          .map((cells) => cells.map(csvQuoted).join(','))
+          .join('\n');
+      }
+
       return [header, ...report.rows.map(line), line(report.total)]
-        .map((cells) => cells.map((c) => `"${String(c).replaceAll('"', '""')}"`).join(','))
+        .map((cells) => cells.map(csvQuoted).join(','))
         .join('\n');
     },
   };

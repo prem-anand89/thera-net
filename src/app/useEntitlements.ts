@@ -6,11 +6,8 @@ import { repos } from '@/repositories/local';
 import { rowToDomain } from '@/repositories/rowMapping';
 import { tierIncludes, currentMonthRange, type PlanFeature } from '@/domain/plans';
 import type { ClinicPlan, PlanStatus, PlanTier } from '@/domain/types';
+import { planCacheKey } from '@/sync/planCache';
 import { useSession } from './useSession';
-
-function cacheKey(clinicId: string): string {
-  return `plan:${clinicId}`;
-}
 
 // Not clinic-scoped (platform_config is a global singleton row) — same
 // db.meta table, fixed key.
@@ -90,9 +87,24 @@ export interface Entitlements {
  * read `maxMembers`/`visitCapPerMonth` directly check `enforcementEnabled`
  * themselves.
  */
+/**
+ * The more recent of the cached plan (kept current by the sync engine's realtime event) and the plan just fetched,
+ * by `updatedAt`. A tie, or no timestamp to compare, goes to the fetched plan (read from the server a moment ago).
+ * Neither side wins by default: a stale cache must not hide a newer fetch, and a failed cache write must not freeze
+ * an old plan on screen.
+ */
+export function newestPlan(cached: ClinicPlan | null, fetched: ClinicPlan | null): ClinicPlan | null {
+  if (!cached) return fetched;
+  if (!fetched) return cached;
+  const cachedAt = Date.parse(cached.updatedAt ?? '');
+  const fetchedAt = Date.parse(fetched.updatedAt ?? '');
+  if (Number.isNaN(cachedAt) || Number.isNaN(fetchedAt)) return fetched;
+  return cachedAt > fetchedAt ? cached : fetched;
+}
+
 export function useEntitlements(clinicId: string): Entitlements {
   const { session } = useSession();
-  const cached = useLiveQuery(() => db.meta.get(cacheKey(clinicId)), [clinicId]);
+  const cached = useLiveQuery(() => db.meta.get(planCacheKey(clinicId)), [clinicId]);
   const cachedPlatformConfig = useLiveQuery(() => db.meta.get(PLATFORM_CONFIG_CACHE_KEY), []);
   const [fetched, setFetched] = useState<ClinicPlan | null>(null);
   const [fetchedEnforcementEnabled, setFetchedEnforcementEnabled] = useState<boolean | null>(null);
@@ -121,7 +133,7 @@ export function useEntitlements(clinicId: string): Entitlements {
       if (planRow) {
         const plan = rowToDomain<ClinicPlan>(planRow);
         setFetched(plan);
-        void db.meta.put({ key: cacheKey(clinicId), value: JSON.stringify(plan) });
+        void db.meta.put({ key: planCacheKey(clinicId), value: JSON.stringify(plan) });
       }
       if (platformConfigRow) {
         setFetchedEnforcementEnabled(platformConfigRow.tier_enforcement_enabled as boolean);
@@ -162,7 +174,7 @@ export function useEntitlements(clinicId: string): Entitlements {
     return null;
   })();
 
-  const resolved = fetched ?? cachedPlan ?? null;
+  const resolved = newestPlan(cachedPlan, fetched);
   const enforcementEnabled = fetchedEnforcementEnabled ?? cachedEnforcementEnabled ?? DEFAULT_ENFORCEMENT_ENABLED;
 
   const { from, to } = currentMonthRange();

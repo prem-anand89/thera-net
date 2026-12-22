@@ -1,0 +1,393 @@
+{
+  "case": "L-full-record",
+  "description": "Full History, Safety with red flag + disposition, Impression, Intervention + dose + load, Plan + goal + HEP",
+  "export": {
+    "payloadDraft": "1.4",
+    "region": "Knee",
+    "headFaceProblems": [],
+    "lenses": {
+      "msk": true,
+      "neuro": false,
+      "cardio": false,
+      "internal": false
+    },
+    "schools": {
+      "fm": false,
+      "vm": false,
+      "cst": false,
+      "nkt": false,
+      "dns": false
+    },
+    "sections": {
+      "sec-chief-complaint": {
+        "fields": [
+          {
+            "label": "Presenting problem",
+            "value": "Right knee ache after long walks"
+          },
+          {
+            "label": "Anatomical region",
+            "value": "Knee"
+          },
+          {
+            "label": "Side",
+            "value": "Right"
+          },
+          {
+            "label": "Primary symptoms",
+            "value": "Pain"
+          },
+          {
+            "label": "Onset",
+            "value": "Insidious"
+          },
+          {
+            "label": "Since",
+            "value": "1-3 months"
+          },
+          {
+            "label": "Pain intensity (NRS 0–10)",
+            "value": "5"
+          }
+        ],
+        "fold": "Presenting problem: Right knee ache after long walks. Pain began gradually 1–3 months ago. Pain is 5/10.",
+        "print": "Presenting problem: Right knee ache after long walks. Pain began gradually 1–3 months ago. Pain is 5/10."
+      },
+      "sec-history": {
+        "fields": [
+          {
+            "label": "Current medications",
+            "value": [
+              "NSAIDs",
+              "Amlodipine 5 mg"
+            ]
+          },
+          {
+            "label": "Allergies",
+            "value": [
+              "Adhesive / Tape",
+              "Penicillin"
+            ]
+          },
+          {
+            "label": "Smoking status",
+            "value": "Former"
+          },
+          {
+            "label": "Alcohol use",
+            "value": "Occasional"
+          }
+        ],
+        "fold": "Past pain episode: left shoulder (2023), ongoing intermittent. Past surgery: Meniscectomy, right knee (2021), full recovery, adherent scar. Past injury: Ankle sprain, left ankle and foot (2018), partial recovery. Medical conditions: Hypertension. Medications: NSAIDs, Amlodipine 5 mg. Allergies: Adhesive / Tape, Penicillin. Family history: Osteoarthritis (parent). Smoking: former, alcohol: occasional.",
+        "print": "Past pain episode: left shoulder (Sep 2023), ongoing intermittent. Past surgery: Meniscectomy, right knee (May 2021), full recovery, adherent scar. Past injury: Ankle sprain, left ankle and foot (2018), partial recovery. Medical conditions: Hypertension. Medications: NSAIDs, Amlodipine 5 mg. Allergies: Adhesive / Tape, Penicillin. Family history: Osteoarthritis (parent). Smoking: former, alcohol: occasional."
+      },
+      "sec-safety-checkpoint": {
+        "fields": [
+          {
+            "label": "What was found and done",
+            "value": "Night pain waking patient; GP notified and gentle ROM proceeded"
+          },
+          {
+            "label": "Action Taken",
+            "value": "GP / specialist contact"
+          },
+          {
+            "label": "Patient advice & return / escalation instructions",
+            "value": "Seek urgent review if fever or swelling develops"
+          },
+          {
+            "label": "On blood thinner",
+            "value": "yes"
+          },
+          {
+            "label": "Implants / pacemaker",
+            "value": "yes"
+          },
+          {
+            "label": "History of cancer or unexplained weight loss",
+            "value": "No",
+            "redFlag": true
+          },
+          {
+            "label": "Fever, night sweats, recent infection or immunosuppression",
+            "value": "No",
+            "redFlag": true
+          },
+          {
+            "label": "Constant, worsening pain not eased by rest or position (incl. night pain)",
+            "value": "Yes",
+            "redFlag": true
+          },
+          {
+            "label": "Significant trauma, or minor trauma with osteoporosis / long-term steroids",
+            "value": "No",
+            "redFlag": true
+          },
+          {
+            "label": "Spreading or worsening numbness or weakness",
+            "value": "No",
+            "redFlag": true
+          },
+          {
+            "label": "Calf pain, swelling or warmth (DVT signs)",
+            "value": "No",
+            "redFlag": true
+          }
+        ],
+        "fold": "Red flag identified: constant, worsening pain not eased by rest or position (incl. night pain) — gp / specialist contact. On a blood thinner (Aspirin 75 mg). Has an implant or pacemaker (Dental implant).",
+        "print": "Red flag identified: constant, worsening pain not eased by rest or position (incl. night pain) — gp / specialist contact. On a blood thinner (Aspirin 75 mg). Has an implant or pacemaker (Dental implant)."
+      },
+      "sec-objective": {
+        "fields": [],
+        "fold": "",
+        "print": ""
+      },
+      "sec-clinical-impression": {
+        "fields": [
+          {
+            "label": "Diagnosis / impression",
+            "value": "Medial compartment knee osteoarthritis"
+          },
+          {
+            "label": "Irritability — overall rating",
+            "value": "Moderate"
+          },
+          {
+            "label": "Prognosis indicator",
+            "value": "Favorable"
+          },
+          {
+            "label": "Precautions / contraindications",
+            "value": "Avoid deep loaded flexion"
+          },
+          {
+            "label": "Reasoning & differential",
+            "value": "Joint-line tenderness and morning stiffness favour OA; night pain warrants GP review"
+          }
+        ],
+        "fold": "Working diagnosis: Medial compartment knee osteoarthritis. Irritability moderate. Prognosis favorable. Precautions: Avoid deep loaded flexion.",
+        "print": "Working diagnosis: Medial compartment knee osteoarthritis. Irritability moderate. Prognosis favorable. Precautions: Avoid deep loaded flexion."
+      },
+      "sec-intervention": {
+        "fields": [
+          {
+            "label": "Response to treatment",
+            "value": "Better"
+          },
+          {
+            "label": "Weight-bearing status",
+            "value": "WBAT"
+          },
+          {
+            "label": "ROM limit / brace setting",
+            "value": "0–110° pain-free"
+          }
+        ],
+        "fold": "Risks noted: allergy: Adhesive / Tape, Penicillin — check before taping, on blood thinner: Aspirin 75 mg and implants / pacemaker: Dental implant. Treatment: joint mobilisation (grade III, 5 mins), strengthening (general). Response to treatment: better. Weight-bearing: WBAT. ROM limit: 0–110° pain-free.",
+        "print": "Risks noted: allergy: Adhesive / Tape, Penicillin — check before taping, on blood thinner: Aspirin 75 mg and implants / pacemaker: Dental implant. Treatment: joint mobilisation (grade III, 5 mins), strengthening (general). Response to treatment: better. Weight-bearing: WBAT. ROM limit: 0–110° pain-free."
+      },
+      "sec-plan-goals": {
+        "fields": [
+          {
+            "label": "Goal description",
+            "value": "Walk 30 minutes without pain"
+          },
+          {
+            "label": "Measure & Baseline",
+            "value": "NPRS 5/10"
+          },
+          {
+            "label": "Target",
+            "value": "NPRS 2/10"
+          },
+          {
+            "label": "Target date",
+            "value": "2027-01-15"
+          },
+          {
+            "label": "Exercise name",
+            "value": "Quad sets"
+          },
+          {
+            "label": "Next reassessment",
+            "value": "2026-12-10"
+          },
+          {
+            "label": "Phase",
+            "value": "Subacute"
+          },
+          {
+            "label": "Visit frequency",
+            "value": "2×/wk"
+          },
+          {
+            "label": "Expected duration",
+            "value": "6 wks"
+          },
+          {
+            "label": "Criteria & next steps",
+            "value": "Progress to stairs when walking 30 min with pain <=2/10"
+          },
+          {
+            "label": "Memo for next visit",
+            "value": "Re-check knee flexion ROM and GP feedback"
+          }
+        ],
+        "fold": "Goal: Walk 30 minutes without pain (baseline NPRS 5/10; target NPRS 2/10; by 15 Jan 2027). Phase: subacute. Home exercise: Quad sets. Visits 2×/wk for 6 wks. Review on 10 Dec 2026. Criteria and next steps recorded. Next-visit memo set.",
+        "print": "Goal: Walk 30 minutes without pain (baseline NPRS 5/10; target NPRS 2/10; by 15 Jan 2027). Phase: subacute. Visits 2×/wk for 6 wks. Review on 10 Dec 2026."
+      },
+      "cc-secondary": {
+        "fold": "",
+        "print": ""
+      }
+    },
+    "exam": {
+      "rom": [],
+      "strength": [],
+      "jointMobility": [],
+      "muscleLength": [],
+      "functionalScreen": [],
+      "specialTests": [],
+      "secondaryRegions": {
+        "rom": [],
+        "strength": [],
+        "specialTests": []
+      }
+    },
+    "flags": {
+      "statements": {
+        "noRelevantHistory": false,
+        "screenedNoOtherDeficits": false,
+        "noPsychosocialConcerns": false,
+        "noRedFlags": false
+      },
+      "yellow": []
+    },
+    "notes": {
+      "subjective": "",
+      "objective": ""
+    },
+    "pins": [],
+    "hep": [
+      {
+        "name": "Quad sets",
+        "sets": "3",
+        "reps": "10",
+        "hold": "",
+        "load": "",
+        "frequency": "Daily",
+        "cue": "Keep knee straight",
+        "progression": "",
+        "teachBack": "",
+        "adherenceBarrier": "",
+        "category": ""
+      }
+    ],
+    "interventionDosage": [
+      {
+        "category": "Manual therapy",
+        "type": "Joint mobilisation",
+        "grade": "III",
+        "duration": "5 mins",
+        "response": "Better"
+      },
+      {
+        "category": "Therapeutic exercise",
+        "type": "Strengthening (general)"
+      }
+    ],
+    "modules": {
+      "neuro": {
+        "version": "1.0",
+        "enabled": false,
+        "conditions": [],
+        "tools": {},
+        "basicExam": []
+      },
+      "fm": {
+        "enabled": false,
+        "segments": [
+          {
+            "id": "seg-<id>",
+            "segment": "GE",
+            "side": "rt",
+            "duration": "1-3 mos",
+            "trauma": "N",
+            "vrs": 5,
+            "painfulMovements": "",
+            "autoFilled": true,
+            "role": "SiPa"
+          }
+        ],
+        "history": [
+          {
+            "type": "Pa Prev",
+            "segment": "HU (le)",
+            "region": "Shoulder",
+            "date": "Sept 2023",
+            "diagnosis": "Pain episode",
+            "recovery": "Pa Prev"
+          },
+          {
+            "type": "Surgery",
+            "segment": "GE (ri)",
+            "region": "Knee",
+            "date": "May 2021",
+            "diagnosis": "Meniscectomy (adherent scar)",
+            "recovery": "Surgery"
+          },
+          {
+            "type": "Trauma",
+            "segment": "TA (le)",
+            "region": "Ankle / Foot",
+            "date": "2018",
+            "diagnosis": "Ankle sprain",
+            "recovery": "Trauma"
+          }
+        ],
+        "pv": [],
+        "hypothesis": {
+          "steps": [],
+          "derived": "None",
+          "tags": [],
+          "reasoning": ""
+        },
+        "moVe": [
+          {
+            "segId": "seg-<id>",
+            "key": "GE_rt",
+            "segment": "GE",
+            "side": "rt",
+            "movement": "",
+            "pre": 5,
+            "post": null
+          }
+        ],
+        "palpatoryRecheck": [],
+        "internalDysfunction": {
+          "notes": "",
+          "apparatuses": [],
+          "tensileStructures": [],
+          "targets": [],
+          "sequences": [],
+          "catenary": ""
+        },
+        "sessionResponse": [
+          "Better"
+        ],
+        "treatmentNotes": ""
+      },
+      "vmInhibition": []
+    },
+    "narrativeOverrides": {},
+    "keyFindings": [
+      {
+        "kind": "subj",
+        "text": "R Knee · Insidious · NRS 5/10"
+      }
+    ],
+    "hints": "",
+    "printedText": "Core AssessmentPriya Reddy · Patient ID: 00214 · Draft preview — not a signed record Assessment <date> · Initial assessment · Therapist: Dr. A. Kumar, PT Chief Complaint & Origin Presenting problem: Right knee ache after long walks. Pain began gradually 1–3 months ago. Pain is 5/10. History Past pain episode: left shoulder (Sep 2023), ongoing intermittent. Past surgery: Meniscectomy, right knee (May 2021), full recovery, adherent scar. Past injury: Ankle sprain, left ankle and foot (2018), partial recovery. Medical conditions: Hypertension. Medications: NSAIDs, Amlodipine 5 mg. Allergies: Adhesive / Tape, Penicillin. Family history: Osteoarthritis (parent). Smoking: former, alcohol: occasional. Safety Checkpoint Red flag identified: constant, worsening pain not eased by rest or position (incl. night pain) — gp / specialist contact. On a blood thinner (Aspirin 75 mg). Has an implant or pacemaker (Dental implant). I reviewed these screening questions with the patient.: yes What was found and done: Night pain waking patient; GP notified and gentle ROM proceeded Action Taken: GP / Specialist Patient advice & return / escalation instructions: Seek urgent review if fever or swelling develops Clinical Impression Working diagnosis: Medial compartment knee osteoarthritis. Irritability moderate. Prognosis favorable. Precautions: Avoid deep loaded flexion. Reasoning & differential: Joint-line tenderness and morning stiffness favour OA; night pain warrants GP review Intervention / Therapy Treatment today Treatment today: Joint mobilisation, Strengthening (general) Grade: III Duration: 5 mins Patient response: Better Response to treatment: Better Load-management Weight-bearing status: WBAT ROM limit / brace setting: 0–110° pain-free Plan & Goals Goal: Walk 30 minutes without pain (baseline NPRS 5/10; target NPRS 2/10; by 15 Jan 2027). Phase: subacute. Visits 2×/wk for 6 wks. Review on 10 Dec 2026. Exercise 1 Exercise name: Quad sets Sets: 3 Reps: 10 Frequency: Daily Key cue / safety: Keep knee straight Plan Criteria & next steps: Progress to stairs when walking 30 min with pain <=2/10 Memo for next visit: Re-check knee flexion ROM and GP feedback Patient education topics Patient education topics: HEP, Load progression Home exercise: Quad sets · 3×10 · Daily · Keep knee straight"
+  },
+  "hintsSchoolsOn": "Also worth consideringFascial Manipulation (FM)More than one segment involved✕"
+}

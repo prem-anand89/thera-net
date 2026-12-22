@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AttributionEntry } from '@/services/attributionAuditService';
-import { basisText, filterEntries, myBasisText, myRows, summarize, toAuditCsv } from './attributionAuditView';
+import { basisText, myBasisText, myRows, summarize, toAuditCsv } from './attributionAuditView';
 
 const name = (id: string) => ({ a: 'Dr A', b: 'Dr B', c: 'Dr C' })[id] ?? id;
 const entry = (over: Partial<AttributionEntry>): AttributionEntry => ({
@@ -34,14 +34,6 @@ describe('attribution audit view', () => {
     expect(myBasisText(entry({ packageRole: 'helper', sessionSharePct: 40 }), name)).toContain('Dr B helped');
   });
 
-  it('filters by a therapist who gave or received, and by patient', () => {
-    const list = [entry({}), entry({ visitId: 'v2', fromTherapistId: 'c', toTherapistId: 'b', patientId: 'p2' })];
-    const pn = (id: string) => (id === 'p1' ? 'Asha (W1)' : 'Ravi (W2)');
-    expect(filterEntries(list, { therapistId: 'a', patientName: pn })).toHaveLength(1);
-    expect(filterEntries(list, { therapistId: 'b', patientName: pn })).toHaveLength(2);
-    expect(filterEntries(list, { query: 'ravi', patientName: pn })).toHaveLength(1);
-  });
-
   it('summarises given and received per therapist; they net to zero overall', () => {
     const s = summarize([entry({}), entry({ visitId: 'v2' })]);
     const a = s.find((r) => r.therapistId === 'a')!;
@@ -54,6 +46,16 @@ describe('attribution audit view', () => {
     const csv = toAuditCsv([entry({})], name, () => 'Asha, M (W1)');
     expect(csv.split('\n')[0]).toContain('Post-tax');
     expect(csv).toContain('"Asha, M (W1)"');
+  });
+
+  it('the CSV has no Basis/Gross values unless bill amounts are included', () => {
+    const e = entry({ mechanism: 'line_share', visitBillPaise: 230000, grossPaise: 230000 });
+    const off = toAuditCsv([e], name, () => 'Asha');
+    expect(off.split('\n')[0]).not.toMatch(/Basis|Gross/);
+    expect(off).not.toMatch(/2,300|2300/);
+    const on = toAuditCsv([e], name, () => 'Asha', true);
+    expect(on.split('\n')[0]).toMatch(/Basis.*Gross/);
+    expect(on).toContain('2300');
   });
 
   it('gives a therapist only their own rows, signed, without the bill or package price', () => {

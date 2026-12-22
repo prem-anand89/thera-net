@@ -8,6 +8,7 @@ import type {
 } from '@/domain/types';
 import { db } from '@/lib/db';
 import { fiscalYearOf } from '@/domain/fiscalYear';
+import { departmentOf } from '@/domain/departments';
 import {
   billingUnits,
   buildLineItems as buildLineItemsPure,
@@ -63,14 +64,30 @@ async function assertNothingPending(visitIds: UUID[]): Promise<void> {
  * issue_invoice() Postgres function. Minting numbers offline would risk
  * duplicates — the one thing an invoice book must never have.
  */
+function ensureSnapshotDepartment(
+  snapshot: InvoiceClinicalSnapshot | null | undefined,
+  dept: 'clinic' | 'home' | 'ward'
+): InvoiceClinicalSnapshot | null {
+  if (dept === 'clinic' || snapshot?.placeOfService) return snapshot ?? null;
+  if (snapshot) return { ...snapshot, placeOfService: dept };
+  return {
+    diagnosis: null,
+    referringPhysician: null,
+    physicianRegistrationNo: null,
+    placeOfService: dept,
+    treatmentPerformed: null,
+  };
+}
+
 export function createInvoiceService(repos: Repos) {
   const isAvailable = (v: Visit, allowInvoiceId?: UUID) =>
     !v.invoiceId || v.invoiceId === allowInvoiceId;
 
   async function collectVisits(visit: Visit, allowInvoiceId?: UUID): Promise<Visit[]> {
     if (!visit.packageGroupId) return [visit];
+    const dept = departmentOf(visit);
     const group = await repos.visits.listByPackageGroup(visit.packageGroupId);
-    return group.filter((v) => isAvailable(v, allowInvoiceId));
+    return group.filter((v) => isAvailable(v, allowInvoiceId) && departmentOf(v) === dept);
   }
 
   /**
@@ -97,7 +114,12 @@ export function createInvoiceService(repos: Repos) {
     // p_visit_ids, so dedupe it here too rather than relying on the pure
     // function's side effect for a value used outside it.
     const seen = new Set<UUID>();
-    return allVisits.filter((v) => (seen.has(v.id) ? false : (seen.add(v.id), true)));
+    const uniqueVisits = allVisits.filter((v) => (seen.has(v.id) ? false : (seen.add(v.id), true)));
+    const depts = new Set(uniqueVisits.map((v) => departmentOf(v)));
+    if (depts.size > 1) {
+      throw new Error('Cannot combine visits from different departments on one invoice');
+    }
+    return uniqueVisits;
   }
 
   /**
@@ -165,6 +187,25 @@ export function createInvoiceService(repos: Repos) {
     },
 
     /**
+     * The same referral block for ALL the visits on an invoice, with the ICD code, picked to fit the visits (the note written
+     * for them, else the latest completed one up to the last visit). Falls back to the one-visit function when the newer one
+     * is not on the server yet.
+     */
+    async referralForVisits(
+      visitIds: UUID[]
+    ): Promise<{ diagnosis?: string; diagnosisIcdCode?: string; referringPhysician?: string; physicianRegistrationNo?: string } | null> {
+      const supabase = getSupabase();
+      if (!supabase || !navigator.onLine || visitIds.length === 0) return null;
+      const { data, error } = await supabase.rpc('get_invoice_referral_for_visits', { p_visit_ids: visitIds });
+      if (error) {
+        // Function not on this server yet (older deployment): read the first visit's referral instead.
+        if (error.code === 'PGRST202' || error.code === '42883') return this.referralForVisit(visitIds[0]);
+        return null;
+      }
+      return (data as { diagnosis?: string; diagnosisIcdCode?: string; referringPhysician?: string; physicianRegistrationNo?: string } | null) ?? null;
+    },
+
+    /**
      * Issues an invoice for a visit — for package visits, every uninvoiced
      * session in the package group goes on it, so the receipt lists all
      * session dates even though usually only session 1 carried the charge.
@@ -214,11 +255,14 @@ export function createInvoiceService(repos: Repos) {
       const { allVisits, lineItems, totalPaise, therapistId } = await buildLineItems(visitIds);
       await assertNothingPending(allVisits.map((v) => v.id));
 
+      const effectiveSnapshot = ensureSnapshotDepartment(clinicalSnapshot, departmentOf(allVisits[0]));
+
       const fy = fiscalYearOf(new Date(), clinic.fyStartMonth);
       const { data, error } = await supabase.rpc('issue_invoice', {
         p_clinic_id: clinic.id,
         p_fy_label: fy.label,
         p_patient_snapshot: {
+          patientId: patient.id,
           mrno: patient.mrno,
           name: patient.name,
           age: patient.age,
@@ -230,7 +274,7 @@ export function createInvoiceService(repos: Repos) {
         p_payment_mode: paymentMode,
         p_therapist_id: therapistId,
         p_visit_ids: allVisits.map((v) => v.id),
-        p_clinical_snapshot: clinicalSnapshot ?? null,
+        p_clinical_snapshot: effectiveSnapshot,
       });
       if (error) throw new Error(`Could not issue invoice: ${error.message}`);
 
@@ -286,6 +330,15 @@ export function createInvoiceService(repos: Repos) {
       );
       await assertNothingPending(allVisits.map((v) => v.id));
 
+      const origVisits = await repos.visits.listByInvoiceId(originalInvoiceId);
+      if (origVisits.length > 0 && allVisits.length > 0 && departmentOf(origVisits[0]) !== departmentOf(allVisits[0])) {
+        throw new Error('Cannot combine visits from different departments on one invoice');
+      }
+
+      const baseSnapshot =
+        clinicalSnapshot !== undefined ? clinicalSnapshot : (original.clinicalSnapshot ?? null);
+      const effectiveSnapshot = ensureSnapshotDepartment(baseSnapshot, departmentOf(allVisits[0]));
+
       const { data, error } = await supabase.rpc('amend_invoice', {
         p_original_invoice_id: originalInvoiceId,
         p_clinic_id: clinic.id,
@@ -296,8 +349,7 @@ export function createInvoiceService(repos: Repos) {
         p_payment_mode: paymentMode,
         p_therapist_id: therapistId,
         p_visit_ids: allVisits.map((v) => v.id),
-        p_clinical_snapshot:
-          clinicalSnapshot !== undefined ? clinicalSnapshot : (original.clinicalSnapshot ?? null),
+        p_clinical_snapshot: effectiveSnapshot,
       });
       if (error) throw new Error(`Could not amend invoice: ${error.message}`);
 
@@ -362,6 +414,11 @@ export function createInvoiceService(repos: Repos) {
      * guaranteed to match the real thing rather than an approximation of
      * it. Read-only: touches no visit/invoice state.
      */
+    /** Every visit an invoice for these would cover, including the package sessions issuing pulls in. */
+    visitsOnInvoice(visitIds: UUID[]): Promise<Visit[]> {
+      return resolveVisits(visitIds);
+    },
+
     async previewLineItems(visitIds: UUID[]): Promise<{
       lineItems: ReturnType<typeof buildLineItemsPure>['lineItems'];
       totalPaise: number;

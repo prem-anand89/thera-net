@@ -5,39 +5,44 @@ import { repos } from '@/services';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { useEntitlements } from '@/app/useEntitlements';
-import { atSeatCap } from '@/domain/seatCap';
-import { ConfirmDialog, LoadingRows, Segmented } from '@/components/ui';
+import { ConfirmDialog, LoadingRows } from '@/components/ui';
 import { CatalogSection, ReferralSourcesCard, type CatalogView } from './CatalogSection';
-import { ShiftTemplatesSection } from './ShiftTemplatesSection';
-import { ShiftAssignmentsSection } from './ShiftAssignmentsSection';
-import { AFTER_VISIT_CARD_ID, REFERRALS_CARD_ID, SETTINGS_TABS, SETTINGS_TAB_META, matchSettingsCards, type SettingsCard, type SettingsTab, type TeamViewKey } from './sections';
+import { AFTER_VISIT_CARD_ID, REFERRALS_CARD_ID, SETTINGS_TABS, SETTINGS_TAB_META, cardTabLabel, matchSettingsCards, type SettingsCard, type SettingsTab } from './sections';
+import { useTeamHours } from '@/features/team/useTeamHours';
 import { SetupProgressBar } from '@/features/setup/SetupProgressBar';
-import { LockedCard } from './settingsShared';
+import { AdvancedFold, LockedCard } from './settingsShared';
 import { PlanSection } from './PlanSection';
-import { ClinicProfileSection, ClinicRegionSection, ClinicHoursSection, AfterVisitSection, PaymentsSection } from './ClinicSections';
-import { BillingSection, PartnerSection } from './BillingSections';
+import { ClinicProfileSection, ClinicRegionSection, DailyAgendaSection, ClinicHoursSection, AfterVisitSection, PaymentsSection, CareLocationsSection } from './ClinicSections';
+import { HrModuleSection } from './HrModuleSection';
+import { BillingSection, IpInvoicePrefixSection, PartnerSection } from './BillingSections';
 import { PatientCommsSection } from './BookingSections';
+import { cleanDepartmentHours, DepartmentHoursSection } from './DepartmentHoursSection';
+import { clinicDepartments } from '@/domain/departments';
 import { HistoricalData, DataBackup, DangerZone } from './DataSections';
-import { Therapists } from './TeamSection';
+import { SportsBetaCard } from './SportsBetaCard';
 
 /** Sections that edit a slice of the clinic row and report unsaved edits.
  *  A tab can hold more than one (Payments & billing holds payments, invoicing and partner). */
-type FormKey = 'profile' | 'clinicHours' | 'clinicRegion' | 'afterVisit' | 'payments' | 'billing' | 'partner' | 'patientComms';
+type FormKey = 'profile' | 'clinicHours' | 'dailyAgenda' | 'departmentHours' | 'clinicRegion' | 'afterVisit' | 'careLocations' | 'payments' | 'billing' | 'ipPrefix' | 'partner' | 'patientComms';
 
 const FORM_TAB: Record<FormKey, SettingsTab> = {
   profile: 'general',
   clinicHours: 'booking',
+  dailyAgenda: 'booking',
+  departmentHours: 'booking',
   clinicRegion: 'general',
-  afterVisit: 'general',
+  afterVisit: 'notes',
+  careLocations: 'general',
   payments: 'billing',
   billing: 'billing',
+  ipPrefix: 'billing',
   partner: 'billing',
   patientComms: 'booking',
 };
 
 const TAB_ICON_PATHS: Record<SettingsTab, string> = {
   general: 'M2.5 3h11v10h-11zM5.5 6h5M5.5 8.3h5M5.5 10.6h3',
-  team: 'M2.3 13c.4-2.5 2-3.9 3.9-3.9s3.5 1.4 3.9 3.9M9.9 9.5c1.6.2 2.8 1.4 3.1 3.5',
+  notes: 'M3.5 2.5h9a1 1 0 011 1v9a1 1 0 01-1 1h-9a1 1 0 01-1-1v-9a1 1 0 011-1zM5.5 6h5M5.5 8.5h5M5.5 11h3',
   services: 'M3 4h10M3 8h10M3 12h6',
   booking: 'M2.5 4.5h11v6.5h-6.2L4.5 13.5V11h-2zM5 7h6M5 9h4',
   billing: 'M2.5 6.5L8 2.8l5.5 3.7M3.7 5.8V12a1 1 0 001 1h6.6a1 1 0 001-1V5.8',
@@ -47,7 +52,6 @@ const TAB_ICON_PATHS: Record<SettingsTab, string> = {
 function TabIcon({ tab }: { tab: SettingsTab }) {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden className="shrink-0">
-      {tab === 'team' && <circle cx="6" cy="5.3" r="2" stroke="currentColor" strokeWidth="1.4" />}
       <path
         d={TAB_ICON_PATHS[tab]}
         stroke="currentColor"
@@ -203,7 +207,7 @@ function SettingsSearch({
                 }}
               >
                 <span className="min-w-0 truncate text-sm font-medium text-[var(--ink)]">{card.title}</span>
-                <span className="shrink-0 text-hint text-[var(--muted)]">{SETTINGS_TAB_META[card.tab].label}</span>
+                <span className="shrink-0 text-hint text-[var(--muted)]">{cardTabLabel(card)}</span>
               </button>
             </li>
           ))}
@@ -223,12 +227,11 @@ export function SettingsPage() {
   const navigate = useNavigate({ from: '/settings' });
   const [activeTab, setActiveTabState] = useState<SettingsTab>(search.tab ?? 'general');
   const catalogView: CatalogView = search.catalogView ?? 'packages';
-  const teamView: TeamViewKey = search.teamView ?? 'members';
   const [, startTransition] = useTransition();
   const [dirtyForms, setDirtyForms] = useState<Set<FormKey>>(new Set());
   // A jump target: the tab (plus Services sub-view) and optionally the card to
   // scroll to. Used for tab clicks, search results and the discard dialog.
-  type Target = { tab: SettingsTab; catalogView?: CatalogView; teamView?: TeamViewKey; anchor?: string };
+  type Target = { tab: SettingsTab; catalogView?: CatalogView; anchor?: string };
   const [pendingTarget, setPendingTarget] = useState<Target | null>(null);
   // Direct card links (e.g. ?card=referrals or ?card=after-visit) land on the tab and scroll to the card.
   const [anchor, setAnchor] = useState<string | null>(
@@ -240,15 +243,11 @@ export function SettingsPage() {
   );
   const [query, setQuery] = useState('');
   const mobileNavRef = useRef<HTMLDivElement>(null);
-  const therapists = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
-  const unlinkedCount = (therapists ?? []).filter((t) => t.active && !t.userId).length;
-  const shiftAssignments = useLiveQuery(() => repos.therapistShiftAssignments.listByClinic(clinic.id), [clinic.id]);
-  const pendingShiftCount = (shiftAssignments ?? []).filter((a) => a.status === 'pending').length;
+  // Hours & booking links to Team → Hours only when the clinic has shifts to show.
+  const { showHours: showWorkingHours } = useTeamHours(clinic.id);
   const catalog = useLiveQuery(() => repos.catalog.list(clinic.id), [clinic.id]);
   const catalogEmpty = catalog !== undefined && catalog.length === 0;
   const entitlements = useEntitlements(clinic.id);
-  // At the cap an unlinked therapist can't be invited, so they are no reason to land on Team.
-  const seatsFull = atSeatCap(entitlements, entitlements.seatsUsed);
   // Partner revenue share shows on every plan: below the tier with `revenueSplit` its switch is disabled and names the plan
   // that has it (and a clinic that still has partner mode on can turn it off). Billing stays visible but locked:
   // hiding a paid feature is how you get zero upgrades.
@@ -276,25 +275,17 @@ export function SettingsPage() {
     });
   }
 
-  function setTeamView(view: TeamViewKey) {
-    void navigate({
-      search: (prev) => ({ ...prev, tab: 'team', teamView: view }),
-      replace: true,
-    });
-  }
-
   // `replace` so switching tabs doesn't fill browser history. The state
   // update runs in a transition: a tab swap renders a whole heavy section in
   // one commit, which otherwise shows up as a slow-input (INP) warning on
   // the nav click.
-  function setActiveTab(tab: SettingsTab, view?: CatalogView, team?: TeamViewKey) {
+  function setActiveTab(tab: SettingsTab, view?: CatalogView) {
     startTransition(() => {
       setActiveTabState(tab);
     });
     void navigate({
       search: (prev) => {
-        const next =
-          tab === 'services' && view ? { tab, catalogView: view } : tab === 'team' && team ? { tab, teamView: team } : { tab };
+        const next = tab === 'services' && view ? { tab, catalogView: view } : { tab };
         return prev.fromSetup ? { ...next, fromSetup: true } : next;
       },
       replace: true,
@@ -307,7 +298,7 @@ export function SettingsPage() {
       return;
     }
     setAnchor(target.anchor ?? null);
-    setActiveTab(target.tab, target.catalogView, target.teamView);
+    setActiveTab(target.tab, target.catalogView);
   }
 
   // After a card jump, the target tab may still be loading its data, so the
@@ -330,19 +321,18 @@ export function SettingsPage() {
     };
     frame = requestAnimationFrame(attempt);
     return () => cancelAnimationFrame(frame);
-  }, [anchor, activeTab, catalogView, teamView]);
+  }, [anchor, activeTab, catalogView]);
 
 
 
-  // Default landing when no ?tab= was given: Team if anyone is unlinked,
-  // Services while the catalog is empty (the week-one blocker), else General.
+  // Default landing when no ?tab= was given: Services while the catalog is empty (the week-one blocker), else General.
   const [landedOnDefault, setLandedOnDefault] = useState(!!search.tab);
   useEffect(() => {
-    if (landedOnDefault || therapists === undefined || catalog === undefined || entitlements.loading) return;
-    setActiveTab(unlinkedCount > 0 && !seatsFull ? 'team' : catalogEmpty ? 'services' : 'general');
+    if (landedOnDefault || catalog === undefined) return;
+    setActiveTab(catalogEmpty ? 'services' : 'general');
     setLandedOnDefault(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [landedOnDefault, therapists, catalog, unlinkedCount, seatsFull, catalogEmpty, entitlements.loading]);
+  }, [landedOnDefault, catalog, catalogEmpty]);
 
   // A link (setup step, closed-days sheet) can change ?tab= or ?card= while Settings is
   // already open; follow it.
@@ -368,15 +358,24 @@ export function SettingsPage() {
   // and Account act immediately per row or button and never report dirty.
   const setProfileDirty = useCallback((d: boolean) => setDirtyForms((s) => toggleSet(s, 'profile', d)), []);
   const setClinicHoursDirty = useCallback((d: boolean) => setDirtyForms((s) => toggleSet(s, 'clinicHours', d)), []);
+  const setDailyAgendaDirty = useCallback((d: boolean) => setDirtyForms((s) => toggleSet(s, 'dailyAgenda', d)), []);
+  const setDepartmentHoursDirty = useCallback((d: boolean) => setDirtyForms((s) => toggleSet(s, 'departmentHours', d)), []);
   const setClinicRegionDirty = useCallback((d: boolean) => setDirtyForms((s) => toggleSet(s, 'clinicRegion', d)), []);
   const setAfterVisitDirty = useCallback((d: boolean) => setDirtyForms((s) => toggleSet(s, 'afterVisit', d)), []);
+  const setCareLocationsDirty = useCallback((d: boolean) => setDirtyForms((s) => toggleSet(s, 'careLocations', d)), []);
   const setPaymentsDirty = useCallback((d: boolean) => setDirtyForms((s) => toggleSet(s, 'payments', d)), []);
   const setBillingDirty = useCallback((d: boolean) => setDirtyForms((s) => toggleSet(s, 'billing', d)), []);
+  const setIpPrefixDirty = useCallback((d: boolean) => setDirtyForms((s) => toggleSet(s, 'ipPrefix', d)), []);
   const setPartnerDirty = useCallback((d: boolean) => setDirtyForms((s) => toggleSet(s, 'partner', d)), []);
   const setPatientCommsDirty = useCallback(
     (d: boolean) => setDirtyForms((s) => toggleSet(s, 'patientComms', d)),
     []
   );
+  const depts = clinicDepartments(clinic);
+  const hasMultipleDepts = depts.length > 1;
+  const hasIp = depts.includes('ward');
+  const hasDepartmentHoursOverride = cleanDepartmentHours(clinic.departmentHours) !== null;
+  const hasAdvancedBillingValues = Boolean(clinic.hasPartner || clinic.ipInvoicePrefix?.trim());
 
   function selectTab(tab: SettingsTab) {
     if (tab === activeTab) return;
@@ -385,7 +384,12 @@ export function SettingsPage() {
 
   function pickCard(card: SettingsCard) {
     setQuery('');
-    goTo({ tab: card.tab, catalogView: card.catalogView, teamView: card.teamView, anchor: card.id });
+    // Team cards live on the Team page now.
+    if (card.tab === 'team') {
+      void navigate({ to: '/team', search: { tab: card.teamTab ?? 'people' } });
+      return;
+    }
+    goTo({ tab: card.tab, catalogView: card.catalogView, anchor: card.id });
   }
 
   // Nav already hides Settings for non-admins; this covers a direct URL hit.
@@ -485,39 +489,38 @@ export function SettingsPage() {
             <p className="mt-0.5 text-sm text-[var(--muted)]">{SETTINGS_TAB_META[activeTab].description}</p>
           </div>
           {activeTab === 'general' && (
-            <>
-              <ClinicProfileSection onDirtyChange={setProfileDirty} invoicing={canSeeBilling} />
+            <ClinicProfileSection onDirtyChange={setProfileDirty} invoicing={canSeeBilling}>
+              <CareLocationsSection onDirtyChange={setCareLocationsDirty} />
               <ClinicRegionSection onDirtyChange={setClinicRegionDirty} />
+              <HrModuleSection />
+            </ClinicProfileSection>
+          )}
+          {activeTab === 'notes' && (
+            <>
               <AfterVisitSection onDirtyChange={setAfterVisitDirty} />
               <ReferralSourcesCard />
-            </>
-          )}
-          {activeTab === 'team' && (
-            <>
-              <Segmented
-                label="Team view"
-                options={[
-                  { value: 'members', label: 'Team members' },
-                  { value: 'shifts', label: 'Working hours', badge: pendingShiftCount },
-                ]}
-                value={teamView}
-                onChange={setTeamView}
-              />
-              {teamView === 'members' ? (
-                <Therapists />
-              ) : (
-                <>
-                  <ShiftAssignmentsSection />
-                  <ShiftTemplatesSection />
-                </>
-              )}
             </>
           )}
           {activeTab === 'services' && <CatalogSection view={catalogView} onViewChange={setCatalogView} />}
           {activeTab === 'booking' && (
             <>
-              <ClinicHoursSection onDirtyChange={setClinicHoursDirty} />
+              <ClinicHoursSection
+                onDirtyChange={setClinicHoursDirty}
+                onOpenWorkingHours={showWorkingHours ? () => void navigate({ to: '/team', search: { tab: 'hours' } }) : undefined}
+              />
+              <DailyAgendaSection onDirtyChange={setDailyAgendaDirty} />
               <PatientCommsSection onDirtyChange={setPatientCommsDirty} />
+              {hasMultipleDepts && (
+                <AdvancedFold
+                  id="settings-fold-department-hours"
+                  title="Advanced: department hours"
+                  summary="Separate booking hours for Home care or Inpatient"
+                  defaultOpen={hasDepartmentHoursOverride}
+                  forceOpen={anchor === 'settings-card-department-hours'}
+                >
+                  <DepartmentHoursSection onDirtyChange={setDepartmentHoursDirty} />
+                </AdvancedFold>
+              )}
             </>
           )}
           {activeTab === 'billing' && (
@@ -532,7 +535,18 @@ export function SettingsPage() {
                   ) : (
                     <LockedCard id="settings-card-billing-invoicing" title="Invoicing" feature="invoicing" />
                   )}
-                  <PartnerSection onDirtyChange={setPartnerDirty} allowed={canSeePartner} />
+                  <AdvancedFold
+                    id="settings-fold-billing-advanced"
+                    title="Advanced"
+                    summary={hasIp ? 'Partner revenue share and inpatient invoice prefix' : 'Partner revenue share'}
+                    defaultOpen={hasAdvancedBillingValues}
+                    forceOpen={
+                      anchor === 'settings-card-billing-partner' || anchor === 'settings-card-billing-ip-prefix'
+                    }
+                  >
+                    <PartnerSection onDirtyChange={setPartnerDirty} allowed={canSeePartner} />
+                    {canSeeBilling && hasIp && <IpInvoicePrefixSection onDirtyChange={setIpPrefixDirty} />}
+                  </AdvancedFold>
                 </>
               )}
             </>
@@ -540,8 +554,9 @@ export function SettingsPage() {
           {activeTab === 'account' && (
             <>
               <PlanSection />
-              <HistoricalData />
               <DataBackup />
+              <HistoricalData />
+              <SportsBetaCard />
               <DangerZone />
             </>
           )}
@@ -558,7 +573,7 @@ export function SettingsPage() {
         onConfirm={() => {
           if (pendingTarget) {
             setAnchor(pendingTarget.anchor ?? null);
-            setActiveTab(pendingTarget.tab, pendingTarget.catalogView, pendingTarget.teamView);
+            setActiveTab(pendingTarget.tab, pendingTarget.catalogView);
           }
           setPendingTarget(null);
         }}

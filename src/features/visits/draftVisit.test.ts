@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { adjustmentSurvives, canChangePatient, draftLinesToVisitLines, initialRowsForPatient, lastPackageShare, PACKAGE_NOT_OPEN, rowsForNewPatient, therapistReason, shouldFoldTreatments, visibleTreatmentOptions, lastFinishedPackage, repeatWouldOverwrite } from './draftVisit';
-import { continuationLine, type DraftLine, type OpenPackage } from './ServiceRows';
+import { adjustmentSurvives, canChangePatient, draftLinesToVisitLines, initialRowsForPatient, lastPackageShare, PACKAGE_NOT_OPEN, rowsForNewPatient, therapistReason, visibleTreatmentOptions, lastFinishedPackage, repeatWouldOverwrite } from './draftVisit';
+import { continuationLine, draftLinesToItems, draftSubtotalPaise, rowQuantity, type DraftLine, type OpenPackage } from './ServiceRows';
 import type { Visit, VisitItem } from '@/domain/types';
 
 const pkg = (logged: number): OpenPackage => ({
@@ -155,32 +155,20 @@ describe('therapistReason', () => {
   });
 });
 
-describe('shouldFoldTreatments', () => {
-  const base = { previousServiceCount: 0, serviceCount: 1, hasTreatmentInfo: true, foldedOnce: false };
-
-  it('folds when a service is chosen after something was ticked or typed', () => {
-    expect(shouldFoldTreatments(base)).toBe(true);
-    expect(shouldFoldTreatments({ ...base, previousServiceCount: 1, serviceCount: 2 })).toBe(true);
-  });
-
-  it('does not fold with nothing ticked, when no service was added, or after it already folded once', () => {
-    expect(shouldFoldTreatments({ ...base, hasTreatmentInfo: false })).toBe(false);
-    expect(shouldFoldTreatments({ ...base, previousServiceCount: 1, serviceCount: 1 })).toBe(false);
-    expect(shouldFoldTreatments({ ...base, previousServiceCount: 2, serviceCount: 1 })).toBe(false);
-    expect(shouldFoldTreatments({ ...base, foldedOnce: true })).toBe(false);
-  });
-});
-
 describe('visibleTreatmentOptions', () => {
-  const all = Array.from({ length: 9 }, (_, i) => ({ id: `t${i}` }));
+  const all = Array.from({ length: 10 }, (_, i) => ({ id: `t${i}` }));
 
-  it('shows the first six, and never hides one that is ticked', () => {
-    expect(visibleTreatmentOptions(all, [], false).map((t) => t.id)).toEqual(['t0', 't1', 't2', 't3', 't4', 't5']);
-    expect(visibleTreatmentOptions(all, ['t8'], false).map((t) => t.id)).toEqual(['t0', 't1', 't2', 't3', 't4', 't5', 't8']);
+  it('shows the first eight, and never hides one that is ticked', () => {
+    expect(visibleTreatmentOptions(all, [], false).map((t) => t.id)).toEqual([
+      't0', 't1', 't2', 't3', 't4', 't5', 't6', 't7',
+    ]);
+    expect(visibleTreatmentOptions(all, ['t9'], false).map((t) => t.id)).toEqual([
+      't0', 't1', 't2', 't3', 't4', 't5', 't6', 't7', 't9',
+    ]);
   });
 
   it('shows every one on request, and everything when there are few', () => {
-    expect(visibleTreatmentOptions(all, [], true)).toHaveLength(9);
+    expect(visibleTreatmentOptions(all, [], true)).toHaveLength(10);
     expect(visibleTreatmentOptions(all.slice(0, 4), [], false)).toHaveLength(4);
   });
 });
@@ -228,5 +216,24 @@ describe('repeatWouldOverwrite', () => {
   it("ignores the patient's own condition that the page filled in, but not one the person typed", () => {
     expect(repeatWouldOverwrite({ ...empty, condition: 'Neck Pain', defaultCondition: 'neck pain' })).toBe(false);
     expect(repeatWouldOverwrite({ ...empty, condition: 'Shoulder', defaultCondition: 'Neck Pain' })).toBe(true);
+  });
+});
+
+describe('a row done several times (quantity)', () => {
+  const cat = { id: 's1', clinicId: 'c1', name: 'Exercise Therapy', sessionCount: 1, basePricePaise: 100000, active: true } as unknown as import('@/domain/types').CatalogItem;
+
+  it('becomes that many identical lines', () => {
+    const built = draftLinesToVisitLines([{ key: 'r1', serviceCatalogId: 's1', assistingTherapistId: null, quantity: 3 }], []);
+    expect('lines' in built && built.lines.map((l) => l.serviceCatalogId)).toEqual(['s1', 's1', 's1']);
+  });
+  it('is once when absent, and never more than the cap or less than one', () => {
+    expect(rowQuantity({ key: 'r', assistingTherapistId: null })).toBe(1);
+    expect(rowQuantity({ key: 'r', assistingTherapistId: null, quantity: 0 })).toBe(1);
+    expect(rowQuantity({ key: 'r', assistingTherapistId: null, quantity: 99 })).toBe(10);
+  });
+  it('multiplies the subtotal and gives each copy its own item id', () => {
+    const row = { key: 'r1', serviceCatalogId: 's1', assistingTherapistId: null, quantity: 2 };
+    expect(draftSubtotalPaise([row], [cat])).toBe(200000);
+    expect(draftLinesToItems([row], [cat]).map((i) => i.id)).toEqual(['r1', 'r1#2']);
   });
 });

@@ -7,6 +7,7 @@ import type {
   ReferringSourceItem,
   TreatmentItem,
   Patient,
+  Admission,
   Visit,
   VisitItem,
   VisitCredit,
@@ -25,9 +26,11 @@ import type {
   ClinicClosedDate,
   ShiftTemplate,
   TherapistShiftAssignment,
+  TherapistLeaveDay,
   UserSeenMarker,
   UserPushPreference,
 } from '@/domain/types';
+import type { Exercise } from '@/domain/hep';
 
 /**
  * Queued local mutation awaiting push to Supabase. Only the row id is stored —
@@ -64,6 +67,7 @@ export type SyncedTable =
   | 'referring_source_catalog'
   | 'treatment_catalog'
   | 'patients'
+  | 'admissions'
   | 'visits'
   | 'visit_items'
   | 'visit_credits'
@@ -82,8 +86,10 @@ export type SyncedTable =
   | 'clinic_closed_dates'
   | 'shift_templates'
   | 'therapist_shift_assignments'
+  | 'therapist_leave_days'
   | 'user_seen_markers'
-  | 'user_push_preferences';
+  | 'user_push_preferences'
+  | 'exercises';
 
 /**
  * Every table the sync engine pushes/pulls — the single source of truth
@@ -102,6 +108,7 @@ export const ALL_SYNCED_TABLES = [
   'referring_source_catalog',
   'treatment_catalog',
   'patients',
+  'admissions',
   'visits',
   'visit_items',
   'visit_credits',
@@ -120,8 +127,10 @@ export const ALL_SYNCED_TABLES = [
   'clinic_closed_dates',
   'shift_templates',
   'therapist_shift_assignments',
+  'therapist_leave_days',
   'user_seen_markers',
   'user_push_preferences',
+  'exercises',
 ] as const satisfies readonly SyncedTable[];
 type _AssertAllSyncedTablesCovered = SyncedTable extends (typeof ALL_SYNCED_TABLES)[number]
   ? true
@@ -156,6 +165,7 @@ export const CLIENT_WRITABLE_TABLES = [
   'referring_source_catalog',
   'treatment_catalog',
   'patients',
+  'admissions',
   'visits',
   'visit_items',
   'visit_credits',
@@ -178,6 +188,7 @@ export class ClinicDB extends Dexie {
   referring_source_catalog!: Table<ReferringSourceItem, string>;
   treatment_catalog!: Table<TreatmentItem, string>;
   patients!: Table<Patient, string>;
+  admissions!: Table<Admission, string>;
   visits!: Table<Visit, string>;
   visit_items!: Table<VisitItem, string>;
   visit_credits!: Table<VisitCredit, string>;
@@ -196,8 +207,11 @@ export class ClinicDB extends Dexie {
   clinic_closed_dates!: Table<ClinicClosedDate, string>;
   shift_templates!: Table<ShiftTemplate, string>;
   therapist_shift_assignments!: Table<TherapistShiftAssignment, string>;
+  therapist_leave_days!: Table<TherapistLeaveDay, string>;
   user_seen_markers!: Table<UserSeenMarker, string>;
   user_push_preferences!: Table<UserPushPreference, string>;
+  /** HEP library. Pull-only like appointments: every write goes through the save_exercise RPC (online). */
+  exercises!: Table<Exercise, string>;
   outbox!: Table<OutboxEntry, number>;
   meta!: Table<MetaEntry, string>;
 
@@ -327,6 +341,34 @@ export class ClinicDB extends Dexie {
     this.version(26).stores({
       visit_items: 'id, clinicId, visitId, [clinicId+updatedAt]',
       visit_credits: 'id, clinicId, visitId, therapistId',
+    });
+    // Inpatient stays (ward rounds, discharge bill). Opens and discharges are read by patient and by clinic.
+    this.version(27).stores({
+      admissions: 'id, clinicId, patientId, [clinicId+updatedAt]',
+    });
+    // HEP exercise library: read-only cache for offline browsing (writes are online-only RPCs).
+    this.version(28).stores({
+      exercises: 'id, clinicId, bodyRegion, [clinicId+updatedAt]',
+    });
+    // Therapist pay rules and the payments made against a month's earnings (admin-only to write; a therapist reads their own).
+    this.version(29).stores({
+      therapist_pay_rules: 'id, clinicId, therapistId, [clinicId+updatedAt]',
+      therapist_pay_payments: 'id, clinicId, therapistId, [clinicId+year+month]',
+    });
+    // Pay data is server-only (2026-12-11): it never lives on a device. Dropping the stores deletes every cached
+    // row; queued pushes for them are cleared so the outbox cannot hold a table the sync engine no longer knows.
+    this.version(30)
+      .stores({ therapist_pay_rules: null, therapist_pay_payments: null })
+      .upgrade(async (tx) => {
+        await tx
+          .table('outbox')
+          .where('table')
+          .anyOf(['therapist_pay_rules', 'therapist_pay_payments'])
+          .delete();
+      });
+    // Approved leave days of treating therapists (date-only). Pull-only: never in the outbox or CLIENT_WRITABLE_TABLES.
+    this.version(31).stores({
+      therapist_leave_days: 'id, clinicId, therapistId, leaveDate, [clinicId+updatedAt]',
     });
   }
 }

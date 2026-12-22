@@ -1,5 +1,6 @@
-import { Pill } from '@/components/ui';
-import { formatINR } from '@/domain/money';
+import { Link } from '@tanstack/react-router';
+import { Pill, pillSmDue, pillSmOverdue } from '@/components/ui';
+import { formatAmount } from '@/domain/money';
 import type { PaymentBadgeKind } from '@/domain/paymentState';
 import { isPackageContinuation, paymentActions, paymentBadge } from '@/domain/paymentState';
 import { useClinic } from '@/app/clinicContext';
@@ -64,7 +65,9 @@ export function PaymentStatusDisplay({
   /** Recording a payment against the visit. Wider than `canInvoice`: a plan without invoicing still collects. */
   canCollect?: boolean;
 }) {
-  const actions = canCollect ? paymentActions(data.paymentState) : [];
+  const isInpatient = Boolean(data.inpatientBilling);
+  const effectiveCanCollect = !isInpatient && (data.canCollect ?? canCollect);
+  const actions = effectiveCanCollect ? paymentActions(data.paymentState) : [];
   const badge = paymentBadge({
     state: data.paymentState,
     billPaise: data.billPaise,
@@ -73,7 +76,7 @@ export function PaymentStatusDisplay({
     issuedAt: data.issuedAt,
     isPackageSession: isPackageContinuation(data.sessionIndex, data.packageTotal),
   });
-  const showCollect = canCollect && actions.includes('take_payment');
+  const showCollect = effectiveCanCollect && actions.includes('take_payment');
 
   // Billing fields freeze the moment a visit is invoiced (see
   // EditVisitModal's `frozen` check), independent of whether it's since
@@ -83,7 +86,9 @@ export function PaymentStatusDisplay({
   const billingLocked = Boolean(data.invoiceId) && data.paymentState !== 'paid';
 
   const hasSecondaryRow =
-    (!canCollect && paymentActions(data.paymentState).length > 0) || data.packageInvoicePending;
+    (!isInpatient && !canCollect && paymentActions(data.paymentState).length > 0) ||
+    data.packageInvoicePending ||
+    Boolean(data.invoiceId && data.invoiceNo);
 
   return (
     <div className="flex flex-col items-start gap-1">
@@ -96,12 +101,24 @@ export function PaymentStatusDisplay({
         {showCollect ? (
           <button
             type="button"
-            className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-medium text-white hover:opacity-90 ${badge.kind === 'overdue' ? 'bg-[var(--rust)]' : 'bg-[var(--amber)]'}`}
+            className={badge.kind === 'overdue' ? pillSmOverdue : pillSmDue}
             onClick={onTakePayment}
             title={badge.title}
           >
-            Collect {formatINR(data.billPaise - data.collectedPaise)}
+            Collect {formatAmount(data.billPaise - data.collectedPaise)}
           </button>
+        ) : data.inpatientBilling === 'partner_billed' ? (
+          <Pill tone="slate">
+            <span className="whitespace-nowrap" title="Logged for hospital / partner billing">
+              Logged
+            </span>
+          </Pill>
+        ) : data.inpatientBilling === 'stay_bill' && !data.invoiceId ? (
+          <Pill tone="slate">
+            <span className="whitespace-nowrap" title="Included on the inpatient stay / discharge bill">
+              IP Bill
+            </span>
+          </Pill>
         ) : badge.kind === 'paid' && isFullyPartnerCollected(data.billPaise, data.partnerCollectedPaise) ? (
           <PartnerCollectedPill />
         ) : (
@@ -119,6 +136,7 @@ export function PaymentStatusDisplay({
               <span className="whitespace-nowrap">Ask billing</span>
             </Pill>
           )}
+          <VisitBillLink data={data} />
           {data.packageInvoicePending && (
             <Pill tone="amber">
               <span
@@ -132,5 +150,21 @@ export function PaymentStatusDisplay({
         </div>
       )}
     </div>
+  );
+}
+
+/** The visit's bill number as a link that opens the bill (Back returns to this patient's Invoices tab). Nothing without a number. */
+export function VisitBillLink({ data }: { data: VisitCardData }) {
+  if (!data.invoiceId || !data.invoiceNo) return null;
+  return (
+    <Link
+      to="/invoices/$invoiceId/print"
+      params={{ invoiceId: data.invoiceId }}
+      search={{ from: '/patients', patient: data.patientId }}
+      className="whitespace-nowrap text-[10px] font-medium text-[var(--teal)] hover:underline"
+      title="Open the bill"
+    >
+      {data.invoiceNo}
+    </Link>
   );
 }

@@ -19,6 +19,7 @@ export function FollowUpDialog({
   open,
   patientId,
   defaultTherapistId,
+  initial,
   onClose,
   onSaved,
 }: {
@@ -26,6 +27,8 @@ export function FollowUpDialog({
   patientId: UUID;
   /** Who it goes to when the patient has none yet (the visit's therapist, or the signed-in one). */
   defaultTherapistId?: UUID | null;
+  /** A suggested date and note (say, from a pathway reminder); used in place of the saved ones, and only saved if the user taps Save. */
+  initial?: { on: string; note: string } | null;
   onClose: () => void;
   onSaved?: (patient: Patient | null) => void;
 }) {
@@ -54,12 +57,12 @@ export function FollowUpDialog({
       return;
     }
     if (loaded || !patient || lastVisitTherapist === undefined) return;
-    setOn(patient.followUpOn ?? '');
-    setNote(patient.followUpNote ?? '');
+    setOn(initial?.on ?? patient.followUpOn ?? '');
+    setNote(initial?.note ?? patient.followUpNote ?? '');
     setTherapistId(patient.followUpTherapistId ?? defaultTherapistId ?? lastVisitTherapist ?? '');
     setError(null);
     setLoaded(true);
-  }, [open, loaded, patient, lastVisitTherapist, defaultTherapistId]);
+  }, [open, loaded, patient, lastVisitTherapist, defaultTherapistId, initial]);
 
   const roster = useMemo(
     () => (therapists ?? []).filter((t) => t.active !== false || t.id === therapistId).sort((a, b) => a.name.localeCompare(b.name)),

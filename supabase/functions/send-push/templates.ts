@@ -5,7 +5,21 @@ export type PushKind =
   | 'appointment_reassigned'
   | 'booking_request'
   | 'overnight_requests'
-  | 'low_rating_feedback';
+  | 'low_rating_feedback'
+  | 'hep_high_pain'
+  | 'payslip_request'
+  | 'payslip_decision'
+  | 'leave_request'
+  | 'leave_decision';
+
+/**
+ * A security alert, deliberately NOT a PushKind: PushKind needs a Settings switch (PUSH_CATEGORY_BY_KIND) and an admin
+ * must not be able to mute "someone is guessing a desk PIN". No category means send-push never filters it out.
+ */
+export type DeskPushKind = 'desk_pin_locked';
+
+/** Attendance alerts to one person; it has a Settings switch ('attendance' in PUSH_CATEGORY_BY_KIND). */
+export type AttendancePushKind = 'clock_out_reminder';
 
 export interface PushPayload {
   title: string;
@@ -60,11 +74,23 @@ export function buildBookingRequestPayload(details: BookingDetails, timeZone: st
   };
 }
 
-/** The morning note for booking requests that arrived while pushes were paused (quiet hours). */
-export function buildOvernightRequestsPayload(count: number): PushPayload {
+/**
+ * The morning note for booking requests: those that arrived while pushes were paused (quiet hours) and those still
+ * pending after more than a day. No names. Either count may be 0, never both.
+ */
+export function buildOvernightRequestsPayload(overnight: number, overADay = 0): PushPayload {
+  const plural = (n: number) => `booking request${n === 1 ? '' : 's'}`;
+  let body: string;
+  if (overnight > 0 && overADay > 0) {
+    body = `${overnight} new ${plural(overnight)} came in overnight, ${overADay} waiting over a day`;
+  } else if (overnight > 0) {
+    body = `${overnight} new ${plural(overnight)} came in overnight`;
+  } else {
+    body = `${overADay} ${plural(overADay)} waiting over a day`;
+  }
   return {
     title: 'Booking requests waiting',
-    body: `${count} new booking request${count === 1 ? '' : 's'} came in overnight`,
+    body,
     tag: 'booking-request',
     url: '/schedule?tab=bookings',
   };
@@ -81,7 +107,7 @@ export function relativeDayLabel(ymd: string, today: string): string {
 }
 
 export interface AppointmentPushInput {
-  kind: Exclude<PushKind, 'booking_request' | 'overnight_requests' | 'low_rating_feedback'>;
+  kind: Exclude<PushKind, 'booking_request' | 'overnight_requests' | 'low_rating_feedback' | 'hep_high_pain' | 'payslip_request' | 'payslip_decision' | 'leave_request' | 'leave_decision'>;
   appointmentId: string;
   therapistId: string;
   /** Null when the recipient asked to keep patient names off notifications. */
@@ -143,5 +169,136 @@ export function buildPayload(kind: PushKind, when: string | null, timeZone: stri
       throw new Error('booking_request uses buildBookingRequestPayload');
     case 'overnight_requests':
       throw new Error('overnight_requests uses buildOvernightRequestsPayload');
+    case 'hep_high_pain':
+      throw new Error('hep_high_pain uses buildHepPainPayload');
+    case 'payslip_request':
+    case 'payslip_decision':
+      throw new Error('payslip kinds use buildPayslipPayload');
+    case 'leave_request':
+    case 'leave_decision':
+      throw new Error('leave kinds use buildLeavePayload');
   }
+}
+
+export interface HepPainDetails {
+  /** The patient's first name, or null when the recipient hides patient names. */
+  patientFirstName: string | null;
+  painScore: number;
+  /** The first exercise the patient marked as painful; null when none was marked or it must not be shown. */
+  exerciseTitle: string | null;
+  programId: string;
+  patientId: string;
+  /** The clinic day of the report (YYYY-MM-DD), so the phone keeps one alert per program per day. */
+  logDate: string;
+}
+
+/**
+ * HEP (amendment 53): a session pain score of 7 or more. With names hidden the alert names neither the patient nor the
+ * exercise (an exercise title can itself be sensitive). Never contains a note, PIN, phone number or token.
+ */
+export function buildHepPainPayload(d: HepPainDetails, hideName = false): PushPayload {
+  const score = `${Math.max(0, Math.min(10, Math.round(d.painScore)))}/10`;
+  const who = hideName ? '' : sanitizePatientName(d.patientFirstName ?? '');
+  const after = !hideName && d.exerciseTitle ? ` after ${sanitizePatientName(d.exerciseTitle)}` : '';
+  return {
+    title: `Pain ${score} reported`,
+    body: who ? `${who} reported pain ${score}${after}` : `A patient reported pain ${score}${after}`,
+    tag: `hep-pain-${d.programId}-${d.logDate}`,
+    url: `/patients/${d.patientId}?view=home-program`,
+    renotify: true,
+  };
+}
+
+export interface PayslipDetails {
+  kind: 'payslip_request' | 'payslip_decision';
+  therapistName: string;
+  year: number;
+  month: number;
+  /** For a decision: whether the slip was issued (true) or declined (false). */
+  issued?: boolean;
+  requestId: string;
+}
+
+/** A payslip request (to admins) or its answer (to the therapist). Never carries amounts. */
+export function buildPayslipPayload(d: PayslipDetails): PushPayload {
+  const monthLabel = new Intl.DateTimeFormat('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+    .format(new Date(Date.UTC(d.year, d.month - 1, 1)));
+  if (d.kind === 'payslip_request') {
+    return {
+      title: 'Payslip requested',
+      body: `${sanitizePatientName(d.therapistName)} asked for the ${monthLabel} payslip`,
+      tag: `payslip-${d.requestId}`,
+      url: '/insights?tab=payouts&section=therapists',
+      renotify: true,
+    };
+  }
+  return {
+    title: d.issued ? 'Payslip ready' : 'Payslip request declined',
+    body: d.issued ? `Your ${monthLabel} payslip is ready` : `Your ${monthLabel} payslip request was declined`,
+    tag: `payslip-${d.requestId}`,
+    url: '/my-pay',
+    renotify: true,
+  };
+}
+
+export interface LeaveDetails {
+  kind: 'leave_request' | 'leave_decision';
+  /** Whose leave it is (shown to admins and managers on a request). */
+  personName: string;
+  startDate: string;
+  endDate: string;
+  /** For a decision: how it ended. */
+  outcome?: 'approved' | 'rejected' | 'cancelled';
+  requestId: string;
+}
+
+function leaveRange(start: string, end: string): string {
+  const f = (ymd: string, withMonth: boolean) =>
+    new Intl.DateTimeFormat('en-IN', withMonth ? { day: 'numeric', month: 'short', timeZone: 'UTC' } : { day: 'numeric', timeZone: 'UTC' }).format(new Date(`${ymd}T00:00:00Z`));
+  if (start === end) return f(start, true);
+  return start.slice(0, 7) === end.slice(0, 7) ? `${f(start, false)}–${f(end, true)}` : `${f(start, true)} – ${f(end, true)}`;
+}
+
+/** A leave request (to admins and managers) or its outcome (to the person). Never carries the type or the reason. */
+export function buildLeavePayload(d: LeaveDetails): PushPayload {
+  const range = leaveRange(d.startDate, d.endDate);
+  if (d.kind === 'leave_request') {
+    return {
+      title: 'Leave requested',
+      body: `${sanitizePatientName(d.personName)} asked for leave, ${range}`,
+      tag: `leave-${d.requestId}`,
+      url: '/team-leave',
+      renotify: true,
+    };
+  }
+  const outcome = d.outcome === 'rejected' ? 'was not approved' : d.outcome === 'cancelled' ? 'was cancelled' : 'is approved';
+  return {
+    title: d.outcome === 'rejected' ? 'Leave not approved' : d.outcome === 'cancelled' ? 'Leave cancelled' : 'Leave approved',
+    body: `Your leave, ${range}, ${outcome}`,
+    tag: `leave-${d.requestId}`,
+    url: '/my-leave',
+    renotify: true,
+  };
+}
+
+/** A desk PIN locked after 5 wrong tries (to the admins). Never carries the PIN or the attempts. */
+export function buildDeskPinLockedPayload(d: { personName: string; pinId: string }): PushPayload {
+  return {
+    title: 'Desk PIN locked',
+    body: `${sanitizePatientName(d.personName)}'s desk PIN is locked after 5 wrong tries.`,
+    tag: `desk-pin-${d.pinId}`,
+    url: '/team',
+    renotify: true,
+  };
+}
+
+/** To the person still clocked in after their shift (or 9 hours on a day off). No patient data. */
+export function buildClockOutReminderPayload(d: { firstName: string; sessionId: string }): PushPayload {
+  return {
+    title: 'Still clocked in',
+    body: `${sanitizePatientName(d.firstName)}, you are still clocked in. Tap to clock out.`,
+    tag: `clock-out-${d.sessionId}`,
+    url: '/workspace',
+    renotify: true,
+  };
 }

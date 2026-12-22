@@ -1,5 +1,5 @@
 import { assertEquals, assertStringIncludes } from 'https://deno.land/std@0.224.0/assert/mod.ts';
-import { buildBookingRequestPayload, buildOvernightRequestsPayload, buildPayload, sanitizePatientName, sanitizeSlotLabel } from './templates.ts';
+import { buildBookingRequestPayload, buildClockOutReminderPayload, buildHepPainPayload, buildDeskPinLockedPayload, buildLeavePayload, buildOvernightRequestsPayload, buildPayload, buildPayslipPayload, sanitizePatientName, sanitizeSlotLabel } from './templates.ts';
 
 Deno.test('appointment payload shows clinic-local time and no patient data', () => {
   const p = buildPayload('appointment_confirmed', '2026-10-03T10:30:00Z', 'Asia/Kolkata');
@@ -105,4 +105,71 @@ Deno.test('a request date reads as the date it names, not shifted by the server 
 Deno.test('the overnight note counts the requests and says so in the singular', () => {
   assertEquals(buildOvernightRequestsPayload(1).body, '1 new booking request came in overnight');
   assertEquals(buildOvernightRequestsPayload(3).body, '3 new booking requests came in overnight');
+});
+
+Deno.test('the morning note adds requests waiting over a day, or stands alone when nothing came overnight', () => {
+  assertEquals(buildOvernightRequestsPayload(2, 3).body, '2 new booking requests came in overnight, 3 waiting over a day');
+  assertEquals(buildOvernightRequestsPayload(1, 1).body, '1 new booking request came in overnight, 1 waiting over a day');
+  assertEquals(buildOvernightRequestsPayload(0, 1).body, '1 booking request waiting over a day');
+  assertEquals(buildOvernightRequestsPayload(0, 4).body, '4 booking requests waiting over a day');
+});
+
+const pain = { patientFirstName: 'Ravi', painScore: 8, exerciseTitle: 'Wall Slides', programId: 'p1', patientId: 'pt1', logDate: '2026-11-13' };
+
+Deno.test('HEP pain alert names the patient and the exercise, one tag per program per day', () => {
+  const p = buildHepPainPayload(pain);
+  assertEquals(p.title, 'Pain 8/10 reported');
+  assertEquals(p.body, 'Ravi reported pain 8/10 after Wall Slides');
+  assertEquals(p.tag, 'hep-pain-p1-2026-11-13');
+  assertEquals(p.url, '/patients/pt1?view=home-program');
+});
+
+Deno.test('HEP pain alert with names hidden shows neither the patient nor the exercise', () => {
+  const p = buildHepPainPayload(pain, true);
+  assertEquals(p.body, 'A patient reported pain 8/10');
+});
+
+Deno.test('HEP pain alert without a marked exercise says only the score', () => {
+  assertEquals(buildHepPainPayload({ ...pain, exerciseTitle: null }).body, 'Ravi reported pain 8/10');
+});
+
+Deno.test('buildPayslipPayload tells the admin who asked for which month, with no amounts', () => {
+  const p = buildPayslipPayload({ kind: 'payslip_request', therapistName: 'Asha', year: 2026, month: 5, requestId: 'r1' });
+  assertEquals(p.title, 'Payslip requested');
+  assertEquals(p.body, 'Asha asked for the May 2026 payslip');
+  assertStringIncludes(p.url, 'payouts');
+});
+
+Deno.test('buildPayslipPayload tells the therapist whether the slip was issued or declined', () => {
+  assertEquals(buildPayslipPayload({ kind: 'payslip_decision', therapistName: 'Asha', year: 2026, month: 5, issued: true, requestId: 'r1' }).title, 'Payslip ready');
+  assertEquals(buildPayslipPayload({ kind: 'payslip_decision', therapistName: 'Asha', year: 2026, month: 5, issued: false, requestId: 'r1' }).title, 'Payslip request declined');
+});
+
+Deno.test('leave request names the person and the dates, never the type or reason', () => {
+  const p = buildLeavePayload({ kind: 'leave_request', personName: 'Asha', startDate: '2026-12-21', endDate: '2026-12-23', requestId: 'r1' });
+  assertEquals(p.body, 'Asha asked for leave, 21–23 Dec');
+  assertEquals(p.url, '/team-leave');
+  assertEquals(p.tag, 'leave-r1');
+});
+
+Deno.test('leave decision tells the person how it ended and opens My leave', () => {
+  const base = { kind: 'leave_decision' as const, personName: 'Asha', startDate: '2026-12-30', endDate: '2027-01-02', requestId: 'r2' };
+  assertEquals(buildLeavePayload({ ...base, outcome: 'approved' }).body, 'Your leave, 30 Dec – 2 Jan, is approved');
+  assertEquals(buildLeavePayload({ ...base, outcome: 'rejected' }).title, 'Leave not approved');
+  assertEquals(buildLeavePayload({ ...base, outcome: 'cancelled' }).url, '/my-leave');
+});
+
+Deno.test('desk PIN locked names the person and says nothing about the PIN', () => {
+  const p = buildDeskPinLockedPayload({ personName: 'Anita', pinId: 'p1' });
+  assertEquals(p.title, 'Desk PIN locked');
+  assertEquals(p.body, "Anita's desk PIN is locked after 5 wrong tries.");
+  assertEquals(p.tag, 'desk-pin-p1');
+});
+
+Deno.test('clock-out reminder names the person, links to Workspace and carries no patient data', () => {
+  const p = buildClockOutReminderPayload({ firstName: 'Gayathri', sessionId: 's1' });
+  assertEquals(p.title, 'Still clocked in');
+  assertEquals(p.body, 'Gayathri, you are still clocked in. Tap to clock out.');
+  assertEquals(p.tag, 'clock-out-s1');
+  assertEquals(p.url, '/workspace');
 });

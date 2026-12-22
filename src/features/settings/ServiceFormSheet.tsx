@@ -3,12 +3,13 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useClinic } from '@/app/clinicContext';
 import { repos, catalogService } from '@/services';
 import type { CatalogItem } from '@/domain/types';
-import { formatINR } from '@/domain/money';
+import { formatAmount, currencySymbol } from '@/domain/money';
 import { perSessionLabel, usageLabel } from '@/domain/catalogDisplay';
 import { groupNameCheck, nameCheck, nameCheckBlocks } from '@/domain/nameCheck';
 import { btnPrimary, btnSecondary, ConfirmDialog, Field, inputCls, RupeeInput, Segmented, SheetDialog } from '@/components/ui';
 import { SwitchRow } from './settingsShared';
 import { DURATION_ERROR, NameCheckNote, parseDuration, saveErrorMessage } from './catalogShared';
+import { clinicDepartments, DEPARTMENT_LABELS, normalizeServiceDepartments, type Department } from '@/domain/departments';
 
 export type ServiceSheetMode = { kind: 'add'; name?: string } | { kind: 'edit'; item: CatalogItem };
 
@@ -79,15 +80,20 @@ function ServiceForm({
   onSaved: (id: string) => void;
 }) {
   const clinic = useClinic();
+  const clinicDepts = clinicDepartments(clinic);
   const editing = mode.kind === 'edit' ? mode.item : null;
   const [kind, setKind] = useState<Kind>(editing && editing.sessionCount > 1 ? 'package' : 'one');
   const [name, setName] = useState(editing?.name ?? (mode.kind === 'add' ? mode.name ?? '' : ''));
   const [sessions, setSessions] = useState(editing && editing.sessionCount > 1 ? editing.sessionCount : 5);
   const [pricePaise, setPricePaise] = useState<number | null>(editing?.basePricePaise ?? null);
+  // A price of its own at Home / on the ward (single-session only). Blank (null) = the OP price; 0 = free there.
+  const [homePricePaise, setHomePricePaise] = useState<number | null>(editing?.homePricePaise ?? null);
+  const [wardPricePaise, setWardPricePaise] = useState<number | null>(editing?.wardPricePaise ?? null);
   const [group, setGroup] = useState((editing?.category ?? '').trim() ?? '');
   const [newGroup, setNewGroup] = useState<string | null>(null);
   const [duration, setDuration] = useState(editing?.durationMinutes != null ? String(editing.durationMinutes) : '');
   const [validity, setValidity] = useState(editing?.validityDays != null ? String(editing.validityDays) : '');
+  const [departments, setDepartments] = useState<Department[]>(editing?.departments ?? []);
   const [active, setActive] = useState(editing?.active ?? true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -96,6 +102,8 @@ function ServiceForm({
   const sessionsId = useId();
   const groupId = useId();
   const priceId = useId();
+  const homePriceId = useId();
+  const wardPriceId = useId();
   const lengthId = useId();
   const validityId = useId();
 
@@ -110,15 +118,26 @@ function ServiceForm({
   );
   const canDelete = Boolean(editing && !editing.active && historyCount === 0);
   const sessionCount = isPackage ? sessions : 1;
+  // A package may have its own Home / Inpatient price for the whole package (it stays in the place it was bought).
+  const savedHomePrice = homePricePaise;
+  const savedWardPrice = wardPricePaise;
+  // Boxes for the places the clinic runs and the service is offered at (no ticks = every place).
+  const offeredAt = (d: Department) => clinicDepts.includes(d) && (departments.length === 0 || departments.includes(d));
+  const placePriceBoxes = (['home', 'ward'] as const).filter(offeredAt);
+  const deptsKey = (depts: readonly Department[] | null | undefined) =>
+    (normalizeServiceDepartments(depts ?? [], clinicDepts) ?? []).slice().sort().join(',');
   // Editing: Save stays off until something differs from what is stored (adding is never "unchanged").
   const changed =
     !editing ||
     name.trim() !== editing.name ||
     sessionCount !== editing.sessionCount ||
     pricePaise !== editing.basePricePaise ||
+    savedHomePrice !== (editing.homePricePaise ?? null) ||
+    savedWardPrice !== (editing.wardPricePaise ?? null) ||
     chosenGroup() !== (editing.category ?? '').trim() ||
     (parseDuration(duration) ?? null) !== (editing.durationMinutes ?? null) ||
     (isPackage ? parseValidity(validity) : null) !== (editing.validityDays ?? null) ||
+    deptsKey(departments) !== deptsKey(editing?.departments) ||
     active !== editing.active;
   const priceChanged = Boolean(editing && pricePaise != null && pricePaise !== editing.basePricePaise);
   // A used service whose session count changes: only visits logged from now on use the new number.
@@ -133,7 +152,7 @@ function ServiceForm({
     setError(null);
     if (!name.trim()) return setError('Enter a name.');
     if (nameCheckBlocks(check)) return;
-    if (pricePaise == null) return setError(isPackage ? 'Enter the price for the whole package (₹0 if free).' : 'Enter a price (₹0 if free).');
+    if (pricePaise == null) return setError(isPackage ? `Enter the price for the whole package (${currencySymbol()}0 if free).` : `Enter a price (${currencySymbol()}0 if free).`);
     if (isPackage && sessions < MIN_PACKAGE) {
       return setError('Packages need 2 or more sessions. For one visit, choose One visit.');
     }
@@ -146,8 +165,11 @@ function ServiceForm({
       category: chosenGroup(),
       sessionCount,
       basePricePaise: pricePaise,
+      homePricePaise: savedHomePrice,
+      wardPricePaise: savedWardPrice,
       durationMinutes,
       validityDays,
+      departments: normalizeServiceDepartments(departments, clinicDepts),
       updatedAt: new Date().toISOString(),
     };
     setSaving(true);
@@ -287,11 +309,10 @@ function ServiceForm({
                   key={n}
                   type="button"
                   aria-pressed={sessions === n}
-                  className={`min-h-9 rounded-full border px-3 text-sm ${
-                    sessions === n
-                      ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
-                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]'
-                  }`}
+                  className={`min-h-9 rounded-full border px-3 text-sm ${sessions === n
+                    ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]'
+                    }`}
                   onClick={() => setSessions(n)}
                 >
                   {n}
@@ -307,18 +328,46 @@ function ServiceForm({
           hint={
             <>
               {isPackage && pricePaise != null && (
-                <span className="text-[var(--moss)]">{perSessionLabel({ basePricePaise: pricePaise, sessionCount: sessions })}</span>
+                <span className="text-[var(--moss)]">{perSessionLabel(pricePaise, sessions)}</span>
               )}
               {isPackage && pricePaise != null && priceChanged && ' · '}
-              {priceChanged && editing && <span>Was {formatINR(editing.basePricePaise)}</span>}
+              {priceChanged && editing && <span>Was {formatAmount(editing.basePricePaise)}</span>}
             </>
           }
         >
           <div className="relative">
-            <span aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]">₹</span>
+            <span aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]">{currencySymbol()}</span>
             <RupeeInput id={priceId} valuePaise={pricePaise} onChange={setPricePaise} className={`font-num ${inputCls} !pl-7`} />
           </div>
         </Field>
+        {placePriceBoxes.length > 0 && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="place-prices">
+            {placePriceBoxes.map((d) => {
+              const id = d === 'home' ? homePriceId : wardPriceId;
+              const value = d === 'home' ? homePricePaise : wardPricePaise;
+              const set = d === 'home' ? setHomePricePaise : setWardPricePaise;
+              return (
+                <Field
+                  key={d}
+                  label={`${d === 'home' ? 'Price at home' : 'Price on the ward'}${isPackage ? ' for the whole package' : ''} (optional)`}
+                  htmlFor={id}
+                  hint={value === 0 ? `Free ${d === 'home' ? 'at home' : 'on the ward'}` : `Blank: same as the ${DEPARTMENT_LABELS.clinic} price`}
+                >
+                  <div className="relative">
+                    <span aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]">{currencySymbol()}</span>
+                    <RupeeInput
+                      id={id}
+                      valuePaise={value}
+                      onChange={set}
+                      placeholder={`Same as ${DEPARTMENT_LABELS.clinic}`}
+                      className={`font-num ${inputCls} !pl-7`}
+                    />
+                  </div>
+                </Field>
+              );
+            })}
+          </div>
+        )}
         {editing && (
           <p className="rounded-lg bg-[var(--paper)] px-3 py-2 text-hint text-[var(--muted)]">
             Applies to visits from now on. Past visits, open packages and issued invoices stay as they were.
@@ -430,16 +479,49 @@ function ServiceForm({
                   key={d}
                   type="button"
                   aria-pressed={validity === String(d)}
-                  className={`rounded-full border px-3 py-1.5 text-xs font-medium ${
-                    validity === String(d)
-                      ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
-                      : 'border-[var(--border)] text-[var(--muted)]'
-                  }`}
+                  className={`rounded-full border px-3 py-1.5 text-xs font-medium ${validity === String(d)
+                    ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                    : 'border-[var(--border)] text-[var(--muted)]'
+                    }`}
                   onClick={() => setValidity(String(d))}
                 >
                   {d} days
                 </button>
               ))}
+            </div>
+          </Field>
+        )}
+
+        {clinicDepts.length > 1 && (
+          <Field
+            label="Places"
+            hint={
+              departments.length === 0 || departments.length === clinicDepts.length
+                ? 'All places (leave unticked or tick all)'
+                : undefined
+            }
+          >
+            <div className="flex flex-wrap items-center gap-4 pt-1">
+              {clinicDepts.map((d) => {
+                const checked = departments.includes(d);
+                return (
+                  <label key={d} className="flex items-center gap-2 text-sm text-[var(--ink)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setDepartments([...departments, d]);
+                        } else {
+                          setDepartments(departments.filter((x) => x !== d));
+                        }
+                      }}
+                      className="rounded border-[var(--border)] text-[var(--teal)] focus:ring-[var(--teal)]/30"
+                    />
+                    <span>{DEPARTMENT_LABELS[d]}</span>
+                  </label>
+                );
+              })}
             </div>
           </Field>
         )}

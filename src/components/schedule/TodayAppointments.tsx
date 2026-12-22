@@ -1,31 +1,95 @@
 import { useMemo, useState, type ReactNode } from 'react';
+import { HomeBadge } from './LocationBadge';
 import { Link } from '@tanstack/react-router';
-import type { Appointment, AppointmentRequest } from '@/domain/types';
+import type { Appointment } from '@/domain/types';
 import { appointmentMinutes, lengthLabel, minutesLabel, minutesOfDay, toLocalDateStr } from '@/domain/schedule';
 import { formatDateDM } from '@/domain/fiscalYear';
 import { APPOINTMENT_STATUS_LABEL, APPOINTMENT_STATUS_TONE } from '@/domain/appointmentStatus';
-import { Pill, pillAccent, pillDanger, pillNeutral, pillPrimary } from '@/components/ui';
+import { Pill, TherapistPill, pillSmAccent, pillSmDanger, pillSmNeutral, pillSmPrimary } from '@/components/ui';
 import { useShowMore, ShowMoreFooter } from '@/components/ShowMore';
 import { partitionTodayAppointments } from './todayPartition';
-import { RequestsInbox } from './RequestsInbox';
+import type { ToCollectRow } from './toCollect';
+import { formatAmount } from '@/domain/money';
 import { appointmentFill } from './scheduleColors';
 import { PatientFlagPills } from './PatientFlagPills';
 import { appointmentReason, patientFlags, type PatientFlagContext } from '@/domain/patientFlags';
+import { buildWhatsAppSendUrl, telHref } from '@/lib/pdfShare';
+import { arrivedNoteAction, type ArrivedNoteContext } from '@/domain/pendingNotes';
 
 const UPCOMING_LIMIT = 5;
 const DONE_OPEN_KEY = 'theranet:today-done-open';
-const REQUESTS_LIMIT = 3;
 
 const sectionHeading = 'mb-1.5 text-xs font-medium text-[var(--muted)]';
 /** Flat divided rows bleeding to the card edge — the same density as the
  *  Visits tab's list (`ResponsiveVisitList`), and the Schedule grid's colour
  *  code (`appointmentFill`): therapist-colour edge, status fill. */
-const listCls = '-mx-5 divide-y divide-[var(--border)] border-y border-[var(--border)]';
+const listCls = 'divide-y divide-[var(--border)] border-y tab:border-t-0 border-[var(--border)]';
+
+/** Tighter columns on iPad portrait (`tab:` only); roomier from `desktop:`. Action column matches sibling cards (`6.75rem` wrapping on `tab:`, `10rem` single-row on `desktop:`). */
+function appointmentGridCols(showTherapist: boolean) {
+  return showTherapist
+    ? 'tab:grid tab:grid-cols-[4.25rem_minmax(5.75rem,7rem)_minmax(7.25rem,1fr)_5.5rem_minmax(0,8.5rem)_6.75rem] tab:items-center tab:gap-x-2 tab:gap-y-1 desktop:grid-cols-[4.5rem_9.5rem_minmax(0,1fr)_9.5rem_10rem_10rem] desktop:gap-x-2.5 desktop:gap-y-0'
+    : 'tab:grid tab:grid-cols-[4.25rem_minmax(6.25rem,8.5rem)_minmax(7.25rem,1fr)_5.5rem_6.75rem] tab:items-center tab:gap-x-2 desktop:grid-cols-[4.5rem_10.5rem_minmax(0,1fr)_8rem_10rem] desktop:gap-x-2.5';
+}
+
+function TabAppointmentTable({ children }: { children: ReactNode }) {
+  return (
+    <div className="tab:-mx-5 tab:overflow-x-auto tab:overflow-y-visible">
+      <div className="min-w-full tab:min-w-[41rem] desktop:min-w-0">{children}</div>
+    </div>
+  );
+}
+
+function AppointmentListHeader({ showTherapist }: { showTherapist: boolean }) {
+  return (
+    <div
+      className={`hidden ${appointmentGridCols(showTherapist)} px-4 py-2 border-y border-[var(--border)] bg-[var(--paper)] text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]`}
+    >
+      <div>Time</div>
+      <div>Patient</div>
+      <div>Condition / Notes</div>
+      <div>Contact</div>
+      {showTherapist && <div>Therapist</div>}
+      <div className="text-right">Action</div>
+    </div>
+  );
+}
+
+/**
+ * The note button on an arrived appointment (here and in the appointment panel): straight to the editor, carrying the
+ * appointment so the note is linked to the visit that is completed from it. Continue draft when the viewer has an open
+ * assessment draft, else + Assessment / + Session note by what the patient already has. Nothing without a patient file.
+ */
+export function ArrivedNotePill({ appointment, context }: { appointment: Appointment; context?: ArrivedNoteContext }) {
+  if (!context || !appointment.patientId) return null;
+  const patientId = appointment.patientId;
+  const action = arrivedNoteAction({
+    notes: context.notesFor(patientId),
+    isAdmin: context.isAdmin,
+    myTherapistId: context.myTherapistId,
+  });
+  const search = { appointmentId: appointment.id, from: '/workspace' as const };
+  if (action.kind === 'continue') {
+    return (
+      <Link to="/patients/$patientId/notes/$noteId" params={{ patientId, noteId: action.noteId }} search={search} className={pillSmAccent}>
+        Continue draft
+      </Link>
+    );
+  }
+  return action.kind === 'assessment' ? (
+    <Link to="/patients/$patientId/notes/new" params={{ patientId }} search={search} className={pillSmAccent}>
+      + Assessment
+    </Link>
+  ) : (
+    <Link to="/patients/$patientId/notes/new-session" params={{ patientId }} search={search} className={pillSmAccent}>
+      + Session note
+    </Link>
+  );
+}
 
 /**
  * Workspace → Today → Appointments. Kept short so it never pushes the rest
- * of the page down: public booking requests waiting for a confirm (admin /
- * front desk only), visits in progress (arrived, service not added yet),
+ * of the page down: visits in progress (arrived, service not added yet),
  * then the next few upcoming, and finished ones folded away.
  */
 export function TodayAppointments({
@@ -36,18 +100,16 @@ export function TodayAppointments({
   therapistNameFor,
   showTherapist,
   onSelect,
-  requests = [],
-  therapistNameForId,
-  onConfirmRequest,
-  onDeclineRequest,
-  onSeeAllRequests,
   flagContext,
   mrnoFor,
   dueByVisitId,
+  toCollect,
+  onTakePayment,
   onMarkArrived,
   onUndoArrived,
   onUndoNoShow,
   onRestoreCancelled,
+  arrivedNote,
 }: {
   appointments: Appointment[];
   slotMinutes: number;
@@ -56,18 +118,15 @@ export function TodayAppointments({
   therapistNameFor: (appointment: Appointment) => string;
   showTherapist: boolean;
   onSelect: (appointment: Appointment) => void;
-  /** Pending public booking requests, oldest first. Omit for therapists. */
-  requests?: AppointmentRequest[];
-  therapistNameForId?: (id: string | null) => string | null;
-  onConfirmRequest?: (request: AppointmentRequest) => void;
-  onDeclineRequest?: (request: AppointmentRequest) => void;
-  onSeeAllRequests?: () => void;
   /** Patient flags + condition (`usePatientFlagContext`); omit to hide them. */
   flagContext?: PatientFlagContext;
   /** Patient ID for an appointment's patient (undefined when the appointment has no patient file). */
   mrnoFor?: (patientId: string | null | undefined) => string | undefined;
   /** Today's logged visits: true = still owes money, false = settled. Finished rows show Due / Paid from it. */
   dueByVisitId?: Map<string, boolean>;
+  /** Counter collection (billing-staff clinics, viewers who can collect): today's outpatient dues, any therapist. Omit to hide the section. */
+  toCollect?: ToCollectRow[];
+  onTakePayment?: (row: ToCollectRow) => void;
   /** One-tap "Arrived" on an upcoming row (otherwise it takes row, panel, button). */
   onMarkArrived?: (appointment: Appointment) => void | Promise<unknown>;
   /** Reverses a mistaken "Arrived" (booked appointments only; a walk-in has nothing to go back to). */
@@ -76,6 +135,8 @@ export function TodayAppointments({
   onUndoNoShow?: (appointment: Appointment) => void | Promise<unknown>;
   /** Brings a cancelled appointment back (managers). Shown only while its time is still ahead. */
   onRestoreCancelled?: (appointment: Appointment) => void | Promise<unknown>;
+  /** Clinical roles only: names the note button beside Complete visit. Omit to hide it. */
+  arrivedNote?: ArrivedNoteContext;
 }) {
   const [showAll, setShowAll] = useState(false);
   // One request per row at a time: a second tap on Arrived / Undo / Restore while the first
@@ -106,8 +167,7 @@ export function TodayAppointments({
   const loggedMore = useShowMore(logged, logged.length, 10);
 
   const shownUpcoming = showAll ? upcoming : upcoming.slice(0, UPCOMING_LIMIT);
-  const hasRequests = requests.length > 0 && Boolean(onConfirmRequest && onDeclineRequest);
-  const sectionCount = [hasRequests, inProgress.length > 0, upcoming.length > 0].filter(Boolean).length;
+  const sectionCount = [inProgress.length > 0, upcoming.length > 0].filter(Boolean).length;
 
   const row = (a: Appointment, end: ReactNode, note?: string, showEndOnMobile = false) => {
     const length = lengthLabel(appointmentMinutes(a, slotMinutes));
@@ -131,53 +191,123 @@ export function TodayAppointments({
     return (
       <li
         key={a.id}
-        className="flex min-h-14 items-center gap-2 border-l-4 py-2 pl-3 pr-3 sm:gap-3 sm:py-2.5 sm:pl-4 sm:pr-5"
+        // Phone: patient on the left, the action pill on the same line (it wraps below only when it cannot fit, e.g.
+        // Undo + Complete on a 320px screen), so a row is two lines tall instead of three.
+        className={`flex flex-wrap items-center gap-x-2 gap-y-1 border-l-4 py-2 px-3 tab:min-w-0 tab:px-4 ${appointmentGridCols(showTherapist)} hover:bg-[var(--teal-light)] transition-colors`}
         style={{ borderLeftColor: color, background: fill.background }}
       >
-        <button type="button" className="flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left" onClick={() => onSelect(a)}>
-          {/* sm+: a fixed time column so every row lines up. Phones put the time inline on line 1. */}
-          <span className="hidden w-[4.5rem] shrink-0 self-start whitespace-nowrap pt-0.5 text-sm font-semibold tabular-nums text-[var(--ink)] sm:block">
+        {/* Col 1: Time & duration */}
+        <div className="hidden tab:block text-xs text-[var(--ink)]">
+          <div className="whitespace-nowrap font-semibold tabular-nums text-sm font-num">
             {minutesLabel(minutesOfDay(a.scheduledAt))}
-            {isOtherDay && <span className="block text-[11px] font-normal text-[var(--muted)]">{formatDateDM(a.scheduledAt)}</span>}
-          </span>
-          <span className="min-w-0 flex-1">
-            {/* Line 1: (time on phones) name + Next chip only, so the name keeps the width */}
-            <span className="flex min-w-0 items-center gap-1.5">
-              <span className="shrink-0 whitespace-nowrap text-[13px] font-semibold tabular-nums text-[var(--ink)] sm:hidden">
-                {minutesLabel(minutesOfDay(a.scheduledAt))}
-                {isOtherDay && <span className="font-normal text-[var(--muted)]"> · {formatDateDM(a.scheduledAt)}</span>}
-              </span>
-              <span className={`truncate font-display text-sm font-medium ${fill.kind === 'done' ? 'text-[var(--muted)]' : fill.kind === 'no_show' ? 'text-[var(--rust)]' : fill.kind === 'cancelled' ? 'text-[var(--muted)] line-through' : 'text-[var(--ink)]'}`}>
-                {a.patientName}
-              </span>
-              {mrnoFor?.(a.patientId) && <span className="hidden shrink-0 font-num text-[11px] text-[var(--muted)] sm:inline" data-patient-id>{mrnoFor(a.patientId)}</span>}
-              {a.id === nextUpId && (
-                <span className="shrink-0 rounded-full bg-[var(--teal)] px-1.5 text-[10px] font-medium leading-4 text-white">Next</span>
-              )}
+          </div>
+          <div className="text-[11px] font-normal text-[var(--muted)] font-num tabular-nums">{length}</div>
+          {isOtherDay && <div className="text-[11px] font-normal text-[var(--muted)]">{formatDateDM(a.scheduledAt)}</div>}
+        </div>
+
+        {/* Col 2: Patient */}
+        <button
+          type="button"
+          className="min-w-0 flex-1 basis-36 text-left cursor-pointer focus:outline-none tab:flex-none tab:basis-auto"
+          onClick={() => onSelect(a)}
+        >
+          <div className="flex items-center gap-1.5">
+            <span className="shrink-0 whitespace-nowrap text-[13px] font-semibold tabular-nums text-[var(--ink)] tab:hidden font-num">
+              {minutesLabel(minutesOfDay(a.scheduledAt))}
+              {isOtherDay && <span className="font-normal text-[var(--muted)]"> · {formatDateDM(a.scheduledAt)}</span>}
             </span>
-            {/* Line 2: Note, reason, and patient flags */}
-            {(mobileNote || reason?.text || flags.length > 0) && (
-              <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[var(--muted)] sm:hidden">
-                {mobileNote && <span className={noteClass}>{mobileNote}</span>}
-                {mobileNote && (reason?.text || flags.length > 0) && <span>·</span>}
-                {reason?.text && <span className="truncate">{reason.text}</span>}
-                {reason?.text && flags.length > 0 && <span>·</span>}
-                <PatientFlagPills flags={flags} max={2} />
-              </span>
+            <span className={`truncate font-display text-sm font-medium ${fill.kind === 'done' ? 'text-[var(--muted)]' : fill.kind === 'no_show' ? 'text-[var(--rust)]' : fill.kind === 'cancelled' ? 'text-[var(--muted)] line-through' : 'text-[var(--ink)]'}`}>
+              {a.patientName}
+            </span>
+            <HomeBadge record={a} />
+            {a.id === nextUpId && (
+              <span className="shrink-0 rounded-full bg-[var(--teal)] px-1.5 text-[10px] font-medium leading-4 text-white">Next</span>
             )}
-            <span className="mt-0.5 hidden min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[var(--muted)] sm:flex">
-              {wideDetail && <span className="truncate">{wideDetail}</span>}
-              {wideDetail && flags.length > 0 && <span>·</span>}
+          </div>
+          {mrnoFor?.(a.patientId) && (
+            <div className="hidden truncate font-num text-xs text-[var(--muted)] tab:block" data-patient-id>
+              {mrnoFor(a.patientId)}
+            </div>
+          )}
+          {/* Mobile line 2 */}
+          {(mobileNote || reason?.text || flags.length > 0) && (
+            <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[var(--muted)] tab:hidden">
+              {mobileNote && <span className={noteClass}>{mobileNote}</span>}
+              {mobileNote && (reason?.text || flags.length > 0) && <span>·</span>}
+              {reason?.text && <span className="truncate">{reason.text}</span>}
+              {reason?.text && flags.length > 0 && <span>·</span>}
               <PatientFlagPills flags={flags} max={2} />
-            </span>
-          </span>
-          {showTherapist && <span className="hidden w-32 shrink-0 truncate text-xs text-[var(--muted)] sm:block">{therapistNameFor(a)}</span>}
-          <span className="hidden w-12 shrink-0 text-right text-xs tabular-nums text-[var(--muted)] sm:block">{length}</span>
+            </div>
+          )}
         </button>
+
+        {/* Col 3: Condition / Notes */}
+        <div
+          className="hidden tab:flex min-w-0 flex-col justify-center gap-0.5 overflow-hidden text-sm text-[var(--ink)]"
+          data-testid="appointment-condition-col"
+        >
+          {wideDetail ? (
+            <span className="min-w-0 truncate" title={wideDetail}>
+              {wideDetail}
+            </span>
+          ) : flags.length === 0 ? (
+            <span className="text-[var(--muted)]">—</span>
+          ) : null}
+          {flags.length > 0 && (
+            <div className="min-w-0">
+              <PatientFlagPills flags={flags} max={2} />
+            </div>
+          )}
+        </div>
+
+        {/* Col 4: Contact: the number is not shown, only the two ways to reach the patient */}
+        <div className="relative z-[1] hidden tab:block min-w-0 shrink-0 text-xs">
+          {a.patientPhone ? (
+            <div className="flex flex-col items-start gap-0.5 desktop:flex-row desktop:items-center desktop:gap-1.5">
+              <a
+                href={telHref(a.patientPhone)}
+                aria-label={`Call ${a.patientName}`}
+                className="rounded-full border border-[var(--border)] px-2.5 py-0.5 text-xs font-medium text-[var(--teal)] hover:border-[var(--teal)]"
+                onClick={(e) => e.stopPropagation()}
+              >
+                Call
+              </a>
+              <a
+                href={buildWhatsAppSendUrl('', a.patientPhone)}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`WhatsApp ${a.patientName}`}
+                className="rounded-full border border-[var(--border)] px-2.5 py-0.5 text-xs font-medium text-[var(--moss)] hover:border-[var(--moss)]"
+                onClick={(e) => e.stopPropagation()}
+              >
+                WhatsApp
+              </a>
+            </div>
+          ) : (
+            <span className="text-[var(--muted)]">—</span>
+          )}
+        </div>
+
+        {/* Col 5: Therapist */}
+        {showTherapist && (
+          <div className="hidden tab:block min-w-0 max-w-full">
+            {therapistNameFor(a) ? (
+              <TherapistPill className="max-w-full truncate align-bottom" title={therapistNameFor(a)}>
+                {therapistNameFor(a)}
+              </TherapistPill>
+            ) : (
+              <span className="text-xs text-[var(--muted)]">—</span>
+            )}
+          </div>
+        )}
+
+        {/* Col 6: Action */}
         {end && (
-          <span className={`shrink-0 self-center sm:flex sm:w-44 sm:justify-end ${showEndOnMobile ? '' : 'hidden sm:flex'}`}>
+          <div
+            className={`tab:flex tab:min-w-0 tab:shrink-0 tab:justify-end ${showEndOnMobile ? 'ml-auto flex shrink-0 justify-end tab:ml-0' : 'hidden tab:flex'}`}
+          >
             {end}
-          </span>
+          </div>
         )}
       </li>
     );
@@ -189,7 +319,9 @@ export function TodayAppointments({
       <Pill tone={APPOINTMENT_STATUS_TONE[a.status]}>{APPOINTMENT_STATUS_LABEL[a.status]}</Pill>
     );
 
-  const dueCount = logged.filter((a) => dueByVisitId?.get(a.visitId!)).length;
+  const toCollectIds = useMemo(() => new Set((toCollect ?? []).map((r) => r.visitId)), [toCollect]);
+  // A due visit already listed under To collect isn't repeated as "Due" in Done.
+  const dueCount = logged.filter((a) => dueByVisitId?.get(a.visitId!) && !toCollectIds.has(a.visitId!)).length;
   const doneSummary = [
     logged.length > 0 ? `${logged.length} logged` : null,
     noShows.length > 0 ? `${noShows.length} no-show` : null,
@@ -203,6 +335,9 @@ export function TodayAppointments({
   /** What a finished row's right side is for: payment state on a logged visit (read-only), undo on a no-show. */
   const doneEnd = (a: Appointment): ReactNode => {
     if (a.visitId) {
+      if (toCollectIds.has(a.visitId)) {
+        return <span className="text-xs font-medium text-[var(--muted)]">In To collect</span>;
+      }
       if (dueByVisitId?.has(a.visitId)) {
         return dueByVisitId.get(a.visitId) ? (
           <span className="font-num text-xs font-semibold text-[var(--rust)]">Due</span>
@@ -214,10 +349,10 @@ export function TodayAppointments({
     }
     if (a.status === 'no_show' && !a.visitId && onUndoNoShow) {
       return (
-        <span className="flex items-center gap-2">
+        <span className="flex flex-wrap items-center justify-end gap-1.5">
           <button
             type="button"
-            className={pillDanger}
+            className={pillSmDanger}
             aria-label={`Undo no-show for ${a.patientName}`}
             disabled={pendingIds.has(a.id)}
             onClick={() => guarded(a.id, () => onUndoNoShow(a))}
@@ -226,7 +361,7 @@ export function TodayAppointments({
           </button>
           <button
             type="button"
-            className={`hidden min-h-9 sm:min-h-8 ${pillNeutral} sm:inline-flex`}
+            className={`hidden ${pillSmNeutral} sm:inline-flex`}
             onClick={() => onSelect(a)}
           >
             Rebook
@@ -237,25 +372,44 @@ export function TodayAppointments({
     return statusPill(a);
   };
 
-  const requestsSection = hasRequests ? (
-    <section aria-label="Requests to confirm">
-      <h3 className={sectionHeading}>Requests to confirm ({requests.length})</h3>
-      <RequestsInbox
-        variant="rows"
-        requests={requests}
-        limit={REQUESTS_LIMIT}
-        therapistNameFor={therapistNameForId ?? (() => null)}
-        onConfirm={onConfirmRequest!}
-        onDecline={onDeclineRequest!}
-        onSeeAll={onSeeAllRequests ?? (() => undefined)}
-      />
-    </section>
-  ) : null;
+  const toCollectSection =
+    toCollect && toCollect.length > 0 ? (
+      <section aria-label="To collect">
+        <h3 className={sectionHeading}>
+          To collect ({toCollect.length}) <span className="font-normal">· Logged visits still owing</span>
+        </h3>
+        <ul className={listCls}>
+          {toCollect.map((r) => (
+            <li key={r.visitId} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium text-[var(--ink)]">{r.patientName}</span>
+                <span className="block truncate text-xs text-[var(--muted)]">
+                  Patient ID {r.mrno} · {r.therapistName}
+                </span>
+              </span>
+              <span className="font-num text-sm font-semibold text-[var(--rust)]">{formatAmount(r.duePaise)}</span>
+              {onTakePayment && (
+                <button
+                  type="button"
+                  className={pillSmPrimary}
+                  aria-label={`Take payment from ${r.patientName}`}
+                  onClick={() => onTakePayment(r)}
+                >
+                  Take payment
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
+    ) : null;
 
   if (appointments.length === 0) {
-    // The card header says "none today" and offers the schedule link; with requests listed there is nothing more to say.
-    return hasRequests ? (
-      <div className="space-y-4">{requestsSection}</div>
+    // The card header says "none today" and offers the schedule link; with something to collect there is nothing more to say.
+    return toCollectSection ? (
+      <div className="space-y-4">
+        {toCollectSection}
+      </div>
     ) : (
       <p className="text-sm text-[var(--muted)]">No appointments today</p>
     );
@@ -263,20 +417,22 @@ export function TodayAppointments({
 
   return (
     <div className="space-y-4">
-      {requestsSection}
-
       {inProgress.length > 0 && (
         <section aria-label="In progress">
-          <h3 className={sectionHeading}>In progress, add the service and payment</h3>
-          <ul className={listCls}>
+          <h3 className={sectionHeading}>
+            In progress <span className="font-normal">· Arrived · add service</span>
+          </h3>
+          <TabAppointmentTable>
+            <AppointmentListHeader showTherapist={showTherapist} />
+            <ul className={listCls}>
             {inProgress.map((a) =>
               row(
                 a,
-                <span className="flex items-center gap-2">
+                <span className="flex flex-wrap items-center justify-end gap-1.5">
                   {onUndoArrived && a.source !== 'walk_in' && (
                     <button
                       type="button"
-                      className={`min-h-9 sm:min-h-8 ${pillNeutral}`}
+                      className={pillSmNeutral}
                       aria-label={`Undo arrived for ${a.patientName}`}
                       disabled={pendingIds.has(a.id)}
                       onClick={() => guarded(a.id, () => onUndoArrived(a))}
@@ -284,6 +440,7 @@ export function TodayAppointments({
                       Undo
                     </button>
                   )}
+                  <ArrivedNotePill appointment={a} context={arrivedNote} />
                   <Link
                     to="/visits/new"
                     search={{
@@ -293,7 +450,7 @@ export function TodayAppointments({
                       ...(a.patientId ? { patientId: a.patientId } : {}),
                       from: '/workspace',
                     }}
-                    className={`min-h-9 whitespace-nowrap sm:min-h-8 ${pillPrimary}`}
+                    className={pillSmPrimary}
                   >
                     <span className="sm:hidden">Complete</span>
                     <span className="hidden sm:inline">Complete visit</span>
@@ -303,21 +460,26 @@ export function TodayAppointments({
                 true
               )
             )}
-          </ul>
+            </ul>
+          </TabAppointmentTable>
         </section>
       )}
+
+      {toCollectSection}
 
       {upcoming.length > 0 && (
         <section aria-label="Upcoming">
           {sectionCount > 1 && <h3 className={sectionHeading}>Upcoming</h3>}
-          <ul className={listCls}>
+          <TabAppointmentTable>
+            <AppointmentListHeader showTherapist={showTherapist} />
+            <ul className={listCls}>
             {shownUpcoming.map((a) =>
               row(
                 a,
                 onMarkArrived ? (
                   <button
                     type="button"
-                    className={`min-h-9 sm:min-h-8 ${pillAccent}`}
+                    className={pillSmAccent}
                     aria-label={`Mark ${a.patientName} arrived`}
                     disabled={pendingIds.has(a.id)}
                     onClick={() => guarded(a.id, () => onMarkArrived(a))}
@@ -331,7 +493,8 @@ export function TodayAppointments({
                 Boolean(onMarkArrived)
               )
             )}
-          </ul>
+            </ul>
+          </TabAppointmentTable>
           {upcoming.length > UPCOMING_LIMIT && (
             <button type="button" className="mt-2 min-h-9 text-sm font-medium text-[var(--teal)]" onClick={() => setShowAll((current) => !current)}>
               {showAll ? 'Show fewer' : `Show all ${upcoming.length} upcoming`}
@@ -340,7 +503,7 @@ export function TodayAppointments({
         </section>
       )}
 
-      {pendingCount === 0 && !hasRequests && doneCount === 0 && (
+      {pendingCount === 0 && doneCount === 0 && (
         <p className="text-sm text-[var(--muted)]">
           No appointments today ·{' '}
           <Link to="/schedule" className="font-medium text-[var(--teal)] hover:underline">
@@ -394,14 +557,14 @@ export function TodayAppointments({
                       <button
                         type="button"
                         aria-label={`Restore ${a.patientName}'s appointment`}
-                        className={`min-h-9 sm:min-h-8 ${pillAccent}`}
+                        className={pillSmAccent}
                         disabled={pendingIds.has(a.id)}
                         onClick={() => guarded(a.id, () => onRestoreCancelled(a))}
                       >
                         Restore
                       </button>
                     ) : null,
-                    'Cancelled',
+                    a.source === 'walk_in' ? 'Removed' : 'Cancelled',
                     Boolean(onRestoreCancelled)
                   )
                 )}

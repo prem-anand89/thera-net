@@ -1,5 +1,6 @@
 import { useDialogBehavior } from '@/components/dialogBehavior';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { syncStatus } from '@/sync/status';
 import { Link } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type {
@@ -18,15 +19,20 @@ import { toFriendlyMessage } from '@/lib/errors';
 import { INVOICE_PAYMENT_MODES } from '@/domain/paymentMethods';
 import { usePermissions } from '@/app/usePermissions';
 import { ClinicAddressPrompt } from '@/components/ClinicAddressPrompt';
-import { treatmentsDisplayText } from '@/components/VisitCard';
+import { admissionBlockFor, admissionRows, pickReferralNote, placeOfServiceFor, placeOfServiceLabel, treatmentsFor } from '@/domain/invoiceClinical';
+import { formatDateDMY } from '@/domain/fiscalYear';
+import { clinicCareLocations } from '@/domain/careLocations';
 import type { InvoicePrintBackTarget } from '@/app/router';
-import { formatINR } from '@/domain/money';
+import { formatAmount } from '@/domain/money';
 import { toLocalDateStr } from '@/domain/schedule';
-import { sessionCountLabel } from '@/domain/invoiceLine';
+import { billMixesPlaces, linePlaceLabel, sessionCountLabel, treatmentPeriodOf } from '@/domain/invoiceLine';
+import { clinicTimezone, clinicToday } from '@/domain/clinicRegion';
+import { RECENT_UNBILLED_DAYS, unbilledVisitsFor } from '@/domain/unbilledVisits';
 import {
   EMPTY_CLINICAL_FIELDS,
   InvoiceClinicalFieldsForm,
   type ClinicalFields,
+  hasClinicalContent,
 } from '@/components/InvoiceClinicalFields';
 
 // UPI first — the most common collection method at an Indian clinic front
@@ -58,15 +64,9 @@ export interface IssueInvoiceTarget {
   alreadyCollected?: boolean;
 }
 
-/** Extracts the referral block from a note's payload, but only for a heavy
- *  (initial/followup) note — a light session note (Phase 2) has no
- *  `referral` field at all. */
-function noteReferral(
-  note: ConsultationNote | undefined
-): CoreAssessmentPayload['referral'] | undefined {
-  if (!note || note.noteMode === 'session') return undefined;
-  const payload = note.assessmentPayload as CoreAssessmentPayload | null;
-  return payload?.referral;
+/** The referral block of a note `pickReferralNote` chose (it only ever returns a heavy note that has one). */
+function noteReferral(note: ConsultationNote | undefined): CoreAssessmentPayload['referral'] | undefined {
+  return (note?.assessmentPayload as CoreAssessmentPayload | null)?.referral;
 }
 
 export function IssueInvoiceDialog({
@@ -74,17 +74,24 @@ export function IssueInvoiceDialog({
   target,
   onClose,
   returnTo,
+  offerUnbilled = false,
 }: {
   clinicId: string;
   target: IssueInvoiceTarget;
+  /** The visit was just saved (New Visit's "Give bill"): offer the patient's other unbilled visits in the same place on
+   *  the same bill, all of the last RECENT_UNBILLED_DAYS ticked by default, older ones unticked. */
+  offerUnbilled?: boolean;
   onClose: () => void;
   /** Where the print page's own "← Back" should return to — this dialog
    *  opens from both Ledger and Workspace. */
   returnTo: InvoicePrintBackTarget;
 }) {
   const dialogRef = useDialogBehavior<HTMLDivElement>(true, onClose, () => !busy);
+  const sync = useSyncExternalStore(syncStatus.subscribe, () => syncStatus.get());
+  const notSynced = !sync.online || (sync.pending ?? 0) > 0;
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('UPI');
-  const [collectedNow, setCollectedNow] = useState(target.alreadyCollected ?? true);
+  // null until the biller picks: the default depends on what is being billed (see `collectedNow` below).
+  const [collectChoice, setCollectedNow] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [issued, setIssued] = useState<{ invoiceId: string; invoiceNo: string } | null>(null);
@@ -109,11 +116,86 @@ export function IssueInvoiceDialog({
   // never synced this patient's notes); it never blocks issuance either
   // way, since every field here stays editable and is entirely optional
   // server-side (`p_clinical_snapshot` defaults to null).
-  const visit = useLiveQuery(() => repos.visits.get(target.visitId), [target.visitId]);
-  const visitNote = useLiveQuery(
-    () => repos.consultationNotes.getByVisitId(target.visitId),
-    [target.visitId]
+  // Every visit on the invoice, including the package sessions issuing pulls in: the details printed on it come from all of them.
+  const clinicRow = useLiveQuery(() => repos.clinics.get(clinicId), [clinicId]);
+  const offer = offerUnbilled && !target.visitIds;
+  const loadSuggestions = async () => {
+    // Still loading: undefined holds the Review button until the list is known.
+    if (!clinicRow) return undefined;
+    const anchor = await repos.visits.get(target.visitId);
+    if (!anchor) return null;
+    const all = await repos.visits.list({ clinicId, patientId: target.patientId });
+    const open = all.filter((v) => !v.invoiceId && !v.deleted);
+    const pays = await Promise.all(open.map((v) => repos.payments.listByVisit(v.id)));
+    const partnerPaid = new Map<string, number>();
+    const paid = new Map<string, number>();
+    open.forEach((v, i) => {
+      for (const p of pays[i]) {
+        const into = p.method === 'partner' ? partnerPaid : paid;
+        into.set(v.id, (into.get(v.id) ?? 0) + p.amountPaise);
+      }
+    });
+    const names = new Map<string, string[]>();
+    for (const it of await repos.visitItems.listByVisitIds(open.map((v) => v.id))) {
+      if (it.deleted) continue;
+      names.set(it.visitId, [...(names.get(it.visitId) ?? []), it.serviceName]);
+    }
+    const { recent, older } = unbilledVisitsFor({ anchor, visits: all, partnerPaidByVisit: partnerPaid, today: clinicToday(clinicRow) });
+    const row = (v: typeof anchor) => ({
+      id: v.id,
+      date: v.visitDate,
+      billPaise: v.actualBillPaise,
+      paidPaise: paid.get(v.id) ?? 0,
+      label: [...new Set(names.get(v.id) ?? [])].join(', '),
+    });
+    return { recent: recent.map(row), older: older.map(row) };
+  };
+  // Not offering (every other caller): no query at all, so nothing changes for them.
+  const suggestions = useLiveQuery(() => (offer ? loadSuggestions() : null), [offer, target.visitId, target.patientId, clinicId, clinicRow]);
+  // Default: every recent unbilled visit (the biller confirms the list); "This visit only" bills the one just saved.
+  const [scope, setScope] = useState<'all' | 'one'>('all');
+  const [unticked, setUnticked] = useState<Set<string>>(new Set());
+  const [olderPicked, setOlderPicked] = useState<Set<string>>(new Set());
+  const [showOlder, setShowOlder] = useState(false);
+  const otherCount = suggestions ? suggestions.recent.length - 1 + suggestions.older.length : 0;
+  const offering = offer && suggestions != null && otherCount > 0;
+  const picked = offering && scope === 'all'
+    ? [
+        ...suggestions.recent.filter((r) => r.id === target.visitId || !unticked.has(r.id)),
+        ...suggestions.older.filter((r) => olderPicked.has(r.id)),
+      ].sort((a, b) => a.date.localeCompare(b.date))
+    : null;
+  const combining = picked !== null && picked.length > 1;
+  const toggle = (set: Set<string>, id: string) => {
+    const next = new Set(set);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  };
+  // What the picked visits still owe after what was paid on them. Combining a month of visits where only today's was
+  // paid must not default to "Collected now": that would record the whole rest as received today.
+  const pickedOutstandingPaise = picked ? picked.reduce((n, r) => n + Math.max(0, r.billPaise - r.paidPaise), 0) : 0;
+  const collectedNow = collectChoice ?? (combining ? pickedOutstandingPaise === 0 : (target.alreadyCollected ?? true));
+  const liveVisitIds = combining ? picked.map((r) => r.id) : (target.visitIds ?? [target.visitId]);
+  // The list is live (a sync can add or bill a visit meanwhile): once reviewed, the bill is exactly what was reviewed.
+  const [reviewedIds, setReviewedIds] = useState<string[] | null>(null);
+  const visitIds = reviewedIds ?? liveVisitIds;
+  const visitIdsKey = visitIds.join(',');
+  const visits = useLiveQuery(
+    // A visit taken by another bill meanwhile: nothing to pre-fill from, and the review step reports it.
+    () => invoiceService.visitsOnInvoice(visitIds).catch(() => []),
+    [visitIdsKey]
   );
+  const billedIdsKey = (visits ?? []).map((v) => v.id).join(',');
+  // An inpatient bill carries a copy of its stay (IPD no, ward/bed, doctor, dates), frozen with the clinical details.
+  const stayIdsKey = [...new Set((visits ?? []).map((v) => v.admissionId).filter(Boolean))].join(',');
+  const stays = useLiveQuery(
+    async () => new Map((await Promise.all(stayIdsKey.split(',').filter(Boolean).map((id) => repos.admissions.get(id)))).filter((a): a is NonNullable<typeof a> => Boolean(a)).map((a) => [a.id, a])),
+    [stayIdsKey]
+  );
+  // Until the sessions and their stay are loaded the bill could go out without its stay block, and an issued bill cannot be edited.
+  const clinicalLoading = visits === undefined || (stayIdsKey !== '' && stays === undefined);
+  const admissionBlock = useMemo(() => (visits && stays ? admissionBlockFor(visits, stays) : null), [visits, stays]);
   const patientNotes = useLiveQuery(
     () => repos.consultationNotes.listByPatient(clinicId, target.patientId),
     [clinicId, target.patientId]
@@ -123,32 +205,25 @@ export function IssueInvoiceDialog({
     [clinicId]
   );
 
-  const sourceNote = useMemo((): ConsultationNote | undefined => {
-    if (noteReferral(visitNote)) return visitNote;
-    // Fall back to the most recently updated completed heavy note in the
-    // patient's history — the visit's own note may be a light session note
-    // (Phase 2), or simply not carry a referral block yet.
-    return (patientNotes ?? [])
-      .filter(
-        (n) => n.status === 'completed' && (n.noteMode === 'initial' || n.noteMode === 'followup')
-      )
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-      .find((n) => noteReferral(n));
-  }, [visitNote, patientNotes]);
+  // The note written for these visits, else the latest completed one up to the last visit (see pickReferralNote).
+  const sourceNote = useMemo(
+    () => (visits ? pickReferralNote(patientNotes ?? [], visits, clinicTimezone(clinicRow)) : undefined),
+    [visits, patientNotes, clinicRow]
+  );
 
   // Front desk has no notes on the device; the server hands over just the referral block instead.
   const { canViewClinicalNotes, isAdmin } = usePermissions();
   // The address is optional at sign-up but prints on every bill: prompt for it here instead of failing later.
-  const clinicRow = useLiveQuery(() => repos.clinics.get(clinicId), [clinicId]);
   const addressMissing = clinicRow !== undefined && !clinicRow.address?.trim();
   const [serverReferral, setServerReferral] = useState<CoreAssessmentPayload['referral'] | null>(null);
   useEffect(() => {
-    if (canViewClinicalNotes) return;
+    if (canViewClinicalNotes || !visits || visits.length === 0) return;
     let live = true;
-    void invoiceService.referralForVisit(target.visitId).then((r) => {
+    void invoiceService.referralForVisits(visits.map((v) => v.id)).then((r) => {
       if (live && r) {
         setServerReferral({
           diagnosis: r.diagnosis ?? '',
+          diagnosisIcdCode: r.diagnosisIcdCode ?? undefined,
           referringPhysician: r.referringPhysician ?? '',
           physicianRegistrationNo: r.physicianRegistrationNo ?? '',
         });
@@ -157,24 +232,25 @@ export function IssueInvoiceDialog({
     return () => {
       live = false;
     };
-  }, [canViewClinicalNotes, target.visitId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canViewClinicalNotes, billedIdsKey]);
 
   const referral = canViewClinicalNotes ? noteReferral(sourceNote) : (serverReferral ?? undefined);
 
   const prefill: ClinicalFields = useMemo(() => {
-    if (!visit) return EMPTY_CLINICAL_FIELDS;
-    const treatmentNames = (visit.treatmentIds ?? [])
-      .map((id) => treatmentCatalog?.find((t) => t.id === id)?.name)
-      .filter((n): n is string => !!n);
+    if (!visits || visits.length === 0) return EMPTY_CLINICAL_FIELDS;
+    const place = placeOfServiceFor(visits);
     return {
       diagnosis: referral?.diagnosis ?? '',
       referringPhysician: referral?.referringPhysician ?? '',
       physicianRegistrationNo: referral?.physicianRegistrationNo ?? '',
-      placeOfService: visit.location ?? 'clinic',
-      treatmentPerformed: treatmentsDisplayText(treatmentNames, visit.treatmentNotes),
+      placeOfService: place.place,
+      locations: place.locations,
+      treatmentPerformed: treatmentsFor(visits, treatmentCatalog ?? []),
     };
-  }, [visit, referral, treatmentCatalog]);
+  }, [visits, referral, treatmentCatalog]);
 
+  const period = preview ? treatmentPeriodOf(preview.lineItems) : null;
   const [fields, setFields] = useState<ClinicalFields>(EMPTY_CLINICAL_FIELDS);
   const [touched, setTouched] = useState(false);
 
@@ -197,19 +273,17 @@ export function IssueInvoiceDialog({
   }
 
   function clinicalSnapshotFromFields(): InvoiceClinicalSnapshot | null {
-    const hasAnyClinicalField =
-      fields.diagnosis.trim() ||
-      fields.referringPhysician.trim() ||
-      fields.physicianRegistrationNo.trim() ||
-      fields.treatmentPerformed.trim();
-    if (!hasAnyClinicalField) return null;
+    if (!hasClinicalContent(fields) && !admissionBlock) return null;
     return {
       diagnosis: fields.diagnosis.trim() || null,
-      diagnosisIcdCode: referral?.diagnosisIcdCode ?? null,
+      // The code belongs to the diagnosis the note gave: once the biller changes that text it no longer applies.
+      diagnosisIcdCode: fields.diagnosis.trim() === prefill.diagnosis.trim() ? (referral?.diagnosisIcdCode ?? null) : null,
       referringPhysician: fields.referringPhysician.trim() || null,
       physicianRegistrationNo: fields.physicianRegistrationNo.trim() || null,
       placeOfService: fields.placeOfService,
+      ...(fields.placeOfService === 'mixed' && fields.locations ? { locations: fields.locations } : {}),
       treatmentPerformed: fields.treatmentPerformed.trim() || null,
+      ...(admissionBlock ? { admission: admissionBlock } : {}),
       sourceNoteId: sourceNote?.id ?? null,
       editedByBiller:
         fields.diagnosis !== prefill.diagnosis ||
@@ -224,8 +298,9 @@ export function IssueInvoiceDialog({
     setBusy(true);
     setError(null);
     try {
-      const { lineItems, totalPaise } = await invoiceService.previewLineItems(target.visitIds ?? [target.visitId]);
+      const { lineItems, totalPaise } = await invoiceService.previewLineItems(liveVisitIds);
       setPreview({ lineItems, totalPaise });
+      setReviewedIds(liveVisitIds);
       setStep('review');
     } catch (e) {
       setError(toFriendlyMessage(e));
@@ -268,8 +343,8 @@ export function IssueInvoiceDialog({
     setError(null);
     try {
       const invoice =
-        target.visitIds && target.visitIds.length > 1
-          ? await invoiceService.issueForVisits(target.visitIds, paymentMode, clinicalSnapshotFromFields())
+        visitIds.length > 1
+          ? await invoiceService.issueForVisits(visitIds, paymentMode, clinicalSnapshotFromFields())
           : await invoiceService.issueForVisit(target.visitId, paymentMode, clinicalSnapshotFromFields());
       setIssuedInvoice(invoice);
       try {
@@ -287,7 +362,7 @@ export function IssueInvoiceDialog({
   }
 
   return (
-    <div className="fixed inset-0 z-20 flex items-center justify-center bg-[var(--ink)]/40 p-3 sm:p-4">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[var(--ink)]/40 p-3 sm:p-4">
       <div
         ref={dialogRef} role="dialog"
         aria-modal="true"
@@ -332,6 +407,14 @@ export function IssueInvoiceDialog({
             <h2 id="issue-invoice-title" className="text-sm font-semibold text-[var(--ink)]">
               Review before issuing
             </h2>
+            {notSynced && (
+              <p
+                data-testid="invoice-wait-synced-tip"
+                className="rounded-lg border border-[var(--amber)]/40 bg-[var(--amber-light,var(--paper))] px-3 py-2 text-xs text-[var(--amber-strong)]"
+              >
+                Visits save offline, but invoice numbers need a connection — wait for Synced before issuing.
+              </p>
+            )}
             <p className="text-sm text-[var(--muted)]">{target.patientLabel}</p>
 
             <table className="w-full text-sm">
@@ -345,9 +428,14 @@ export function IssueInvoiceDialog({
               <tbody>
                 {(preview?.lineItems ?? []).map((li, i) => (
                   <tr key={i} className="border-b border-[var(--border)] align-top">
-                    <td className="py-1.5 font-medium text-[var(--ink)]">{li.serviceName}</td>
+                    <td className="py-1.5 font-medium text-[var(--ink)]">
+                      {li.serviceName}
+                      {linePlaceLabel(li, billMixesPlaces(preview?.lineItems ?? [])) && (
+                        <div className="text-xs font-normal text-[var(--muted)]">{linePlaceLabel(li, billMixesPlaces(preview?.lineItems ?? []))}</div>
+                      )}
+                    </td>
                     <td className="py-1.5 text-[var(--muted)]">{sessionCountLabel(li)}</td>
-                    <td className="font-num py-1.5 text-right">{formatINR(li.totalPaise)}</td>
+                    <td className="font-num py-1.5 text-right">{formatAmount(li.totalPaise)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -357,7 +445,7 @@ export function IssueInvoiceDialog({
                     Total
                   </td>
                   <td className="font-num py-2 text-right text-base font-bold text-[var(--ink)]">
-                    {formatINR(preview?.totalPaise ?? 0)}
+                    {formatAmount(preview?.totalPaise ?? 0)}
                   </td>
                 </tr>
               </tfoot>
@@ -368,25 +456,36 @@ export function IssueInvoiceDialog({
                 Payment mode: <span className="font-medium">{paymentMode}</span> —{' '}
                 {collectedNow ? 'collected now' : 'not collected, pay later'}
               </p>
-              {(fields.diagnosis ||
-                fields.referringPhysician ||
-                fields.treatmentPerformed ||
-                fields.placeOfService === 'home') && (
-                <div className="mt-1.5 border-t border-[var(--border)] pt-1.5 text-xs text-[var(--muted)]">
-                  {fields.diagnosis && <p>Diagnosis: {fields.diagnosis}</p>}
-                  {fields.referringPhysician && (
-                    <p>
-                      Referring physician: {fields.referringPhysician}
-                      {fields.physicianRegistrationNo &&
-                        ` (Reg. No. ${fields.physicianRegistrationNo})`}
-                    </p>
-                  )}
-                  <p>Place of service: {fields.placeOfService === 'home' ? 'Home' : 'Clinic'}</p>
-                  {fields.treatmentPerformed && (
-                    <p>Treatment performed: {fields.treatmentPerformed}</p>
-                  )}
-                </div>
-              )}
+              <p className="text-xs text-[var(--muted)]">
+                {collectedNow
+                  ? `Will record ${formatAmount(preview?.totalPaise ?? 0)} as received today by ${METHOD_FOR_MODE[paymentMode].replace('_', ' ')}, less anything already collected on these visits.`
+                  : 'No payment will be recorded; the bill is issued as unpaid.'}
+              </p>
+              <div className="mt-1.5 space-y-0.5 border-t border-[var(--border)] pt-1.5 text-xs text-[var(--muted)]">
+                {hasClinicalContent(fields) && (
+                  <p>
+                    Place of service: {placeOfServiceLabel({ placeOfService: fields.placeOfService, locations: fields.locations })}
+                  </p>
+                )}
+                {admissionRows(admissionBlock).map((r) => (
+                  <p key={r.label}>
+                    {r.label}: {r.value}
+                  </p>
+                ))}
+                {fields.treatmentPerformed && <p>Treatment: {fields.treatmentPerformed}</p>}
+                {period && (
+                  <p>
+                    Treatment period: {formatDateDMY(period.from)} – {formatDateDMY(period.to)}
+                  </p>
+                )}
+                {fields.diagnosis && <p>Diagnosis: {fields.diagnosis}</p>}
+                {fields.referringPhysician && (
+                  <p>
+                    Ref. Physician: {fields.referringPhysician}
+                    {fields.physicianRegistrationNo && ` (Reg. No. ${fields.physicianRegistrationNo})`}
+                  </p>
+                )}
+              </div>
             </div>
 
             <ErrorNote message={error} />
@@ -399,14 +498,14 @@ export function IssueInvoiceDialog({
                 type="button"
                 className={btnSecondary}
                 disabled={busy}
-                onClick={() => setStep('form')}
+                onClick={() => { setReviewedIds(null); setStep('form'); }}
               >
                 ← Back to edit
               </button>
               <button
                 type="button"
                 className={btnPrimary}
-                disabled={busy}
+                disabled={busy || clinicalLoading}
                 onClick={() => void issue()}
               >
                 {busy ? 'Issuing…' : 'Confirm & issue'}
@@ -419,9 +518,80 @@ export function IssueInvoiceDialog({
               Issue invoice
             </h2>
             <p className="text-sm text-[var(--muted)]">
-              {target.patientLabel} — {target.serviceLabel}
-              {target.isPackage && ', all sessions of this package'}
+              {target.patientLabel} — {combining ? `${picked.length} visits` : target.serviceLabel}
+              {!combining && target.isPackage && ', all sessions of this package'}
             </p>
+            {offering && (
+              <fieldset className="min-w-0 space-y-2 rounded-lg border border-[var(--border)] p-3" data-testid="bill-scope">
+                <legend className="px-1 text-xs font-medium uppercase tracking-wide text-[var(--muted)]">What to bill</legend>
+                <label className="flex items-start gap-2 text-sm text-[var(--ink)]">
+                  <input type="radio" name="bill-scope" className="mt-1" checked={scope === 'all'} onChange={() => setScope('all')} />
+                  <span>
+                    <span className="font-semibold">All unbilled visits</span>
+                    {picked && (
+                      <span className="text-[var(--muted)]">
+                        {' '}· {picked.length} {picked.length === 1 ? 'visit' : 'visits'} · {formatAmount(picked.reduce((n, r) => n + r.billPaise, 0))}
+                      </span>
+                    )}
+                  </span>
+                </label>
+                {scope === 'all' && (
+                  <div className="space-y-1 pl-6" data-testid="bill-scope-list">
+                    <p className="text-xs text-[var(--muted)]">Check the list: untick any visit that should not be on this bill.</p>
+                    <ul className="space-y-0.5">
+                      {suggestions.recent.map((r) => (
+                        <li key={r.id}>
+                          <label className="flex min-h-9 items-center gap-2 text-sm">
+                            <input
+                              type="checkbox"
+                              checked={r.id === target.visitId || !unticked.has(r.id)}
+                              disabled={r.id === target.visitId}
+                              onChange={() => setUnticked((u) => toggle(u, r.id))}
+                            />
+                            <span className="min-w-0 flex-1 break-words">
+                              {formatDateDMY(r.date)}
+                              {r.label && <span className="text-[var(--muted)]"> · {r.label}</span>}
+                              {r.id === target.visitId && <span className="text-[var(--muted)]"> · just saved</span>}
+                            </span>
+                            <span className="font-num shrink-0">{formatAmount(r.billPaise)}</span>
+                          </label>
+                        </li>
+                      ))}
+                      {showOlder &&
+                        suggestions.older.map((r) => (
+                          <li key={r.id}>
+                            <label className="flex min-h-9 items-center gap-2 text-sm">
+                              <input type="checkbox" checked={olderPicked.has(r.id)} onChange={() => setOlderPicked((o) => toggle(o, r.id))} />
+                              <span className="min-w-0 flex-1 break-words">
+                                {formatDateDMY(r.date)}
+                                {r.label && <span className="text-[var(--muted)]"> · {r.label}</span>}
+                              </span>
+                              <span className="font-num shrink-0">{formatAmount(r.billPaise)}</span>
+                            </label>
+                          </li>
+                        ))}
+                    </ul>
+                    {suggestions.older.length > 0 && !showOlder && (
+                      <button type="button" className="min-h-9 text-xs font-medium text-[var(--teal)] hover:underline" onClick={() => setShowOlder(true)}>
+                        + {suggestions.older.length} older unbilled {suggestions.older.length === 1 ? 'visit' : 'visits'} (over {RECENT_UNBILLED_DAYS} days), not included
+                      </button>
+                    )}
+                    {picked && picked.some((r) => r.paidPaise > 0) && (
+                      <p className="text-xs text-[var(--muted)]">
+                        {formatAmount(picked.reduce((n, r) => n + Math.min(r.paidPaise, r.billPaise), 0))} of this is already paid; it stays recorded against those visits.
+                      </p>
+                    )}
+                  </div>
+                )}
+                <label className="flex items-start gap-2 text-sm text-[var(--ink)]">
+                  <input type="radio" name="bill-scope" className="mt-1" checked={scope === 'one'} onChange={() => setScope('one')} />
+                  <span>
+                    <span className="font-semibold">This visit only</span>
+                    <span className="text-[var(--muted)]"> · {formatAmount(suggestions.recent.find((r) => r.id === target.visitId)?.billPaise ?? 0)}</span>
+                  </span>
+                </label>
+              </fieldset>
+            )}
             {addressMissing && <ClinicAddressPrompt clinicId={clinicId} canEdit={isAdmin} />}
             <Field label="Payment mode">
               <select
@@ -434,7 +604,7 @@ export function IssueInvoiceDialog({
                 ))}
               </select>
             </Field>
-            {target.alreadyCollected && (
+            {target.alreadyCollected && !combining && (
               <p className="text-xs text-[var(--muted)]">
                 Already collected for this visit — defaulting to "Collected now" below.
               </p>
@@ -461,6 +631,7 @@ export function IssueInvoiceDialog({
               <InvoiceClinicalFieldsForm
                 fields={fields}
                 onChange={updateField}
+                placeOptions={clinicCareLocations(clinicRow)}
                 hints={{
                   diagnosis: referral?.diagnosis
                     ? "From patient's note — edit if needed"
@@ -469,7 +640,9 @@ export function IssueInvoiceDialog({
                     ? "From patient's note — edit if needed"
                     : undefined,
                   treatmentPerformed: prefill.treatmentPerformed
-                    ? "From this visit's record — edit if needed"
+                    ? visitIds.length > 1
+                      ? "From these visits' records — edit if needed"
+                      : "From this visit's record — edit if needed"
                     : undefined,
                 }}
               />
@@ -485,7 +658,7 @@ export function IssueInvoiceDialog({
                 className={btnPrimary}
                 // An admin can fix a missing address on the spot, so it holds up the bill; anyone else cannot, so it
                 // does not (they see who to ask).
-                disabled={busy || (addressMissing && isAdmin)}
+                disabled={busy || clinicalLoading || (offer && suggestions === undefined) || (addressMissing && isAdmin)}
                 onClick={() => void goToReview()}
               >
                 {busy ? 'Loading…' : 'Review invoice'}

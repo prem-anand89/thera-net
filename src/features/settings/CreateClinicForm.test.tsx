@@ -4,19 +4,39 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const rpc = vi.fn();
+const navigate = vi.fn();
 const putLocal = vi.fn(async (_clinic: unknown) => {});
-const put = vi.fn(async (_clinic: unknown) => {});
-vi.mock('@tanstack/react-router', () => ({ useNavigate: () => vi.fn() }));
-vi.mock('@/app/useActiveClinic', () => ({ setActiveClinic: vi.fn(async () => {}) }));
+const clinicPut = vi.fn(async (_clinic: unknown) => {});
+const therapistPut = vi.fn(async (_t: unknown) => {});
+const addServices = vi.fn(async (_items: unknown) => {});
+const listClinics = vi.fn(async (): Promise<unknown[]> => []);
+const setActiveClinic = vi.fn(async (_id: string) => {});
+const notifyInfo = vi.fn();
+const browserTimezoneMock = vi.fn((): string | null => 'Asia/Kolkata');
+vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigate }));
+vi.mock('@/app/useActiveClinic', () => ({ setActiveClinic: (id: string) => setActiveClinic(id) }));
 vi.mock('@/app/signOut', () => ({ signOutSafely: vi.fn() }));
-vi.mock('@/features/onboarding/OnboardingProgress', () => ({ OnboardingProgress: () => null }));
-vi.mock('@/components/PhoneField', () => ({ PhoneField: () => null }));
-vi.mock('@/services', () => ({ repos: { clinics: { putLocal: (c: unknown) => putLocal(c), put: (c: unknown) => put(c) } } }));
+vi.mock('@/sync/engine', () => ({ syncEngine: { schedule: vi.fn() } }));
+vi.mock('@/lib/notify', () => ({ notify: { info: (m: string) => notifyInfo(m), error: vi.fn() } }));
+vi.mock('@/domain/clinicRegion', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/domain/clinicRegion')>();
+  return { ...actual, browserTimezone: () => browserTimezoneMock() };
+});
+vi.mock('@/services', () => ({
+  repos: {
+    clinics: {
+      putLocal: (c: unknown) => putLocal(c),
+      put: (c: unknown) => clinicPut(c),
+      list: () => listClinics(),
+    },
+    therapists: { put: (t: unknown) => therapistPut(t) },
+  },
+  catalogService: { addServices: (i: unknown) => addServices(i) },
+}));
 vi.mock('@/lib/supabase', () => ({
   getSupabase: () => ({
-    auth: { getUser: async () => ({ data: { user: { id: 'u1' } } }) },
+    auth: { getUser: async () => ({ data: { user: { id: 'u1', user_metadata: { full_name: 'Dr Priya' } } } }) },
     rpc: (...a: unknown[]) => rpc(...a),
-    storage: { from: () => ({ upload: async () => ({ error: null }) }) },
   }),
 }));
 
@@ -30,89 +50,329 @@ beforeEach(() => {
       email: null,
       phone: null,
       address: null,
-      gst_no: null,
-      logo_path: null,
-      partner_hospital_name: null,
-      partner_hospital_logo_path: null,
       invoice_prefix: args.p_invoice_prefix,
-      clinic_split_pct: 100,
-      tax_pct: 0,
-      tds_basis: 'gross_bill',
       fy_start_month: 4,
-      enable_therapist_split: false,
-      updated_at: '2026-11-02T00:00:00Z',
+      onboarding_completed_at: '2026-11-13T00:00:00Z',
+      updated_at: '2026-11-13T00:00:00Z',
     },
     error: null,
   }));
+  navigate.mockClear();
   putLocal.mockClear();
-  put.mockClear();
+  clinicPut.mockReset().mockResolvedValue(undefined);
+  therapistPut.mockClear();
+  addServices.mockClear();
+  setActiveClinic.mockClear();
+  notifyInfo.mockClear();
+  listClinics.mockReset().mockResolvedValue([]);
+  browserTimezoneMock.mockReset().mockReturnValue('Asia/Kolkata');
 });
 afterEach(cleanup);
 
-describe('CreateClinicForm', () => {
-  it('starts both the invoice numbers and the Patient IDs from the clinic code made from the name', async () => {
-    render(<CreateClinicForm onSuccess={vi.fn()} variant="dialog" />);
-    fireEvent.change(screen.getByPlaceholderText('e.g., Sunrise Physiotherapy'), { target: { value: 'Beyond Mechanics' } });
-    fireEvent.click(screen.getByRole('button', { name: /create/i }));
+const nameBox = () => screen.getByLabelText('Practice or clinic name');
+async function toServices(name = 'Apex Physio') {
+  fireEvent.change(nameBox(), { target: { value: name } });
+  await waitFor(() => expect(screen.getByLabelText('Your name')).toHaveValue('Dr Priya'));
+  fireEvent.click(screen.getByRole('button', { name: 'Next: your services' }));
+  await screen.findByText('Do your patients pay you?');
+}
+const priceBoxes = () => screen.getAllByLabelText('Price in rupees') as HTMLInputElement[];
+const nextAddressBtn = () => screen.getByRole('button', { name: 'Continue' });
+const startBtn = () => screen.getByRole('button', { name: 'Start using Thera.Net' });
+
+describe('CreateClinicForm screen 1', () => {
+  it('renders only the four fields and Next', () => {
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    expect(nameBox()).toHaveValue('');
+    expect(screen.getByLabelText('Your name')).toBeInTheDocument();
+    expect(screen.getByLabelText('I treat patients myself')).toBeChecked();
+    expect(screen.getByLabelText('At a clinic or hospital')).toBeChecked();
+    expect(screen.getByLabelText('Home visits')).not.toBeChecked();
+    expect(screen.getByLabelText('Home visits')).toBeEnabled();
+    expect(screen.queryByLabelText(/address/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/phone/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/email/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next: your services' })).toBeDisabled();
+  });
+
+  it('pre-fills your name from the account', async () => {
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    await waitFor(() => expect(screen.getByLabelText('Your name')).toHaveValue('Dr Priya'));
+  });
+
+  it('Enter on screen 1 moves to services once the fields are valid, and never creates anything', async () => {
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    fireEvent.submit(nameBox().closest('form')!);
+    expect(screen.queryByText('Do your patients pay you?')).not.toBeInTheDocument();
+    fireEvent.change(nameBox(), { target: { value: 'Apex Physio' } });
+    await waitFor(() => expect(screen.getByLabelText('Your name')).toHaveValue('Dr Priya'));
+    fireEvent.submit(nameBox().closest('form')!);
+    expect(await screen.findByText('Do your patients pay you?')).toBeInTheDocument();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('shows the derived code line', () => {
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    fireEvent.change(nameBox(), { target: { value: 'Apex Physio' } });
+    expect(screen.getByText(/Bills and patient IDs start with AP/)).toBeInTheDocument();
+  });
+
+  it('blocks Next with a one-letter code', async () => {
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    fireEvent.change(nameBox(), { target: { value: 'Apex Physio' } });
+    await waitFor(() => expect(screen.getByLabelText('Your name')).toHaveValue('Dr Priya'));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByLabelText('Clinic code'), { target: { value: 'A' } });
+    expect(screen.getByRole('button', { name: 'Next: your services' })).toBeDisabled();
+    expect(screen.getByText('2 to 6 letters or numbers')).toBeInTheDocument();
+  });
+
+  it('warns, without blocking, when another clinic uses the same code', async () => {
+    listClinics.mockResolvedValue([{ id: 'x', name: 'Apex Rehab', invoicePrefix: 'AP' }]);
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    fireEvent.change(nameBox(), { target: { value: 'Apex Physio' } });
+    expect(await screen.findByText('Your other clinic Apex Rehab also uses AP.')).toBeInTheDocument();
+  });
+
+  it('unticking both locations blocks Next', async () => {
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    fireEvent.change(nameBox(), { target: { value: 'Apex Physio' } });
+    await waitFor(() => expect(screen.getByLabelText('Your name')).toHaveValue('Dr Priya'));
+    fireEvent.click(screen.getByLabelText('At a clinic or hospital'));
+    expect(screen.getByText('Choose at least one place')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next: your services' })).toBeDisabled();
+  });
+});
+
+describe('CreateClinicForm screen 2', () => {
+  it('shows the 6 starter services with +91 default prices and Start enabled immediately', async () => {
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    await toServices();
+    const boxes = priceBoxes();
+    expect(boxes).toHaveLength(6);
+    expect(boxes.map((b) => b.value)).toEqual(['500', '800', '3500', '1000', '700', '400']);
+    expect(boxes[0].className).toContain('border-dashed');
+    expect(nextAddressBtn()).toBeEnabled();
+    expect(screen.getByText(/Prices are suggestions\. Anything you don't change is saved as shown\./)).toBeInTheDocument();
+  });
+
+  it('editing one suggested price clears its dashed suggestion style while keeping the other defaults', async () => {
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    await toServices();
+    fireEvent.change(priceBoxes()[0], { target: { value: '600' } });
+    expect(priceBoxes()[0]).toHaveDisplayValue('600');
+    expect(priceBoxes()[0].className).not.toContain('border-dashed');
+    expect(priceBoxes()[1]).toHaveDisplayValue('800');
+    expect(priceBoxes()[1].className).toContain('border-dashed');
+  });
+
+  it('keeps blank prices and Start disabled for non-+91 clinics', async () => {
+    browserTimezoneMock.mockReturnValue('Europe/London');
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    await toServices();
+    expect(priceBoxes()).toHaveLength(6);
+    for (const b of priceBoxes()) expect(b).toHaveDisplayValue('');
+    expect(nextAddressBtn()).toBeDisabled();
+    expect(screen.getByText(/Price at least one service to start logging visits\./)).toBeInTheDocument();
+  });
+
+  it('Start stays disabled when all prices are cleared or 0', async () => {
+    browserTimezoneMock.mockReturnValue('Europe/London');
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    await toServices();
+    fireEvent.change(priceBoxes()[0], { target: { value: '0' } });
+    expect(nextAddressBtn()).toBeDisabled();
+  });
+
+  it('nothing is created before Start', async () => {
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    await toServices();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('Back keeps screen 1 values', async () => {
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    fireEvent.change(nameBox(), { target: { value: 'Beyond Mechanics' } });
+    fireEvent.click(screen.getByLabelText('Home visits'));
+    fireEvent.click(screen.getByLabelText('I treat patients myself'));
+    await toServices('Beyond Mechanics');
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(nameBox()).toHaveValue('Beyond Mechanics');
+    expect(screen.getByLabelText('Home visits')).toBeChecked();
+    expect(screen.getByLabelText('I treat patients myself')).not.toBeChecked();
+  });
+
+  it('No path: no price boxes and Start enabled', async () => {
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    await toServices();
+    fireEvent.click(screen.getByLabelText('No: I don\'t bill, or the hospital bills'));
+    expect(screen.queryAllByLabelText('Price in rupees')).toHaveLength(0);
+    expect(startBtn()).toBeEnabled();
+    expect(screen.getByText('Name the services you give. No prices needed.')).toBeInTheDocument();
+  });
+
+  it('switching No back to Yes keeps edited names and restores +91 defaults (blanks outside +91)', async () => {
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    await toServices();
+    fireEvent.click(screen.getByLabelText('No: I don\'t bill, or the hospital bills'));
+    fireEvent.change(screen.getAllByLabelText('Service name')[0], { target: { value: 'My own service' } });
+    fireEvent.click(screen.getByLabelText('Yes, I charge patients'));
+    expect(screen.getAllByLabelText('Service name')[0]).toHaveValue('My own service');
+    expect(priceBoxes().map((b) => b.value)).toEqual(['500', '800', '3500', '1000', '700', '400']);
+  });
+
+  it('duplicate service names block Start', async () => {
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    await toServices();
+    fireEvent.change(screen.getAllByLabelText('Service name')[1], { target: { value: 'initial consultation' } });
+    expect(nextAddressBtn()).toBeDisabled();
+    expect(screen.getByText(/is listed twice\. Give each service its own name\./)).toBeInTheDocument();
+  });
+});
+
+describe('CreateClinicForm submit', () => {
+  async function priceOneAndNext(name?: string) {
+    await toServices(name);
+    fireEvent.change(priceBoxes()[1], { target: { value: '900' } });
+    expect(nextAddressBtn()).toBeEnabled();
+    fireEvent.click(nextAddressBtn());
     await waitFor(() => expect(rpc).toHaveBeenCalled());
-    expect(rpc.mock.calls[0][1]).toMatchObject({ p_name: 'Beyond Mechanics', p_invoice_prefix: 'BM' });
-    // The Patient ID prefix is not an RPC argument: it goes out through the normal outbox push.
-    await waitFor(() => expect(put).toHaveBeenCalled());
-    expect(put.mock.calls[0][0]).toMatchObject({ invoicePrefix: 'BM', walkInMrnoPrefix: 'BM' });
+  }
+
+  it('calls the RPC with the new parameters', async () => {
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    await priceOneAndNext();
+    expect(rpc).toHaveBeenCalledWith(
+      'create_clinic_with_admin',
+      expect.objectContaining({
+        p_name: 'Apex Physio',
+        p_invoice_prefix: 'AP',
+        p_walk_in_mrno_prefix: 'AP',
+        p_care_locations: ['clinic'],
+        p_complete_onboarding: true,
+        p_charges_patients: true,
+      }),
+    );
   });
 
-  it('falls back to INV (and no patient prefix) for a name with no letters', async () => {
-    render(<CreateClinicForm onSuccess={vi.fn()} variant="dialog" />);
-    fireEvent.change(screen.getByPlaceholderText('e.g., Sunrise Physiotherapy'), { target: { value: '123' } });
-    fireEvent.click(screen.getByRole('button', { name: /create/i }));
-    await waitFor(() => expect(rpc).toHaveBeenCalled());
-    expect(rpc.mock.calls[0][1]).toMatchObject({ p_invoice_prefix: 'INV' });
-    expect(putLocal.mock.calls[0][0]).toMatchObject({ walkInMrnoPrefix: null });
-    expect(put).not.toHaveBeenCalled();
+  it('writes the owner therapist and saves all untouched defaults plus any edited price', async () => {
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    await priceOneAndNext();
+    await waitFor(() => expect(addServices).toHaveBeenCalled());
+    expect(therapistPut).toHaveBeenCalledTimes(1);
+    expect(therapistPut.mock.calls[0][0]).toMatchObject({ userId: 'u1', name: 'Dr Priya', active: true, clinicId: 'c1' });
+    expect((therapistPut.mock.calls[0][0] as { profileConfirmedAt?: string }).profileConfirmedAt).toBeTruthy();
+    const items = addServices.mock.calls[0][0] as { name: string; basePricePaise: number }[];
+    expect(items).toHaveLength(6);
+    expect(items.map((i) => i.basePricePaise)).toEqual([50000, 90000, 350000, 100000, 70000, 40000]);
   });
 
-  it('renders a single bordered outer card in the page variant, with form having plain space-y-4', () => {
-    const { container } = render(<CreateClinicForm onSuccess={vi.fn()} variant="page" />);
-    const form = container.querySelector('form');
-    expect(form).toHaveClass('space-y-4');
-    expect(form?.className).not.toContain('border');
-    expect(form?.className).not.toContain('rounded-[10px]');
+  it('No path saves services at 0, skips screen 3, and opens the clinic immediately', async () => {
+    const onSuccess = vi.fn();
+    render(<CreateClinicForm onSuccess={onSuccess} />);
+    await toServices();
+    fireEvent.click(screen.getByLabelText('No: I don\'t bill, or the hospital bills'));
+    fireEvent.click(startBtn());
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+    expect(rpc.mock.calls[0][1]).toMatchObject({ p_charges_patients: false });
+    const items = addServices.mock.calls[0][0] as { basePricePaise: number }[];
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.every((i) => i.basePricePaise === 0)).toBe(true);
+    expect(screen.queryByText("Your clinic's address")).toBeNull();
   });
 
-  it('shows live code preview in the header preview panel when a clinic name produces a code, and hides when empty or no code', () => {
-    render(<CreateClinicForm onSuccess={vi.fn()} variant="page" />);
-    expect(screen.queryByTestId('invoice-code-preview')).not.toBeInTheDocument();
-
-    const input = screen.getByPlaceholderText('e.g., Sunrise Physiotherapy');
-    fireEvent.change(input, { target: { value: 'Beyond Mechanics' } });
-    const preview = screen.getByTestId('invoice-code-preview');
-    expect(preview).toBeInTheDocument();
-    expect(preview.textContent).toMatch(/Bill No BM\/.*\/0001.*Patient ID/);
-
-    // Number-only name produces no clinicCode letters
-    fireEvent.change(input, { target: { value: '1234' } });
-    expect(screen.queryByTestId('invoice-code-preview')).not.toBeInTheDocument();
+  it('skips the therapist when unticked', async () => {
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    fireEvent.click(screen.getByLabelText('I treat patients myself'));
+    await priceOneAndNext();
+    await waitFor(() => expect(addServices).toHaveBeenCalled());
+    expect(therapistPut).not.toHaveBeenCalled();
   });
 
-  it('renders address in the preview with whitespace-pre-line so line breaks are preserved', () => {
-    render(<CreateClinicForm onSuccess={vi.fn()} variant="page" />);
-    const addressInput = screen.getByLabelText('Address');
-    fireEvent.change(addressInput, { target: { value: '12 Main Street\nBangalore, KA — 560001' } });
-    const aside = screen.getByLabelText('Invoice header preview');
-    const renderedAddress = aside.querySelector('p.whitespace-pre-line');
-    expect(renderedAddress).toBeInTheDocument();
-    expect(renderedAddress?.textContent).toBe('12 Main Street\nBangalore, KA — 560001');
+  it('page variant shows screen 3, Skip saves nothing, and lands on /workspace (S1)', async () => {
+    const onSuccess = vi.fn();
+    render(<CreateClinicForm onSuccess={onSuccess} />);
+    await priceOneAndNext();
+    expect(await screen.findByText("Your clinic's address")).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+    expect(putLocal).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: '/workspace' }));
+    expect(clinicPut).not.toHaveBeenCalled();
+    expect(putLocal).toHaveBeenCalledTimes(1);
+    expect(setActiveClinic).toHaveBeenCalledWith('c1');
+    expect(onSuccess).toHaveBeenCalled();
   });
 
-  it('on phones shows the invoice and Patient ID numbering inside the form, above Continue', () => {
-    const { container } = render(<CreateClinicForm onSuccess={vi.fn()} variant="page" />);
-    expect(screen.queryByTestId('invoice-code-preview-mobile')).not.toBeInTheDocument();
-    fireEvent.change(screen.getByPlaceholderText('e.g., Sunrise Physiotherapy'), { target: { value: 'Beyond Mechanics' } });
-    const line = screen.getByTestId('invoice-code-preview-mobile');
-    expect(container.querySelector('form')).toContainElement(line);
-    expect(line).toHaveClass('tab:hidden');
-    expect(line.textContent).toMatch(/Invoices BM\/.*\/0001 · Patient ID/);
-    const submit = screen.getByRole('button', { name: 'Continue' });
-    expect(line.compareDocumentPosition(submit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  it('screen 3 saves structured address and phone, and Start works with blank fields (S1)', async () => {
+    const onSuccess = vi.fn();
+    render(<CreateClinicForm onSuccess={onSuccess} />);
+    await priceOneAndNext();
+    await screen.findByText("Your clinic's address");
+    fireEvent.change(screen.getByLabelText('Street / Building'), { target: { value: '12 Gandhi Road' } });
+    fireEvent.change(screen.getByLabelText('City'), { target: { value: 'Erode' } });
+    fireEvent.change(screen.getByLabelText('State'), { target: { value: 'Tamil Nadu' } });
+    fireEvent.change(screen.getByLabelText('PIN'), { target: { value: '638001' } });
+    fireEvent.change(screen.getByLabelText('Clinic phone'), { target: { value: '9876543210' } });
+    fireEvent.click(startBtn());
+    await waitFor(() => expect(clinicPut).toHaveBeenCalledTimes(1));
+    expect(clinicPut.mock.calls[0][0]).toMatchObject({
+      id: 'c1',
+      address: '12 Gandhi Road\nErode, Tamil Nadu — 638001',
+      phone: '+91 9876543210',
+    });
+    expect(onSuccess).toHaveBeenCalled();
+
+    // Blank fields on Start do not call clinicPut
+    cleanup();
+    clinicPut.mockClear();
+    putLocal.mockClear();
+    const onSuccess2 = vi.fn();
+    render(<CreateClinicForm onSuccess={onSuccess2} />);
+    await priceOneAndNext();
+    await screen.findByText("Your clinic's address");
+    fireEvent.click(startBtn());
+    await waitFor(() => expect(onSuccess2).toHaveBeenCalled());
+    expect(clinicPut).not.toHaveBeenCalled();
+    expect(putLocal).toHaveBeenCalledTimes(1);
+  });
+
+  it('screen 3 still opens the clinic and shows a notice if saving address fails (S1)', async () => {
+    clinicPut.mockRejectedValueOnce(new Error('disk full'));
+    const onSuccess = vi.fn();
+    render(<CreateClinicForm onSuccess={onSuccess} />);
+    await priceOneAndNext();
+    await screen.findByText("Your clinic's address");
+    fireEvent.change(screen.getByLabelText('Street / Building'), { target: { value: '12 Gandhi Road' } });
+    fireEvent.click(startBtn());
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+    expect(notifyInfo).toHaveBeenCalledWith("Couldn't save the address. You can add it in Settings → General.");
+    expect(putLocal).toHaveBeenCalledTimes(1);
+    expect(setActiveClinic).toHaveBeenCalledWith('c1');
+  });
+
+  it('dialog variant shows screen 3 and does not navigate (S1)', async () => {
+    const onSuccess = vi.fn();
+    render(<CreateClinicForm onSuccess={onSuccess} variant="dialog" />);
+    await priceOneAndNext();
+    expect(await screen.findByText("Your clinic's address")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('Home visits ticked sends both locations for a testing clinic', async () => {
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    fireEvent.change(nameBox(), { target: { value: 'Beyond Mechanics' } });
+    fireEvent.click(screen.getByLabelText('Home visits'));
+    await priceOneAndNext('Beyond Mechanics');
+    expect(rpc.mock.calls[0][1]).toMatchObject({ p_care_locations: ['clinic', 'home'] });
+  });
+
+  it('Home visits can be ticked for any clinic name and is sent with Clinic', async () => {
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    fireEvent.click(screen.getByLabelText('Home visits'));
+    await priceOneAndNext('Apex Physio');
+    expect(rpc.mock.calls[0][1]).toMatchObject({ p_care_locations: ['clinic', 'home'] });
   });
 });

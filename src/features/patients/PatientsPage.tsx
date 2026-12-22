@@ -5,10 +5,13 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { repos, patientService, feedbackService } from '@/services';
 import { useClinic } from '@/app/clinicContext';
 import { useWorkspaceScope } from '@/app/useWorkspaceScope';
+import { useDepartment } from '@/app/DepartmentContext';
+import { therapistsInDepartment } from '@/domain/departments';
 import { usePermissions } from '@/app/usePermissions';
-import { formatINR } from '@/domain/money';
+import { formatAmount } from '@/domain/money';
 import { computeVisitPaymentState, isCollected, paymentActions } from '@/domain/paymentState';
 import { EditPatientModal } from './EditPatientModal';
+import { AddPatientSheet } from './AddPatientSheet';
 import { BookSlotSheet } from '@/components/BookSlotSheet';
 import {
   fiscalYearOf,
@@ -22,8 +25,14 @@ import {
 } from '@/domain/fiscalYear';
 import { REFERRING_SOURCE_LABELS, type Patient, type Visit, type ReferringSourceItem } from '@/domain/types';
 import { isStale } from '@/domain/packageTracking';
+import { DEPARTMENT_LABELS, departmentOf, type Department } from '@/domain/departments';
+import { isInpatientVisit } from '@/domain/departmentMoney';
+import { clinicCareLocations } from '@/domain/careLocations';
 import {
   th,
+  thNum,
+  tdNum,
+  cellSub,
   td,
   ErrorNote,
   Pill,
@@ -31,17 +40,19 @@ import {
   menuItem,
   TherapistPill,
   chipSelectChevron,
-  pillPrimary,
-  pillAttention,
-  pillAccent,
-  pillNeutral,
+  pillSmPrimary,
+  pillSmAttention,
+  pillSmAccent,
+  pillSmNeutral,
 } from '@/components/ui';
 import { Pager, usePagination } from '@/components/Pager';
 import { EmptyState } from '@/components/EmptyState';
 import { IconCalendar } from '@/components/NavIcons';
+import { ToolbarSearchInput } from '@/components/ToolbarControls';
 import { patientIdentityLine, CardDetailRow } from '@/components/VisitCard';
 import { applySort, byNumber, byString, SortHeader, useSort } from '@/components/sortable';
 import { toFriendlyMessage } from '@/lib/errors';
+import { patientAge } from '@/domain/athleteProfile';
 
 /** Just the source label ("Doctor referral"), not the "— Dr. Mehta" detail
  *  PatientProfilePage's own `referral` line adds — this is a roster-glance
@@ -62,7 +73,7 @@ type PatientSortKey = 'name' | 'mrno' | 'age' | 'condition' | 'lastVisit';
 const PATIENT_COMPARATORS = {
   name: byString<Patient>((p) => p.name),
   mrno: byString<Patient>((p) => p.mrno),
-  age: byNumber<Patient>((p) => p.age ?? -1),
+  age: byNumber<Patient>((p) => patientAge(p) ?? -1),
   condition: byString<Patient>((p) => p.primaryCondition ?? ''),
 };
 
@@ -72,41 +83,40 @@ export function PatientsList() {
     () => repos.referringSourceCatalog.list(clinic.id),
     [clinic.id]
   ) ?? [];
-  const { myTherapistId, isFrontDesk } = useWorkspaceScope();
+  const { myTherapistId, isFrontDesk, isManager, isClinicWideView } = useWorkspaceScope();
   const { canBill, isAdmin } = usePermissions();
-  // create_appointment_staff (the RPC the "Book" action calls) rejects
-  // anyone who isn't admin or front_desk server-side — same role check
-  // Requests → Bookings' own "New booking" card is gated on
-  // (`canSeeBookings` there). Without this, a therapist saw a live-looking
-  // Book button that always failed with "Not authorized."
-  const canBook = clinic.enablePatientComms && (isAdmin || isFrontDesk);
+  // create_appointment_staff (the RPC the "Book" action calls) allows
+  // admin, front_desk, and manager server-side — same role check
+  // Requests → Bookings' own "New booking" card is gated on.
+  const canBook = isAdmin || isFrontDesk || isManager;
   const [query, setQuery] = useState('');
   const [chip, setChip] = useState<'all' | 'mine'>('all');
+  // Admin and front desk: only patients whose latest visit was with this therapist ('' = everyone).
+  const [seenBy, setSeenBy] = useState('');
   const [showHidden, setShowHidden] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Patient | null>(null);
+  const [adding, setAdding] = useState(false);
   const [booking, setBooking] = useState<Patient | null>(null);
   const sort = useSort<PatientSortKey>('lastVisit', 'desc');
 
   const now = new Date();
   const currentFy = fiscalYearOf(now, clinic.fyStartMonth);
   const [fyStartYear, setFyStartYear] = useState(currentFy.startYear);
-  // '' = Full FY, 'ytd' = year to date (current FY only), 'custom' = customFrom/customTo,
-  // otherwise a specific "YYYY-M" month value. A long list is paged (see Pager below),
-  // so the wide default doesn't bloat the page.
-  const [month, setMonth] = useState('');
+  // '' = Full FY, 'ytd' = year to date (current FY only), 'all' = every visit,
+  // 'custom' = customFrom/customTo, otherwise a specific "YYYY-M" month value.
+  // Opens on the current month (the working view); "Full year" and "All time" are one tap away.
+  const defaultMonth = `${now.getFullYear()}-${now.getMonth() + 1}`;
+  const [month, setMonth] = useState(defaultMonth);
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
 
   const selectedPeriod = useMemo(() => {
-    if (!month || month === 'ytd' || month === 'custom') return null;
+    if (!month || month === 'ytd' || month === 'all' || month === 'custom') return null;
     const [y, m] = month.split('-').map(Number);
     return { year: y, month: m };
   }, [month]);
 
-  // No month picked doesn't mean "no filter" — it means "the whole selected
-  // fiscal year," so the FY dropdown actually does something. A genuinely
-  // unfiltered "every patient ever" view isn't offered by this control.
   const selectedRange = useMemo(() => {
     if (selectedPeriod) return monthDateRange(selectedPeriod);
     if (month === 'ytd') return fiscalYearToDateRange(fyStartYear, clinic.fyStartMonth);
@@ -115,8 +125,10 @@ export function PatientsList() {
   }, [selectedPeriod, month, fyStartYear, clinic.fyStartMonth, customFrom, customTo]);
   const periodVisits = useLiveQuery(
     () =>
-      repos.visits.list({ clinicId: clinic.id, from: selectedRange.from, to: selectedRange.to }),
-    [clinic.id, selectedRange.from, selectedRange.to]
+      month === 'all'
+        ? Promise.resolve(undefined)
+        : repos.visits.list({ clinicId: clinic.id, from: selectedRange.from, to: selectedRange.to }),
+    [clinic.id, month, selectedRange.from, selectedRange.to]
   );
   const periodPatientIds = useMemo(
     () => (periodVisits ? new Set(periodVisits.map((v) => v.patientId)) : null),
@@ -126,6 +138,11 @@ export function PatientsList() {
   const all = useLiveQuery(() => repos.patients.list(clinic.id), [clinic.id]);
   const allVisits = useLiveQuery(() => repos.visits.list({ clinicId: clinic.id }), [clinic.id]);
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
+  const { department } = useDepartment();
+  const seenByOptions = useMemo(
+    () => therapistsInDepartment(department, therapists ?? []).sort((a, b) => a.name.localeCompare(b.name)),
+    [therapists, department]
+  );
   const appointments = useLiveQuery(
     () => (canBook ? repos.appointments.listByClinic(clinic.id) : undefined),
     [canBook, clinic.id]
@@ -139,14 +156,24 @@ export function PatientsList() {
   );
 
   const visitStatsByPatient = useMemo(() => {
-    const map = new Map<string, { lastVisitOn: string; visitCount: number; latestVisit: Visit }>();
+    const map = new Map<
+      string,
+      { lastVisitOn: string; visitCount: number; latestVisit: Visit; places: Set<Department> }
+    >();
     for (const v of allVisits ?? []) {
       if (v.deleted) continue;
+      const place = departmentOf(v);
       const cur = map.get(v.patientId);
       if (!cur) {
-        map.set(v.patientId, { lastVisitOn: v.visitDate, visitCount: 1, latestVisit: v });
+        map.set(v.patientId, {
+          lastVisitOn: v.visitDate,
+          visitCount: 1,
+          latestVisit: v,
+          places: new Set([place]),
+        });
       } else {
         cur.visitCount += 1;
+        cur.places.add(place);
         if (v.visitDate > cur.lastVisitOn) {
           cur.lastVisitOn = v.visitDate;
           cur.latestVisit = v;
@@ -218,22 +245,28 @@ export function PatientsList() {
       p.name.toLowerCase().includes(q) ||
       (phoneQ.length >= 3 && (p.phone ?? '').replace(/\D/g, '').includes(phoneQ));
     if (!matchesQuery) return false;
-    // When a search term is typed, search across the entire clinic directory;
+    // When a search term is typed or "All" period is selected, search across the directory;
     // otherwise scope to the selected month/fiscal year.
-    if (!q && periodPatientIds !== null && !periodPatientIds.has(p.id)) return false;
+    if (!q && month !== 'all' && periodPatientIds !== null && !periodPatientIds.has(p.id)) {
+      return false;
+    }
     const stats = visitStatsByPatient.get(p.id);
     if (chip === 'mine') {
       return stats?.latestVisit.therapistId === myTherapistId;
     }
+    if (seenBy) return stats?.latestVisit.therapistId === seenBy;
     return true;
   });
   const hidden = (all ?? []).filter((p) => p.deletedAt);
   const rows = applySort(active, comparators, sort);
   const pager = usePagination(
     rows,
-    `${q}|${chip}|${fyStartYear}|${month}|${customFrom}|${customTo}|${sort.key}|${sort.dir}`,
+    `${q}|${chip}|${seenBy}|${fyStartYear}|${month}|${customFrom}|${customTo}|${sort.key}|${sort.dir}`,
     'patients'
   );
+  const hasActiveFilters =
+    fyStartYear !== currentFy.startYear ||
+    month !== defaultMonth;
 
   async function hide(p: Patient) {
     const ok = await askConfirm({
@@ -265,9 +298,37 @@ export function PatientsList() {
     try {
       const visits = await repos.visits.list({ clinicId: clinic.id, patientId: p.id });
       if (visits.length > 0) {
-        notify.error(
-          `${p.name} has ${visits.length} visit(s) on record, so they can't be permanently deleted - keep them hidden instead.`
-        );
+        if (!isAdmin) {
+          notify.error(
+            `${p.name} has ${visits.length} visit(s) on record, so only an admin can delete them permanently - keep them hidden instead.`
+          );
+          return;
+        }
+        const live = visits.filter((v) => v.invoiceId);
+        if (live.length > 0) {
+          notify.error(
+            `${p.name} has ${live.length} visit(s) on an invoice. Void the invoice first (Ledger or the invoice page), then delete the patient - or keep them hidden.`
+          );
+          return;
+        }
+        const pays = await Promise.all(visits.map((v) => repos.payments.listByVisit(v.id)));
+        const received = pays.flat().reduce((n, x) => n + x.amountPaise, 0);
+        const sure = await askConfirm({
+          title: `Delete ${p.name} (${p.mrno}) and ${visits.length} visit${visits.length === 1 ? '' : 's'}?`,
+          message:
+            `This permanently removes the patient and ${visits.length === 1 ? 'the visit' : `all ${visits.length} visits`}` +
+            (received > 0 ? `, including ${formatAmount(received)} of recorded payments` : '') +
+            `. It cannot be undone. If the visits belong to another patient, move them first (Edit visit → Move). Type the patient's name to confirm.`,
+          confirmLabel: 'Delete patient and visits',
+          destructive: true,
+          typeToConfirm: {
+            placeholder: p.name,
+            isMatch: (typed) => typed.trim().toLowerCase() === p.name.trim().toLowerCase(),
+          },
+        });
+        if (!sure) return;
+        const gone = await patientService.deleteWithVisits(p.id);
+        notify.info(`Deleted ${p.name} and ${gone.visits} visit${gone.visits === 1 ? '' : 's'}.`);
         return;
       }
       const confirmed = await askConfirm({
@@ -287,83 +348,31 @@ export function PatientsList() {
     }
   }
 
+  const selectCls =
+    'h-10 min-h-10 appearance-none rounded-lg border border-[var(--border)] bg-[var(--surface)] bg-[length:12px] bg-[right_10px_center] bg-no-repeat py-1.5 pl-3 pr-8 text-xs font-medium text-[var(--ink)] transition-colors hover:border-[var(--muted)] focus:outline-none focus-visible:border-[var(--teal)] focus-visible:ring-2 focus-visible:ring-[var(--teal)]/20';
+
+  const periodSelectCls = `${selectCls} w-full min-w-0 truncate sm:w-auto`;
+
   return (
     <div className="space-y-4">
-      {/* The page title above already says "Patients", so no card heading.
-          One toolbar: the chips on the left; search and a single period
-          select (financial year + month in one) on the right. Phones: the
-          chips scroll on one row, search and period share the next. */}
+      {/* Redesigned toolbar anchored on FY + Month dropdowns (no duplicating preset strip).
+          Desktop collapses onto one row; phones/narrow screens wrap period selectors above Search + Scope + Add. */}
       <div className="flex flex-wrap items-center gap-2">
-        <div
-          role="group"
-          aria-label="Patient filter"
-          className="hide-scrollbar flex h-10 w-fit max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--paper)] p-1"
-        >
-          {(
-            [
-              { key: 'all', label: 'All' },
-              { key: 'mine', label: 'My patients' },
-            ] as const
-          ).map((c) => (
-            <button
-              key={c.key}
-              type="button"
-              aria-pressed={chip === c.key}
-              className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                chip === c.key
-                  ? 'bg-[var(--teal)] text-white shadow-sm'
-                  : 'text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)]'
-              }`}
-              onClick={() => setChip(c.key)}
-            >
-              {c.label}
-            </button>
-          ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-          <div className="relative flex-1 sm:w-64 sm:flex-none">
-            <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-[var(--muted)]">
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 20 20"
-                fill="none"
-                aria-hidden="true"
-                className="h-4 w-4"
-              >
-                <circle cx="9" cy="9" r="6" stroke="currentColor" strokeWidth="1.8" />
-                <path d="M13.5 13.5L18 18" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-              </svg>
-            </div>
-            <input
-              type="search"
-              aria-label="Search patients"
-              className="h-10 min-h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] pl-9 pr-8 text-sm text-[var(--ink)] placeholder-[var(--muted)] transition-colors hover:border-[var(--muted)] focus:border-[var(--teal)] focus:outline-none focus:ring-2 focus:ring-[var(--teal)]/20 [&::-webkit-search-cancel-button]:hidden"
-              placeholder="Search ID, name or phone"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            {query && (
-              <button
-                type="button"
-                aria-label="Clear search"
-                className="absolute inset-y-0 right-0 flex items-center pr-2.5 text-xs text-[var(--muted)] hover:text-[var(--ink)]"
-                onClick={() => setQuery('')}
-              >
-                ✕
-              </button>
-            )}
-          </div>
+        {/* Phones: year and month share one row (two equal columns) instead of one row each. */}
+        <div className="grid w-full grid-cols-2 items-center gap-2 sm:flex sm:w-auto sm:flex-wrap">
           <select
             aria-label="Fiscal year"
-            className="h-10 min-h-10 appearance-none rounded-lg border border-[var(--border)] bg-[var(--surface)] bg-[length:12px] bg-[right_10px_center] bg-no-repeat py-2 pl-3 pr-8 text-sm font-medium text-[var(--ink)] transition-colors hover:border-[var(--muted)] focus:border-[var(--teal)] focus:outline-none focus:ring-2 focus:ring-[var(--teal)]/20"
+            className={periodSelectCls}
             style={chipSelectChevron}
-            value={month === 'custom' ? 'custom' : String(fyStartYear)}
+            value={month === 'all' ? 'all' : month === 'custom' ? 'custom' : String(fyStartYear)}
             onChange={(e) => {
-              if (e.target.value === 'custom') {
+              const val = e.target.value;
+              if (val === 'all') {
+                setMonth('all');
+              } else if (val === 'custom') {
                 setMonth('custom');
               } else {
-                setFyStartYear(Number(e.target.value));
+                setFyStartYear(Number(val));
                 setMonth('');
               }
             }}
@@ -376,12 +385,14 @@ export function PatientsList() {
                 </option>
               );
             })}
+            <option value="all">All time</option>
             <option value="custom">Custom range…</option>
           </select>
-          {month !== 'custom' && (
+
+          {month !== 'custom' && month !== 'all' && (
             <select
               aria-label="Period within fiscal year"
-              className="h-10 min-h-10 appearance-none rounded-lg border border-[var(--border)] bg-[var(--surface)] bg-[length:12px] bg-[right_10px_center] bg-no-repeat py-2 pl-3 pr-8 text-sm font-medium text-[var(--ink)] transition-colors hover:border-[var(--muted)] focus:border-[var(--teal)] focus:outline-none focus:ring-2 focus:ring-[var(--teal)]/20"
+              className={periodSelectCls}
               style={chipSelectChevron}
               value={month}
               onChange={(e) => setMonth(e.target.value)}
@@ -407,6 +418,94 @@ export function PatientsList() {
                 })}
             </select>
           )}
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              className="col-span-2 justify-self-start text-xs font-medium text-[var(--teal)] hover:underline sm:col-auto"
+              onClick={() => {
+                setFyStartYear(currentFy.startYear);
+                setMonth(defaultMonth);
+              }}
+            >
+              Reset filters
+            </button>
+          )}
+        </div>
+
+        <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto sm:flex-nowrap">
+          <ToolbarSearchInput
+            value={query}
+            onChange={setQuery}
+            placeholder="Search ID, name or phone"
+            ariaLabel="Search patients"
+            className="min-w-[100px] flex-1 sm:w-52 sm:flex-none"
+          />
+          <div
+            role="group"
+            aria-label="Patient filter"
+            className="flex h-10 shrink-0 items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--paper)] p-1"
+          >
+            {(
+              [
+                { key: 'all', label: 'All' },
+                { key: 'mine', label: 'My patients', shortLabel: 'Mine' },
+              ] as const
+            ).map((c) => (
+              <button
+                key={c.key}
+                type="button"
+                aria-pressed={chip === c.key}
+                className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                  chip === c.key
+                    ? 'bg-[var(--teal)] text-white shadow-sm'
+                    : 'text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)]'
+                }`}
+                onClick={() => {
+                  setChip(c.key);
+                  if (c.key === 'mine') setSeenBy('');
+                }}
+              >
+                {'shortLabel' in c ? (
+                  <>
+                    <span className="sm:hidden" aria-hidden="true">
+                      {c.shortLabel}
+                    </span>
+                    <span className="sr-only sm:not-sr-only">{c.label}</span>
+                  </>
+                ) : (
+                  c.label
+                )}
+              </button>
+            ))}
+          </div>
+          {isClinicWideView && seenByOptions.length > 1 && (
+            <select
+              aria-label="Seen by"
+              className={`${selectCls} min-w-0 flex-1 truncate sm:flex-none`}
+              style={chipSelectChevron}
+              value={seenBy}
+              onChange={(e) => {
+                setSeenBy(e.target.value);
+                if (e.target.value) setChip('all');
+              }}
+            >
+              <option value="">Seen by: anyone</option>
+              {seenByOptions.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            type="button"
+            className="h-10 shrink-0 rounded-lg bg-[var(--teal)] px-3 text-xs font-medium text-white hover:bg-[var(--teal-strong)] sm:px-3.5 sm:text-sm"
+            onClick={() => setAdding(true)}
+          >
+            <span className="sm:hidden">+ Add</span>
+            <span className="hidden sm:inline">+ Add patient</span>
+          </button>
         </div>
       </div>
       {month === 'custom' && (
@@ -449,7 +548,7 @@ export function PatientsList() {
             q
               ? 'Check the spelling, or try the ID or phone number.'
               : (all ?? []).filter((p) => !p.deletedAt).length === 0
-                ? 'Patients are created from the New visit flow.'
+                ? 'Patients are created from the Log visit flow.'
                 : 'Widen the period to see everyone.'
           }
           actions={[
@@ -471,10 +570,11 @@ export function PatientsList() {
                   billing={billingByPatient.get(p.id)}
                   nextAction={
                     visitStatsByPatient.get(p.id) &&
-                    canBill &&
-                    paymentActions(
-                      latestState(visitStatsByPatient.get(p.id)!.latestVisit)
-                    ).includes('issue_invoice')
+                      canBill &&
+                      !isInpatientVisit(visitStatsByPatient.get(p.id)!.latestVisit) &&
+                      paymentActions(
+                        latestState(visitStatsByPatient.get(p.id)!.latestVisit)
+                      ).includes('issue_invoice')
                       ? 'invoice'
                       : 'visit'
                   }
@@ -483,15 +583,15 @@ export function PatientsList() {
                   onHide={() => void hide(p)}
                   onBook={canBook ? () => setBooking(p) : undefined}
                   onRemind={
-                    clinic.enablePatientComms &&
-                    p.phone &&
-                    visitStatsByPatient.get(p.id) &&
-                    isStale(visitStatsByPatient.get(p.id)!.lastVisitOn)
+                    !p.doNotMessage &&
+                      p.phone &&
+                      visitStatsByPatient.get(p.id) &&
+                      isStale(visitStatsByPatient.get(p.id)!.lastVisitOn)
                       ? () => {
-                          void feedbackService
-                            .sendReturnReminder(clinic.id, p.name, p.phone, clinic.name)
-                            .catch((e) => notify.error(toFriendlyMessage(e)));
-                        }
+                        void feedbackService
+                          .sendReturnReminder(clinic.id, p.name, p.phone, clinic.name)
+                          .catch((e) => notify.error(toFriendlyMessage(e)));
+                      }
                       : undefined
                   }
                   referringSources={referringSources}
@@ -507,9 +607,9 @@ export function PatientsList() {
                 <col className="w-56" />
                 <col className="w-32" />
                 <col className="w-40" />
+                <col className="w-32" />
                 <col className="w-28" />
-                <col className="w-28" />
-                <col className="w-56" />
+                <col className="w-48" />
               </colgroup>
               <thead className="bg-[var(--paper)]">
                 <tr>
@@ -518,7 +618,7 @@ export function PatientsList() {
                   <th className={th}>Therapist</th>
                   <SortHeader label="Primary condition" k="condition" sort={sort} />
                   <SortHeader label="Last visit" k="lastVisit" sort={sort} firstDir="desc" />
-                  <th className={th}>Bill</th>
+                  <th className={thNum}>Bill</th>
                   <th className={th}>Actions</th>
                 </tr>
               </thead>
@@ -559,11 +659,11 @@ export function PatientsList() {
                         >
                           {p.name}
                         </Link>
-                        {(p.age || p.sex || p.phone) && (
+                        {(patientAge(p) || p.sex || p.phone) && (
                           <div className="flex flex-wrap items-center gap-x-2 text-xs text-[var(--muted)]">
-                            {(p.age || p.sex) && (
+                            {(patientAge(p) || p.sex) && (
                               <span>
-                                {p.age ?? '-'} / {p.sex ?? '-'}
+                                {patientAge(p) ?? '-'} / {p.sex ?? '-'}
                               </span>
                             )}
                             {p.phone && (
@@ -587,10 +687,23 @@ export function PatientsList() {
                       <td className={`${td} whitespace-nowrap`}>
                         {stats ? (
                           <>
-                            <div className="font-num text-xs text-[var(--ink)]">
-                              {formatDateDMY(stats.lastVisitOn)}
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-num text-[var(--ink)]">{formatDateDMY(stats.lastVisitOn)}</span>
+                              {clinicCareLocations(clinic).length > 1 && (
+                                <Pill
+                                  tone={
+                                    departmentOf(stats.latestVisit) === 'home'
+                                      ? 'sky'
+                                      : departmentOf(stats.latestVisit) === 'ward'
+                                        ? 'plum'
+                                        : 'teal'
+                                  }
+                                >
+                                  {DEPARTMENT_LABELS[departmentOf(stats.latestVisit)]}
+                                </Pill>
+                              )}
                             </div>
-                            <div className="text-xs text-[var(--muted)]">
+                            <div className={cellSub}>
                               {stats.visitCount} visit{stats.visitCount === 1 ? '' : 's'}
                             </div>
                           </>
@@ -598,15 +711,13 @@ export function PatientsList() {
                           <span className="text-xs text-[var(--muted)]">No visits yet</span>
                         )}
                       </td>
-                      <td className={`${td} text-xs`}>
+                      <td className={`${tdNum} whitespace-nowrap`}>
                         {stats ? (
                           <>
-                            <div className="font-num text-[var(--ink)]">
-                              {formatINR(billing?.totalBilledPaise ?? 0)} billed
-                            </div>
+                            <div>{formatAmount(billing?.totalBilledPaise ?? 0)} billed</div>
                             {(billing?.outstandingBalancePaise ?? 0) > 0 && (
-                              <div className="mt-0.5 font-num text-[var(--rust)]">
-                                {formatINR(billing!.outstandingBalancePaise)} due
+                              <div className="mt-0.5 text-xs text-[var(--rust)]">
+                                {formatAmount(billing!.outstandingBalancePaise)} due
                               </div>
                             )}
                           </>
@@ -627,14 +738,14 @@ export function PatientsList() {
                           <Link
                             to="/visits/new"
                             search={{ patientId: p.id, from: '/patients' }}
-                            className={pillPrimary}
+                            className={pillSmPrimary}
                           >
                             + Visit
                           </Link>
                           {canBook && (
                             <button
                               type="button"
-                              className={pillAccent}
+                              className={pillSmAccent}
                               onClick={() => setBooking(p)}
                             >
                               <IconCalendar className="h-3.5 w-3.5" />
@@ -649,13 +760,13 @@ export function PatientsList() {
                               queue (STALE_PACKAGE_DAYS) — no visits yet
                               never qualifies, there's nothing to follow up
                               on. */}
-                          {clinic.enablePatientComms &&
+                          {!p.doNotMessage &&
                             p.phone &&
                             stats &&
                             isStale(stats.lastVisitOn) && (
                               <button
                                 type="button"
-                                className={pillNeutral}
+                                className={pillSmNeutral}
                                 onClick={() => {
                                   void feedbackService
                                     .sendReturnReminder(clinic.id, p.name, p.phone, clinic.name)
@@ -731,6 +842,21 @@ export function PatientsList() {
         </div>
       )}
 
+      <AddPatientSheet
+        open={adding}
+        onClose={() => setAdding(false)}
+        onCreated={(created) => {
+          setAdding(false);
+          setChip('all');
+          setQuery(created.name);
+          notify.info(`${created.name} added`);
+        }}
+        onUseExisting={(existing) => {
+          setAdding(false);
+          setQuery(existing.mrno);
+        }}
+      />
+
       {editing && (
         <EditPatientModal
           patient={editing}
@@ -775,14 +901,14 @@ function PatientCard({
   therapistName: Map<string, string>;
   onEdit: () => void;
   onHide: () => void;
-  /** Omitted (not just a no-op) when clinic.enablePatientComms is off,
-   *  so the button itself doesn't show — same gate as Requests → Bookings. */
+  /** Omitted (not just a no-op) when this person can't book, so the button itself doesn't show. */
   onBook?: () => void;
-  /** Omitted when the patient isn't stale (no visits, or last one within
-   *  STALE_PACKAGE_DAYS) or has no phone on file — same gating as onBook. */
+  /** Omitted when the patient isn't stale (no visits, or last one within STALE_PACKAGE_DAYS), has no phone on file,
+   *  or asked not to be messaged. */
   onRemind?: () => void;
   referringSources: ReferringSourceItem[];
 }) {
+  const clinic = useClinic();
   const initials = p.name
     .split(/\s+/)
     .slice(0, 2)
@@ -806,7 +932,7 @@ function PatientCard({
           <div className="min-w-0 flex-1">
             <div className="font-display text-sm font-medium text-[var(--ink)]">{p.name}</div>
             <div className="text-xs leading-snug text-[var(--muted)]">
-              {patientIdentityLine(p.mrno, p.age, p.sex)}
+              {patientIdentityLine(p.mrno, patientAge(p), p.sex)}
             </div>
           </div>
         </Link>
@@ -866,13 +992,26 @@ function PatientCard({
           {stats ? (
             <>
               <span className="font-num text-[var(--ink)]">{formatDateDMY(stats.lastVisitOn)}</span>
+              {clinicCareLocations(clinic).length > 1 && (
+                <Pill
+                  tone={
+                    departmentOf(stats.latestVisit) === 'home'
+                      ? 'sky'
+                      : departmentOf(stats.latestVisit) === 'ward'
+                        ? 'plum'
+                        : 'teal'
+                  }
+                >
+                  {DEPARTMENT_LABELS[departmentOf(stats.latestVisit)]}
+                </Pill>
+              )}
               <span>
                 {stats.visitCount} visit{stats.visitCount === 1 ? '' : 's'}
               </span>
-              <span className="font-num">{formatINR(billing?.totalBilledPaise ?? 0)} billed</span>
+              <span className="font-num">{formatAmount(billing?.totalBilledPaise ?? 0)} billed</span>
               {(billing?.outstandingBalancePaise ?? 0) > 0 && (
                 <span className="font-num text-[var(--rust)]">
-                  {formatINR(billing!.outstandingBalancePaise)} due
+                  {formatAmount(billing!.outstandingBalancePaise)} due
                 </span>
               )}
             </>
@@ -884,7 +1023,7 @@ function PatientCard({
           {onBook && (
             <button
               type="button"
-              className={pillAccent}
+              className={pillSmAccent}
               onClick={onBook}
             >
               <IconCalendar className="h-3.5 w-3.5" />
@@ -894,7 +1033,7 @@ function PatientCard({
           {onRemind && (
             <button
               type="button"
-              className={pillNeutral}
+              className={pillSmNeutral}
               onClick={onRemind}
             >
               Remind
@@ -902,11 +1041,11 @@ function PatientCard({
           )}
           {nextAction === 'invoice' ? (
             // Opens this patient's visits in the Ledger, where the Invoice action lives.
-            <Link to="/ledger" search={{ tab: 'visits', patientId: p.id }} className={pillAttention}>
+            <Link to="/ledger" search={{ tab: 'visits', patientId: p.id }} className={pillSmAttention}>
               Needs invoice
             </Link>
           ) : (
-            <Link to="/visits/new" search={{ patientId: p.id, from: '/patients' }} className={pillPrimary}>
+            <Link to="/visits/new" search={{ patientId: p.id, from: '/patients' }} className={pillSmPrimary}>
               + Visit
             </Link>
           )}

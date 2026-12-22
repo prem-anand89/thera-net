@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { formatINR } from '@/domain/money';
+import { formatAmount, currencySymbol } from '@/domain/money';
 import { ErrorNote } from '@/components/ui';
 import type { UUID } from '@/domain/types';
 
@@ -33,6 +33,7 @@ export interface SavedVisitInfo {
   visitDate: string;
   mrno: string;
   paymentError?: string;
+  inpatientBilling?: 'stay_bill' | 'partner_billed' | null;
 }
 
 export interface VisitLoggedCardProps {
@@ -152,7 +153,7 @@ export function VisitLoggedCard({
   therapistName,
   paymentDue,
   receivedPaise = 0,
-  canBill,
+  canBill: canBillProp,
   followUpSlot,
   clinicalDocsEnabled,
   enablePatientComms,
@@ -165,6 +166,9 @@ export function VisitLoggedCard({
   onDone,
   onEdit,
 }: VisitLoggedCardProps) {
+  // A free visit has nothing to bill, unless it is a later session of a package that was paid for.
+  const isPackageContinuation = justSaved.isPackage && (justSaved.packageSessionNumber ?? 1) > 1;
+  const canBill = canBillProp && (justSaved.billPaise > 0 || isPackageContinuation);
   const patientFirstName = justSaved.patientName.trim().split(/\s+/)[0] || 'patient';
 
   // Primary hero action: what is owed > clinical note > bill
@@ -228,42 +232,56 @@ export function VisitLoggedCard({
 
         {/* Package / Payment Pill with Session Progress Dots */}
         <div>
-          {paymentDue > 0 ? (
-            <span className="inline-flex items-center rounded-full border border-[var(--rust)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--rust)] shadow-2xs">
-              Payment due · {formatINR(paymentDue)}
-              {receivedPaise > 0 ? ` (paid ${formatINR(receivedPaise)})` : ''}
+          {justSaved.inpatientBilling === 'partner_billed' ? (
+            <span
+              className="inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--slate-light)] px-2.5 py-1 text-xs font-medium text-[var(--ink)]"
+              data-testid="inpatient-logged-line"
+            >
+              ✓ Session logged · {formatAmount(justSaved.billPaise)}
+            </span>
+          ) : justSaved.inpatientBilling === 'stay_bill' ? (
+            <span
+              className="inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--teal-light)] px-2.5 py-1 text-xs font-medium text-[var(--teal-strong)]"
+              data-testid="inpatient-stay-bill-line"
+            >
+              ✓ Added to IP bill · {formatAmount(justSaved.billPaise)}
+            </span>
+          ) : paymentDue > 0 ? (
+            <span className="inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--rust-light)] px-2.5 py-1 text-xs font-medium text-[var(--rust)]">
+              Payment due · {formatAmount(paymentDue)}
+              {receivedPaise > 0 ? ` (paid ${formatAmount(receivedPaise)})` : ''}
             </span>
           ) : justSaved.alreadyCollected || receivedPaise > 0 ? (
             <span
-              className="inline-flex items-center rounded-full border border-[var(--teal)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--teal-strong)] shadow-2xs"
+              className="inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--moss-light)] px-2.5 py-1 text-xs font-medium text-[var(--moss-strong)]"
               data-testid="collected-line"
             >
-              ✓ {formatINR(receivedPaise > 0 ? receivedPaise : justSaved.billPaise)} collected{justSaved.alreadyCollected && justSaved.collectedLabel ? ` · ${justSaved.collectedLabel}` : ''}
+              ✓ {formatAmount(receivedPaise > 0 ? receivedPaise : justSaved.billPaise)} collected{justSaved.alreadyCollected && justSaved.collectedLabel ? ` · ${justSaved.collectedLabel}` : ''}
             </span>
           ) : justSaved.isPackage && justSaved.packageSessionNumber && justSaved.packageTotalSessions ? (
-            <span className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-semibold text-[var(--ink)] shadow-2xs">
+            <span className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--slate-light)] px-2.5 py-1 text-xs font-medium text-[var(--ink)]">
               {justSaved.packageTotalSessions <= 8 && (
                 <span className="flex items-center gap-1" aria-hidden="true">
                   {Array.from({ length: justSaved.packageTotalSessions }).map((_, i) => (
                     <span
                       key={i}
                       className={`h-1.5 w-1.5 rounded-full ${i < justSaved.packageSessionNumber!
-                          ? 'bg-[var(--teal-strong)]'
-                          : 'bg-[var(--border)]'
+                        ? 'bg-[var(--teal-strong)]'
+                        : 'bg-[var(--border)]'
                         }`}
                     />
                   ))}
                 </span>
               )}
               <span>
-                Package session ({justSaved.packageSessionNumber} of {justSaved.packageTotalSessions}) · ₹0
+                Package session ({justSaved.packageSessionNumber} of {justSaved.packageTotalSessions}) · {currencySymbol()}0
               </span>
             </span>
           ) : (
-            <span className="inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--muted)] shadow-2xs">
+            <span className="inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--slate-light)] px-2.5 py-1 text-xs font-medium text-[var(--muted)]">
               {justSaved.billPaise === 0
                 ? justSaved.isPackage
-                  ? 'Package session · ₹0'
+                  ? `Package session · ${currencySymbol()}0`
                   : 'No charge'
                 : 'Billing handled separately'}
             </span>
@@ -314,7 +332,7 @@ export function VisitLoggedCard({
             className="w-full inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[var(--teal)] px-4 py-2.5 text-sm font-semibold text-white hover:opacity-95 transition-colors shadow-xs"
             onClick={onTakePayment}
           >
-            Take payment · {formatINR(paymentDue)}
+            Take payment · {formatAmount(paymentDue)}
           </button>
         )}
 
@@ -407,7 +425,7 @@ export function VisitLoggedCard({
         <button
           type="button"
           onClick={onDone}
-          className="col-span-4 min-h-11 py-2.5 px-3 rounded-xl bg-[var(--surface)] hover:bg-[var(--paper)] border border-[var(--border)] text-[var(--muted)] hover:text-[var(--ink)] text-xs sm:text-sm font-semibold transition flex items-center justify-center"
+          className="col-span-4 min-h-11 py-2.5 px-3 rounded-xl bg-[var(--teal)] hover:bg-[var(--teal-strong)] text-white text-xs sm:text-sm font-semibold transition flex items-center justify-center shadow-xs"
         >
           Done
         </button>
@@ -415,7 +433,7 @@ export function VisitLoggedCard({
           type="button"
           aria-label="Log visit for next patient"
           onClick={onNewVisitNextPatient}
-          className="col-span-8 min-h-11 py-2.5 px-3 rounded-xl bg-[var(--surface)] hover:bg-[var(--paper)] border border-[var(--teal)] text-[var(--teal-strong)] text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-1.5 shadow-2xs"
+          className="col-span-8 min-h-11 py-2.5 px-3 rounded-xl bg-[var(--surface)] hover:bg-[var(--paper)] border border-[var(--border)] text-[var(--ink)] hover:border-[var(--teal)] text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-1.5 shadow-2xs"
         >
           <NextPatientIcon />
           <span className="truncate">Log visit for next patient</span>

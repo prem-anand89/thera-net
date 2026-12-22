@@ -401,3 +401,26 @@ describe('packageHolder', () => {
     expect(packageHolder(visit, gone, true)).toBeNull();
   });
 });
+
+describe('autoCredits clamps a stored session-share %', () => {
+  const credits = (pct: number) =>
+    autoCredits([line({ pricePaise: rs(1000), sessionShareTherapistId: S, sessionSharePct: pct })], R, rs(1000), {
+      splitEnabled: true,
+    });
+  const amountOf = (cs: { therapistId: string; amountPaise: number }[], id: string) =>
+    cs.find((c) => c.therapistId === id)?.amountPaise ?? 0;
+
+  it.each([
+    [-5, 0, 1000],
+    [0, 0, 1000],
+    [Number.NaN, 0, 1000],
+    [100, 1000, 0],
+    [150, 1000, 0],
+  ])('pct %s: colleague gets %s, deliverer keeps %s, shares sum to the bill', (pct, colleague, kept) => {
+    const cs = credits(pct);
+    expect(amountOf(cs, S)).toBe(rs(colleague));
+    expect(amountOf(cs, R)).toBe(rs(kept));
+    expect(cs.reduce((s, c) => s + c.amountPaise, 0)).toBe(rs(1000));
+    expect(cs.every((c) => c.amountPaise >= 0)).toBe(true);
+  });
+});

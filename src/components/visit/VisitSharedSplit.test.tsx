@@ -60,6 +60,36 @@ describe('assistantNamesShort', () => {
   });
 });
 
+describe('SharesRing identifies people by id', () => {
+  it('two therapists with the same name: the primary is told apart by id', () => {
+    const two = [
+      { therapistId: 'a', name: 'Dr Rao', amountPaise: 160000 },
+      { therapistId: 'b', name: 'Dr Rao', amountPaise: 40000 },
+    ];
+    render(<SharesRing shares={two} primaryId="a" primaryName="Dr Rao" />);
+    expect(screen.getByText('20%')).toBeTruthy();
+    cleanup();
+    render(<SharesRing shares={two} primaryId="b" primaryName="Dr Rao" />);
+    expect(screen.getByText('80%')).toBeTruthy();
+  });
+  it('a helper named like the primary gets no duplicate-key warning and the right split', () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const three = [
+      { therapistId: 'a', name: 'Dr Rao', amountPaise: 100000 },
+      { therapistId: 'b', name: 'Dr Rao', amountPaise: 50000 },
+      { therapistId: 'c', name: 'Dr Rao', amountPaise: 50000 },
+    ];
+    render(<SharesRing shares={three} primaryId="a" />);
+    expect(screen.getAllByText('25%')).toHaveLength(2);
+    expect(err.mock.calls.flat().join(' ')).not.toContain('same key');
+    err.mockRestore();
+  });
+  it('builds the hover money with formatAmount', () => {
+    render(<SharesRing shares={[{ therapistId: 'a', name: 'P', amountPaise: 123400000 }, { therapistId: 'b', name: 'Q', amountPaise: 100 }]} primaryId="a" />);
+    expect(screen.getByLabelText(/Revenue share/).getAttribute('title')).toContain('P ₹12,34,000');
+  });
+});
+
 describe('SharesRing hover reason', () => {
   it('says whether the split follows services or was set manually', () => {
     const services = [{ name: 'Kinesio Taping', assistantName: 'BM' }];
@@ -67,5 +97,34 @@ describe('SharesRing hover reason', () => {
     expect(screen.getByLabelText('Revenue share: 20% to others').getAttribute('title')).toContain('Split from services — BM: Kinesio Taping');
     rerender(<SharesRing shares={shares} primaryName="Prem" services={services} edited />);
     expect(screen.getByLabelText('Revenue share: 20% to others').getAttribute('title')).toContain('Set manually');
+  });
+
+  it('uses the colleague colour on the ShareRing and renders one ring per sub-line for two colleagues', () => {
+    const { container, rerender } = render(
+      <SharesRing
+        shares={[
+          { name: 'Prem', amountPaise: 160000, color: '#0f766e' },
+          { name: 'BM', amountPaise: 40000, color: '#2563eb' },
+        ]}
+        primaryName="Prem"
+      />
+    );
+    const circles = container.querySelectorAll('svg circle');
+    expect(circles[1]?.getAttribute('stroke')).toBe('#2563eb');
+
+    rerender(
+      <SharesRing
+        shares={[
+          { name: 'Prem', amountPaise: 100000, color: '#0f766e' },
+          { name: 'BM', amountPaise: 40000, color: '#2563eb' },
+          { name: 'Sama', amountPaise: 60000, color: '#7c3aed' },
+        ]}
+        primaryName="Prem"
+      />
+    );
+    const svgs = container.querySelectorAll('svg');
+    expect(svgs).toHaveLength(2);
+    expect(svgs[0]!.querySelectorAll('circle')[1]?.getAttribute('stroke')).toBe('#2563eb');
+    expect(svgs[1]!.querySelectorAll('circle')[1]?.getAttribute('stroke')).toBe('#7c3aed');
   });
 });

@@ -1,3 +1,4 @@
+import { MoveVisitSection } from './MoveVisitSection';
 import { PatientFollowUpLine } from '@/features/followUp/PatientFollowUpLine';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -5,7 +6,7 @@ import { repos, visitService, dashboardService } from '@/services';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { useSession } from '@/app/useSession';
-import { formatINR } from '@/domain/money';
+import { formatAmount, currencySymbol } from '@/domain/money';
 import { RevenueShareEditorLoader } from '@/components/RevenueShareEditorLoader';
 import {
   ServiceRows,
@@ -21,6 +22,7 @@ import { formatDateDM, monthName } from '@/domain/fiscalYear';
 import { visitDateHint } from './visitDateHint';
 import { toLocalDateStr } from '@/domain/schedule';
 import { rankTreatmentsByUsage } from '@/domain/treatmentUsage';
+import { departmentOf, servicesInDepartment } from '@/domain/departments';
 import {
   clinicBillingConfig,
   type CatalogItem,
@@ -33,7 +35,8 @@ import type { TreatmentUsageRow } from '@/services/dashboardService';
 import { Field, inputCls, btnPrimary, btnSecondary, MultiToggle, ErrorNote } from '@/components/ui';
 import { askConfirm } from '@/lib/notify';
 import { useDialogBehavior } from '@/components/dialogBehavior';
-import { visitPermissions } from './visitPermissions';
+import { canRemoveMistakenLog, visitPermissions } from './visitPermissions';
+import { clinicToday } from '@/domain/clinicRegion';
 import { confirmAndDeleteVisit } from './confirmDeleteVisit';
 import {
   BillAdjustmentFields,
@@ -138,6 +141,14 @@ export function EditVisitModal({
   const itemsRaw = useLiveQuery(() => repos.visitItems.listByVisitIds([visitId]), [visitId]);
   const payments = useLiveQuery(() => repos.payments.listByVisit(visitId), [visitId]);
   const credits = useLiveQuery(() => repos.visitCredits.listByVisitIds([visitId]), [visitId]);
+  const patientNotes = useLiveQuery(
+    // Only the person who logged the visit can use "Remove mistaken log", so only they need the notes.
+    () =>
+      visit?.patientId && visit.createdBy && visit.createdBy === session?.user?.id
+        ? repos.consultationNotes.listByPatient(clinic.id, visit.patientId)
+        : [],
+    [clinic.id, visit?.patientId, visit?.createdBy, session?.user?.id]
+  );
   const treatments = useLiveQuery(
     () => (visit ? repos.treatmentCatalog.list(visit.clinicId) : undefined),
     [visit?.clinicId]
@@ -156,13 +167,17 @@ export function EditVisitModal({
     () => (itemsRaw ?? EMPTY_ITEMS).filter((i) => !i.deleted).sort((a, b) => a.position - b.position),
     [itemsRaw]
   );
-  // Active services are offered in the picker; an inactive one is kept only while a saved row uses it.
+  const visitDept = departmentOf(visit);
+  // Active services in the visit's department are offered in the picker; an inactive or cross-department one is kept only while a saved row uses it.
   const catalog = useMemo(
     () =>
       (catalogAll ?? EMPTY_CATALOG).filter(
-        (c) => c.active || items.some((i) => i.serviceCatalogId === c.id)
+        (c) =>
+          (c.active && servicesInDepartment(visitDept, [c]).length > 0) ||
+          items.some((i) => i.serviceCatalogId === c.id) ||
+          c.id === visit?.serviceCatalogId
       ),
-    [catalogAll, items]
+    [catalogAll, items, visitDept, visit?.serviceCatalogId]
   );
 
   const [therapistId, setTherapistId] = useState('');
@@ -282,17 +297,32 @@ export function EditVisitModal({
   const perms = visitPermissions({
     isAdmin: permissions.isAdmin,
     isFrontDesk: permissions.role === 'front_desk',
+    isManager: permissions.role === 'manager',
     myTherapistId,
     visitTherapistId: visit.therapistId,
     invoiced: Boolean(visit.invoiceId),
   });
+  const canRemoveOwn =
+    !perms.canDelete &&
+    perms.canModify &&
+    canRemoveMistakenLog({
+      userId: session?.user?.id,
+      createdBy: visit.createdBy,
+      visitDate: visit.visitDate,
+      today: clinicToday(clinic),
+      invoiced: Boolean(visit.invoiceId),
+      collectedPaise: (payments ?? []).reduce((sum, p) => sum + p.amountPaise, 0),
+      hasCompletedNote:
+        Boolean(visit.consultationNoteId) ||
+        (patientNotes ?? []).some((n) => n.visitId === visit.id && n.status === 'completed'),
+    });
 
   // A saved row keeps the price it was saved at; a new or changed row takes today's catalog price.
   const rowPrice = (r: DraftLine) => {
     const saved = items.find((i) => i.id === r.key);
     return saved && !r.continuation && saved.serviceCatalogId === r.serviceCatalogId
       ? saved.pricePaise
-      : rowPricePaise(r, catalog);
+      : rowPricePaise(r, catalog, visitDept);
   };
   const subtotalPaise = hasLines && !frozen ? rows.reduce((sum, r) => sum + rowPrice(r), 0) : visit.catalogPricePaise;
   const billPaise = computeAdjustedBillPaise(
@@ -493,7 +523,7 @@ export function EditVisitModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-0 sm:p-4"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-0 sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget && !busy) void requestClose();
       }}
@@ -503,9 +533,9 @@ export function EditVisitModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="edit-visit-title"
-        className="modal-shell w-full sm:max-w-xl h-full sm:h-auto sm:max-h-[90vh] flex flex-col rounded-none sm:rounded-2xl"
+        className="modal-shell w-full sm:max-w-xl h-full sm:h-auto sm:max-h-[90dvh] flex flex-col rounded-none sm:rounded-2xl"
       >
-        <div className="modal-header shrink-0 flex items-center justify-between border-b border-[var(--border)] px-4 py-3 sm:px-5">
+        <div className="modal-header shrink-0 flex items-center justify-between border-b border-[var(--border)] px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 sm:px-5 sm:py-3">
           <div>
             <h2 id="edit-visit-title" className="text-base font-semibold text-[var(--ink)]">
               Edit visit
@@ -516,7 +546,7 @@ export function EditVisitModal({
             {patient && <PatientFollowUpLine patient={patient} />}
           </div>
           <button
-            className="modal-close"
+            className="modal-close !h-11 !w-11 shrink-0"
             onClick={() => void requestClose()}
             aria-label="Close"
             type="button"
@@ -556,13 +586,13 @@ export function EditVisitModal({
                         <span className="text-xs text-[var(--muted)]"> · shared with {nameOf(i.sessionShareTherapistId)} ({i.sessionSharePct}%)</span>
                       ) : null}
                     </span>
-                    <span className="font-num font-medium">{formatINR(i.pricePaise)}</span>
+                    <span className="font-num font-medium">{formatAmount(i.pricePaise)}</span>
                   </li>
                 ))}
               </ul>
               <div className="border-t border-[var(--border)] pt-2 flex justify-between text-sm font-semibold text-[var(--ink)]">
                 <span>Total Billed</span>
-                <span className="font-num">{formatINR(visit.actualBillPaise)}</span>
+                <span className="font-num">{formatAmount(visit.actualBillPaise)}</span>
               </div>
             </div>
           )}
@@ -637,6 +667,8 @@ export function EditVisitModal({
                     showAssistant={showAssistant}
                     errors={rowErrors}
                     patientName={patient?.name}
+                    billPaise={billPaise}
+                    place={visitDept}
                   />
                 )}
 
@@ -645,16 +677,16 @@ export function EditVisitModal({
                   <span className="font-medium text-[var(--muted)]">Payment status</span>
                   {paidPaise > 0 ? (
                     paymentDelta === 0 ? (
-                      <span className="font-medium text-[var(--teal)]">Paid {formatINR(paidPaise)} · Settled</span>
+                      <span className="font-medium text-[var(--teal)]">Paid {formatAmount(paidPaise)} · Settled</span>
                     ) : paymentDelta > 0 ? (
-                      <span className="font-medium text-[var(--rust)]">Paid {formatINR(paidPaise)} · {formatINR(paymentDelta)} more to collect</span>
+                      <span className="font-medium text-[var(--rust)]">Paid {formatAmount(paidPaise)} · {formatAmount(paymentDelta)} more to collect</span>
                     ) : (
-                      <span className="font-medium text-[var(--teal)]">Paid {formatINR(paidPaise)} · {formatINR(Math.abs(paymentDelta))} overpaid</span>
+                      <span className="font-medium text-[var(--teal)]">Paid {formatAmount(paidPaise)} · {formatAmount(Math.abs(paymentDelta))} overpaid</span>
                     )
                   ) : billPaise === 0 ? (
-                    <span className="text-[var(--muted)]">No charge · ₹0</span>
+                    <span className="text-[var(--muted)]">No charge · {currencySymbol()}0</span>
                   ) : (
-                    <span className="font-medium text-[var(--rust)]">Payment due · {formatINR(billPaise)}</span>
+                    <span className="font-medium text-[var(--rust)]">Payment due · {formatAmount(billPaise)}</span>
                   )}
                 </div>
 
@@ -691,7 +723,7 @@ export function EditVisitModal({
                   <>
                     {' '}
                     —{' '}
-                    {liveCredits.map((c) => `${nameOf(c.therapistId)} ${formatINR(c.amountPaise)}`).join(' · ')}
+                    {liveCredits.map((c) => `${nameOf(c.therapistId)} ${formatAmount(c.amountPaise)}`).join(' · ')}
                   </>
                 )}{' '}
                 <button
@@ -721,7 +753,7 @@ export function EditVisitModal({
           )}
 
           {/* Quiet delete visit link (only if user has delete permissions) */}
-          {perms.canDelete && (
+          {(perms.canDelete || canRemoveOwn) && (
             <div className="pt-3 border-t border-[var(--border)] text-center">
               <button
                 type="button"
@@ -729,7 +761,7 @@ export function EditVisitModal({
                 onClick={() => void handleDelete()}
                 disabled={busy}
               >
-                Delete this visit
+                {perms.canDelete ? 'Delete this visit' : 'Remove mistaken log'}
               </button>
             </div>
           )}
@@ -738,11 +770,15 @@ export function EditVisitModal({
         {/* Sticky footer with bill/payment summary and actions */}
         <div className="modal-actions shrink-0 flex items-center justify-between gap-3 border-t border-[var(--border)] px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5 bg-[var(--surface)]">
           <div className="text-xs">
-            <span className="font-semibold text-sm text-[var(--ink)]">{formatINR(billPaise)}</span>
+            <span className="font-semibold text-sm text-[var(--ink)]">{formatAmount(billPaise)}</span>
             <span className="text-[var(--muted)] ml-1.5">
-              {paidPaise > 0 ? `· Paid ${formatINR(paidPaise)}` : billPaise > 0 ? '· Unpaid' : ''}
+              {paidPaise > 0 ? `· Paid ${formatAmount(paidPaise)}` : billPaise > 0 ? '· Unpaid' : ''}
             </span>
           </div>
+
+          {!frozen && !visit.packageGroupId && !visit.admissionId && (
+            <MoveVisitSection clinicId={clinic.id} visitId={visit.id} patientId={visit.patientId} onMoved={onClose} />
+          )}
 
           <div className="flex gap-2">
             <button

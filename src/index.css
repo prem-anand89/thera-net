@@ -22,6 +22,7 @@
 @theme {
   --breakpoint-tab: 46.5rem;
   --breakpoint-desktop: 62.5rem;
+  --breakpoint-wide: 80rem;
   /*
    * Small-text tiers, below `text-xs` (12px) so secondary text sits clearly under the main information.
    * Field labels 13px, hints and notes 11px, captions (chart ruler, legend, tiny badges) 10px.
@@ -32,6 +33,9 @@
   --text-hint--line-height: 1.4;
   --text-caption: 10px;
   --text-caption--line-height: 1.3;
+  /* Block titles inside a section (owner-approved type scale, 2026-12-03: 11 · 12 · 13 · 14 · 15 · 16). */
+  --text-block: 15px;
+  --text-block--line-height: 1.3;
 }
 
 /* A mouse-and-monitor screen reads small text from further away than a phone does: captions step up to 11px. */
@@ -62,6 +66,8 @@
   --teal-mist: #f1f6f5;
   --rust: #a6552f;
   --rust-light: #f3e4dd;
+  /* Rust text on the stronger selected tint (4.9:1 on #ecd0c2, where --rust is 3.6:1). */
+  --rust-text: #8a4325;
   --moss: #5b7a52;
   --moss-strong: #41583b;
   --moss-light: #eaf0e7;
@@ -69,6 +75,8 @@
      screening-concern states, slate = incomplete-note states. */
   --amber: #9c6f1e;
   --amber-light: #f6ecd8;
+  /* Amber text on amber fills (attention pills, due Collect): 5.3:1 on --amber-light, where --amber is 3.8:1. */
+  --amber-strong: #80591a;
   --slate: #55636e;
   --slate-light: #e9edf0;
   /* Stat icon hues only (Workspace stat badges) — never for state. */
@@ -76,6 +84,8 @@
   --sky-light: #e3eef6;
   --plum: #6a4c86;
   --plum-light: #eee8f4;
+  /* Neutral selected state in the Assessment editor: a muted dark slate-teal (less saturated than --teal, crisp with white text). */
+  --teal-mid: #46666b;
   /* Shift type chips (Team → Shifts): eight distinct palettes, one per shift type, picked by the type's id. */
   --shift-1-bg: #e6f4f1;
   --shift-1-ink: #1b5e54;
@@ -119,9 +129,11 @@ body {
 }
 
 /* MRNOs, invoice numbers, and every currency figure — misaligned rupee
-   columns are the fastest way for a ledger to look untrustworthy. */
+   columns are the fastest way for a ledger to look untrustworthy. Tabular figures in the body font: every digit is the
+   same width so columns line up, but the commas stay narrow (a monospaced font gives each comma a full digit cell, which
+   made "₹1,50,000" look gappy). */
 .font-num {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
 }
 
@@ -144,6 +156,18 @@ body {
   body {
     background: white;
   }
+}
+
+/* Clinic documents (bills, receipts, clinical notes). One look for the screen, the shared PDF and every printer: colours are
+   dark enough to read in grey, Total is set apart by rules and weight, and only the table headings carry a very light tint
+   (a printer or browser that drops backgrounds loses nothing, because those headings also have their own rules). */
+.doc-paper {
+  --doc-rule: var(--teal);
+  --doc-name: var(--teal-deep);
+  --doc-head: var(--teal-strong);
+  --doc-fill: var(--teal-mist);
+  --doc-good: var(--moss-strong);
+  --doc-due: var(--rust);
 }
 
 /* ==========================================================================
@@ -494,4 +518,12 @@ body {
   @media (max-width: 639.98px) {
     .nv-form :is(input, select, textarea) { font-size: 16px; }
   }
+}
+
+/* A scroll strip without the bar (Ledger tabs, chip rows, date presets): the row still scrolls by touch, wheel and keys. */
+.hide-scrollbar {
+  scrollbar-width: none;
+}
+.hide-scrollbar::-webkit-scrollbar {
+  display: none;
 }

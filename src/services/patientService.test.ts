@@ -185,6 +185,57 @@ describe('patientService.update', () => {
   });
 });
 
+describe('patientService referring patient (R1)', () => {
+  it('leaves the field off the row when no referrer is given (an older database would reject the column)', async () => {
+    const fake = makeFakeRepos();
+    const created = await createPatientService(fake.repos).create({ clinicId: 'clinic-1', name: 'New' });
+    expect('referredByPatientId' in created).toBe(false);
+    const linked = await createPatientService(fake.repos).create({
+      clinicId: 'clinic-1',
+      name: 'Referred',
+      referredByPatientId: 'pat-ref',
+    });
+    expect(linked.referredByPatientId).toBe('pat-ref');
+  });
+
+  it('links on update, and an update that does not mention it keeps the link', async () => {
+    const fake = makeFakeRepos();
+    seedPatient(fake.patients);
+    seedPatient(fake.patients, { id: 'pat-ref', mrno: 'H-200', name: 'Referrer' });
+    const svc = createPatientService(fake.repos);
+    expect((await svc.update('pat-1', { referredByPatientId: 'pat-ref' })).referredByPatientId).toBe('pat-ref');
+    expect((await svc.update('pat-1', { name: 'Anita R' })).referredByPatientId).toBe('pat-ref');
+  });
+
+  it('clears an existing link with null, but never writes null on a row that had none', async () => {
+    const fake = makeFakeRepos();
+    seedPatient(fake.patients, { referredByPatientId: 'pat-ref' });
+    const svc = createPatientService(fake.repos);
+    expect((await svc.update('pat-1', { referredByPatientId: null })).referredByPatientId).toBeNull();
+
+    const fake2 = makeFakeRepos();
+    seedPatient(fake2.patients);
+    const none = await createPatientService(fake2.repos).update('pat-1', { referredByPatientId: null });
+    expect('referredByPatientId' in none).toBe(false);
+  });
+
+  it('refuses a self-referral and a referrer from another clinic', async () => {
+    const fake = makeFakeRepos();
+    seedPatient(fake.patients);
+    seedPatient(fake.patients, { id: 'pat-x', clinicId: 'clinic-2', mrno: 'X-1', name: 'Elsewhere' });
+    const svc = createPatientService(fake.repos);
+    await expect(svc.update('pat-1', { referredByPatientId: 'pat-1' })).rejects.toThrow(/own referrer/);
+    await expect(svc.update('pat-1', { referredByPatientId: 'pat-x' })).rejects.toThrow(/this clinic/);
+  });
+
+  it('accepts a referrer that has not synced to this device yet', async () => {
+    const fake = makeFakeRepos();
+    seedPatient(fake.patients);
+    const updated = await createPatientService(fake.repos).update('pat-1', { referredByPatientId: 'not-here-yet' });
+    expect(updated.referredByPatientId).toBe('not-here-yet');
+  });
+});
+
 describe('patientService.create walk-in IDs from the server', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -264,5 +315,108 @@ describe('patientService.setFollowUp', () => {
     await expect(svc.setFollowUp('pat-1', { on: 'soon' }, '2026-10-28')).rejects.toThrow(/Pick a date/);
     await expect(svc.setFollowUp('pat-1', { on: '2026-10-30', note: 'x'.repeat(201) }, '2026-10-28')).rejects.toThrow(/under 200/);
     await expect(svc.setFollowUp('nope', { on: '2026-10-30' }, '2026-10-28')).rejects.toThrow(/not found/);
+  });
+});
+
+describe('date of birth and athlete profile (sports Step 0)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 9, 12));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('create works out age from the date of birth and stores both, plus the profile', async () => {
+    const fake = makeFakeRepos();
+    const svc = createPatientService(fake.repos);
+    const p = await svc.create({
+      clinicId: 'clinic-1',
+      mrno: 'A-1',
+      name: 'Kiran',
+      age: 30,
+      dateOfBirth: '2008-12-10',
+      athleteProfile: { sport: 'Football', level: 'state' },
+    });
+    expect(p.age).toBe(17);
+    expect(p.dateOfBirth).toBe('2008-12-10');
+    expect(p.athleteProfile).toEqual({ sport: 'Football', level: 'state' });
+  });
+
+  it('create leaves both keys off the row when unset', async () => {
+    const fake = makeFakeRepos();
+    const p = await createPatientService(fake.repos).create({ clinicId: 'clinic-1', mrno: 'A-2', name: 'Asha', age: 40 });
+    expect(p.age).toBe(40);
+    expect('dateOfBirth' in p).toBe(false);
+    expect('athleteProfile' in p).toBe(false);
+  });
+
+  it('update sets, keeps and clears the date of birth and the profile', async () => {
+    const fake = makeFakeRepos();
+    seedPatient(fake.patients, { age: 30 });
+    const svc = createPatientService(fake.repos);
+
+    let p = await svc.update('pat-1', { dateOfBirth: '2000-06-15', athleteProfile: { sport: 'Cricket', level: 'club' } });
+    expect(p.age).toBe(26);
+    expect(p.dateOfBirth).toBe('2000-06-15');
+
+    p = await svc.update('pat-1', { name: 'Anita R' });
+    expect(p.dateOfBirth).toBe('2000-06-15');
+    expect(p.athleteProfile).toEqual({ sport: 'Cricket', level: 'club' });
+
+    p = await svc.update('pat-1', { dateOfBirth: null, age: 27, athleteProfile: null });
+    expect(p.dateOfBirth).toBeNull();
+    expect(p.age).toBe(27);
+    expect(p.athleteProfile).toBeNull();
+  });
+
+  it('update leaves the keys off a patient who never had them', async () => {
+    const fake = makeFakeRepos();
+    seedPatient(fake.patients);
+    const p = await createPatientService(fake.repos).update('pat-1', { dateOfBirth: null, athleteProfile: null });
+    expect('dateOfBirth' in p).toBe(false);
+    expect('athleteProfile' in p).toBe(false);
+  });
+});
+
+describe('patientService wrong-patient fixes', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.mocked(getSupabase).mockReturnValue(null as never);
+  });
+  const withRpc = (result: { data: unknown; error: unknown }) => {
+    const rpc = vi.fn(async () => result);
+    vi.mocked(getSupabase).mockReturnValue({ rpc } as never);
+    const moveVisitLocal = vi.fn(async () => undefined);
+    const removeLocalWithVisits = vi.fn(async () => undefined);
+    const repos = { patients: { moveVisitLocal, removeLocalWithVisits } } as unknown as Repos;
+    return { rpc, moveVisitLocal, removeLocalWithVisits, svc: createPatientService(repos) };
+  };
+
+  it('moves a visit on the server first, then mirrors it locally', async () => {
+    vi.stubGlobal('navigator', { onLine: true });
+    const { rpc, moveVisitLocal, svc } = withRpc({ data: null, error: null });
+    await svc.moveVisit('v1', 'p2');
+    expect(rpc).toHaveBeenCalledWith('move_visit_to_patient', { p_visit_id: 'v1', p_patient_id: 'p2' });
+    expect(moveVisitLocal).toHaveBeenCalledWith('v1', 'p2');
+  });
+
+  it('leaves the local copy alone when the server refuses to move', async () => {
+    vi.stubGlobal('navigator', { onLine: true });
+    const { moveVisitLocal, svc } = withRpc({ data: null, error: { message: 'this visit is on an invoice; void the invoice first' } });
+    await expect(svc.moveVisit('v1', 'p2')).rejects.toThrow(/void the invoice/);
+    expect(moveVisitLocal).not.toHaveBeenCalled();
+  });
+
+  it('deletes a patient with their visits and reports what went', async () => {
+    vi.stubGlobal('navigator', { onLine: true });
+    const { removeLocalWithVisits, svc } = withRpc({ data: { visits: 3, payments: 2 }, error: null });
+    expect(await svc.deleteWithVisits('p1')).toEqual({ visits: 3, payments: 2 });
+    expect(removeLocalWithVisits).toHaveBeenCalledWith('p1');
+  });
+
+  it('needs a connection for either', async () => {
+    vi.stubGlobal('navigator', { onLine: false });
+    const { svc } = withRpc({ data: null, error: null });
+    await expect(svc.moveVisit('v1', 'p2')).rejects.toThrow(/connection/);
+    await expect(svc.deleteWithVisits('p1')).rejects.toThrow(/connection/);
   });
 });

@@ -4,16 +4,22 @@ import type { PatientProfileBackTarget } from '@/app/router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { repos, advanceService } from '@/services';
 import { useClinic } from '@/app/clinicContext';
-import { formatINR } from '@/domain/money';
+import { formatAmount } from '@/domain/money';
 import { amountInWords } from '@/domain/amountInWords';
 import { formatDateDMY } from '@/domain/fiscalYear';
 import { publicLogoUrl } from '@/lib/supabase';
 import { btnPrimary, btnSecondary } from '@/components/ui';
+import { PRINT_BACK_TOUCH, PRINT_EARLY_RETURN_SAFE, PRINT_TOOLBAR_SAFE } from '@/lib/safeArea';
 import { PrintLetterhead, PrintSignatureFooter } from './printChrome';
+import { printedRegistrationNo } from '@/domain/documentIdentity';
+import { advanceReceiptLabel } from '@/domain/advanceReceipt';
 import { paymentMethodLabel } from '@/domain/paymentMethods';
+import { advancesForDepartment } from '@/domain/departmentMoney';
+import { clinicDepartments, DEPARTMENT_LABELS, type Department } from '@/domain/departments';
 
 export function AdvanceReceiptPrintPage() {
   const clinic = useClinic();
+  const hasMultipleDepts = clinicDepartments(clinic).length > 1;
   const { patientId, advanceId } = useParams({ strict: false }) as {
     patientId: string;
     advanceId: string;
@@ -25,7 +31,10 @@ export function AdvanceReceiptPrintPage() {
     () => advanceService.openAdvancesWithBalance(clinic.id, patientId),
     [clinic.id, patientId]
   );
-  const advanceBalancePaise = (openAdvances ?? []).reduce((sum, a) => sum + a.remainingPaise, 0);
+  const advDept: Department =
+    advance?.department === 'home' || advance?.department === 'ward' ? advance.department : 'clinic';
+  const deptAdvances = advancesForDepartment(advDept, openAdvances ?? []);
+  const advanceBalancePaise = deptAdvances.reduce((sum, a) => sum + a.remainingPaise, 0);
 
   const logoUrl = useMemo(() => publicLogoUrl(clinic.logoPath), [clinic.logoPath]);
   const partnerLogoUrl = useMemo(
@@ -44,28 +53,28 @@ export function AdvanceReceiptPrintPage() {
   }, [advance, patient]);
 
   if (advance === undefined || patient === undefined) {
-    return <div className="p-8 text-sm text-[var(--muted)]">Loading…</div>;
+    return <div className={`${PRINT_EARLY_RETURN_SAFE} text-sm text-[var(--muted)]`}>Loading…</div>;
   }
   if (!advance || !patient) {
     return (
-      <div className="p-8 text-sm text-[var(--muted)]">Advance not found (or not yet synced).</div>
+      <div className={`${PRINT_EARLY_RETURN_SAFE} text-sm text-[var(--muted)]`}>Advance not found (or not yet synced).</div>
     );
   }
 
   // D4: no gap-free numbered series for advances yet — identified by date +
   // a short slice of the id, same as any other non-invoice record.
-  const receiptLabel = `ADV-${advance.receivedDate.replace(/-/g, '')}-${advance.id.slice(0, 6).toUpperCase()}`;
+  const receiptLabel = advanceReceiptLabel(advance);
 
   return (
     <div className="min-h-screen bg-[var(--paper)] print:bg-[var(--surface)]">
       <style>{`@page { size: A5; margin: 10mm; }`}</style>
 
-      <div className="no-print mx-auto flex max-w-3xl items-center gap-2 px-4 py-3">
+      <div className={`no-print mx-auto flex max-w-3xl flex-wrap items-center gap-2 ${PRINT_TOOLBAR_SAFE}`}>
         <Link
           to="/patients/$patientId"
           params={{ patientId }}
           search={backTo ? { from: backTo } : undefined}
-          className={btnSecondary}
+          className={`${btnSecondary} ${PRINT_BACK_TOUCH}`}
         >
           ← Back
         </Link>
@@ -75,12 +84,21 @@ export function AdvanceReceiptPrintPage() {
       </div>
 
       <div className="mx-auto max-w-3xl bg-[var(--surface)] p-4 sm:p-8 print:max-w-[128mm] print:p-0">
-        <PrintLetterhead clinic={clinic} logoUrl={logoUrl} partnerLogoUrl={partnerLogoUrl} />
+        <PrintLetterhead
+          clinic={clinic}
+          logoUrl={logoUrl}
+          partnerLogoUrl={partnerLogoUrl}
+          compact
+          registrationNo={printedRegistrationNo(clinic, null).letterhead}
+        />
 
         <section className="mt-4 flex flex-wrap justify-between gap-x-4 gap-y-2 text-sm">
           <div>
             <p className="font-display font-semibold text-[var(--ink)]">{patient.name}</p>
             <p className="text-[var(--muted)]">Patient ID: {patient.mrno}</p>
+            {hasMultipleDepts && (
+              <p className="text-[var(--muted)]">Place: {DEPARTMENT_LABELS[advDept]}</p>
+            )}
           </div>
           <div className="text-right">
             <p className="text-lg font-bold text-[var(--ink)]">ADVANCE RECEIPT</p>
@@ -91,7 +109,7 @@ export function AdvanceReceiptPrintPage() {
 
         <div className="mt-6 rounded-md border border-[var(--border)] p-4">
           <p className="font-num text-2xl font-bold text-[var(--ink)]">
-            {formatINR(advance.amountPaise)}
+            {formatAmount(advance.amountPaise)}
           </p>
           <p className="mt-1 text-sm text-[var(--muted)]">{amountInWords(advance.amountPaise)}</p>
           <p className="mt-3 text-sm text-[var(--ink)]">
@@ -102,7 +120,7 @@ export function AdvanceReceiptPrintPage() {
 
         {advanceBalancePaise > 0 && (
           <p className="mt-6 text-sm font-medium text-[var(--ink)]">
-            Total Advance Balance Available: <span className="font-semibold">{formatINR(advanceBalancePaise)}</span>
+            Total Advance Balance Available: <span className="font-semibold">{formatAmount(advanceBalancePaise)}</span>
           </p>
         )}
 
@@ -113,6 +131,7 @@ export function AdvanceReceiptPrintPage() {
 
         <PrintSignatureFooter
           signatureUrl={signatureUrl}
+          signerName={clinic.signatoryName}
           left={
             <p>
               {receiptLabel} · issued {formatDateDMY(advance.receivedDate)}

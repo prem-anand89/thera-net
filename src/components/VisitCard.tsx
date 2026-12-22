@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { Pill, PackageThread, TherapistPill } from '@/components/ui';
-import { formatINR, type Paise } from '@/domain/money';
+import { Pill, PackageThread, TherapistPill, pillSmDue, pillSmOverdue } from '@/components/ui';
+import { formatAmount, type Paise } from '@/domain/money';
 import { formatDateDM } from '@/domain/fiscalYear';
 import { toLocalDateStr } from '@/domain/schedule';
 import { isPackageContinuation, paymentActions, paymentBadge } from '@/domain/paymentState';
@@ -11,12 +11,16 @@ import type { VisitCardData, VisitSelectionProps } from './visit/types';
 import { treatmentsDisplayText, patientIdentityLine } from './visit/formatters';
 import { PatientNameBlock } from './visit/VisitPatientBlock';
 import { SharedSplitLine, SharesRing } from './visit/VisitSharedSplit';
-import { VisitServicesList, VisitSharesLine, hasServiceDetails } from './visit/VisitServiceDetails';
-import { PAYMENT_CHIP, PartnerCollectedPill } from './visit/VisitPaymentDisplay';
+import { VisitServicesList, VisitSharesLine, VisitPlacePill, hasServiceDetails } from './visit/VisitServiceDetails';
+import { PAYMENT_CHIP, PartnerCollectedPill, VisitBillLink } from './visit/VisitPaymentDisplay';
 import { isFullyPartnerCollected } from '@/domain/paymentMethods';
 import { VisitNoteLink, VisitFeedbackLink } from './visit/VisitNotesFeedback';
 import { RowActionsMenu } from './visit/VisitRowActions';
 import { VisitTable, VisitColumnPicker } from './visit/VisitTable';
+import {
+  AssistedVisitRow,
+  type AssistedVisitDisplay,
+} from '@/features/visits/AssistedVisitList';
 
 // Re-export extracted types and components that other files import from here
 export type { VisitCardData, VisitSelectionProps };
@@ -57,6 +61,8 @@ function VisitCardDetails({ data, onSplit }: { data: VisitCardData; onSplit?: ()
     data.condition ||
     data.treatmentNotes ||
     data.treatmentNames.length > 0 ||
+    data.notePreview ||
+    data.placeLabel ||
     hasSession;
   if (!hasDetails) return null;
 
@@ -69,6 +75,7 @@ function VisitCardDetails({ data, onSplit }: { data: VisitCardData; onSplit?: ()
             {data.details?.shares && (
               <SharesRing
                 shares={data.details.shares}
+                primaryId={data.therapistId}
                 primaryName={data.therapistName}
                 edited={data.creditsManual}
                 services={data.details?.services}
@@ -92,10 +99,29 @@ function VisitCardDetails({ data, onSplit }: { data: VisitCardData; onSplit?: ()
       )}
       {hasServiceDetails(data.details) && data.details.services.length > 0 ? (
         <CardDetailRow label="Services">
-          <VisitServicesList services={data.details.services} />
+          <VisitServicesList
+            services={data.details.services}
+            trailing={data.placeLabel ? <VisitPlacePill label={data.placeLabel} /> : undefined}
+          />
+        </CardDetailRow>
+      ) : data.serviceName ? (
+        <CardDetailRow label="Service">
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            <span>{data.serviceName}</span>
+            {data.placeLabel && <VisitPlacePill label={data.placeLabel} />}
+          </span>
         </CardDetailRow>
       ) : (
-        data.serviceName && <CardDetailRow label="Service">{data.serviceName}</CardDetailRow>
+        data.placeLabel && (
+          <CardDetailRow label="Place">
+            <VisitPlacePill label={data.placeLabel} />
+          </CardDetailRow>
+        )
+      )}
+      {data.notePreview && (
+        <p className="truncate text-xs text-[var(--muted)]" title={data.notePreview}>
+          ✎ {data.notePreview}
+        </p>
       )}
       {data.details?.shares && (
         <CardDetailRow label="Share">
@@ -157,14 +183,16 @@ export function SharedVisitCard({
 }) {
   const initials = showPatient
     ? data.patientName
-        .split(/\s+/)
-        .slice(0, 2)
-        .map((w) => w[0]?.toUpperCase() ?? '')
-        .join('')
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((w) => w[0]?.toUpperCase() ?? '')
+      .join('')
     : '';
 
-  const bill = formatINR(data.billPaise);
-  const actions = canCollect ? paymentActions(data.paymentState) : [];
+  const bill = formatAmount(data.billPaise);
+  const isInpatient = Boolean(data.inpatientBilling);
+  const effectiveCanCollect = !isInpatient && (data.canCollect ?? canCollect);
+  const actions = effectiveCanCollect ? paymentActions(data.paymentState) : [];
   const badge = paymentBadge({
     state: data.paymentState,
     billPaise: data.billPaise,
@@ -173,7 +201,7 @@ export function SharedVisitCard({
     issuedAt: data.issuedAt,
     isPackageSession: isPackageContinuation(data.sessionIndex, data.packageTotal),
   });
-  const showCollect = canCollect && actions.includes('take_payment');
+  const showCollect = effectiveCanCollect && actions.includes('take_payment');
   // Same freeze-on-invoice signal PaymentStatusDisplay's table cell shows —
   // added here for parity: this hand-rolled card block never carried it,
   // which was a pre-existing gap between the two, not a deliberate choice.
@@ -209,7 +237,7 @@ export function SharedVisitCard({
             )}
           </div>
         </div>
-        <div className="flex shrink-0 items-start gap-0.5">
+        <div className="flex shrink-0 items-start gap-1 pl-2">
           {data.paymentState !== 'zero_session' && (
             <span className="font-num text-sm font-semibold tabular-nums text-[var(--ink)]">
               {bill}
@@ -233,14 +261,24 @@ export function SharedVisitCard({
         {showCollect ? (
           <button
             type="button"
-            className={`inline-flex min-h-8 items-center rounded-full px-3 py-1.5 text-xs font-medium text-white transition-opacity hover:opacity-90 ${
-              badge.kind === 'overdue' ? 'bg-[var(--rust)]' : 'bg-[var(--amber)]'
-            }`}
+            className={badge.kind === 'overdue' ? pillSmOverdue : pillSmDue}
             onClick={onTakePayment}
             title={badge.title}
           >
-            Collect {formatINR(data.billPaise - data.collectedPaise)}
+            Collect {formatAmount(data.billPaise - data.collectedPaise)}
           </button>
+        ) : data.inpatientBilling === 'partner_billed' ? (
+          <Pill tone="slate">
+            <span className="whitespace-nowrap" title="Logged for hospital / partner billing">
+              Logged
+            </span>
+          </Pill>
+        ) : data.inpatientBilling === 'stay_bill' && !data.invoiceId ? (
+          <Pill tone="slate">
+            <span className="whitespace-nowrap" title="Included on the inpatient stay / discharge bill">
+              IP Bill
+            </span>
+          </Pill>
         ) : (
           <div className="flex items-center gap-1">
             {billingLocked && (
@@ -258,9 +296,10 @@ export function SharedVisitCard({
           </div>
         )}
         <div className="flex flex-wrap items-center justify-end gap-1.5">
-          {!canCollect && paymentActions(data.paymentState).length > 0 && (
+          {!isInpatient && !canCollect && paymentActions(data.paymentState).length > 0 && (
             <Pill tone="slate">Ask billing</Pill>
           )}
+          <VisitBillLink data={data} />
           {data.packageInvoicePending && (
             <Pill tone="amber">
               <span title="This session isn't on the package's invoice yet — amend the invoice to include it.">
@@ -373,6 +412,10 @@ export function ResponsiveVisitList({
   selection,
   backTo,
   showColumnPicker = true,
+  assistedRows = [],
+  assistedPlacement = 'chronological',
+  assistedCreditRight = false,
+  columnRole,
 }: {
   rows: VisitCardData[];
   showDate: boolean;
@@ -397,23 +440,97 @@ export function ResponsiveVisitList({
    *  showPatient is false, or when this list is the patient's own profile. */
   backTo?: PatientProfileBackTarget;
   showColumnPicker?: boolean;
+  assistedRows?: AssistedVisitDisplay[];
+  assistedPlacement?: 'chronological' | 'after';
+  assistedCreditRight?: boolean;
+  columnRole?: 'front_desk' | 'clinical';
 }) {
-  const { prefs, setPref } = useVisitColumnPrefs();
+  const { prefs, setPref } = useVisitColumnPrefs(columnRole);
+
+  type FlatEntry =
+    | { kind: 'visit'; row: VisitCardData; date: string; order: number }
+    | { kind: 'assisted'; item: AssistedVisitDisplay; date: string; order: number };
+
+  const flatEntries: FlatEntry[] =
+    assistedRows.length === 0
+      ? rows.map((row, i) => ({ kind: 'visit', row, date: row.visitDate, order: i }))
+      : assistedPlacement === 'after'
+        ? [
+            ...rows.map((row, i) => ({ kind: 'visit' as const, row, date: row.visitDate, order: i })),
+            ...assistedRows.map((item, i) => ({
+              kind: 'assisted' as const,
+              item,
+              date: item.visit.visitDate,
+              order: rows.length + i,
+            })),
+          ]
+        : [
+            ...rows.map((row, i) => ({ kind: 'visit' as const, row, date: row.visitDate, order: i })),
+            ...assistedRows.map((item, i) => ({
+              kind: 'assisted' as const,
+              item,
+              date: item.visit.visitDate,
+              order: rows.length + i,
+            })),
+          ].sort((a, b) => {
+            const cmp = b.date.localeCompare(a.date);
+            return cmp !== 0 ? cmp : a.order - b.order;
+          });
+
+  // For grouped-by-date mobile mode: attach assisted rows to their matching date group without
+  // touching the group's visit count or bill total. Dates with only assisted rows get their own group.
+  const assistedByDate = new Map<string, AssistedVisitDisplay[]>();
+  for (const a of assistedRows) {
+    const list = assistedByDate.get(a.visit.visitDate) ?? [];
+    list.push(a);
+    assistedByDate.set(a.visit.visitDate, list);
+  }
+  const dateGroups = groupByDate
+    ? (() => {
+        const primaryGroups = groupRowsByDate(rows, new Date()).map((g) => ({
+          dateKey: g.rows[0]?.visitDate ?? g.label,
+          label: g.label,
+          rows: g.rows,
+          totalBillPaise: g.totalBillPaise,
+          assisted: assistedByDate.get(g.rows[0]?.visitDate ?? '') ?? [],
+        }));
+        const seenDates = new Set(primaryGroups.map((g) => g.dateKey));
+        for (const [dateKey, list] of assistedByDate.entries()) {
+          if (!seenDates.has(dateKey)) {
+            primaryGroups.push({
+              dateKey,
+              label: formatDateDM(dateKey),
+              rows: [],
+              totalBillPaise: 0,
+              assisted: list,
+            });
+          }
+        }
+        return primaryGroups.sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+      })()
+    : [];
 
   return (
     <>
       <div className="tab:hidden">
         {groupByDate ? (
-          groupRowsByDate(rows, new Date()).map((group) => (
+          dateGroups.map((group) => (
             <div
-              key={group.label}
+              key={group.dateKey}
               className="mb-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm last:mb-0"
             >
               <div className="border-b border-[var(--border)] px-4 py-3 text-sm font-semibold text-[var(--ink)]">
-                {group.label} ({group.rows.length} visit{group.rows.length === 1 ? '' : 's'})
-                <span className="ml-4 text-xs font-normal text-[var(--muted)]">
-                  {formatINR(group.totalBillPaise)}
-                </span>
+                {group.label}
+                {group.rows.length > 0 ? (
+                  <>
+                    {' '}({group.rows.length} visit{group.rows.length === 1 ? '' : 's'})
+                    <span className="ml-4 text-xs font-normal text-[var(--muted)]">
+                      {formatAmount(group.totalBillPaise)}
+                    </span>
+                  </>
+                ) : (
+                  <span className="ml-2 text-xs font-normal text-[var(--muted)]">Assisted</span>
+                )}
               </div>
               <div className="divide-y divide-[var(--border)] px-4">
                 {group.rows.map((row) => (
@@ -438,6 +555,19 @@ export function ResponsiveVisitList({
                     backTo={backTo}
                   />
                 ))}
+                {group.assisted.map((item) => (
+                  <div key={`assisted-${item.visit.visitId}`} className="-mx-4">
+                    <AssistedVisitRow
+                      visit={item.visit}
+                      patientName={item.patientName}
+                      ringColor={item.ringColor}
+                      showPatient={showPatient}
+                      showDate={showDate}
+                      creditRight={assistedCreditRight}
+                      backTo={backTo}
+                    />
+                  </div>
+                ))}
               </div>
             </div>
           ))
@@ -445,7 +575,23 @@ export function ResponsiveVisitList({
           /* Flat list inside a SectionCard — use dividers, not a card per row,
            * so we don't nest a box inside a box and waste horizontal space. */
           <div className="-mx-5 divide-y divide-[var(--border)]">
-            {rows.map((row) => (
+            {flatEntries.map((entry) => {
+              if (entry.kind === 'assisted') {
+                return (
+                  <AssistedVisitRow
+                    key={`assisted-${entry.item.visit.visitId}`}
+                    visit={entry.item.visit}
+                    patientName={entry.item.patientName}
+                    ringColor={entry.item.ringColor}
+                    showPatient={showPatient}
+                    showDate={showDate}
+                    creditRight={assistedCreditRight}
+                    backTo={backTo}
+                  />
+                );
+              }
+              const row = entry.row;
+              return (
               <div key={row.visitId} className="flex items-start gap-2 px-5">
                 {selection && selection.isSelectable(row) && (
                   <input
@@ -478,10 +624,11 @@ export function ResponsiveVisitList({
                   />
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
-        {rows.length === 0 && (
+        {flatEntries.length === 0 && (
           <p className="py-8 text-center text-sm text-[var(--muted)]">No visits to show.</p>
         )}
       </div>
@@ -507,6 +654,8 @@ export function ResponsiveVisitList({
           selection={selection}
           backTo={backTo}
           showColumnPicker={showColumnPicker}
+          assistedRows={assistedRows}
+          assistedPlacement={assistedPlacement}
         />
       </div>
     </>

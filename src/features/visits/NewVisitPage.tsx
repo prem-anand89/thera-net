@@ -7,51 +7,52 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   repos,
   visitService,
-  patientService,
   directPaymentService,
   dashboardService,
   feedbackService,
   bookingService,
   consultationNoteService,
+  advanceService,
+  patientService,
 } from '@/services';
 import { useClinic } from '@/app/clinicContext';
 import { useSession } from '@/app/useSession';
 import { usePermissions } from '@/app/usePermissions';
 import { useEntitlements } from '@/app/useEntitlements';
+import { useDepartment } from '@/app/DepartmentContext';
+import { DepartmentPill } from '@/components/DepartmentSwitch';
+import {
+  type Department,
+  DEPARTMENT_LABELS,
+  departmentOf,
+  servicesInDepartment,
+  therapistsInDepartment,
+} from '@/domain/departments';
+import { inpatientVisitBillingMode } from '@/domain/departmentMoney';
 import { VisitCapNotice } from '@/components/VisitCapNotice';
 import { packageSessionShares } from '@/domain/payBase';
 import { packageMoveNote as buildPackageMoveNote } from './packageMoveNote';
+import { homeCareOn, locationOf } from '@/domain/careLocations';
 import { appointmentSetsTherapist, toLocalDateStr, visitPrefillFromAppointment } from '@/domain/schedule';
 import { receivedDateAtVisit } from '@/domain/paymentDates';
 import { syncEngine } from '@/sync/engine';
 import { formatDateDMY } from '@/domain/fiscalYear';
-import { findSimilarPatients } from '@/domain/similarPatients';
-import { SimilarPatients } from '@/components/SimilarPatients';
-import { usePatientDirectory } from '@/components/usePatientDirectory';
+import { AddPatientSheet } from '@/features/patients/AddPatientSheet';
 import { ServiceFormSheet } from '@/features/settings/ServiceFormSheet';
 import { packageExpiresOn } from '@/domain/packageTracking';
 import { rankTreatmentsByUsage } from '@/domain/treatmentUsage';
 import { rankServicesByUsage } from '@/domain/serviceUsage';
 import {
   type Patient,
-  type PaymentMethod,
+  type Visit,
   type TreatmentItem,
   type CatalogItem,
   type UUID,
 } from '@/domain/types';
+import type { VisitLineInput } from '@/services/visitService';
 import type { ServiceUsageCountRow, TreatmentUsageRow } from '@/services/dashboardService';
 import { toFriendlyMessage } from '@/lib/errors';
-import {
-  Field,
-  inputCls,
-  btnPrimary,
-  btnSecondary,
-  ErrorNote,
-  SectionCard,
-  Pill,
-  MultiToggle,
-  ConfirmDialog,
-} from '@/components/ui';
+import { inputCls, btnPrimary, btnSecondary, ErrorNote, SectionCard, Pill, ConfirmDialog, pillSmAccent } from '@/components/ui';
 import { EditPatientModal } from '@/features/patients/EditPatientModal';
 import { IssueInvoiceDialog, type IssueInvoiceTarget } from '@/components/IssueInvoiceDialog';
 import { TakePaymentDialog } from '@/components/TakePaymentDialog';
@@ -69,7 +70,6 @@ import {
 } from '@/domain/billAdjustment';
 import { BillAdjustmentFields, billAdjustmentFromFields } from '@/components/BillAdjustmentFields';
 import { ShowUpiQrButton } from '@/components/UpiQrModal';
-import { PhoneField } from '@/components/PhoneField';
 import {
   ServiceRows,
   continuationLine,
@@ -79,25 +79,31 @@ import {
   newDraftKey,
   hasService,
   isPackageRow,
+  rowQuantity,
   rowName,
   rowProblems,
   type DraftLine,
   type OpenPackage,
 } from './ServiceRows';
-import { adjustmentSurvives, canChangePatient, CHOOSE_A_SERVICE, lastFinishedPackage, repeatWouldOverwrite, shouldFoldTreatments, visibleTreatmentOptions, draftLinesToVisitLines, lastPackageShare, rowsForNewPatient } from './draftVisit';
+import { adjustmentSurvives, canChangePatient, CHOOSE_A_SERVICE, lastFinishedPackage, repeatWouldOverwrite, visibleTreatmentOptions, draftLinesToVisitLines, lastPackageShare, rowsForNewPatient } from './draftVisit';
 import { RevenueShareSummary } from './RevenueShareSummary';
 import { PickerMenu } from './PickerMenu';
 import { FollowUpQuickRow } from '@/features/followUp/FollowUpQuickRow';
 import { therapistColor } from '@/components/schedule/scheduleColors';
 import { patientDue } from '@/domain/patientDue';
-import { formatINR } from '@/domain/money';
+import { formatAmount, currencySymbol } from '@/domain/money';
 import { treatmentsDisplayText } from '@/components/visit/formatters';
-import { PaymentMethodChips } from './PaymentMethodChips';
+import { PaymentMethodChips, type PaymentChipValue } from './PaymentMethodChips';
 import { VisitLoggedCard, type SavedVisitInfo } from './VisitLoggedCard';
+import { RepeatOnDates, type RepeatEntry } from './RepeatOnDates';
 import { visitPermissions } from './visitPermissions';
 import { EditVisitModal } from './EditVisitModal';
+import { AlreadyLoggedBanner } from './AlreadyLoggedBanner';
+import { clinicToday } from '@/domain/clinicRegion';
 import { visitDateHint } from './visitDateHint';
-import { defaultPaymentMethod, paymentMethodOptions, readLastPaymentMethod, rememberPaymentMethod } from '@/domain/paymentMethods';
+import { defaultPaymentMethod, paymentMethodOptions, paymentReferenceField, readLastPaymentMethod, rememberPaymentMethod } from '@/domain/paymentMethods';
+import { patientAge } from '@/domain/athleteProfile';
+import { priceAt } from '@/domain/servicePrice';
 
 // UPI first — the most common collection method at an Indian clinic front
 // desk, so it's both the default (see paymentMethod's useState below) and
@@ -129,9 +135,8 @@ function SegmentedToggle<T extends string>({
 }) {
   return (
     <div
-      className={`flex rounded-md border border-[var(--border)] p-0.5 text-xs ${
-        className || 'w-full sm:w-auto sm:inline-flex'
-      }`}
+      className={`flex rounded-md border border-[var(--border)] p-0.5 text-xs ${className || 'w-full sm:w-auto sm:inline-flex'
+        }`}
     >
       {options.map((opt) => (
         <button
@@ -140,11 +145,10 @@ function SegmentedToggle<T extends string>({
           disabled={opt.disabled}
           aria-pressed={value === opt.value}
           onClick={() => onChange(opt.value)}
-          className={`h-8 flex-1 whitespace-nowrap rounded px-3 text-center font-medium transition-colors ${
-            value === opt.value
-              ? 'bg-[var(--teal-light)] text-[var(--teal)]'
-              : 'text-[var(--muted)] hover:bg-[var(--paper)]'
-          } ${opt.disabled ? 'cursor-not-allowed opacity-50' : ''}`}
+          className={`h-8 flex-1 whitespace-nowrap rounded px-3 text-center font-medium transition-colors ${value === opt.value
+            ? 'bg-[var(--teal-light)] text-[var(--teal)]'
+            : 'text-[var(--muted)] hover:bg-[var(--paper)]'
+            } ${opt.disabled ? 'cursor-not-allowed opacity-50' : ''}`}
         >
           {opt.label}
         </button>
@@ -165,8 +169,8 @@ export function formatPatientSearchResultSubtitle(patient: Pick<Patient, 'phone'
   } else if (digits.length > 0) {
     parts.push(digits);
   }
-  if (patient.age != null) {
-    parts.push(`${patient.age}y`);
+  if (patientAge(patient) != null) {
+    parts.push(`${patientAge(patient)}y`);
   }
   return parts.join(' · ');
 }
@@ -185,14 +189,14 @@ export function paymentStillDue(i: {
 export interface NewVisitSignatureInput {
   rows: DraftLine[];
   patientId: string | null;
-  creatingPatient: boolean;
-  newPatientName: string;
   condition: string;
   notes: string;
   pendingNote: string;
   treatmentIds: string[];
   adjustmentMode: BillAdjustmentMode;
   location?: 'clinic' | 'home';
+  /** The extra days chosen under "Log on other dates": adding them is work worth warning about. */
+  repeatDates?: string[];
 }
 
 /** Everything the person can change on the form, as one string, so "changed" means "different from where it started". */
@@ -202,15 +206,16 @@ export function newVisitSignature(input: NewVisitSignatureInput): string {
       r.continuation?.packageGroupId ?? r.serviceCatalogId ?? '',
       r.assistingTherapistId ?? '',
       r.sessionShare ? `${r.sessionShare.therapistId}:${r.sessionShare.pct}` : '',
+      r.quantity ?? 1,
     ]),
     patientId: input.patientId ?? '',
-    newPatient: input.creatingPatient ? input.newPatientName.trim() : '',
     condition: input.condition.trim(),
     notes: input.notes.trim(),
     pendingNote: input.pendingNote.trim(),
     treatmentIds: [...input.treatmentIds].sort(),
     adjustmentMode: input.adjustmentMode,
     location: input.location ?? 'clinic',
+    repeatDates: [...(input.repeatDates ?? [])].sort(),
   });
 }
 
@@ -229,6 +234,11 @@ export function isNewVisitDirty(input: {
   return !input.justSaved && input.touched && input.signature !== input.baseline;
 }
 
+/** Where a new visit starts: Home care for home department, otherwise clinic. */
+function startingLocation(department: Department): 'clinic' | 'home' {
+  return department === 'home' ? 'home' : 'clinic';
+}
+
 export function NewVisitPage() {
   const clinic = useClinic();
   const { canBill, canCollectPayment, role, isAdmin, canViewClinicalNotes: canWriteNotes } = usePermissions();
@@ -241,12 +251,14 @@ export function NewVisitPage() {
     prefillName?: string;
     prefillPhone?: string;
     appointmentId?: string;
+    admissionId?: string;
     from?: NewVisitBackTarget;
+    fromSetup?: boolean;
   };
 
   // "Done"/"Cancel" return to where the visit was started (`from`: Workspace,
   // Schedule, Ledger, Patients). Without one, a visit opened from a patient's
-  // own profile (its "New visit" button, which passes patientId) returns to
+  // own profile (its "Log visit" button, which passes patientId) returns to
   // that patient, and anything else to Workspace.
   function goBack() {
     if (search.from) {
@@ -285,23 +297,10 @@ export function NewVisitPage() {
   // fields are never visible alongside a confirmed patient's summary.
   const [query, setQuery] = useState('');
   const [patient, setPatient] = useState<Patient | null>(null);
-  const [creatingPatient, setCreatingPatient] = useState(false);
+  // The Add patient sheet; opens from "+ New patient" or when an appointment brings a name that isn't on file.
+  const [addingPatient, setAddingPatient] = useState(Boolean(search.prefillName && !search.patientId));
   const [editingPatient, setEditingPatient] = useState(false);
   const [startNoteOpen, setStartNoteOpen] = useState(false);
-  const [newPatient, setNewPatient] = useState({
-    name: search.prefillName ?? '',
-    mrno: '',
-    age: '',
-    sex: '',
-    phone: search.prefillPhone ?? '',
-    email: '',
-    altPhone: '',
-    primaryCondition: '',
-    referringSourceId: '',
-    referringSourceDetail: '',
-  });
-  const referringSources =
-    useLiveQuery(() => repos.referringSourceCatalog.list(clinic.id), [clinic.id]) ?? [];
 
   // Visit fields
   // The local calendar day — the UTC date is yesterday from midnight to 5:30 AM in
@@ -309,8 +308,30 @@ export function NewVisitPage() {
   const today = toLocalDateStr(new Date());
   const [visitDate, setVisitDate] = useState(today);
   const [therapistId, setTherapistId] = useState('');
-  const [location, setLocation] = useState<'clinic' | 'home'>('clinic');
+  const { department } = useDepartment();
+  const [location, setLocation] = useState<'clinic' | 'home'>(() => startingLocation(department));
+  // True once something other than the starting default has set the place: the appointment, a repeated visit or a
+  // tap. After that, picking a service never changes it.
+  const locationDecidedRef = useRef(false);
   const [customConditionOpen, setCustomConditionOpen] = useState(false);
+  const [conditionUpdateBusy, setConditionUpdateBusy] = useState(false);
+  const [conditionUpdatedTo, setConditionUpdatedTo] = useState<string | null>(null);
+  useEffect(() => {
+    setConditionUpdatedTo(null);
+  }, [patient?.id]);
+
+  async function handleUpdatePatientCondition() {
+    if (!patient?.id || !condition.trim() || conditionUpdateBusy) return;
+    const next = condition.trim();
+    setConditionUpdateBusy(true);
+    try {
+      await patientService.update(patient.id, { primaryCondition: next });
+      setPatient((prev) => (prev && prev.id === patient.id ? { ...prev, primaryCondition: next } : prev));
+      setConditionUpdatedTo(next);
+    } finally {
+      setConditionUpdateBusy(false);
+    }
+  }
   // The services performed, in order; the first is the visit's main service. One empty row to start.
   const [rows, setRows] = useState<DraftLine[]>(() => [emptyDraftLine()]);
   // Messages from the last Save attempt, by row index (the package rule is checked live by ServiceRows).
@@ -322,6 +343,19 @@ export function NewVisitPage() {
   const [adjustmentValue, setAdjustmentValue] = useState('');
   const [adjustmentReason, setAdjustmentReason] = useState('');
   const [condition, setCondition] = useState('');
+  const trimmedCondition = condition.trim();
+  const patientCurrentCondition = (patient?.primaryCondition ?? '').trim();
+  const conditionDiffers = Boolean(
+    patient?.id &&
+      trimmedCondition &&
+      trimmedCondition.toLowerCase() !== patientCurrentCondition.toLowerCase()
+  );
+  const conditionJustUpdated = Boolean(
+    conditionUpdatedTo &&
+      trimmedCondition &&
+      trimmedCondition.toLowerCase() === conditionUpdatedTo.toLowerCase()
+  );
+  const patientFirstName = (patient?.name ?? '').trim().split(/\s+/)[0] || 'Patient';
   const [notes, setNotes] = useState('');
   const [treatmentIds, setTreatmentIds] = useState<string[]>([]);
   // Front desk usually doesn't know condition/treatments at log time —
@@ -332,29 +366,18 @@ export function NewVisitPage() {
   // path is Patient → Therapist → Service → Payment, the four things
   // front desk always has, without a clinical field sitting between.
   const [clinicalDetailsExpanded, setClinicalDetailsExpanded] = useState(false);
-  // Two prefill paths can fill `condition` in behind this collapsed
-  // section before front desk ever opens it — the ?patientId= prefill
-  // effect (from the patient's own primaryCondition) and "Repeat last
-  // visit" (from the prior visit's own condition). Either way, a value
-  // that's about to be submitted needs to be visible, not carried over
-  // silently behind a "+ Add condition / treatments (optional)" button
-  // that still reads as empty.
-  useEffect(() => {
-    if (role === 'front_desk' && !clinicalDetailsExpanded && condition) {
-      setClinicalDetailsExpanded(true);
-    }
-  }, [role, clinicalDetailsExpanded, condition]);
-  // Treatments folds to one summary line once, when a service is chosen after something was ticked or typed. Never
-  // while it is being edited, and not again once the person re-opens it (Edit) — their choice then stands.
-  const [treatmentsOpen, setTreatmentsOpen] = useState(true);
+  // A condition filled in for front desk (from the patient's file, or Repeat last visit) is shown
+  // below, so a value about to be saved is never hidden. Treatments stay behind the button:
+  // reception does not see or fill them.
   const [showAllTreatments, setShowAllTreatments] = useState(false);
-  const foldedOnceRef = useRef(false);
-  const prevServicesRef = useRef(0);
   const [paymentChoice, setPaymentChoice] = useState<'paid' | 'pending'>('paid');
+  // Optional: a UTR, cheque number or receipt number for the payment, saved as its note and printed on the bill.
+  const [paymentRef, setPaymentRef] = useState('');
   const paymentMethods = paymentMethodOptions(clinic);
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(() =>
+  const [paymentMethod, setPaymentMethod] = useState<PaymentChipValue>(() =>
     defaultPaymentMethod(clinic, readLastPaymentMethod(clinic.id))
   );
+  const paymentMethodTouchedRef = useRef(false);
   const [pendingNote, setPendingNote] = useState('');
   const [error, setError] = useState<string | null>(null);
   // On a phone the Save button is in the fixed bar, far from this message — bring it into view.
@@ -369,6 +392,9 @@ export function NewVisitPage() {
   // haven't opted in see no change: save still navigates straight to
   // Workspace.
   const [justSaved, setJustSaved] = useState<SavedVisitInfo | null>(null);
+  // "Also log on other dates…": the extra days this visit is copied onto, and how saving them went.
+  const [repeatEntries, setRepeatEntries] = useState<RepeatEntry[]>([]);
+  const [repeatResult, setRepeatResult] = useState<{ saved: number; failed: Array<{ date: string; message: string }>; unpaid: string[] } | null>(null);
   // Synchronous double-tap guard: `busy` is React state and lags one render.
   const savingRef = useRef(false);
 
@@ -376,14 +402,13 @@ export function NewVisitPage() {
   const signature = newVisitSignature({
     rows,
     patientId: patient?.id ?? null,
-    creatingPatient,
-    newPatientName: newPatient.name,
     condition,
     notes,
     pendingNote,
     treatmentIds,
     adjustmentMode,
     location,
+    repeatDates: repeatEntries.filter((e) => e.included).map((e) => e.date),
   });
   const touchedRef = useRef(false);
   const baselineRef = useRef(signature);
@@ -424,7 +449,99 @@ export function NewVisitPage() {
     () => (therapists ?? []).find((t) => t.userId === session?.user?.id)?.id,
     [therapists, session?.user?.id]
   );
-  const catalog = useLiveQuery(() => repos.catalog.list(clinic.id), [clinic.id]);
+
+  // "Complete visit" from an appointment: the visit is that appointment's — its therapist and its day —
+  // not whoever saw the patient last. Applied once per appointment, so a manual change afterwards sticks.
+  const fromAppointment = useLiveQuery(
+    async () =>
+      search.appointmentId
+        ? // null = not on this device, so the usual therapist default applies instead of waiting forever.
+        ((await repos.appointments.listByClinic(clinic.id)).find((a) => a.id === search.appointmentId) ?? null)
+        : undefined,
+    [clinic.id, search.appointmentId]
+  );
+  const appliedAppointmentRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!fromAppointment || appliedAppointmentRef.current === fromAppointment.id) return;
+    appliedAppointmentRef.current = fromAppointment.id;
+    const prefill = visitPrefillFromAppointment(fromAppointment);
+    if (prefill.therapistId) setTherapistId(prefill.therapistId);
+    setVisitDate(prefill.visitDate);
+    const apptPlace = locationOf(fromAppointment);
+    if (apptPlace === 'home' || apptPlace === 'clinic') {
+      setLocation(apptPlace);
+      locationDecidedRef.current = true;
+    }
+  }, [fromAppointment]);
+
+  // "Repeat last visit": pre-fill patient/therapist/condition from the
+  // visit being repeated, then — once that patient's open packages have
+  // loaded — select the matching package so this becomes its next session.
+  const repeatVisit = useLiveQuery(
+    () => (search.repeatVisitId ? repos.visits.get(search.repeatVisitId) : undefined),
+    [search.repeatVisitId]
+  );
+
+  // Patient Profile's "Log visit" button and an Expected-today card linked
+  // to a registered patient both arrive with ?patientId=… — skip search and
+  // pre-select that patient directly, same as repeatVisit does below.
+  // "Log session" on the ward-rounds card passes ?admissionId=…; opening "+ Log visit" while in the IP
+  // department also auto-attaches the selected patient's open admission so an IP session is never saved
+  // without its stay link.
+  const admission = useLiveQuery(
+    async () => {
+      if (search.admissionId) {
+        return (await repos.admissions.get(search.admissionId)) ?? null;
+      }
+      if (department === 'ward' && patient?.id) {
+        const open = await repos.admissions.listOpen(clinic.id);
+        return open.find((a) => !a.deleted && !a.dischargedOn && a.patientId === patient.id) ?? null;
+      }
+      return undefined;
+    },
+    [search.admissionId, department, clinic.id, patient?.id]
+  );
+  const activeAdmission = admission && !admission.deleted && !admission.dischargedOn && patient?.id === admission.patientId ? admission : null;
+  const visitDept: Department = activeAdmission
+    ? 'ward'
+    : location === 'home'
+      ? 'home'
+      : !locationDecidedRef.current && department === 'ward'
+        ? 'ward'
+        : 'clinic';
+  const therapistList = useMemo(
+    () => therapistsInDepartment(visitDept, therapists ?? []),
+    [visitDept, therapists]
+  );
+  const openAdvances = useLiveQuery(
+    () =>
+      patient?.id ? advanceService.openAdvancesWithBalance(clinic.id, patient.id, visitDept) : undefined,
+    [clinic.id, patient?.id, visitDept]
+  );
+  const advanceBalancePaise = (openAdvances ?? []).reduce((sum, a) => sum + a.remainingPaise, 0);
+  const showAdvancePayment = canCollectPayment && advanceBalancePaise > 0;
+  useEffect(() => {
+    paymentMethodTouchedRef.current = false;
+  }, [patient?.id, visitDept]);
+  useEffect(() => {
+    if (justSaved || paymentChoice !== 'paid' || !showAdvancePayment || paymentMethodTouchedRef.current) return;
+    setPaymentMethod('advance');
+  }, [justSaved, patient?.id, visitDept, paymentChoice, showAdvancePayment, advanceBalancePaise]);
+  useEffect(() => {
+    if (paymentMethod !== 'advance') return;
+    if (!showAdvancePayment) {
+      setPaymentMethod(defaultPaymentMethod(clinic, readLastPaymentMethod(clinic.id)));
+    }
+  }, [paymentMethod, showAdvancePayment, clinic]);
+
+  const rawCatalog = useLiveQuery(() => repos.catalog.list(clinic.id), [clinic.id]);
+  const catalog = useMemo(() => {
+    if (!rawCatalog) return undefined;
+    const inDept = new Set(servicesInDepartment(visitDept, rawCatalog).map((c) => c.id));
+    return rawCatalog.filter(
+      (c) => inDept.has(c.id) || rows.some((r) => r.serviceCatalogId === c.id)
+    );
+  }, [rawCatalog, visitDept, rows]);
   // Admin only: a service the search didn't find, added from here and selected on the row that asked for it.
   const [addService, setAddService] = useState<{ name: string; rowKey: string } | null>(null);
   const allCatalog = useLiveQuery(() => repos.catalog.list(clinic.id, true), [clinic.id]) ?? EMPTY_CATALOG;
@@ -448,28 +565,16 @@ export function NewVisitPage() {
     () => (patient ? Promise.resolve([]) : repos.patients.search(clinic.id, query)),
     [clinic.id, query, patient]
   );
-  const allPatients = useLiveQuery(() => repos.patients.list(clinic.id), [clinic.id]);
-
-  // Look-alikes of the patient being typed (same phone, or a near-identical name), with what tells
-  // people apart. The receptionist must say "Use this patient" or "Different person" before creating.
-  const { lastVisitOn } = usePatientDirectory(clinic.id, true);
-  const similar = useMemo(
-    () => findSimilarPatients(allPatients ?? [], newPatient.name, newPatient.phone),
-    [allPatients, newPatient.name, newPatient.phone]
-  );
-  const similarKey = similar.map((m) => m.patient.id).join(',');
-  const [differentKey, setDifferentKey] = useState<string | null>(null);
-  const differentConfirmed = similar.length > 0 && differentKey === similarKey;
 
   // Most recently seen patients, for a quick-pick when the search box is
   // empty — the common case of "who's next" rather than "find someone
   // specific". Deduped to one entry per patient, most recent visit first.
   const recentVisitRows = useLiveQuery(
     () =>
-      query.trim() || patient || creatingPatient
+      query.trim() || patient
         ? undefined
         : dashboardService.recentVisits(clinic.id, 20),
-    [clinic.id, query, patient, creatingPatient]
+    [clinic.id, query, patient]
   );
   const recentPatients = useMemo(() => {
     const seen = new Set<UUID>();
@@ -503,6 +608,7 @@ export function NewVisitPage() {
       const total = group[0].packageTotal ?? 1;
       if (group.length >= total) continue;
       const sorted = [...group].sort((a, b) => a.visitDate.localeCompare(b.visitDate));
+      if (departmentOf(sorted[0]) !== visitDept) continue;
       open.push({
         packageGroupId: gid,
         serviceCatalogId: sorted[0].serviceCatalogId,
@@ -516,72 +622,33 @@ export function NewVisitPage() {
       });
     }
     return { patientId: patient.id, list: open.sort((a, b) => b.startedOn.localeCompare(a.startedOn)) };
-  }, [clinic.id, patient?.id]);
+  }, [clinic.id, patient?.id, visitDept]);
   const openPackages = useMemo((): OpenPackage[] | undefined => {
     if (!patient) return EMPTY_PACKAGES;
     return openPackagesResult?.patientId === patient.id ? openPackagesResult.list : undefined;
   }, [patient, openPackagesResult]);
 
-  // "Complete visit" from an appointment: the visit is that appointment's — its therapist and its day —
-  // not whoever saw the patient last. Applied once per appointment, so a manual change afterwards sticks.
-  const fromAppointment = useLiveQuery(
-    async () =>
-      search.appointmentId
-        ? // null = not on this device, so the usual therapist default applies instead of waiting forever.
-          ((await repos.appointments.listByClinic(clinic.id)).find((a) => a.id === search.appointmentId) ?? null)
-        : undefined,
-    [clinic.id, search.appointmentId]
-  );
-  const appliedAppointmentRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!fromAppointment || appliedAppointmentRef.current === fromAppointment.id) return;
-    appliedAppointmentRef.current = fromAppointment.id;
-    const prefill = visitPrefillFromAppointment(fromAppointment);
-    if (prefill.therapistId) setTherapistId(prefill.therapistId);
-    setVisitDate(prefill.visitDate);
-  }, [fromAppointment]);
-
-  // "Repeat last visit": pre-fill patient/therapist/condition from the
-  // visit being repeated, then — once that patient's open packages have
-  // loaded — select the matching package so this becomes its next session.
-  const repeatVisit = useLiveQuery(
-    () => (search.repeatVisitId ? repos.visits.get(search.repeatVisitId) : undefined),
-    [search.repeatVisitId]
-  );
-
-  // Patient Profile's "New visit" button and an Expected-today card linked
-  // to a registered patient both arrive with ?patientId=… — skip search and
-  // pre-select that patient directly, same as repeatVisit does below.
   const prefillPatient = useLiveQuery(
     () => (search.patientId ? repos.patients.get(search.patientId) : undefined),
     [search.patientId]
   );
+  const activeAdmissionId = activeAdmission?.id;
+  useEffect(() => {
+    if (activeAdmissionId) setPaymentChoice('pending');
+  }, [activeAdmissionId]);
   useEffect(() => {
     if (!prefillPatient || patient) return;
     setPatient(prefillPatient);
     if (prefillPatient.primaryCondition) setCondition(prefillPatient.primaryCondition);
   }, [prefillPatient, patient]);
 
-  // An appointment with no linked patient yet (Patient Communications,
-  // Slice 5 — "Create visit" from Requests → Bookings or Workspace's
-  // "Expected today") arrives with ?prefillName=&prefillPhone=… instead —
-  // open the create-patient form directly with both fields already
-  // filled in, rather than dropping just the name into the search box.
-  // The same existing name/phone-match typeahead this effect feeds
-  // surfaces likely-existing-patient candidates for free; staff still
-  // pick or create explicitly, never auto-selected (see
-  // HANDOFF-patient-comms.md's "no silent find-or-create" rule).
+  // An appointment with no linked patient yet ("Create visit" from Requests → Bookings or Workspace's "Expected
+  // today") arrives with ?prefillName=&prefillPhone=… : open the Add patient sheet with both filled in. It also
+  // reopens when another such link lands on this already-open page. Staff pick or create explicitly, never
+  // auto-selected (HANDOFF-patient-comms.md's "no silent find-or-create" rule).
   useEffect(() => {
-    if (search.prefillName && !patient && !search.patientId && !creatingPatient) {
-      setCreatingPatient(true);
-      setNewPatient((p) => ({
-        ...p,
-        name: p.name || search.prefillName!,
-        phone: p.phone || search.prefillPhone || '',
-      }));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search.prefillName, search.prefillPhone]);
+    if (search.prefillName && !search.patientId) setAddingPatient(true);
+  }, [search.prefillName, search.prefillPhone, search.patientId]);
 
   useEffect(() => {
     if (!repeatVisit || patient) return;
@@ -590,6 +657,10 @@ export function NewVisitPage() {
       if (p) {
         setPatient(p);
         setCondition(repeatVisit.condition ?? p.primaryCondition ?? '');
+      }
+      if (repeatVisit.location === 'home' || repeatVisit.location === 'clinic') {
+        setLocation(repeatVisit.location);
+        locationDecidedRef.current = true;
       }
       setTherapistId(repeatVisit.therapistId);
       // Same service and bill as the visit being repeated either way — for
@@ -629,9 +700,21 @@ export function NewVisitPage() {
     if (!rows.length) return null;
     return [...rows].sort((a, b) => b.visitDate.localeCompare(a.visitDate))[0];
   }, [patientVisits]);
+  // Visits already logged for this patient on the date being entered (only offered for the clinic's today).
+  const billingStaffOnly = clinic.invoicingAccess === 'billing_staff';
+  const [secondVisitOk, setSecondVisitOk] = useState<string | null>(null);
+  const [openingLoggedVisitId, setOpeningLoggedVisitId] = useState<string | null>(null);
+  const loggedToday = useMemo(
+    () =>
+      patient && visitDate === clinicToday(clinic)
+        ? (patientVisits ?? []).filter((v) => !v.deleted && v.visitDate === visitDate)
+        : [],
+    [patient, patientVisits, visitDate, clinic]
+  );
+  const showLoggedBanner = loggedToday.length > 0 && secondVisitOk !== patient?.id;
   const lastActiveTherapistId = useMemo(
-    () => (lastVisit && therapists?.some((t) => t.id === lastVisit.therapistId) ? lastVisit.therapistId : undefined),
-    [lastVisit, therapists]
+    () => (lastVisit && therapistList.some((t) => t.id === lastVisit.therapistId) ? lastVisit.therapistId : undefined),
+    [lastVisit, therapistList]
   );
   const invoicePayments = useLiveQuery(() => repos.invoicePayments.list(clinic.id), [clinic.id]);
   const statusByInvoiceId = useMemo(
@@ -697,34 +780,23 @@ export function NewVisitPage() {
     return paid;
   }, [clinic.id, patient?.id, patientVisits]);
   const patientBalance = useMemo(
-    () => (patientVisits && patientPaid ? patientDue(patientVisits, patientPaid, statusByInvoiceId) : null),
-    [patientVisits, patientPaid, statusByInvoiceId]
+    () =>
+      patientVisits && patientPaid
+        ? patientDue(patientVisits, patientPaid, statusByInvoiceId, {
+          department: visitDept,
+        })
+        : null,
+    [patientVisits, patientPaid, statusByInvoiceId, visitDept]
   );
   // Everyone, retired therapists included: the last visit names who did it, even if they have since left.
   const allTherapists = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
-  const finishedPackage = useMemo(() => lastFinishedPackage(patientVisits ?? []), [patientVisits]);
+  const finishedPackage = useMemo(
+    () => lastFinishedPackage((patientVisits ?? []).filter((v) => departmentOf(v) === visitDept)),
+    [patientVisits, visitDept]
+  );
   const allTreatments = useLiveQuery(() => repos.treatmentCatalog.list(clinic.id, true), [clinic.id]);
-  const chosenCount = useMemo(() => rows.filter(hasService).length, [rows]);
-  const hasTreatmentInfo = treatmentIds.length > 0 || notes.trim() !== '';
+  // A different patient starts a fresh form: collapse "+ N more" expansion.
   useEffect(() => {
-    const previousServiceCount = prevServicesRef.current;
-    prevServicesRef.current = chosenCount;
-    if (
-      shouldFoldTreatments({
-        previousServiceCount,
-        serviceCount: chosenCount,
-        hasTreatmentInfo,
-        foldedOnce: foldedOnceRef.current,
-      })
-    ) {
-      foldedOnceRef.current = true;
-      setTreatmentsOpen(false);
-    }
-  }, [chosenCount, hasTreatmentInfo]);
-  // A different patient starts a fresh form: treatments open again, ready to fold once.
-  useEffect(() => {
-    foldedOnceRef.current = false;
-    setTreatmentsOpen(true);
     setShowAllTreatments(false);
   }, [patient?.id]);
   const lastVisitTreatments = useMemo(() => {
@@ -735,8 +807,8 @@ export function NewVisitPage() {
     return text === '—' ? '' : text;
   }, [lastVisit, allTreatments]);
   const catalogNameById = useMemo(
-    () => new Map((catalog ?? []).map((c) => [c.id, c.name])),
-    [catalog]
+    () => new Map(allCatalog.map((c) => [c.id, c.name])),
+    [allCatalog]
   );
 
   // Default therapist when patient is selected: whoever saw them last, or
@@ -825,7 +897,7 @@ export function NewVisitPage() {
     setTherapistId(myTherapistId);
   }, [patient, therapistId, myTherapistId]);
 
-  const activeTherapists = useMemo(() => (therapists ?? []).filter((t) => t.active), [therapists]);
+  const activeTherapists = useMemo(() => therapistList.filter((t) => t.active), [therapistList]);
   // A clinic with one active therapist has nobody to assist.
   const showAssistant = activeTherapists.length > 1;
   const splitEnabled = clinic.enableTherapistSplit !== false;
@@ -860,27 +932,27 @@ export function NewVisitPage() {
   const packageMoveNote =
     packageMove && runnerId
       ? buildPackageMoveNote({
-          amountPaise: packageMove.amountPaise,
-          biller: { id: packageMove.billerId, name: therapistsById.get(packageMove.billerId)?.name ?? 'the biller' },
-          runner: { id: runnerId, name: therapistsById.get(runnerId)?.name ?? 'the therapist' },
-          helper: helperShare
-            ? {
-                id: helperShare.therapistId,
-                name: therapistsById.get(helperShare.therapistId)?.name ?? 'a colleague',
-                pct: helperShare.pct,
-              }
-            : null,
-        })
+        amountPaise: packageMove.amountPaise,
+        biller: { id: packageMove.billerId, name: therapistsById.get(packageMove.billerId)?.name ?? 'the biller' },
+        runner: { id: runnerId, name: therapistsById.get(runnerId)?.name ?? 'the therapist' },
+        helper: helperShare
+          ? {
+            id: helperShare.therapistId,
+            name: therapistsById.get(helperShare.therapistId)?.name ?? 'a colleague',
+            pct: helperShare.pct,
+          }
+          : null,
+      })
       : null;
 
   // The bill: the discount / top-up applies to the rows' catalog total (₹0 for a package session).
-  const catalogPricePaise = draftSubtotalPaise(rows, catalogItems);
+  const catalogPricePaise = draftSubtotalPaise(rows, catalogItems, visitDept);
   const billPaise = computeAdjustedBillPaise(
     catalogPricePaise,
     billAdjustmentFromFields(adjustmentMode, adjustmentValueType, adjustmentValue)
   );
   const adjustmentPaise = billPaise - catalogPricePaise;
-  const serviceLabel = rows.filter(hasService).map((r) => rowName(r, catalogItems)).join(' + ') || 'Visit';
+  const serviceLabel = rows.filter(hasService).map((r) => `${rowName(r, catalogItems)}${rowQuantity(r) > 1 ? ` ×${rowQuantity(r)}` : ''}`).join(' + ') || 'Visit';
 
   const dateHint = visitDateHint(visitDate, today);
   const servicesChosen = rows.filter(hasService).length;
@@ -927,6 +999,39 @@ export function NewVisitPage() {
     });
   }, [rows, catalogItems]);
 
+  // The days belong to one patient: choosing another (or clearing) empties them, as it does the service rows.
+  useEffect(() => {
+    setRepeatEntries([]);
+  }, [patient?.id]);
+
+  // Repeating copies a one-session visit onto earlier days; a package (bought or continued) is one thing across
+  // sessions, and an inpatient stay has its own admission dates, so neither is offered.
+  const repeatBlockedReason = useMemo(() => {
+    if (rows.some((r) => r.continuation) || hasPackageInCart) {
+      return 'Repeating on other dates is for single-session services. A package is logged one session at a time.';
+    }
+    if (visitDept === 'ward' || activeAdmission) {
+      return 'Repeating on other dates is not available for inpatient stays.';
+    }
+    return null;
+  }, [rows, hasPackageInCart, visitDept, activeAdmission]);
+  const repeatTherapists = useMemo(() => {
+    const shared = new Set<string>();
+    for (const r of rows) {
+      if (r.assistingTherapistId) shared.add(r.assistingTherapistId);
+      if (r.sessionShare) shared.add(r.sessionShare.therapistId);
+    }
+    return (therapists ?? []).filter((t) => t.id === therapistId || !shared.has(t.id));
+  }, [rows, therapists, therapistId]);
+  // How many visits Save will make: the form's own plus each ticked extra day.
+  const visitsToSave =
+    1 + (repeatBlockedReason ? 0 : repeatEntries.filter((e) => e.included && e.date !== visitDate).length);
+  const existingVisitsByDate = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const v of patientVisits ?? []) if (!v.deleted) m.set(v.visitDate, (m.get(v.visitDate) ?? 0) + 1);
+    return m;
+  }, [patientVisits]);
+
   const footerSummaryLine = useMemo(() => {
     if (servicesChosen === 0) return null;
     const activeRows = rows.filter((r) => Boolean(r.serviceCatalogId || r.continuation));
@@ -937,12 +1042,12 @@ export function NewVisitPage() {
       const rawName = r.continuation?.serviceName ?? cat?.name ?? 'Service';
       const cleanName = rawName.replace(/\s+Therapy/i, '').trim() || rawName;
       if (r.continuation) {
-        return `${cleanName} Pkg ₹0`;
+        return `${cleanName} Pkg ${currencySymbol()}0`;
       }
       if (hasMultiple && hasContinuation && cat) {
-        return `${cleanName} ${formatINR(cat.basePricePaise)}`;
+        return `${cleanName} ${formatAmount(priceAt(cat, visitDept))}`;
       }
-      return cleanName;
+      return rowQuantity(r) > 1 ? `${cleanName} ×${rowQuantity(r)}` : cleanName;
     });
     const servicesTitle = serviceNames.join(' + ') || 'Service';
 
@@ -966,8 +1071,8 @@ export function NewVisitPage() {
       };
     }
 
-    const subtotalFormatted = formatINR(catalogPricePaise);
-    const diffFormatted = formatINR(Math.abs(catalogPricePaise - billPaise));
+    const subtotalFormatted = formatAmount(catalogPricePaise);
+    const diffFormatted = formatAmount(Math.abs(catalogPricePaise - billPaise));
     const isDiscount = adjustmentMode === 'discount';
     const sign = isDiscount ? '−' : '+';
     const modeLabel = isDiscount ? 'discount' : 'extra';
@@ -994,6 +1099,7 @@ export function NewVisitPage() {
     servicesChosen,
     rows,
     catalogItems,
+    visitDept,
     treatmentIds,
     treatmentNameById,
     adjustmentMode,
@@ -1005,9 +1111,10 @@ export function NewVisitPage() {
   ]);
 
   /**
-   * Back to a blank visit after "Visit logged". Date, therapist and payment method stay (back-to-back entry);
-   * everything the last visit filled in goes. `touchedRef` is cleared so the unsaved-changes guard measures
-   * from this blank form, not from the one the page opened with (which made a fresh form look edited).
+   * Back to a blank visit after "Visit logged". Date and therapist stay (back-to-back entry);
+   * everything the last visit filled in goes, and payment method re-evaluates patient advance / clinic default.
+   * `touchedRef` is cleared so the unsaved-changes guard measures from this blank form, not from
+   * the one the page opened with (which made a fresh form look edited).
    */
   function startFreshVisitForm() {
     setRows([emptyDraftLine()]);
@@ -1016,8 +1123,18 @@ export function NewVisitPage() {
     setNotes('');
     setPendingNote('');
     setTreatmentIds([]);
-    setPaymentChoice('paid');
-    setLocation('clinic');
+    setRepeatEntries([]);
+    setRepeatResult(null);
+    setPaymentChoice(activeAdmission ? 'pending' : 'paid');
+    paymentMethodTouchedRef.current = false;
+    setPaymentMethod(
+      showAdvancePayment && !activeAdmission
+        ? 'advance'
+        : defaultPaymentMethod(clinic, readLastPaymentMethod(clinic.id))
+    );
+    setPaymentRef('');
+    setLocation(startingLocation(department));
+    locationDecidedRef.current = false;
     setCustomConditionOpen(false);
     setError(null);
     setFeedbackRequested(false);
@@ -1033,11 +1150,25 @@ export function NewVisitPage() {
     setAdjustmentReason('');
   }
 
+  // Switching OP / Home / ward re-prices the rows (`priceAt`): the same rule as a row edit, so a ₹ discount that no
+  // longer fits the new subtotal is dropped rather than silently making the bill ₹0.
+  const pricedDeptRef = useRef(visitDept);
+  useEffect(() => {
+    if (pricedDeptRef.current === visitDept) return;
+    pricedDeptRef.current = visitDept;
+    const subtotal = draftSubtotalPaise(rows, catalogItems, visitDept);
+    if (!adjustmentSurvives(subtotal, adjustmentMode, adjustmentValueType, adjustmentValue)) resetBillAdjustment();
+    // Only a change of place should run this; rows and the adjustment have their own checks.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visitDept]);
+
   /** Row edits keep the discount; it is dropped only when a ₹ discount no longer fits the new subtotal. */
-  function changeRows(next: DraftLine[]) {
+  function changeRows(rowsIn: DraftLine[]) {
+    // A package row is never "done twice": drop a quantity left from before the service was changed to a package.
+    const next = rowsIn.map((r) => (r.quantity !== undefined && isPackageRow(r, catalogItems) ? { ...r, quantity: undefined } : r));
     setRows(next);
     setRowErrors(new Map());
-    const subtotal = draftSubtotalPaise(next, catalogItems);
+    const subtotal = draftSubtotalPaise(next, catalogItems, visitDept);
     if (!adjustmentSurvives(subtotal, adjustmentMode, adjustmentValueType, adjustmentValue)) resetBillAdjustment();
   }
 
@@ -1047,48 +1178,100 @@ export function NewVisitPage() {
     if (p.primaryCondition) setCondition(p.primaryCondition);
   }
 
-  function startCreatingPatient() {
-    setNewPatient((p) => ({ ...p, name: p.name || query.trim() }));
-    setCreatingPatient(true);
+
+  /** The Add patient sheet saved a patient: choose them here, exactly as if they had been picked from the search. */
+  function patientAdded(created: Patient) {
+    setAddingPatient(false);
+    selectPatientFromSearch(created);
   }
 
-  function backToSearch() {
-    setCreatingPatient(false);
-    setQuery('');
+  /**
+   * Billed and marked paid on the spot — log the cash/UPI/etc payment immediately so it counts toward "collected"
+   * without needing an invoice. A ₹0 continuation session or an explicit "collect later" choice skips this; the
+   * latter shows up on Workspace's pending list. Skipped entirely without billing access — the visit saves as
+   * genuinely unbilled. The visit is already saved, so a failure is returned, never thrown (a second Save would
+   * log the same visit again).
+   */
+  async function collectPayment(
+    visit: Visit,
+    onDate: string,
+    withReference = true
+  ): Promise<{ paymentError?: string; paidFromAdvancePaise: number }> {
+    let paymentError: string | undefined;
+    let paidFromAdvancePaise = 0;
+    if (billPaise > 0 && canCollectPayment && paymentChoice === 'paid') {
+      try {
+        if (paymentMethod === 'advance') {
+          const open = await advanceService.openAdvancesWithBalance(clinic.id, patient!.id, visitDept);
+          if (open.length === 0) throw new Error('No advance balance on file.');
+          const ordered = [...open].sort((a, b) => a.advance.receivedDate.localeCompare(b.advance.receivedDate));
+          const advanceOnFile = open.reduce((sum, a) => sum + a.remainingPaise, 0);
+          let toApply = Math.min(billPaise, advanceOnFile);
+          const received = receivedDateAtVisit(onDate, today);
+          for (const { advance, remainingPaise } of ordered) {
+            if (toApply <= 0) break;
+            const slice = Math.min(remainingPaise, toApply);
+            await advanceService.applyAdvance(clinic.id, advance, [visit], slice, received);
+            paidFromAdvancePaise += slice;
+            toApply -= slice;
+          }
+          if (paidFromAdvancePaise <= 0) throw new Error('Could not apply advance.');
+        } else {
+          await directPaymentService.logPayment(
+            clinic.id,
+            visit.id,
+            billPaise,
+            paymentMethod,
+            // Cash taken at the visit; a future-dated visit can't have been paid yet.
+            receivedDateAtVisit(onDate, today),
+            withReference && paymentReferenceField(paymentMethod) ? paymentRef.trim() || null : null
+          );
+          rememberPaymentMethod(clinic.id, paymentMethod);
+        }
+      } catch (paymentFailure) {
+        paymentError = toFriendlyMessage(paymentFailure);
+      }
+    }
+    return { paymentError, paidFromAdvancePaise };
   }
 
-  async function createPatient() {
-    setError(null);
-    if (similar.length > 0 && !differentConfirmed) {
-      return setError('This patient may already be on file. Choose "Use this patient" or "Different person".');
+  /**
+   * The same visit again on each extra date, oldest first, each with its own payment as chosen on the form.
+   * Stops at the first failure: the dates after it are not tried, and the result names what was and was not saved.
+   */
+  async function saveRepeats(entries: RepeatEntry[], lines: VisitLineInput[]) {
+    const failed: Array<{ date: string; message: string }> = [];
+    let saved = 0;
+    const unpaid: string[] = [];
+    for (const [i, e] of entries.entries()) {
+      try {
+        const copy = await visitService.create({
+          clinicId: clinic.id,
+          patientId: patient!.id,
+          therapistId: e.therapistId ?? therapistId,
+          visitDate: e.date,
+          location,
+          lines,
+          condition,
+          treatmentNotes: e.notes ?? notes,
+          treatmentIds: e.treatmentIds ?? treatmentIds,
+          actualBillPaise: adjustmentPaise !== 0 ? billPaise : undefined,
+          adjustmentReason: adjustmentPaise !== 0 ? adjustmentReason : undefined,
+          ...(billPaise > 0 && canCollectPayment && paymentChoice === 'pending'
+            ? { pendingPaymentNote: pendingNote || null }
+            : {}),
+        });
+        saved += 1;
+        const { paymentError } = await collectPayment(copy, e.date, false);
+        if (paymentError) unpaid.push(e.date);
+      } catch (failure) {
+        failed.push({ date: e.date, message: toFriendlyMessage(failure) });
+        // The dates after this one were not tried either.
+        for (const rest of entries.slice(i + 1)) failed.push({ date: rest.date, message: 'Not tried.' });
+        break;
+      }
     }
-    if (differentConfirmed && (!newPatient.age || !newPatient.sex)) {
-      return setError('Add age and sex so this patient can be told apart from the similar one.');
-    }
-    if (busy) return;
-    setBusy(true);
-    try {
-      const created = await patientService.create({
-        clinicId: clinic.id,
-        name: newPatient.name,
-        mrno: newPatient.mrno || undefined,
-        age: newPatient.age ? Number(newPatient.age) : null,
-        sex: (newPatient.sex || null) as Patient['sex'],
-        phone: newPatient.phone || null,
-        email: newPatient.email || null,
-        altPhone: newPatient.altPhone || null,
-        primaryCondition: newPatient.primaryCondition || null,
-        referringSourceId: newPatient.referringSourceId || null,
-        referringSourceDetail: newPatient.referringSourceDetail || null,
-      });
-      setPatient(created);
-      setCreatingPatient(false);
-      if (created.primaryCondition) setCondition(created.primaryCondition);
-    } catch (e) {
-      setError(toFriendlyMessage(e));
-    } finally {
-      setBusy(false);
-    }
+    return { saved, failed, unpaid };
   }
 
   async function save() {
@@ -1114,10 +1297,20 @@ export function NewVisitPage() {
     if (adjustmentPaise !== 0 && !adjustmentReason.trim()) {
       return setError('Add a reason for the discount or extra.');
     }
+    if (visitDept === 'ward' && !activeAdmission) {
+      return setError('Inpatient visits require an active admission. Admit this patient first or switch to OP / Home.');
+    }
+    const extraEntries = repeatBlockedReason ? [] : repeatEntries.filter((e) => e.included && e.date !== visitDate);
+    const thisMonth = today.slice(0, 7);
+    // Only the visits dated this month count toward this month's cap (the form's own visit counts as one regardless).
+    const newThisMonth =
+      extraEntries.length === 0
+        ? 1
+        : [visitDate, ...extraEntries.map((e) => e.date)].filter((d) => d.slice(0, 7) === thisMonth).length;
     if (
       entitlements.enforcementEnabled &&
       entitlements.visitCapPerMonth != null &&
-      entitlements.visitsThisMonth >= entitlements.visitCapPerMonth
+      entitlements.visitsThisMonth + newThisMonth > entitlements.visitCapPerMonth
     ) {
       return setError(
         `This clinic's plan allows ${entitlements.visitCapPerMonth} visits per month and ${entitlements.visitsThisMonth} are logged. Nothing you entered is lost. Visits can be saved again next month, or after an upgrade.`
@@ -1132,7 +1325,8 @@ export function NewVisitPage() {
         patientId: patient.id,
         therapistId,
         visitDate,
-        location,
+        location: activeAdmission ? 'ward' : location,
+        ...(activeAdmission ? { admissionId: activeAdmission.id } : {}),
         lines: built.lines,
         condition,
         treatmentNotes: notes,
@@ -1151,25 +1345,8 @@ export function NewVisitPage() {
       // Skipped entirely without billing access — the visit saves as
       // genuinely unbilled, for whoever does handle billing to collect
       // from later (same Workspace pending-list path).
-      let paymentError: string | undefined;
-      if (billPaise > 0 && canCollectPayment && paymentChoice === 'paid') {
-        try {
-          await directPaymentService.logPayment(
-            clinic.id,
-            visit.id,
-            billPaise,
-            paymentMethod,
-            // Cash taken at the visit; a future-dated visit can't have been paid yet.
-            receivedDateAtVisit(visitDate, today),
-            null
-          );
-          rememberPaymentMethod(clinic.id, paymentMethod);
-        } catch (paymentFailure) {
-          // The visit is already saved. Falling into the outer catch would keep
-          // the form open and a second Save would log the same visit again.
-          paymentError = toFriendlyMessage(paymentFailure);
-        }
-      }
+      const { paymentError, paidFromAdvancePaise } = await collectPayment(visit, visitDate);
+      const repeatOutcome = await saveRepeats(extraEntries, built.lines);
 
       // Slice 5: this visit is arrival for the appointment it was started
       // from ("Create visit" on Requests → Bookings / Workspace's
@@ -1217,15 +1394,34 @@ export function NewVisitPage() {
         isPackage: Boolean(packageSessionNumber) || rows.some((r) => r.continuation),
         packageSessionNumber,
         packageTotalSessions,
-        alreadyCollected: billPaise > 0 && canCollectPayment && paymentChoice === 'paid' && !paymentError,
-        byPartner: billPaise > 0 && canCollectPayment && paymentChoice === 'paid' && paymentMethod === 'partner' && !paymentError,
+        alreadyCollected:
+          billPaise > 0 &&
+          canCollectPayment &&
+          paymentChoice === 'paid' &&
+          !paymentError &&
+          (paymentMethod !== 'advance' ||
+            paidFromAdvancePaise >= billPaise),
+        byPartner:
+          billPaise > 0 &&
+          canCollectPayment &&
+          paymentChoice === 'paid' &&
+          paymentMethod === 'partner' &&
+          !paymentError,
         paymentError,
-        collectedLabel: paymentMethods.find((m) => m.value === paymentMethod)?.label,
+        collectedLabel:
+          paymentMethod === 'advance'
+            ? 'Patient advance'
+            : paymentMethods.find((m) => m.value === paymentMethod)?.label,
         therapistId,
         billPaise,
         visitDate,
         mrno: patient.mrno,
+        inpatientBilling: inpatientVisitBillingMode(
+          { location: activeAdmission ? 'ward' : location, admissionId: activeAdmission?.id ?? null },
+          clinic
+        ),
       });
+      setRepeatResult(extraEntries.length > 0 ? repeatOutcome : null);
       setFeedbackRequested(false);
     } catch (e) {
       setError(toFriendlyMessage(e));
@@ -1257,14 +1453,17 @@ export function NewVisitPage() {
 
   if (justSaved) {
     // Still owed on this visit (0 without billing access or when settled).
+    // Inpatient visits are never collected or billed per individual session (paymentDue = 0, showBill = false).
     // Collected on the form: nothing is owed, even in the moment before the payments query answers
     // (it reads empty first, which used to flash "Take payment" for a visit that was already paid).
-    const paymentDue = paymentStillDue({
-      canCollect: canCollectPayment,
-      alreadyCollected: justSaved.alreadyCollected,
-      billPaise: justSaved.billPaise,
-      receivedPaise: (savedPayments ?? []).reduce((sum, p) => sum + p.amountPaise, 0),
-    });
+    const paymentDue = justSaved.inpatientBilling
+      ? 0
+      : paymentStillDue({
+        canCollect: canCollectPayment,
+        alreadyCollected: justSaved.alreadyCollected,
+        billPaise: justSaved.billPaise,
+        receivedPaise: (savedPayments ?? []).reduce((sum, p) => sum + p.amountPaise, 0),
+      });
     const invoiceTarget: IssueInvoiceTarget = {
       visitId: justSaved.visitId,
       patientId: justSaved.patientId,
@@ -1274,10 +1473,40 @@ export function NewVisitPage() {
       // Settled up front, or since (Take payment above).
       alreadyCollected: justSaved.alreadyCollected || (canBill && justSaved.billPaise > 0 && paymentDue === 0),
     };
-    const showBill = canBill && !justSaved.byPartner;
+    const showBill = !justSaved.inpatientBilling && canBill && !justSaved.byPartner;
     const therapistName = therapistsById.get(justSaved.therapistId)?.name;
     return (
       <div className="mx-auto max-w-2xl space-y-4">
+        {repeatResult && (
+          <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm" role="status" data-testid="repeat-result">
+            <p className="font-semibold text-[var(--ink)]">
+              {repeatResult.failed.length > 0
+                ? `${repeatResult.saved + 1} of ${repeatResult.saved + 1 + repeatResult.failed.length} visits saved`
+                : `${repeatResult.saved + 1} visits saved`}
+            </p>
+            <p className="text-xs text-[var(--muted)]">This visit and {repeatResult.saved} earlier {repeatResult.saved === 1 ? 'day' : 'days'}.</p>
+            {repeatResult.unpaid.length > 0 && (
+              <div className="rounded-lg bg-[var(--amber-light)] p-2.5 text-[var(--amber-strong)]">
+                <p className="font-semibold">
+                  {repeatResult.unpaid.length} {repeatResult.unpaid.length === 1 ? 'visit is' : 'visits are'} still unpaid
+                </p>
+                <p className="text-xs">
+                  The payment did not go through for {repeatResult.unpaid.map((d) => formatDateDMY(d)).join(', ')}. They are on the dues list.
+                </p>
+              </div>
+            )}
+            {repeatResult.failed.length > 0 && (
+              <div className="rounded-lg bg-[var(--rust-light)] p-2.5 text-[var(--rust-text)]">
+                <p className="font-semibold">
+                  {repeatResult.failed.length === 1 ? `${formatDateDMY(repeatResult.failed[0].date)} was not saved` : `${repeatResult.failed.length} days were not saved`}
+                </p>
+                <p className="text-xs">
+                  {repeatResult.failed[0].message} The visits above are saved. Log {repeatResult.failed.map((f) => formatDateDMY(f.date)).join(', ')} again from Log visit.
+                </p>
+              </div>
+            )}
+          </div>
+        )}
         <VisitLoggedCard
           justSaved={justSaved}
           therapistName={therapistName}
@@ -1308,6 +1537,7 @@ export function NewVisitPage() {
             visitPermissions({
               isAdmin,
               isFrontDesk: role === 'front_desk',
+              isManager: role === 'manager',
               myTherapistId,
               visitTherapistId: justSaved.therapistId,
               invoiced: false,
@@ -1322,7 +1552,11 @@ export function NewVisitPage() {
             startFreshVisitForm();
             void navigate({
               to: '/visits/new',
-              search: { patientId: justSaved.patientId, ...(search.from ? { from: search.from } : {}) },
+              search: {
+                patientId: justSaved.patientId,
+                ...(search.admissionId ? { admissionId: search.admissionId } : {}),
+                ...(search.from ? { from: search.from } : {}),
+              },
             });
           }}
           onNewVisitNextPatient={() => {
@@ -1352,16 +1586,16 @@ export function NewVisitPage() {
                 setJustSaved((prev) =>
                   prev
                     ? {
-                        ...prev,
-                        serviceLabel: label,
-                        billPaise: updated.actualBillPaise,
-                        visitDate: updated.visitDate,
-                        therapistId: updated.therapistId,
-                        isPackage: Boolean(updated.packageGroupId && updated.sessionIndex),
-                        packageSessionNumber: updated.sessionIndex ?? undefined,
-                        packageTotalSessions: updated.packageTotal ?? undefined,
-                        alreadyCollected: paidPaise >= updated.actualBillPaise && updated.actualBillPaise > 0,
-                      }
+                      ...prev,
+                      serviceLabel: label,
+                      billPaise: updated.actualBillPaise,
+                      visitDate: updated.visitDate,
+                      therapistId: updated.therapistId,
+                      isPackage: Boolean(updated.packageGroupId && updated.sessionIndex),
+                      packageSessionNumber: updated.sessionIndex ?? undefined,
+                      packageTotalSessions: updated.packageTotal ?? undefined,
+                      alreadyCollected: paidPaise >= updated.actualBillPaise && updated.actualBillPaise > 0,
+                    }
                     : null
                 );
               } else if (!updated || updated.deleted) {
@@ -1389,6 +1623,7 @@ export function NewVisitPage() {
           <IssueInvoiceDialog
             clinicId={clinic.id}
             target={invoiceTarget}
+            offerUnbilled
             onClose={() => setInvoicing(false)}
             returnTo={search.from ?? '/workspace'}
           />
@@ -1396,7 +1631,6 @@ export function NewVisitPage() {
       </div>
     );
   }
-  const therapistList = therapists ?? [];
   const therapistChosen = therapistList.some((t) => t.id === therapistId);
   const clinicalHidden = role === 'front_desk' && !clinicalDetailsExpanded;
 
@@ -1437,16 +1671,14 @@ export function NewVisitPage() {
 
   const applyLastVisit = () => {
     if (!lastVisit) return;
-    if (lastVisit.therapistId && therapists?.some((t) => t.id === lastVisit.therapistId)) {
+    if (lastVisit.therapistId && therapistList.some((t) => t.id === lastVisit.therapistId)) {
       setTherapistId(lastVisit.therapistId);
     }
     if (lastVisit.condition) setCondition(lastVisit.condition);
-    if (lastVisit.treatmentNotes) setNotes(lastVisit.treatmentNotes);
-    if (lastVisit.treatmentIds && lastVisit.treatmentIds.length > 0) {
+    // Treatments are the therapist's record: reception neither sees nor fills them, so Repeat visit does not copy them.
+    if (!clinicalHidden && lastVisit.treatmentNotes) setNotes(lastVisit.treatmentNotes);
+    if (!clinicalHidden && lastVisit.treatmentIds && lastVisit.treatmentIds.length > 0) {
       setTreatmentIds(lastVisit.treatmentIds);
-    }
-    if (lastVisit.location) {
-      setLocation(lastVisit.location);
     }
     if (lastVisit.packageGroupId) {
       const openPkg = openPackages?.find((op) => op.packageGroupId === lastVisit.packageGroupId);
@@ -1489,7 +1721,7 @@ export function NewVisitPage() {
               </div>
               <div className="mt-0.5 text-xs text-[var(--muted)]">
                 Patient ID <span className="font-num font-medium text-[var(--ink)]">{patient.mrno}</span>
-                {patient.age != null && ` · ${patient.age}y`}
+                {patientAge(patient) != null && ` · ${patientAge(patient)}y`}
                 {patient.sex && ` · ${patient.sex}`}
               </div>
             </div>
@@ -1500,7 +1732,6 @@ export function NewVisitPage() {
                 className="inline-flex h-8 shrink-0 items-center rounded-lg border border-[var(--border)] bg-[var(--paper)] px-3 text-xs font-medium text-[var(--ink)] hover:bg-[var(--surface)] hover:text-[var(--teal)] transition-colors"
                 onClick={() => {
                   setPatient(null);
-                  setCreatingPatient(false);
                   setQuery('');
                   touchedRef.current = false;
                 }}
@@ -1510,12 +1741,24 @@ export function NewVisitPage() {
             )}
           </div>
 
+          {patient && showLoggedBanner && (
+            <AlreadyLoggedBanner
+              patientName={patient.name}
+              visits={loggedToday.map((v) => ({
+                id: v.id,
+                therapistName: allTherapists?.find((t) => t.id === v.therapistId)?.name ?? null,
+              }))}
+              onOpen={setOpeningLoggedVisitId}
+              onSecondVisit={() => setSecondVisitOk(patient.id)}
+            />
+          )}
+
           {patientBalance && patientBalance.duePaise > 0 && (
             <div
               role="status"
-              className="rounded-lg bg-[var(--amber-light)] px-3 py-1.5 text-xs font-medium text-[var(--amber)]"
+              className="rounded-lg bg-[var(--amber-light)] px-3 py-1.5 text-xs font-medium text-[var(--amber-strong)]"
             >
-              Balance due {formatINR(patientBalance.duePaise)} · {patientBalance.unpaidVisits} unpaid{' '}
+              Balance due {formatAmount(patientBalance.duePaise)} · {patientBalance.unpaidVisits} unpaid{' '}
               {patientBalance.unpaidVisits === 1 ? 'visit' : 'visits'}
             </div>
           )}
@@ -1545,9 +1788,8 @@ export function NewVisitPage() {
                       {Array.from({ length: openPackages[0].packageTotal }, (_, i) => (
                         <span
                           key={i}
-                          className={`h-2 w-2 rounded-full ${
-                            i < openPackages[0].logged ? 'bg-[var(--teal)]' : 'border border-[var(--border)] bg-transparent'
-                          }`}
+                          className={`h-2 w-2 rounded-full ${i < openPackages[0].logged ? 'bg-[var(--teal)]' : 'border border-[var(--border)] bg-transparent'
+                            }`}
                         />
                       ))}
                     </span>
@@ -1563,7 +1805,7 @@ export function NewVisitPage() {
                     <span className="text-xs font-medium text-[var(--muted)]">Package</span>
                     <button
                       type="button"
-                      className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--teal)] hover:border-[var(--teal)] transition-colors shadow-2xs"
+                      className={pillSmAccent}
                       onClick={renewFinishedPackage}
                     >
                       + Renew package
@@ -1581,6 +1823,8 @@ export function NewVisitPage() {
               {patientVisits !== undefined && lastVisit && (
                 <div className={openPackages?.length || finishedPackage ? 'border-t border-[var(--border)] pt-2.5' : ''}>
                   {(() => {
+                    const lastVisitDept = departmentOf(lastVisit);
+                    const lastVisitIpMode = inpatientVisitBillingMode(lastVisit, clinic);
                     const state = computeVisitPaymentState(
                       lastVisit.actualBillPaise,
                       lastVisit.invoiceId,
@@ -1608,17 +1852,28 @@ export function NewVisitPage() {
                     return (
                       <div>
                         <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <span className="text-xs font-medium text-[var(--muted)]">Last visit</span>
-                            <Pill tone={PAYMENT_CHIP[badge.kind].tone}>
-                              <span title={badge.title}>
-                                {badge.kind === 'none' && lastVisit.packageGroupId ? 'Package session' : badge.label}
-                              </span>
-                            </Pill>
+                            <Pill tone="slate">{DEPARTMENT_LABELS[lastVisitDept]}</Pill>
+                            {lastVisitIpMode === 'partner_billed' ? (
+                              <Pill tone="slate">
+                                <span title="Hospital bills the patient; logged for clinical and payout tracking">Logged</span>
+                              </Pill>
+                            ) : lastVisitIpMode === 'stay_bill' ? (
+                              <Pill tone="amber">
+                                <span title="Part of this inpatient stay; billed together at discharge">IP Bill</span>
+                              </Pill>
+                            ) : (
+                              <Pill tone={PAYMENT_CHIP[badge.kind].tone}>
+                                <span title={badge.title}>
+                                  {badge.kind === 'none' && lastVisit.packageGroupId ? 'Package session' : badge.label}
+                                </span>
+                              </Pill>
+                            )}
                           </div>
                           <button
                             type="button"
-                            className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--teal)] hover:border-[var(--teal)] transition-colors shadow-2xs"
+                            className={pillSmAccent}
                             onClick={repeatLastVisit}
                             title="Pre-fill therapist, treatments, and service from last visit"
                           >
@@ -1652,234 +1907,80 @@ export function NewVisitPage() {
           <div className="flex items-center justify-between">
             <h2 className="font-display text-base font-semibold text-[var(--ink)]">Patient</h2>
           </div>
-          {creatingPatient ? (
-            <div className="space-y-3">
-              <div className="grid grid-cols-1 gap-3">
-                <Field label="Name *">
-                  <input
-                    className={inputCls}
-                    value={newPatient.name}
-                    onChange={(e) => setNewPatient({ ...newPatient, name: e.target.value })}
-                    placeholder="Patient name"
-                    autoFocus
-                  />
-                </Field>
-                <Field label="Phone" htmlFor="new-visit-phone">
-                  <PhoneField
-                    id="new-visit-phone"
-                    placeholder="Recommended"
-                    value={newPatient.phone}
-                    onChange={(phone) => setNewPatient({ ...newPatient, phone })}
-                  />
-                </Field>
-                <SimilarPatients
-                  matches={similar}
-                  lastVisitOn={lastVisitOn}
-                  differentConfirmed={differentConfirmed}
-                  onUse={(p) => {
-                    selectPatientFromSearch(p);
-                    setCreatingPatient(false);
-                  }}
-                  onDifferent={() => setDifferentKey(similarKey)}
-                />
-                {!newPatient.phone.trim() && (
-                  <p className="text-xs text-[var(--muted)]">
-                    No phone on file — fine for a walk-in with none, but it limits later search and duplicate checks.
+          <div className="space-y-3">
+            <input
+              type="search"
+              enterKeyHint="search"
+              aria-label="Find patient"
+              className={inputCls}
+              placeholder="Search ID, name or phone…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && matches?.[0]) {
+                  e.preventDefault();
+                  selectPatientFromSearch(matches[0]);
+                }
+              }}
+              autoFocus
+            />
+            {query.trim() ? (
+              <>
+                {(matches ?? []).map((p) => {
+                  const subtitle = formatPatientSearchResultSubtitle(p);
+                  return (
+                    <button
+                      type="button"
+                      key={p.id}
+                      className="flex min-h-11 w-full items-center justify-between rounded-md border border-[var(--border)] px-3 py-2 text-left text-sm hover:bg-[var(--paper)] transition-colors"
+                      onClick={() => selectPatientFromSearch(p)}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-display font-medium text-[var(--ink)]">{p.name}</div>
+                        {subtitle && (
+                          <div className="truncate text-xs text-[var(--muted)]">
+                            {subtitle}
+                          </div>
+                        )}
+                      </div>
+                      <span className="ml-2 shrink-0 text-xs tabular-nums text-[var(--muted)]">{p.mrno}</span>
+                    </button>
+                  );
+                })}
+                {matches?.length === 0 && (
+                  <p className="rounded-md border border-[var(--border)] bg-[var(--paper)] p-2 text-xs text-[var(--muted)]">
+                    No existing patient found.
                   </p>
                 )}
-                <Field label="Age">
-                  <input
-                    type="number"
-                    className={inputCls}
-                    placeholder="Optional"
-                    value={newPatient.age}
-                    onChange={(e) => setNewPatient({ ...newPatient, age: e.target.value })}
-                  />
-                </Field>
-                <Field label="Sex">
-                  <select
-                    className={inputCls}
-                    value={newPatient.sex}
-                    onChange={(e) => setNewPatient({ ...newPatient, sex: e.target.value })}
-                  >
-                    <option value="">—</option>
-                    <option value="M">M</option>
-                    <option value="F">F</option>
-                    <option value="Other">Other</option>
-                  </select>
-                </Field>
-                <Field label="Primary condition">
-                  <input
-                    className={inputCls}
-                    placeholder="e.g. Neck Pain"
-                    value={newPatient.primaryCondition}
-                    onChange={(e) => setNewPatient({ ...newPatient, primaryCondition: e.target.value })}
-                  />
-                </Field>
-                <Field label="Referring source">
-                  <select
-                    className={inputCls}
-                    value={newPatient.referringSourceId}
-                    onChange={(e) =>
-                      setNewPatient({
-                        ...newPatient,
-                        referringSourceId: e.target.value,
-                        referringSourceDetail: '',
-                      })
-                    }
-                  >
-                    <option value="">—</option>
-                    {referringSources.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                {referringSources.find((s) => s.id === newPatient.referringSourceId)?.detailLabel && (
-                  <Field
-                    label={
-                      referringSources.find((s) => s.id === newPatient.referringSourceId)!.detailLabel!
-                    }
-                  >
-                    <input
-                      className={inputCls}
-                      value={newPatient.referringSourceDetail}
-                      onChange={(e) =>
-                        setNewPatient({ ...newPatient, referringSourceDetail: e.target.value })
-                      }
-                    />
-                  </Field>
-                )}
-                <details
-                  className="rounded-lg border border-[var(--border)] px-3 py-2"
-                  open={Boolean(newPatient.email || newPatient.altPhone || newPatient.mrno)}
-                >
-                  <summary className="cursor-pointer text-sm font-medium text-[var(--ink)]">
-                    More details <span className="font-normal text-[var(--muted)]">(optional)</span>
-                  </summary>
-                  <div className="mt-3 grid grid-cols-1 gap-3">
-                    <Field label="Email">
-                      <input
-                        type="email"
-                        className={inputCls}
-                        value={newPatient.email}
-                        onChange={(e) => setNewPatient({ ...newPatient, email: e.target.value })}
-                      />
-                    </Field>
-                    <Field label="Alternate phone" htmlFor="new-visit-alt-phone">
-                      <PhoneField
-                        id="new-visit-alt-phone"
-                        placeholder="Family member, landline…"
-                        value={newPatient.altPhone}
-                        onChange={(altPhone) => setNewPatient({ ...newPatient, altPhone })}
-                      />
-                    </Field>
-                    <Field label="Patient ID">
-                      <input
-                        className={inputCls}
-                        placeholder="Leave blank to auto-generate"
-                        value={newPatient.mrno}
-                        onChange={(e) => setNewPatient({ ...newPatient, mrno: e.target.value })}
-                      />
-                    </Field>
-                    <p className="text-xs text-[var(--muted)]">Use Patient ID only to keep a number from old records.</p>
-                  </div>
-                </details>
-              </div>
-              <p className="text-xs text-[var(--muted)]">
-                You can complete the rest of these later from the profile.
-              </p>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  className={btnPrimary}
-                  disabled={busy || !newPatient.name.trim()}
-                  onClick={() => void createPatient()}
-                >
-                  {busy ? 'Creating…' : 'Create patient'}
-                </button>
-                <button type="button" className={btnSecondary} onClick={backToSearch}>
-                  Back to search
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              <input
-                type="search"
-                enterKeyHint="search"
-                aria-label="Find patient"
-                className={inputCls}
-                placeholder="Search ID, name or phone…"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && matches?.[0]) {
-                    e.preventDefault();
-                    selectPatientFromSearch(matches[0]);
-                  }
-                }}
-                autoFocus
-              />
-              {query.trim() ? (
-                <>
-                  {(matches ?? []).map((p) => {
-                    const subtitle = formatPatientSearchResultSubtitle(p);
-                    return (
+              </>
+            ) : (
+              recentPatients.length > 0 && (
+                <div>
+                  <p className="mb-1.5 text-xs font-medium text-[var(--muted)]">Recently seen</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {recentPatients.map((p) => (
                       <button
                         type="button"
-                        key={p.id}
-                        className="flex min-h-11 w-full items-center justify-between rounded-md border border-[var(--border)] px-3 py-2 text-left text-sm hover:bg-[var(--paper)] transition-colors"
-                        onClick={() => selectPatientFromSearch(p)}
+                        key={p.patientId}
+                        className="min-h-9 rounded-full border border-[var(--border)] px-3 py-1.5 text-xs text-[var(--ink)] hover:bg-[var(--paper)] transition-colors"
+                        onClick={() =>
+                          void repos.patients
+                            .get(p.patientId)
+                            .then((full) => full && selectPatientFromSearch(full))
+                        }
                       >
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate font-display font-medium text-[var(--ink)]">{p.name}</div>
-                          {subtitle && (
-                            <div className="truncate text-xs text-[var(--muted)]">
-                              {subtitle}
-                            </div>
-                          )}
-                        </div>
-                        <span className="ml-2 shrink-0 text-xs tabular-nums text-[var(--muted)]">{p.mrno}</span>
+                        <span className="font-display font-medium">{p.patientName}</span>{' '}
+                        <span className="font-num text-[var(--muted)]">{p.mrno}</span>
                       </button>
-                    );
-                  })}
-                  {matches?.length === 0 && (
-                    <p className="rounded-md border border-[var(--border)] bg-[var(--paper)] p-2 text-xs text-[var(--muted)]">
-                      No existing patient found.
-                    </p>
-                  )}
-                </>
-              ) : (
-                recentPatients.length > 0 && (
-                  <div>
-                    <p className="mb-1.5 text-xs font-medium text-[var(--muted)]">Recently seen</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {recentPatients.map((p) => (
-                        <button
-                          type="button"
-                          key={p.patientId}
-                          className="min-h-9 rounded-full border border-[var(--border)] px-3 py-1.5 text-xs text-[var(--ink)] hover:bg-[var(--paper)] transition-colors"
-                          onClick={() =>
-                            void repos.patients
-                              .get(p.patientId)
-                              .then((full) => full && selectPatientFromSearch(full))
-                          }
-                        >
-                          <span className="font-display font-medium">{p.patientName}</span>{' '}
-                          <span className="font-num text-[var(--muted)]">{p.mrno}</span>
-                        </button>
-                      ))}
-                    </div>
+                    ))}
                   </div>
-                )
-              )}
-              <button type="button" className={btnSecondary} onClick={startCreatingPatient}>
-                + New patient
-              </button>
-            </div>
-          )}
+                </div>
+              )
+            )}
+            <button type="button" className={btnSecondary} onClick={() => setAddingPatient(true)}>
+              + New patient
+            </button>
+          </div>
         </div>
       )}
 
@@ -1890,16 +1991,68 @@ export function NewVisitPage() {
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-display text-base font-semibold text-[var(--ink)] whitespace-nowrap shrink-0">This visit</h2>
-          <SegmentedToggle
-            value={location}
-            onChange={setLocation}
-            className="inline-flex shrink-0 w-auto"
-            options={[
-              { value: 'clinic', label: 'Clinic' },
-              { value: 'home', label: 'Home visit' },
-            ]}
-          />
+          {activeAdmission ? (
+            <Pill tone="plum">
+              {['Inpatient', activeAdmission.wardBed].filter(Boolean).join(' · ')}
+            </Pill>
+          ) : homeCareOn(clinic) ? (
+            <div role="radiogroup" aria-label="Care location" className="inline-flex rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5 font-medium">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={visitDept === 'clinic'}
+                aria-label="Clinic (OP)"
+                className={`min-h-8 rounded-full px-3.5 py-1.5 text-sm transition-colors ${visitDept === 'clinic'
+                    ? 'bg-[var(--teal)] text-white shadow-sm'
+                    : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                  }`}
+                onClick={() => {
+                  setLocation('clinic');
+                  locationDecidedRef.current = true;
+                }}
+              >
+                OP
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={visitDept === 'home'}
+                aria-label="Home Care"
+                className={`min-h-8 rounded-full px-3.5 py-1.5 text-sm transition-colors ${visitDept === 'home'
+                    ? 'bg-[var(--sky)] text-white shadow-sm'
+                    : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                  }`}
+                onClick={() => {
+                  setLocation('home');
+                  locationDecidedRef.current = true;
+                }}
+              >
+                Home
+              </button>
+            </div>
+          ) : (
+            <DepartmentPill department={visitDept} full />
+          )}
         </div>
+
+        {visitDept === 'ward' && patient && admission !== undefined && !activeAdmission && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--amber)] bg-[var(--amber-light)] px-3 py-2 text-xs text-[var(--amber-strong)]"
+          >
+            <span>{patient.name} is not currently admitted as an inpatient.</span>
+            <button
+              type="button"
+              className="font-semibold underline hover:no-underline"
+              onClick={() => {
+                setLocation('clinic');
+                locationDecidedRef.current = true;
+              }}
+            >
+              Log as OP visit instead
+            </button>
+          </div>
+        )}
 
         <div className="grid grid-cols-2 gap-2.5">
           <div>
@@ -1936,11 +2089,10 @@ export function NewVisitPage() {
                 dotColor: therapistColor(t.id, t.color),
               }))}
               onChange={setTherapistId}
-              triggerClassName={`flex h-8 w-full items-center justify-between rounded-full border px-3 text-xs font-medium transition-colors ${
-                therapistChosen
-                  ? 'border-[var(--border)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
-                  : 'border-[var(--rust)] bg-[var(--surface)] text-[var(--ink)]'
-              }`}
+              triggerClassName={`flex h-8 w-full items-center justify-between rounded-full border px-3 text-xs font-medium transition-colors ${therapistChosen
+                ? 'border-[var(--border)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                : 'border-[var(--rust)] bg-[var(--surface)] text-[var(--ink)]'
+                }`}
               renderTrigger={(selected) => (
                 <>
                   <div className="flex min-w-0 items-center gap-1.5 truncate">
@@ -1956,7 +2108,7 @@ export function NewVisitPage() {
           </div>
         </div>
 
-        {clinicalHidden ? (
+        {clinicalHidden && !condition ? (
           <button
             type="button"
             className="text-left text-xs font-medium text-[var(--teal)] hover:underline"
@@ -1996,11 +2148,11 @@ export function NewVisitPage() {
                       type="button"
                       key={cond}
                       onClick={() => setCondition(isSelected ? '' : cond)}
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
-                        isSelected
-                          ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
-                          : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
-                      }`}
+                      aria-pressed={isSelected}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${isSelected
+                        ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                        : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
+                        }`}
                     >
                       {isSelected && <span aria-hidden="true">✓</span>}
                       <span>{cond}</span>
@@ -2022,6 +2174,37 @@ export function NewVisitPage() {
                 value={condition}
                 onChange={(e) => setCondition(e.target.value)}
               />
+            )}
+            {conditionJustUpdated ? (
+              <p className="mt-1.5 text-xs text-[var(--muted)]" data-testid="patient-condition-updated">
+                Patient&apos;s condition updated
+              </p>
+            ) : conditionDiffers ? (
+              <p
+                className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--muted)]"
+                data-testid="update-patient-condition-prompt"
+              >
+                <span>
+                  Update {patientFirstName}&apos;s condition to &ldquo;{trimmedCondition}&rdquo;?
+                </span>
+                <button
+                  type="button"
+                  disabled={conditionUpdateBusy}
+                  className="font-medium text-[var(--teal)] hover:underline disabled:opacity-50"
+                  onClick={() => void handleUpdatePatientCondition()}
+                >
+                  {conditionUpdateBusy ? 'Updating…' : 'Yes, update'}
+                </button>
+              </p>
+            ) : null}
+            {clinicalHidden && (
+              <button
+                type="button"
+                className="mt-2 text-left text-xs font-medium text-[var(--teal)] hover:underline"
+                onClick={() => setClinicalDetailsExpanded(true)}
+              >
+                + Add treatments (optional)
+              </button>
             )}
           </div>
         )}
@@ -2056,49 +2239,61 @@ export function NewVisitPage() {
     </div>
   );
 
-  // --- Treatments: the chips while ticking, one summary line once folded.
+  // --- Treatments: always open; ticked chips stay highlighted, capped at 8 + "+N more".
   const orderedTreatments = [...rankedTreatments.frequent, ...rankedTreatments.rest];
-  const visibleTreatments = visibleTreatmentOptions(orderedTreatments, treatmentIds, showAllTreatments);
+  const visibleTreatments = visibleTreatmentOptions(orderedTreatments, treatmentIds, showAllTreatments, 8);
   const hiddenTreatments = orderedTreatments.length - visibleTreatments.length;
-  const treatmentSummary =
-    [
-      treatmentIds.map((id) => treatmentNameById.get(id)).filter(Boolean).join(' · '),
-      notes.trim(),
-    ]
-      .filter(Boolean)
-      .join(' · ') || 'None added';
-  const treatmentsCard = clinicalHidden ? null : treatmentsOpen ? (
-    <SectionCard
-      title="Treatments"
-      action={
-        hasTreatmentInfo ? (
-          <button
-            type="button"
-            className="h-8 text-xs font-medium text-[var(--teal)] hover:underline"
-            onClick={() => setTreatmentsOpen(false)}
-          >
-            Done ▴
-          </button>
-        ) : undefined
-      }
-    >
+  const hasLastVisitTreatments = Boolean(lastVisitTreatments);
+  const applyLastVisitTreatmentsOnly = () => {
+    if (!lastVisit) return;
+    if (lastVisit.treatmentIds && lastVisit.treatmentIds.length > 0) {
+      setTreatmentIds(lastVisit.treatmentIds);
+    }
+    if (lastVisit.treatmentNotes) {
+      setNotes(lastVisit.treatmentNotes);
+    }
+  };
+  const treatmentsCard = clinicalHidden ? null : (
+    <SectionCard title="Treatments">
       <div className="space-y-2">
-        <MultiToggle
-          options={visibleTreatments.map((t) => ({ value: t.id, label: t.name }))}
-          value={treatmentIds}
-          onChange={setTreatmentIds}
-          trailing={
-            hiddenTreatments > 0 ? (
+        <div className="chip-row">
+          {hasLastVisitTreatments && (
+            <button
+              type="button"
+              className="inline-flex h-8 items-center gap-1 rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--teal)] transition-colors hover:border-[var(--teal)]"
+              onClick={applyLastVisitTreatmentsOnly}
+            >
+              ↺ Same as last visit
+            </button>
+          )}
+          {visibleTreatments.map((t) => {
+            const on = treatmentIds.includes(t.id);
+            return (
               <button
+                key={t.id}
                 type="button"
-                className="inline-flex h-8 items-center rounded-full border border-dashed border-[var(--border)] px-3 text-xs font-medium text-[var(--teal)] hover:border-[var(--teal)]"
-                onClick={() => setShowAllTreatments(true)}
+                aria-pressed={on}
+                className={`toggle-chip ${on ? 'on' : ''}`}
+                onClick={() =>
+                  setTreatmentIds(
+                    on ? treatmentIds.filter((v) => v !== t.id) : [...treatmentIds, t.id]
+                  )
+                }
               >
-                + {hiddenTreatments} more
+                {t.name}
               </button>
-            ) : undefined
-          }
-        />
+            );
+          })}
+          {hiddenTreatments > 0 && (
+            <button
+              type="button"
+              className="inline-flex h-8 items-center rounded-full border border-dashed border-[var(--border)] px-3 text-xs font-medium text-[var(--teal)] hover:border-[var(--teal)]"
+              onClick={() => setShowAllTreatments(true)}
+            >
+              + {hiddenTreatments} more
+            </button>
+          )}
+        </div>
         <p className="mb-1 text-xs font-medium text-[var(--muted)]">Other treatments / notes</p>
         <input
           className={inputCls}
@@ -2108,24 +2303,6 @@ export function NewVisitPage() {
           onChange={(e) => setNotes(e.target.value)}
         />
       </div>
-    </SectionCard>
-  ) : (
-    <SectionCard
-      title="Treatments"
-      action={
-        <button
-          type="button"
-          className="h-8 text-xs font-medium text-[var(--teal)] hover:underline"
-          aria-expanded={false}
-          onClick={() => setTreatmentsOpen(true)}
-        >
-          Edit ▾
-        </button>
-      }
-    >
-      <p className={`text-sm ${treatmentSummary === 'None added' ? 'text-[var(--muted)]' : 'text-[var(--ink)]'}`}>
-        {treatmentSummary}
-      </p>
     </SectionCard>
   );
 
@@ -2154,7 +2331,7 @@ export function NewVisitPage() {
             onChange={changeRows}
             catalog={catalogItems}
             openPackages={openPackages ?? []}
-            therapists={therapists ?? []}
+            therapists={therapistList}
             primaryId={therapistId}
             showAssistant={showAssistant}
             errors={rowErrors}
@@ -2164,11 +2341,14 @@ export function NewVisitPage() {
             onAddService={isAdmin ? (name, rowKey) => setAddService({ name, rowKey }) : undefined}
             askAdminToAdd={!isAdmin}
             visitDate={visitDate}
+            billPaise={billPaise}
+            place={visitDept}
+            allowQuantity
           />
 
           {showAssistant && (
             <RevenueShareSummary
-              items={draftLinesToItems(rows, catalogItems)}
+              items={draftLinesToItems(rows, catalogItems, visitDept)}
               primaryId={therapistId}
               billPaise={billPaise}
               therapistsById={therapistsById}
@@ -2184,7 +2364,9 @@ export function NewVisitPage() {
 
           {billPaise > 0 && !canCollectPayment && (
             <p className="text-xs text-[var(--muted)]">
-              This visit will be saved as unbilled — billing is handled separately at this clinic.
+              {billingStaffOnly
+                ? 'This visit will be saved without a payment. The front desk will collect it.'
+                : 'This visit will be saved as unbilled — billing is handled separately at this clinic.'}
             </p>
           )}
         </div>
@@ -2207,8 +2389,12 @@ export function NewVisitPage() {
                   {paymentChoice === 'paid' ? (
                     <PaymentMethodChips
                       value={paymentMethod}
-                      onChange={setPaymentMethod}
+                      onChange={(method) => {
+                        paymentMethodTouchedRef.current = true;
+                        setPaymentMethod(method);
+                      }}
                       options={paymentMethods}
+                      advanceBalancePaise={showAdvancePayment ? advanceBalancePaise : undefined}
                       disabled={busy}
                     />
                   ) : (
@@ -2221,6 +2407,28 @@ export function NewVisitPage() {
                   )}
                 </div>
 
+                {showAdvancePayment && paymentChoice === 'paid' && (
+                  <p className="text-xs text-[var(--muted)]">
+                    {formatAmount(advanceBalancePaise)} advance on file
+                    {paymentMethod === 'advance' && billPaise > advanceBalancePaise
+                      ? ` · ${formatAmount(billPaise - advanceBalancePaise)} still due after save`
+                      : ''}
+                  </p>
+                )}
+
+                {paymentChoice === 'paid' &&
+                  paymentMethod !== 'advance' &&
+                  paymentReferenceField(paymentMethod) && (
+                  <input
+                    className={`${inputCls} w-full`}
+                    aria-label={paymentReferenceField(paymentMethod)?.label}
+                    placeholder={paymentReferenceField(paymentMethod)?.label}
+                    value={paymentRef}
+                    disabled={busy}
+                    onChange={(e) => setPaymentRef(e.target.value)}
+                  />
+                )}
+
                 {paymentChoice === 'paid' && paymentMethod === 'upi' && patient && (
                   <div className="flex items-center gap-2.5 pt-0.5">
                     <ShowUpiQrButton
@@ -2231,14 +2439,35 @@ export function NewVisitPage() {
                       className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--teal)] hover:border-[var(--teal)] hover:bg-[var(--paper)] transition-colors shadow-2xs"
                     />
                     <span className="text-xs text-[var(--muted)]">
-                      Scan to collect {formatINR(billPaise)} directly to clinic UPI
+                      Scan to collect {formatAmount(billPaise)} directly to clinic UPI
                     </span>
                   </div>
                 )}
 
-                {/* Compact Adjustment: Discount / Extra */}
-                <div className="pt-0.5">
+              </div>
+            ) : billPaise === 0 && servicesChosen > 0 ? (
+              <p className="text-xs text-[var(--muted)]">
+                {rows.some((r) => r.continuation)
+                  ? 'Package session — nothing to pay for this session.'
+                  : 'No charge for this visit.'}
+              </p>
+            ) : !canCollectPayment && billPaise > 0 ? (
+              <p className="text-xs text-[var(--muted)]">
+                {billingStaffOnly
+                ? 'This visit will be saved without a payment. The front desk will collect it.'
+                : 'This visit will be saved as unbilled — billing is handled separately at this clinic.'}
+              </p>
+            ) : (
+              <p className="text-xs text-[var(--muted)]">
+                Select a service above to calculate bill and record payment.
+              </p>
+            )}
+
+            {((canCollectPayment && (catalogPricePaise > 0 || billPaise > 0)) || (patient && servicesChosen > 0)) && (
+              <div className="flex flex-wrap items-start gap-2 border-t border-[var(--border)] pt-3" data-testid="visit-extras">
+                {canCollectPayment && (catalogPricePaise > 0 || billPaise > 0) && (
                   <BillAdjustmentFields
+                    chip
                     catalogPricePaise={catalogPricePaise}
                     catalogLabel="Subtotal"
                     totalLabel="Total"
@@ -2254,21 +2483,31 @@ export function NewVisitPage() {
                     onReasonChange={setAdjustmentReason}
                     hasPackageInCart={hasPackageInCart}
                   />
-                </div>
+                )}
+                {patient && servicesChosen > 0 && (
+                  <RepeatOnDates
+                    visitDate={visitDate}
+                    today={today}
+                    entries={repeatEntries}
+                    onChange={setRepeatEntries}
+                    existingByDate={existingVisitsByDate}
+                    treatments={orderedTreatments}
+                    therapists={repeatTherapists}
+                    primaryId={therapistId}
+                    formTreatmentIds={treatmentIds}
+                    formNotes={notes}
+                    billPaise={billPaise}
+                    blockedReason={repeatBlockedReason}
+                    disabled={busy}
+                  />
+                )}
               </div>
-            ) : billPaise === 0 && servicesChosen > 0 ? (
-              <p className="text-xs text-[var(--muted)]">
-                {rows.some((r) => r.continuation)
-                  ? 'Package session — nothing to pay for this session.'
-                  : 'No charge for this visit.'}
-              </p>
-            ) : !canCollectPayment && billPaise > 0 ? (
-              <p className="text-xs text-[var(--muted)]">
-                This visit will be saved as unbilled — billing is handled separately at this clinic.
-              </p>
-            ) : (
-              <p className="text-xs text-[var(--muted)]">
-                Select a service above to calculate bill and record payment.
+            )}
+            {visitsToSave > 1 && billPaise > 0 && canCollectPayment && (
+              <p className="text-xs text-[var(--muted)]" data-testid="repeat-payment-note">
+                {paymentChoice === 'paid'
+                  ? `Collected now applies to all ${visitsToSave} visits: one payment each, dated on its own day.`
+                  : `Each of the ${visitsToSave} visits will be left to collect later.`}
               </p>
             )}
 
@@ -2308,14 +2547,13 @@ export function NewVisitPage() {
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pt-0.5">
                 <div className="flex items-baseline gap-2">
                   <span
-                    className={`font-num text-2xl font-extrabold tracking-tight tabular-nums ${
-                      servicesChosen === 0 ? 'text-[var(--muted)]' : 'text-[var(--ink)]'
-                    }`}
+                    className={`font-num text-2xl font-extrabold tracking-tight tabular-nums ${servicesChosen === 0 ? 'text-[var(--muted)]' : 'text-[var(--ink)]'
+                      }`}
                   >
-                    {servicesChosen === 0 ? '₹0' : formatINR(billPaise)}
+                    {servicesChosen === 0 ? `${currencySymbol()}0` : formatAmount(billPaise * visitsToSave)}
                   </span>
                   <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--muted)]">
-                    Total
+                    {visitsToSave > 1 ? `Total · ${visitsToSave} visits` : 'Total'}
                   </span>
                 </div>
 
@@ -2323,7 +2561,7 @@ export function NewVisitPage() {
                 <div className="flex w-full sm:w-auto items-center gap-2.5 shrink-0">
                   <button
                     type="button"
-                    className={`${btnSecondary} flex-1 sm:flex-initial justify-center h-10 rounded-xl px-4 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface)]`}
+                    className={`${btnSecondary} inline-flex flex-1 items-center justify-center sm:min-w-24 sm:flex-initial h-11 rounded-xl px-5 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface)]`}
                     disabled={busy}
                     onClick={requestExit}
                   >
@@ -2331,13 +2569,13 @@ export function NewVisitPage() {
                   </button>
                   <button
                     type="button"
-                    aria-label={busy ? 'Saving…' : 'Save visit'}
+                    aria-label={busy ? 'Saving…' : visitsToSave > 1 ? `Save ${visitsToSave} visits` : 'Save visit'}
                     title="Save visit (⌘ + Enter)"
-                    className={`${btnPrimary} flex-1 sm:flex-initial flex h-10 shrink-0 items-center justify-center rounded-xl whitespace-nowrap px-5 text-xs font-semibold shadow-xs hover:shadow-md transition-all`}
+                    className={`${btnPrimary} inline-flex flex-1 items-center justify-center sm:min-w-24 sm:flex-initial h-11 shrink-0 rounded-xl border border-transparent whitespace-nowrap px-5 text-xs font-semibold shadow-xs hover:shadow-md transition-all`}
                     disabled={busy || servicesChosen === 0}
                     onClick={() => void save()}
                   >
-                    <span>{busy ? 'Saving…' : 'Save visit'}</span>
+                    <span>{busy ? 'Saving…' : visitsToSave > 1 ? `Save ${visitsToSave} visits` : 'Save visit'}</span>
                   </button>
                 </div>
               </div>
@@ -2362,50 +2600,76 @@ export function NewVisitPage() {
         touchedRef.current = true;
       }}
     >
-      {/* Page navigational header: Back button, title beside it, and status on the right */}
-      <div className="flex items-center justify-between gap-3 pt-1">
-        <div className="flex items-center gap-3">
+      {/* Page navigational header — phones hide the Shell bar, so back needs a 44px
+          icon-only touch target; keep Unsaved compact on the right so appearing never shifts the form. */}
+      <div className="flex items-center justify-between gap-2 sm:gap-3">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <button
             type="button"
             disabled={busy}
             onClick={requestExit}
-            className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] py-1 pl-1.5 pr-3 text-sm font-medium text-[var(--muted)] transition-colors hover:border-[var(--teal)]/40 hover:bg-[var(--paper)] hover:text-[var(--ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--teal)] disabled:opacity-50 shadow-2xs"
+            aria-label={`Back to ${backLabel}`}
+            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-medium text-[var(--muted)] transition-colors hover:border-[var(--teal)]/40 hover:bg-[var(--paper)] hover:text-[var(--ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--teal)] disabled:opacity-50 shadow-2xs sm:min-h-9 sm:min-w-0 sm:justify-start sm:py-1 sm:pl-1.5 sm:pr-3"
             title={`Back to ${backLabel}`}
           >
-            <IconChevronLeft className="h-4 w-4" aria-hidden="true" />
-            <span>{backLabel}</span>
+            <IconChevronLeft className="h-5 w-5 sm:h-4 sm:w-4" aria-hidden="true" />
+            <span className="hidden sm:inline">{backLabel}</span>
           </button>
-          <h1 className="font-display text-xl font-semibold text-[var(--ink)] sm:text-2xl">
-            New visit
-          </h1>
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 sm:gap-2.5">
+            <h1 className="font-display text-lg font-semibold text-[var(--ink)] sm:text-2xl">
+              Log visit
+            </h1>
+            <DepartmentPill department={visitDept} full />
+          </div>
         </div>
 
         {isDirty && (
-          <div className="flex items-center gap-1.5 rounded-full bg-[var(--amber-light)] px-2.5 py-1 text-xs font-medium text-[var(--amber)]">
+          <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-[var(--amber-light)] px-2 py-0.5 text-[11px] font-medium text-[var(--amber-strong)] sm:px-2.5 sm:py-1 sm:text-xs">
             <span
               role="img"
               aria-label="Unsaved changes"
               title="Unsaved changes"
               className="h-2 w-2 shrink-0 rounded-full bg-[var(--amber)]"
             />
-            <span>Unsaved changes</span>
+            <span className="sm:hidden">Unsaved</span>
+            <span className="hidden sm:inline">Unsaved changes</span>
           </div>
         )}
       </div>
       <VisitCapNotice />
+      {search.fromSetup && (
+        <p
+          data-testid="first-visit-tip"
+          className="mb-3 rounded-lg border border-[var(--teal-light)] bg-[var(--teal-mist)] px-3 py-2 text-xs text-[var(--teal-strong)]"
+        >
+          Pick a patient, choose a service and save — you can edit or collect payment right after.
+        </p>
+      )}
 
       {/* Same two-column shape (reference panel left, form right) whether or
           not a patient is picked yet — the *content* inside the left panel
           changes (search/create UI vs. confirmed-patient banner), but the
           page's own structure doesn't, so picking a patient doesn't cause a
           jarring column-count/width jump. Collapses to stacked below desktop:. */}
-      <div className="grid gap-4 desktop:grid-cols-[22.5rem_minmax(0,1fr)] desktop:items-start">
+      <div className="grid grid-cols-1 gap-4 desktop:grid-cols-[22.5rem_minmax(0,1fr)] desktop:items-start">
         {/* Left card: unified patient info + this visit context */}
-        <div className="desktop:sticky desktop:top-[calc(var(--app-header-h,4rem)+1rem)]">
+        <div className="min-w-0 desktop:sticky desktop:top-[calc(var(--app-header-h,4rem)+1rem)]">
           {leftCard}
         </div>
         <div className="min-w-0">{visitPanel}</div>
       </div>
+
+      <AddPatientSheet
+        open={addingPatient}
+        onClose={() => setAddingPatient(false)}
+        initialName={query.trim() || search.prefillName || ''}
+        initialPhone={search.prefillPhone ?? ''}
+        onCreated={patientAdded}
+        onUseExisting={(existing) => {
+          setAddingPatient(false);
+          selectPatientFromSearch(existing);
+        }}
+      />
 
       {patient && editingPatient && (
         <EditPatientModal
@@ -2426,6 +2690,17 @@ export function NewVisitPage() {
         returnTo={search.from}
         onClose={() => setStartNoteOpen(false)}
       />
+
+      {openingLoggedVisitId && (
+        <EditVisitModal
+          visitId={openingLoggedVisitId}
+          onClose={() => {
+            setOpeningLoggedVisitId(null);
+            syncEngine.schedule(0);
+          }}
+          setError={setError}
+        />
+      )}
 
       <ConfirmDialog
         open={repeatConfirmOpen}

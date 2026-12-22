@@ -1,4 +1,5 @@
 import { db, type SyncedTable } from '@/lib/db';
+import { remotePayMonths, remoteTherapistPayPayments, remoteTherapistPayRules } from './payRemote';
 import { listPendingLinks, withPendingLinks } from '@/sync/pendingLinks';
 import type {
   UserSeenMarker,
@@ -18,6 +19,7 @@ import type {
   Payment,
   Settlement,
   SettlementPayment,
+  TherapistPayPayment,
   ConsultationNote,
   UUID,
 } from '@/domain/types';
@@ -45,11 +47,13 @@ import type {
   ConsultationNoteRepo,
   PatientModuleEnrollmentRepo,
   PatientAdvanceRepo,
+  AdmissionRepo,
   FeedbackRequestRepo,
   FeedbackResponseRepo,
   AppointmentRequestRepo,
   AppointmentRepo,
   ClinicClosedDateRepo,
+  TherapistLeaveDaysRepo,
   ShiftTemplatesRepo,
   TherapistShiftAssignmentsRepo,
   Repos,
@@ -182,6 +186,20 @@ const patients: PatientRepo = {
   removeLocal: async (id) => {
     await db.patients.delete(id);
   },
+  async moveVisitLocal(visitId, patientId) {
+    const v = await db.visits.get(visitId);
+    if (v) await db.visits.put({ ...v, patientId });
+  },
+  async removeLocalWithVisits(patientId) {
+    await db.transaction('rw', [db.patients, db.visits, db.visit_items, db.visit_credits, db.payments], async () => {
+      const ids = (await db.visits.where('patientId').equals(patientId).primaryKeys()) as string[];
+      await db.payments.where('visitId').anyOf(ids).delete();
+      await db.visit_items.where('visitId').anyOf(ids).delete();
+      await db.visit_credits.where('visitId').anyOf(ids).delete();
+      await db.visits.bulkDelete(ids);
+      await db.patients.delete(patientId);
+    });
+  },
 };
 
 const visits: VisitRepo = {
@@ -268,6 +286,17 @@ const visits: VisitRepo = {
     if (visit.invoiceId)
       throw new Error('This visit is on an issued invoice and cannot be deleted.');
     await putWithOutbox('visits', { ...visit, deleted: true });
+    // The money recorded against a deleted visit goes with it: payments have no "deleted" flag, so a row left behind
+    // would keep counting in the Daybook and the collected totals. The server does the same when the visit's delete
+    // arrives (`visits_remove_payments`), and its tombstones clear the other devices; this clears this one at once.
+    const gone = (await db.payments.where('visitId').equals(id).toArray()).map((p) => p.id);
+    if (gone.length) {
+      const ids = new Set(gone);
+      await db.transaction('rw', db.payments, db.outbox, async () => {
+        await db.payments.bulkDelete(gone);
+        await db.outbox.where('table').equals('payments').and((e) => ids.has(e.rowId)).delete();
+      });
+    }
   },
   async markUninvoiced(ids: UUID[]) {
     // The server released these rows inside void_invoice(); mirror it locally
@@ -367,6 +396,11 @@ const settlements: SettlementRepo = {
   put: (settlement) => putWithOutbox('settlements', settlement),
 };
 
+// Therapist pay is server-only: see ./payRemote.
+const therapistPayRules = remoteTherapistPayRules;
+const therapistPayPayments = remoteTherapistPayPayments;
+const payMonths = remotePayMonths;
+
 const settlementPayments: SettlementPaymentRepo = {
   listByPeriod: (clinicId, year, month) =>
     db.settlement_payments.where('[clinicId+year+month]').equals([clinicId, year, month]).toArray(),
@@ -457,6 +491,25 @@ const patientModuleEnrollments: PatientModuleEnrollmentRepo = {
   put: (enrollment) => putWithOutbox('patient_module_enrollments', enrollment),
 };
 
+const admissions: AdmissionRepo = {
+  get: (id) => db.admissions.get(id),
+  async listByClinic(clinicId) {
+    const all = await db.admissions.where('clinicId').equals(clinicId).toArray();
+    return all.filter((a) => !a.deleted).sort((a, b) => b.admittedOn.localeCompare(a.admittedOn));
+  },
+  async listByPatient(clinicId, patientId) {
+    const all = await db.admissions.where('patientId').equals(patientId).toArray();
+    return all
+      .filter((a) => a.clinicId === clinicId && !a.deleted)
+      .sort((a, b) => b.admittedOn.localeCompare(a.admittedOn));
+  },
+  async listOpen(clinicId) {
+    const all = await this.listByClinic(clinicId);
+    return all.filter((a) => !a.dischargedOn);
+  },
+  put: (admission) => putWithOutbox('admissions', admission),
+};
+
 const patientAdvances: PatientAdvanceRepo = {
   get: (id) => db.patient_advances.get(id),
   async listByPatient(clinicId, patientId) {
@@ -527,6 +580,12 @@ const therapistShiftAssignments: TherapistShiftAssignmentsRepo = {
     db.therapist_shift_assignments.where('therapistId').equals(therapistId).toArray(),
 };
 
+const therapistLeaveDays: TherapistLeaveDaysRepo = {
+  async listByClinic(clinicId) {
+    return (await db.therapist_leave_days.where('clinicId').equals(clinicId).toArray()).filter((d) => !d.deleted);
+  },
+};
+
 const userSeenMarkers: UserSeenMarkersRepo = {
   get: (userId, clinicId, key) => db.user_seen_markers.get(seenMarkerId(userId, clinicId, key)),
   async markSeen(userId, clinicId, key, at = new Date().toISOString()) {
@@ -576,6 +635,7 @@ export const repos: Repos = {
   referringSourceCatalog,
   treatmentCatalog,
   patients,
+  admissions,
   visits,
   visitItems,
   visitCredits,
@@ -584,6 +644,9 @@ export const repos: Repos = {
   payments,
   settlements,
   settlementPayments,
+  therapistPayRules,
+  therapistPayPayments,
+  payMonths,
   consultationNotes,
   patientModuleEnrollments,
   patientAdvances,
@@ -594,6 +657,7 @@ export const repos: Repos = {
   clinicClosedDates,
   shiftTemplates,
   therapistShiftAssignments,
+  therapistLeaveDays,
   userSeenMarkers,
   userPushPreferences,
 };
@@ -613,5 +677,6 @@ export type {
   Payment,
   Settlement,
   SettlementPayment,
+  TherapistPayPayment,
   ConsultationNote,
 };

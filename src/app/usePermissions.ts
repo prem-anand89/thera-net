@@ -1,10 +1,25 @@
 import { useClinic } from './clinicContext';
 import { useWorkspaceScope } from './useWorkspaceScope';
+import { useClinicRole } from './useClinicRole';
 import { useEntitlements } from './useEntitlements';
+import { hepAvailableForClinic } from '@/domain/hep';
 
 export interface Permissions {
-  role: 'admin' | 'therapist' | 'front_desk' | 'unknown';
+  role: 'admin' | 'therapist' | 'front_desk' | 'manager' | 'unknown';
   isAdmin: boolean;
+  isManager: boolean;
+  /** HR & Expenses module access: Admin or Manager on Clinic+ with `clinics.hr_enabled` on. */
+  canManageHr: boolean;
+  /** HR is on for this clinic (Clinic+ plan and `clinics.hr_enabled`), whoever is looking: leave requests, My leave. */
+  hrOn: boolean;
+  /** This login is the clinic's shared front desk login (front desk role with the shared-desk switch on). */
+  isSharedDesk: boolean;
+  /** Monthly P&L Operating net card & CSV on Expenses & P&L: Admin-only (Managers record & list expenses only). */
+  canViewPnl: boolean;
+  /** Editing therapist pay plans (`therapist_pay_rules`): Admin-only. */
+  canEditPayPlans: boolean;
+  /** Locking / unlocking monthly pay (`lock_pay_month` / `unlock_pay_month`): Admin-only. */
+  canLockPayMonth: boolean;
   /** Editing clinic profile/billing config/features, and the therapist/service roster. */
   canEditSettings: boolean;
   /**
@@ -13,8 +28,12 @@ export interface Permissions {
    * per-therapist Bill/Clinic Share/TDS/Post-Tax/Partner Share monthly breakdown).
    */
   canViewPayouts: boolean;
+  /** Numbers › Payouts (therapist pay plans, month lock, payslips): an admin on a plan with a team to pay (Clinic and up). */
+  canViewTeamPay: boolean;
   /** Clinical consultation notes — reception has no clinical-documentation need. */
   canViewClinicalNotes: boolean;
+  /** HEP (home exercise programs): clinical staff only, like clinical notes. Front desk never sees the module. Display-level; RLS and `is_hep_staff` are the real boundary. */
+  canUseExercises: boolean;
   /**
    * Issuing invoices / collecting payment at point of care. False for
    * everyone when the legacy `billingEnabled` flag was off (no longer read; billing is always on
@@ -42,8 +61,8 @@ export interface Permissions {
   /**
    * Reports → Monthly statement. Admin on every plan: with no partner or
    * therapist split configured (Lite/Solo cannot set one) the page is just
-   * billed totals, visits and patients. The split-shaped Attribution audit
-   * stays on `canViewPayouts`.
+   * billed totals, visits and patients. The split-shaped Ledger → Credits
+   * bill detail stays on `canViewPayouts`.
    */
   canViewMonthlyStatement: boolean;
   /**
@@ -73,38 +92,77 @@ export function collectPaymentAllowed(input: {
   invoicingAccess: 'everyone' | 'billing_staff';
   isAdmin: boolean;
   isFrontDesk: boolean;
+  isManager?: boolean;
 }): boolean {
-  return input.invoicingAccess === 'everyone' || input.isAdmin || input.isFrontDesk;
+  return input.invoicingAccess === 'everyone' || input.isAdmin || input.isFrontDesk || Boolean(input.isManager);
+}
+
+export function computePermissions(input: {
+  role: Permissions['role'];
+  isAdmin: boolean;
+  isFrontDesk: boolean;
+  isManager: boolean;
+  myTherapistId?: string;
+  invoicingAccess: 'everyone' | 'billing_staff';
+  hrEnabledFlag: boolean;
+  hepAvailable: boolean;
+  /** `clinic_members.shared_desk` of this login. */
+  sharedDesk?: boolean;
+  canFeature: (f: 'invoicing' | 'revenueSplit' | 'notePrinting' | 'teamPay' | 'hr') => boolean;
+  entitlementsLoading: boolean;
+}): Permissions {
+  const hrEnabled = input.canFeature('hr') && input.hrEnabledFlag;
+  const canManageHr = (input.isAdmin || input.isManager) && hrEnabled;
+  const managerTreats = input.isManager && Boolean(input.myTherapistId);
+  return {
+    role: input.role,
+    isAdmin: input.isAdmin,
+    isManager: input.isManager,
+    canManageHr,
+    hrOn: hrEnabled,
+    isSharedDesk: input.role === 'front_desk' && Boolean(input.sharedDesk),
+    canViewPnl: input.isAdmin && hrEnabled,
+    canEditPayPlans: input.isAdmin,
+    canLockPayMonth: input.isAdmin,
+    canEditSettings: input.isAdmin,
+    canViewPayouts: (input.isAdmin || (input.isManager && hrEnabled)) && input.canFeature('revenueSplit'),
+    canViewTeamPay: (input.isAdmin && input.canFeature('teamPay')) || (input.isManager && hrEnabled),
+    canViewClinicalNotes: !input.isFrontDesk && (!input.isManager || managerTreats),
+    canUseExercises: (input.role === 'admin' || input.role === 'therapist' || managerTreats) && input.hepAvailable,
+    canBill:
+      input.canFeature('invoicing') &&
+      (input.invoicingAccess === 'everyone' || input.isAdmin || input.isFrontDesk || input.isManager),
+    invoicingOnPlan: input.canFeature('invoicing'),
+    invoiceRoleOk: input.invoicingAccess === 'everyone' || input.isAdmin || input.isFrontDesk || input.isManager,
+    entitlementsLoading: input.entitlementsLoading,
+    canPrintNotes: input.canFeature('notePrinting'),
+    canViewMonthlyStatement: input.isAdmin || (input.isManager && hrEnabled),
+    canCollectPayment: collectPaymentAllowed({
+      invoicingAccess: input.invoicingAccess,
+      isAdmin: input.isAdmin,
+      isFrontDesk: input.isFrontDesk,
+      isManager: input.isManager,
+    }),
+  };
 }
 
 export function usePermissions(): Permissions {
   const clinic = useClinic();
   const scope = useWorkspaceScope();
   const entitlements = useEntitlements(clinic.id);
+  const { sharedDesk } = useClinicRole(clinic.id);
   const invoicingAccess = clinic.invoicingAccess ?? 'everyone';
-  return {
+  return computePermissions({
     role: scope.role,
     isAdmin: scope.isAdmin,
-    canEditSettings: scope.isAdmin,
-    // Attribution Audit is a Clinic/Clinic+ feature regardless of role —
-    // an admin on Lite/Solo doesn't get it either.
-    canViewPayouts: scope.isAdmin && entitlements.can('revenueSplit'),
-    canViewClinicalNotes: !scope.isFrontDesk,
-    // Plan tier is the outermost gate (a Lite clinic can't bill no matter
-    // what invoicingAccess says — see issue_invoice()'s own
-    // precedence), then the two existing clinic-owned preferences.
-    canBill:
-      entitlements.can('invoicing') &&
-      (invoicingAccess === 'everyone' || scope.isAdmin || scope.isFrontDesk),
-    invoicingOnPlan: entitlements.can('invoicing'),
-    invoiceRoleOk: invoicingAccess === 'everyone' || scope.isAdmin || scope.isFrontDesk,
+    isFrontDesk: scope.isFrontDesk,
+    isManager: scope.isManager,
+    myTherapistId: scope.myTherapistId,
+    invoicingAccess,
+    hrEnabledFlag: Boolean(clinic.hrEnabled),
+    hepAvailable: hepAvailableForClinic(clinic),
+    sharedDesk,
+    canFeature: (f) => entitlements.can(f),
     entitlementsLoading: entitlements.loading,
-    canPrintNotes: entitlements.can('notePrinting'),
-    canViewMonthlyStatement: scope.isAdmin,
-    canCollectPayment: collectPaymentAllowed({
-      invoicingAccess,
-      isAdmin: scope.isAdmin,
-      isFrontDesk: scope.isFrontDesk,
-    }),
-  };
+  });
 }

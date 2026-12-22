@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useClinic } from '@/app/clinicContext';
 import { clinicCanShowUpiQr, clinicUpiPayeeName, buildUpiPayUri } from '@/domain/upiPay';
-import { formatINR } from '@/domain/money';
+import { formatAmount } from '@/domain/money';
 import { formatDateDM } from '@/domain/fiscalYear';
 import { paymentActions } from '@/domain/paymentState';
 import { openPatientWhatsAppChat } from '@/lib/pdfShare';
@@ -36,13 +36,15 @@ export function RowActionsMenu({
   canCollect?: boolean;
 }) {
   const clinic = useClinic();
+  const isInpatient = Boolean(data.inpatientBilling);
   const canIssueInvoice =
+    !isInpatient &&
     Boolean(canInvoice) &&
     Boolean(onInvoice) &&
     paymentActions(data.paymentState).includes('issue_invoice') &&
     // The partner billed the patient; an invoice from the clinic would be a second bill.
     !isFullyPartnerCollected(data.billPaise, data.partnerCollectedPaise);
-  const showReminder = canCollect && paymentActions(data.paymentState).includes('take_payment');
+  const showReminder = !isInpatient && Boolean(canCollect) && paymentActions(data.paymentState).includes('take_payment');
   // Direct ask, independent of the feedback flow's own nudge
   // (`VisitFeedbackLink`'s "⭐ Google review", which only shows after a
   // 5* response) — this one is for staff who already know the patient is
@@ -68,15 +70,15 @@ export function RowActionsMenu({
     const remainingPaise = data.billPaise - data.collectedPaise;
     const upiPayUri = clinicCanShowUpiQr(clinic)
       ? buildUpiPayUri({
-          vpa: clinic.upiVpa ?? '',
-          payeeName: clinicUpiPayeeName(clinic),
-          amountPaise: remainingPaise,
-          note: data.patientName,
-        })
+        vpa: clinic.upiVpa ?? '',
+        payeeName: clinicUpiPayeeName(clinic),
+        amountPaise: remainingPaise,
+        note: data.patientName,
+      })
       : null;
 
-    let text = `Hi ${data.patientName},\n\nThis is a reminder from ${clinic.name} regarding your pending bill for your visit on ${formatDateDM(data.visitDate)} of ${formatINR(remainingPaise)}.`;
-    
+    let text = `Hi ${data.patientName},\n\nThis is a reminder from ${clinic.name} regarding your pending bill for your visit on ${formatDateDM(data.visitDate)} of ${formatAmount(remainingPaise)}.`;
+
     if (upiPayUri) {
       text += `\n\nYou can pay directly via UPI using this link:\n${upiPayUri}`;
     }
@@ -86,105 +88,105 @@ export function RowActionsMenu({
 
   return (
     <>
-    <KebabMenu>
-      {(close) => (
-        <>
-          {data.canRepeat && (
-            <Link
-              to="/visits/new"
-              search={{ repeatVisitId: data.visitId }}
-              className={menuItem}
-              onClick={close}
-            >
-              Repeat
-            </Link>
-          )}
-          {canIssueInvoice && (
+      <KebabMenu>
+        {(close) => (
+          <>
+            {data.canRepeat && (
+              <Link
+                to="/visits/new"
+                search={{ repeatVisitId: data.visitId }}
+                className={menuItem}
+                onClick={close}
+              >
+                Repeat
+              </Link>
+            )}
+            {canIssueInvoice && (
+              <button
+                type="button"
+                className={menuItem}
+                onClick={() => {
+                  close();
+                  onInvoice!();
+                }}
+              >
+                Give bill
+              </button>
+            )}
+            {showReminder && (
+              <button
+                type="button"
+                className={menuItem}
+                onClick={() => {
+                  close();
+                  handleSendReminder();
+                }}
+              >
+                Send WhatsApp reminder
+              </button>
+            )}
+            {canAskGoogleReview && (
+              <button
+                type="button"
+                className={menuItem}
+                onClick={() => {
+                  close();
+                  handleAskGoogleReview();
+                }}
+              >
+                Ask for Google review
+              </button>
+            )}
             <button
               type="button"
               className={menuItem}
               onClick={() => {
                 close();
-                onInvoice!();
+                setFollowUpOpen(true);
               }}
             >
-              Give bill
+              Set follow-up
             </button>
-          )}
-          {showReminder && (
-            <button
-              type="button"
-              className={menuItem}
-              onClick={() => {
-                close();
-                handleSendReminder();
-              }}
-            >
-              Send WhatsApp reminder
-            </button>
-          )}
-          {canAskGoogleReview && (
-            <button
-              type="button"
-              className={menuItem}
-              onClick={() => {
-                close();
-                handleAskGoogleReview();
-              }}
-            >
-              Ask for Google review
-            </button>
-          )}
-          <button
-            type="button"
-            className={menuItem}
-            onClick={() => {
-              close();
-              setFollowUpOpen(true);
-            }}
-          >
-            Set follow-up
-          </button>
-          {data.canEdit && onEdit && (
-            <button
-              type="button"
-              className={menuItem}
-              onClick={() => {
-                close();
-                onEdit();
-              }}
-            >
-              Edit visit
-            </button>
-          )}
-          {data.canSplit && onSplit && (
-            <button
-              type="button"
-              className={menuItem}
-              onClick={() => {
-                close();
-                onSplit();
-              }}
-            >
-              {data.hasSplit ? 'Edit split' : 'Split revenue'}
-            </button>
-          )}
-          {data.canDelete && (
-            <button
-              type="button"
-              className={menuItemDestructive}
-              onClick={() => {
-                close();
-                onDelete();
-              }}
-            >
-              Delete
-            </button>
-          )}
-        </>
-      )}
-    </KebabMenu>
-    <FollowUpDialog open={followUpOpen} patientId={data.patientId} onClose={() => setFollowUpOpen(false)} />
+            {data.canEdit && onEdit && (
+              <button
+                type="button"
+                className={menuItem}
+                onClick={() => {
+                  close();
+                  onEdit();
+                }}
+              >
+                Edit visit
+              </button>
+            )}
+            {data.canSplit && onSplit && (
+              <button
+                type="button"
+                className={menuItem}
+                onClick={() => {
+                  close();
+                  onSplit();
+                }}
+              >
+                {data.hasSplit ? 'Edit split' : 'Split revenue'}
+              </button>
+            )}
+            {data.canDelete && (
+              <button
+                type="button"
+                className={menuItemDestructive}
+                onClick={() => {
+                  close();
+                  onDelete();
+                }}
+              >
+                {data.removeAsMistakenLog ? 'Remove mistaken log' : 'Delete'}
+              </button>
+            )}
+          </>
+        )}
+      </KebabMenu>
+      <FollowUpDialog open={followUpOpen} patientId={data.patientId} onClose={() => setFollowUpOpen(false)} />
     </>
   );
 }

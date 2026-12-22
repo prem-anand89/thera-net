@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { followUpMessage, patientMessage, requestDeclinedMessage, shortPatientName, therapistDayListMessage, therapistMessage } from './bookingMessages';
+import { followUpMessage, leaveConflictMessage, patientMessage, requestDeclinedMessage, shortPatientName, therapistDayListMessage, therapistMessage } from './bookingMessages';
 import { localDateTime } from './schedule';
 
 const at = (date: string, time: string) => localDateTime(date, time).toISOString();
@@ -72,5 +72,16 @@ describe('followUpMessage', () => {
 
   it('copes with no therapist named', () => {
     expect(followUpMessage('due', { ...input, therapistName: null })).toContain('Hi Kavin, we would like to see you');
+  });
+});
+
+describe('leaveConflictMessage', () => {
+  it('asks to find another time and never says why', () => {
+    const text = leaveConflictMessage({ patientName: 'Asha', clinicName: 'Calm Physio', scheduledAt: '2026-12-21T10:00:00', therapistName: 'Dr Rao' });
+    expect(text).toContain('Hi Asha');
+    expect(text).toContain('with Dr Rao');
+    expect(text).toContain('another time');
+    expect(text.toLowerCase()).not.toContain('leave');
+    expect(text.toLowerCase()).not.toContain('sick');
   });
 });

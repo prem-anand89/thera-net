@@ -4,7 +4,12 @@ import { db, type OutboxEntry } from '@/lib/db';
 import { syncStatus, isPermanentFailure } from '@/sync/status';
 import { syncEngine, NETWORK_UNREACHABLE } from '@/sync/engine';
 import { toFriendlyMessage } from '@/lib/errors';
-import { formatLastSynced, isSyncStale, syncFailureHeadline, syncRecordLabel } from '@/domain/syncCopy';
+import {
+  formatLastSynced,
+  isSyncStale,
+  syncFailureHeadline,
+  syncRecordLabel,
+} from '@/domain/syncCopy';
 import { btnPrimary, btnSecondary } from '@/components/ui';
 import { useDialogBehavior } from '@/components/dialogBehavior';
 import { isMrnoCollision } from '@/domain/walkInMrno';
@@ -28,6 +33,8 @@ export function SyncStatusBanners() {
   const status = useSyncExternalStore(syncStatus.subscribe, () => syncStatus.get());
   const failed = useLiveQuery(() => db.outbox.filter((e) => !!e.error).toArray(), []) ?? [];
   const headline = failed.length > 0 ? syncFailureHeadline(failed.map((e) => e.table)) : null;
+  const allFailedPermanent =
+    failed.length > 0 && failed.every((e) => isPermanentFailure(e.errorCode ?? null, e.error ?? ''));
 
   if (status.online && !headline) return null;
 
@@ -41,13 +48,15 @@ export function SyncStatusBanners() {
       {headline && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-[var(--rust)]">{headline}</p>
-          <button
-            type="button"
-            className="min-h-11 text-sm font-medium text-[var(--teal)] hover:underline"
-            onClick={() => syncEngine.schedule(0)}
-          >
-            Try again
-          </button>
+          {!allFailedPermanent && (
+            <button
+              type="button"
+              className="min-h-11 text-sm font-medium text-[var(--teal)] hover:underline"
+              onClick={() => syncEngine.schedule(0)}
+            >
+              Try again
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -59,10 +68,19 @@ export function SyncBadge() {
   const pending = status.pending ?? 0;
   const [open, setOpen] = useState(false);
   const [discarding, setDiscarding] = useState<OutboxEntry | null>(null);
+  const [expandedSeqs, setExpandedSeqs] = useState<Set<number>>(() => new Set());
   const failed = useLiveQuery(() => db.outbox.filter((e) => !!e.error).toArray(), []) ?? [];
+  const allFailedPermanent =
+    failed.length > 0 && failed.every((e) => isPermanentFailure(e.errorCode ?? null, e.error ?? ''));
+  const showTryAgain = !(allFailedPermanent && !status.error);
   const now = useMinuteClock();
-  const neverSynced = status.online && !status.syncing && status.lastSuccessAt === undefined && now - APP_STARTED_AT > NEVER_SYNCED_AFTER_MS;
-  const stale = status.online && !status.error && (isSyncStale(status.lastSuccessAt, now) || neverSynced);
+  const neverSynced =
+    status.online &&
+    !status.syncing &&
+    status.lastSuccessAt === undefined &&
+    now - APP_STARTED_AT > NEVER_SYNCED_AFTER_MS;
+  const stale =
+    status.online && !status.error && (isSyncStale(status.lastSuccessAt, now) || neverSynced);
   const cantReach = status.error === NETWORK_UNREACHABLE;
   const lastSynced = formatLastSynced(status.lastSuccessAt, now);
 
@@ -94,13 +112,14 @@ export function SyncBadge() {
                 ? 'Not synced recently'
                 : 'Synced';
 
-  // "Quiet" = the boring, common case (online, nothing queued, nothing
-  // failed) — the one state where collapsing to just the dot costs
-  // nothing, since there's genuinely nothing to say. Anything else
-  // (offline, syncing, pending, failed) is the badge's whole reason to
-  // exist, so it stays expanded everywhere, phone included, rather than
-  // making someone tap a dot to discover their changes aren't syncing.
-  const quiet = status.online && !status.syncing && failed.length === 0 && pending === 0 && !status.error && !stale;
+  // "Quiet" = nothing is wrong: online, nothing failed, no error, not stale. That includes the routine "Syncing…" and
+  // "N pending" moments, which come and go every few seconds - the pulsing dot (and the tap-open panel) says it, and
+  // the badge does not change width, so nothing in the header moves. Text only appears when something needs a look:
+  // offline, a failed sync, an error, or not synced recently.
+  const quiet = status.online && failed.length === 0 && !status.error && !stale;
+  // When something needs a look the badge widens. Below desktop: it overlays
+  // the bell slot (see `data-sync-expanded` in Shell) so the account avatar stays put; desktop grows in the row.
+  const expanded = !quiet;
 
   return (
     <div className="relative">
@@ -109,7 +128,8 @@ export function SyncBadge() {
         onClick={() => setOpen((o) => !o)}
         title={status.error ? `${status.error}. ${lastSynced}` : lastSynced}
         aria-label={`Sync: ${label}`}
-        className={`flex min-h-11 items-center gap-2 rounded-full text-xs text-[var(--muted)] hover:bg-[var(--paper)] ${quiet ? 'min-w-11 justify-center px-2' : 'border border-[var(--border)] bg-[var(--surface)] px-3 py-1'}`}
+        data-sync-expanded={expanded}
+        className={`flex min-h-11 items-center gap-2 rounded-full text-xs text-[var(--muted)] hover:bg-[var(--paper)] ${quiet ? 'min-w-9 justify-center px-1.5' : 'z-10 border border-[var(--border)] bg-[var(--surface)] px-3 py-1 max-desktop:absolute max-desktop:right-0 max-desktop:top-1/2 max-desktop:max-w-[9.5rem] max-desktop:-translate-y-1/2 max-desktop:gap-1.5 max-desktop:px-2.5 desktop:static desktop:max-w-none desktop:translate-none'}`}
       >
         <span className={`h-2 w-2 shrink-0 rounded-full ${dot}`} />
         {/* Quiet: text shows tab:-and-up only, same room-sharing as the
@@ -120,7 +140,7 @@ export function SyncBadge() {
         {/* Quiet (synced): just the green dot at every width — the label is in
             the tooltip / aria-label. Anything else expands with text so it's
             impossible to miss. */}
-        <span className={quiet ? 'sr-only' : 'inline'}>{label}</span>
+        <span className={quiet ? 'sr-only' : 'truncate'}>{label}</span>
       </button>
 
       {open && (
@@ -132,13 +152,15 @@ export function SyncBadge() {
           <div className="fixed inset-x-3 top-[calc(env(safe-area-inset-top)+3.75rem)] z-30 max-h-[70vh] overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 text-sm shadow-lg sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-80">
             <div className="flex items-center justify-between">
               <span className="font-medium text-[var(--ink)]">Sync</span>
-              <button
-                type="button"
-                className="text-xs text-[var(--teal)] hover:underline"
-                onClick={() => syncEngine.schedule(0)}
-              >
-                Try again
-              </button>
+              {showTryAgain && (
+                <button
+                  type="button"
+                  className="text-xs text-[var(--teal)] hover:underline"
+                  onClick={() => syncEngine.schedule(0)}
+                >
+                  Try again
+                </button>
+              )}
             </div>
 
             <p className="mt-1 text-xs text-[var(--muted)]">{lastSynced}</p>
@@ -159,6 +181,8 @@ export function SyncBadge() {
               <ul className="mt-2 max-h-64 space-y-2 overflow-y-auto">
                 {failed.map((e) => {
                   const permanent = isPermanentFailure(e.errorCode ?? null, e.error ?? '');
+                  const seqKey = e.seq ?? 0;
+                  const isExpanded = expandedSeqs.has(seqKey);
                   return (
                     <li
                       key={e.seq}
@@ -174,13 +198,51 @@ export function SyncBadge() {
                           code: e.errorCode,
                         })}
                       </div>
-                      <button
-                        type="button"
-                        className="mt-2 min-h-11 text-xs text-[var(--muted)] hover:text-[var(--rust)]"
-                        onClick={() => setDiscarding(e)}
-                      >
-                        Discard this change
-                      </button>
+                      {permanent ? (
+                        <div className="mt-2 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-3">
+                            <button
+                              type="button"
+                              aria-expanded={isExpanded}
+                              className="text-xs font-medium text-[var(--teal-strong)] hover:underline"
+                              onClick={() =>
+                                setExpandedSeqs((prev) => {
+                                  const next = new Set(prev);
+                                  if (next.has(seqKey)) next.delete(seqKey);
+                                  else next.add(seqKey);
+                                  return next;
+                                })
+                              }
+                            >
+                              {isExpanded ? 'Hide details' : 'See details'}
+                            </button>
+                            <button
+                              type="button"
+                              className="min-h-8 text-xs font-medium text-[var(--muted)] hover:text-[var(--rust)]"
+                              onClick={() => setDiscarding(e)}
+                            >
+                              Dismiss notice
+                            </button>
+                          </div>
+                          <p className="text-[11px] text-[var(--muted)]">
+                            Clears this notice without changing your saved data.
+                          </p>
+                          {isExpanded && (
+                            <p className="rounded bg-[var(--surface)] px-2 py-1 font-mono text-[11px] text-[var(--ink)]">
+                              {e.errorCode ? `${e.errorCode}: ` : ''}
+                              {e.error ?? 'Unknown error'}
+                            </p>
+                          )}
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="mt-2 min-h-11 text-xs text-[var(--muted)] hover:text-[var(--rust)]"
+                          onClick={() => setDiscarding(e)}
+                        >
+                          Discard this change
+                        </button>
+                      )}
                     </li>
                   );
                 })}
@@ -218,11 +280,12 @@ function DiscardChangeDialog({ entry, onClose }: { entry: OutboxEntry; onClose: 
           {permanent ? `Dismiss this ${label}?` : `Discard this ${label}?`}
         </h2>
         <p className="text-sm text-[var(--muted)]">
-          {entry.table === 'patients' && isMrnoCollision({ code: entry.errorCode, message: entry.error })
+          {entry.table === 'patients' &&
+          isMrnoCollision({ code: entry.errorCode, message: entry.error })
             ? "This patient's ID is already used by another record, so it has not synced. Edit the patient's ID and it will sync. Dismissing keeps the patient on this device only."
             : permanent
-            ? 'The server rejected this change, so this device was restored to the server\'s version of the record. Dismissing just clears the notice — it does not change any data.'
-            : 'This device will stop trying to save this change. Your local copy stays as it is, but other devices will not receive it unless you edit that record again.'}
+              ? "The server rejected this change, so this device was restored to the server's version of the record. Dismissing just clears the notice — it does not change any data."
+              : 'This device will stop trying to save this change. Your local copy stays as it is, but other devices will not receive it unless you edit that record again.'}
         </p>
         <div className="flex justify-end gap-2">
           <button type="button" className={btnSecondary} onClick={onClose}>

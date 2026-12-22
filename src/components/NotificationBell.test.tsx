@@ -47,7 +47,7 @@ describe('NotificationBell', () => {
     const button = screen.getByRole('button');
     expect(button).toHaveTextContent('3');
     expect(button.className).toContain('text-[var(--rust)]');
-    expect(button).toHaveAccessibleName('1 new booking request, 2 new feedback responses · 1 low-rated');
+    expect(button).toHaveAccessibleName('1 new appointment request, 2 new feedback responses · 1 low-rated');
   });
 
   it('opens a dropdown row for each unread category and routes to its tab', () => {
@@ -55,10 +55,10 @@ describe('NotificationBell', () => {
     newAppointmentCount = 0;
     render(<NotificationBell clinicId="c1" userId="u1" pendingRequestsCount={2} isAdmin />);
     fireEvent.click(screen.getByRole('button'));
-    expect(screen.getByRole('menuitem', { name: /2 new booking requests/ })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /2 new appointment requests/ })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: /1 new feedback response/ })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('menuitem', { name: /2 new booking requests/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /2 new appointment requests/ }));
     expect(navigate).toHaveBeenLastCalledWith({ to: '/schedule', search: { tab: 'bookings', view: 'requests' } });
     fireEvent.click(screen.getByRole('button'));
     fireEvent.click(screen.getByRole('menuitem', { name: /new feedback response/ }));

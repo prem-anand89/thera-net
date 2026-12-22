@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.47.0';
 import { encryptPayload, vapidAuthHeader } from '../_shared/webPush.ts';
-import { buildAppointmentPayload, buildBookingRequestPayload, buildOvernightRequestsPayload, buildPayload, type PushKind, type PushPayload } from './templates.ts';
+import { buildAppointmentPayload, buildBookingRequestPayload, buildClockOutReminderPayload, buildDeskPinLockedPayload, buildHepPainPayload, buildOvernightRequestsPayload, buildPayload, buildLeavePayload, buildPayslipPayload, type AttendancePushKind, type DeskPushKind, type PushKind, type PushPayload } from './templates.ts';
 import { PUSH_CATEGORY_BY_KIND, withoutOptedOut, type PushCategory } from './preferences.ts';
 import { subscriptionsToRemove } from './delivery.ts';
 import { hookAllowed } from '../_shared/hookAuth.ts';
@@ -22,7 +22,7 @@ const json = (body: unknown, status: number) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 
 interface SendRequest {
-  kind: PushKind;
+  kind: PushKind | DeskPushKind | AttendancePushKind;
   clinic_id: string;
   row_id: string;
   previous_therapist_id?: string | null;
@@ -96,12 +96,18 @@ async function resolveRecipients(req: SendRequest, tz: string, now: Date): Promi
     const since = new Date(zonedMidnight(localDate(now, tz), tz).getTime() - (24 - QUIET_FROM_HOUR) * 3600_000);
     const { count } = await admin
       .from('appointment_requests').select('id', { count: 'exact', head: true })
-      .eq('clinic_id', req.clinic_id).eq('status', 'pending').gte('created_at', since.toISOString());
-    if (!count) return NOTHING;
+      .eq('clinic_id', req.clinic_id).eq('status', 'pending').eq('kind', 'appointment').gte('created_at', since.toISOString());
+    // Still pending after more than a day (older than 24 h, so never also counted as overnight). Only appointment
+    // requests: a general enquiry has no booking to wait for.
+    const dayAgo = new Date(now.getTime() - 24 * 3600_000);
+    const { count: overADay } = await admin
+      .from('appointment_requests').select('id', { count: 'exact', head: true })
+      .eq('clinic_id', req.clinic_id).eq('status', 'pending').eq('kind', 'appointment').lt('created_at', dayAgo.toISOString());
+    if (!count && !overADay) return NOTHING;
     const { data: members } = await admin
       .from('clinic_members').select('user_id')
       .eq('clinic_id', req.clinic_id).in('role', ['admin', 'front_desk']);
-    return { userIds: (members ?? []).map((m) => m.user_id), sameDay: false, build: () => buildOvernightRequestsPayload(count) };
+    return { userIds: (members ?? []).map((m) => m.user_id), sameDay: false, build: () => buildOvernightRequestsPayload(count ?? 0, overADay ?? 0) };
   }
 
   if (req.kind === 'booking_request') {
@@ -120,13 +126,155 @@ async function resolveRecipients(req: SendRequest, tz: string, now: Date): Promi
     };
   }
 
+  if (req.kind === 'hep_high_pain') {
+    // HEP session check (program_session_feedback). Recipient: the prescribing therapist's login, else the admins.
+    const { data: fb } = await admin
+      .from('program_session_feedback').select('program_id, pain_score, pain_item_ids, log_date')
+      .eq('id', req.row_id).maybeSingle();
+    if (!fb || fb.pain_score == null || fb.pain_score < 7) return NOTHING;
+    const { data: prog } = await admin
+      .from('programs').select('id, clinic_id, patient_id, therapist_id')
+      .eq('id', fb.program_id).eq('clinic_id', req.clinic_id).maybeSingle();
+    if (!prog) return NOTHING;
+    let userIds: string[] = [];
+    if (prog.therapist_id) {
+      const { data: t } = await admin
+        .from('therapists').select('user_id').eq('id', prog.therapist_id).eq('clinic_id', req.clinic_id).maybeSingle();
+      if (t?.user_id) userIds = [t.user_id];
+    }
+    if (!userIds.length) {
+      const { data: admins } = await admin
+        .from('clinic_members').select('user_id').eq('clinic_id', req.clinic_id).eq('role', 'admin');
+      userIds = (admins ?? []).map((m) => m.user_id);
+    }
+    const { data: patient } = await admin.from('patients').select('name').eq('id', prog.patient_id).maybeSingle();
+    let exerciseTitle: string | null = null;
+    const firstItem = (fb.pain_item_ids as string[] | null)?.[0];
+    if (firstItem) {
+      const { data: item } = await admin
+        .from('program_items').select('title, body_region').eq('id', firstItem).eq('program_id', prog.id).maybeSingle();
+      // Pelvic floor exercise names never go on a lock screen.
+      if (item && !String(item.body_region ?? '').startsWith('Pelvic floor')) exerciseTitle = item.title;
+    }
+    const firstName = String(patient?.name ?? '').trim().split(/\s+/)[0] || null;
+    return {
+      userIds,
+      sameDay: false,
+      build: (hideName) =>
+        buildHepPainPayload(
+          { patientFirstName: firstName, painScore: fb.pain_score, exerciseTitle, programId: prog.id, patientId: prog.patient_id, logDate: fb.log_date },
+          hideName,
+        ),
+    };
+  }
+
+  if (req.kind === 'payslip_request' || req.kind === 'payslip_decision') {
+    const { data: r } = await admin
+      .from('payslip_requests').select('id, therapist_id, year, month, status')
+      .eq('id', req.row_id).eq('clinic_id', req.clinic_id).maybeSingle();
+    if (!r) return NOTHING;
+    const { data: t } = await admin
+      .from('therapists').select('name, user_id').eq('id', r.therapist_id).eq('clinic_id', req.clinic_id).maybeSingle();
+    if (!t) return NOTHING;
+    const details = { therapistName: t.name as string, year: r.year as number, month: r.month as number, requestId: r.id as string };
+    if (req.kind === 'payslip_request') {
+      if (r.status !== 'pending') return NOTHING;
+      const { data: admins } = await admin
+        .from('clinic_members').select('user_id').eq('clinic_id', req.clinic_id).eq('role', 'admin');
+      return { userIds: (admins ?? []).map((m) => m.user_id), sameDay: false, build: () => buildPayslipPayload({ kind: 'payslip_request', ...details }) };
+    }
+    if (r.status === 'pending' || !t.user_id) return NOTHING;
+    return { userIds: [t.user_id], sameDay: false, build: () => buildPayslipPayload({ kind: 'payslip_decision', issued: r.status === 'issued', ...details }) };
+  }
+
+  if (req.kind === 'leave_request' || req.kind === 'leave_decision') {
+    const { data: r } = await admin
+      .from('leave_requests')
+      .select('id, therapist_id, staff_id, start_date, end_date, status, requested_by, decided_by')
+      .eq('id', req.row_id).eq('clinic_id', req.clinic_id).maybeSingle();
+    if (!r) return NOTHING;
+    let personName: string | null = null;
+    let personUserId: string | null = null;
+    if (r.therapist_id) {
+      const { data: t } = await admin.from('therapists').select('name, user_id').eq('id', r.therapist_id).eq('clinic_id', req.clinic_id).maybeSingle();
+      personName = (t?.name as string | undefined) ?? null;
+      personUserId = (t?.user_id as string | null | undefined) ?? null;
+    } else if (r.staff_id) {
+      const { data: st } = await admin.from('clinic_staff').select('name, user_id').eq('id', r.staff_id).eq('clinic_id', req.clinic_id).maybeSingle();
+      personName = (st?.name as string | undefined) ?? null;
+      personUserId = (st?.user_id as string | null | undefined) ?? null;
+    }
+    if (!personName) return NOTHING;
+    const details = { personName, startDate: r.start_date as string, endDate: r.end_date as string, requestId: r.id as string };
+    if (req.kind === 'leave_request') {
+      if (r.status !== 'pending') return NOTHING;
+      // Admins and managers decide; the person who asked never gets their own request pushed back to them.
+      const { data: deciders } = await admin
+        .from('clinic_members').select('user_id').eq('clinic_id', req.clinic_id).in('role', ['admin', 'manager']);
+      const userIds = (deciders ?? []).map((m) => m.user_id as string).filter((id) => id !== r.requested_by);
+      return { userIds, sameDay: false, build: () => buildLeavePayload({ kind: 'leave_request', ...details }) };
+    }
+    const outcome = r.status === 'approved' || r.status === 'rejected' || r.status === 'cancelled' ? (r.status as 'approved' | 'rejected' | 'cancelled') : null;
+    // No login, still pending, or the person made the change themselves: nothing to send.
+    if (!outcome || !personUserId || personUserId === r.decided_by) return NOTHING;
+    return { userIds: [personUserId], sameDay: false, build: () => buildLeavePayload({ kind: 'leave_decision', outcome, ...details }) };
+  }
+
+  if (req.kind === 'clock_out_reminder') {
+    // row_id is the attendance session; only an open session reaches its own person's login.
+    const { data: a } = await admin
+      .from('attendance_sessions').select('id, therapist_id, staff_id, user_id, ended_at')
+      .eq('id', req.row_id).eq('clinic_id', req.clinic_id).maybeSingle();
+    if (!a || a.ended_at) return NOTHING;
+    let name: string | null = null;
+    let userId = (a.user_id as string | null) ?? null;
+    if (a.therapist_id) {
+      const { data: t } = await admin.from('therapists').select('name, user_id').eq('id', a.therapist_id).eq('clinic_id', req.clinic_id).maybeSingle();
+      name = (t?.name as string | undefined) ?? null;
+      userId = userId ?? ((t?.user_id as string | null | undefined) ?? null);
+    } else if (a.staff_id) {
+      const { data: st } = await admin.from('clinic_staff').select('name, user_id').eq('id', a.staff_id).eq('clinic_id', req.clinic_id).maybeSingle();
+      name = (st?.name as string | undefined) ?? null;
+      userId = userId ?? ((st?.user_id as string | null | undefined) ?? null);
+    }
+    if (!name || !userId) return NOTHING;
+    const firstName = name.replace(/^dr\.?\s+/i, '').split(/\s+/)[0] || name;
+    // Not sameDay: skipped during quiet hours like other pushes (the cron still closes the session).
+    return { userIds: [userId], sameDay: false, build: () => buildClockOutReminderPayload({ firstName, sessionId: a.id as string }) };
+  }
+
+  if (req.kind === 'desk_pin_locked') {
+    // row_id is the desk_pins row; the person is a therapist or a support-staff member.
+    const { data: pin } = await admin
+      .from('desk_pins').select('id, therapist_id, staff_id')
+      .eq('id', req.row_id).eq('clinic_id', req.clinic_id).maybeSingle();
+    if (!pin) return NOTHING;
+    let personName: string | null = null;
+    if (pin.therapist_id) {
+      const { data: t } = await admin.from('therapists').select('name').eq('id', pin.therapist_id).eq('clinic_id', req.clinic_id).maybeSingle();
+      personName = (t?.name as string | undefined) ?? null;
+    } else if (pin.staff_id) {
+      const { data: st } = await admin.from('clinic_staff').select('name').eq('id', pin.staff_id).eq('clinic_id', req.clinic_id).maybeSingle();
+      personName = (st?.name as string | undefined) ?? null;
+    }
+    if (!personName) return NOTHING;
+    const { data: admins } = await admin
+      .from('clinic_members').select('user_id').eq('clinic_id', req.clinic_id).eq('role', 'admin');
+    return {
+      userIds: (admins ?? []).map((m) => m.user_id as string),
+      sameDay: true,
+      build: () => buildDeskPinLockedPayload({ personName: personName as string, pinId: pin.id as string }),
+    };
+  }
+
+  const feedbackKind = req.kind;
   const { data: fb } = await admin
     .from('feedback_responses').select('rating')
     .eq('id', req.row_id).eq('clinic_id', req.clinic_id).maybeSingle();
   if (!fb || fb.rating > 2) return NOTHING;
   const { data: admins } = await admin
     .from('clinic_members').select('user_id').eq('clinic_id', req.clinic_id).eq('role', 'admin');
-  return { userIds: (admins ?? []).map((m) => m.user_id), sameDay: false, build: () => buildPayload(req.kind, null, tz) };
+  return { userIds: (admins ?? []).map((m) => m.user_id), sameDay: false, build: () => buildPayload(feedbackKind, null, tz) };
 }
 
 /**

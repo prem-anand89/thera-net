@@ -11,11 +11,15 @@ import { usePatientDirectory } from '@/components/usePatientDirectory';
 import { findSimilarPatients, patientSummary } from '@/domain/similarPatients';
 import { SearchableSelect } from '@/components/SearchableSelect';
 import { useClinic } from '@/app/clinicContext';
+import { clinicCountryCode } from '@/domain/clinicRegion';
+import { defaultBookingLocation } from '@/domain/careLocations';
 import { useWorkspaceScope } from '@/app/useWorkspaceScope';
 import { usePermissions } from '@/app/usePermissions';
 import { toFriendlyMessage } from '@/lib/errors';
 import { bookingService, patientService, repos } from '@/services';
+import { startWalkInSynced } from '@/services/walkInStart';
 import type { Appointment, Patient, UUID } from '@/domain/types';
+import { patientAge } from '@/domain/athleteProfile';
 
 /**
  * Start seeing a patient before deciding the service:
@@ -39,7 +43,7 @@ export function StartVisitSheet({
   appointment?: Appointment | null;
   /** Pre-select an existing patient (e.g. from New Visit). */
   initialPatientId?: UUID;
-  /** Where "Log visit now" → Done should return to (see New visit's `from`). */
+  /** Where "Log visit now" → Done should return to (see Log visit's `from`). */
   returnTo?: NewVisitBackTarget;
 }) {
   const clinic = useClinic();
@@ -61,8 +65,8 @@ export function StartVisitSheet({
   const { lastVisitOn } = usePatientDirectory(clinic.id, true);
   // A new patient may already be on file: choose the existing record, or confirm a different person.
   const similar = useMemo(
-    () => (mode === 'new' ? findSimilarPatients(patients ?? [], name, phone) : []),
-    [mode, patients, name, phone]
+    () => (mode === 'new' ? findSimilarPatients(patients ?? [], name, phone, 3, clinicCountryCode(clinic)) : []),
+    [mode, patients, name, phone, clinic]
   );
   const similarKey = similar.map((m) => m.patient.id).join(',');
   const [differentKey, setDifferentKey] = useState<string | null>(null);
@@ -142,12 +146,14 @@ export function StartVisitSheet({
           await bookingService.markAppointmentArrived(appointment.id);
         }
       } else {
-        appointmentId = await bookingService.startWalkIn({
+        // A patient just created on this device is pushed to the server first (see startWalkInSynced).
+        appointmentId = await startWalkInSynced({
           clinicId: clinic.id,
           therapistId,
           patientName: patient.name,
           patientPhone: patient.phone,
           patientId: patient.id,
+          location: defaultBookingLocation(clinic),
         });
       }
       onClose();
@@ -239,7 +245,7 @@ export function StartVisitSheet({
                   {targetPatient?.mrno && (
                     <span>Patient ID <span className="font-num font-medium text-[var(--ink)]">{targetPatient.mrno}</span></span>
                   )}
-                  {targetPatient?.age != null && ` · ${targetPatient.age}y`}
+                  {patientAge(targetPatient) != null && ` · ${patientAge(targetPatient)}y`}
                   {targetPatient?.sex && ` · ${targetPatient.sex}`}
                   {targetPatient?.phone && ` · ${targetPatient.phone}`}
                 </div>
@@ -258,7 +264,7 @@ export function StartVisitSheet({
               {mode === 'find' ? (
                 <SearchableSelect label="" value={patientId} onChange={(value) => setPatientId(value as UUID)} options={options} placeholder="Search name, phone or ID" />
               ) : (
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <Field label="Patient name *">
                     <input className={inputCls} value={name} onChange={(event) => setName(event.target.value)} autoFocus />
                   </Field>
@@ -315,7 +321,7 @@ export function StartVisitSheet({
 
           <ErrorNote message={error} />
 
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {canWriteNotes && (
               <button type="button" className={btnPrimary} disabled={busy} onClick={() => void startNote()}>
                 {busy ? 'Starting…' : 'Start note'}

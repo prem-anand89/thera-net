@@ -8,6 +8,7 @@ const TABLE_PHRASE: Record<SyncedTable, { one: string; many: string }> = {
   referring_source_catalog: { one: 'settings change', many: 'settings changes' },
   treatment_catalog: { one: 'settings change', many: 'settings changes' },
   patients: { one: 'patient change', many: 'patient changes' },
+  admissions: { one: 'admission change', many: 'admission changes' },
   visits: { one: 'visit', many: 'visits' },
   visit_items: { one: 'visit service', many: 'visit services' },
   visit_credits: { one: 'revenue share', many: 'revenue shares' },
@@ -21,13 +22,15 @@ const TABLE_PHRASE: Record<SyncedTable, { one: string; many: string }> = {
   patient_advances: { one: 'advance payment', many: 'advance payments' },
   feedback_requests: { one: 'feedback request', many: 'feedback requests' },
   feedback_responses: { one: 'feedback response', many: 'feedback responses' },
-  appointment_requests: { one: 'booking request', many: 'booking requests' },
+  appointment_requests: { one: 'enquiry', many: 'enquiries' },
   appointments: { one: 'appointment', many: 'appointments' },
   clinic_closed_dates: { one: 'closed day', many: 'closed days' },
   shift_templates: { one: 'shift template', many: 'shift templates' },
   therapist_shift_assignments: { one: 'shift assignment', many: 'shift assignments' },
+  therapist_leave_days: { one: 'leave day', many: 'leave days' },
   user_seen_markers: { one: 'notification marker', many: 'notification markers' },
   user_push_preferences: { one: 'notification setting', many: 'notification settings' },
+  exercises: { one: 'exercise', many: 'exercises' },
 };
 
 export function syncFailureHeadline(tables: string[]): string {

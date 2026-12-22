@@ -5,10 +5,12 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { repos, paymentService } from '@/services';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
-import { formatINR } from '@/domain/money';
+import { formatAmount } from '@/domain/money';
 import { amountInWords } from '@/domain/amountInWords';
 import { formatDateDMY } from '@/domain/fiscalYear';
-import { buildInvoicePaymentLedger, type InvoiceLedger } from '@/domain/invoicePaymentLedger';
+import { buildInvoicePaymentLedger } from '@/domain/invoicePaymentLedger';
+import { admissionRows, placeOfServiceLabel } from '@/domain/invoiceClinical';
+import { hasHospitalSlip } from '@/domain/hospitalSlip';
 import {
   isV2Line,
   lineRatePerSessionPaise,
@@ -16,16 +18,25 @@ import {
   normalizeAuthorizedCount,
   sessionCountLabel,
   sessionDatesDisplay,
+  billMixesPlaces,
+  hasCondensedSessionDates,
+  linePlaceLabel,
+  treatmentPeriodOf,
 } from '@/domain/invoiceLine';
-import type { InvoiceLineItem, Therapist } from '@/domain/types';
+import type { Invoice, InvoiceLineItem, Therapist } from '@/domain/types';
+import { printedRegistrationNo, printedSignature } from '@/domain/documentIdentity';
+import { useIsClinicAdmin } from './useIsClinicAdmin';
 import { publicLogoUrl } from '@/lib/supabase';
-import { btnPrimary, btnSecondary, ErrorNote } from '@/components/ui';
+import { btnPrimary, btnSecondary } from '@/components/ui';
+import { PRINT_BACK_TOUCH, PRINT_EARLY_RETURN_SAFE, PRINT_TOOLBAR_SAFE } from '@/lib/safeArea';
 import { AmendInvoiceDialog } from '@/components/AmendInvoiceDialog';
 import { VoidInvoiceDialog } from '@/components/VoidInvoiceDialog';
+import { CorrectInvoiceDialog } from '@/components/CorrectInvoiceDialog';
 import { EditInvoiceDetailsDialog } from '@/components/EditInvoiceDetailsDialog';
-import { openPatientWhatsAppChat, renderElementToPdf, shareFileToWhatsApp } from '@/lib/pdfShare';
-import { toFriendlyMessage } from '@/lib/errors';
-import { PrintLetterhead, PrintSignatureFooter } from './printChrome';
+import { openWhatsAppWithText } from '@/lib/pdfShare';
+import { BillTotals, DocFieldList, DocSpacer, PrintLetterhead, PrintSignatureFooter } from './printChrome';
+import { ShareBillDialog } from './ShareBillDialog';
+import { useBillShare } from './useBillShare';
 
 /** Page-specific wording, not a general-purpose helper — the "delivered of
  *  … authorised" framing and the two distinct non-reconciling explanations
@@ -69,17 +80,11 @@ function sessionsCellText(li: InvoiceLineItem): string {
 function LegacyLineItemsTable({
   lineItems,
   hasAdjustments,
-  totalPaise,
   paper,
-  isSharing,
-  paymentLedger,
 }: {
   lineItems: InvoiceLineItem[];
   hasAdjustments: boolean;
-  totalPaise: number;
   paper: 'A4' | 'A5';
-  isSharing?: boolean;
-  paymentLedger?: InvoiceLedger;
 }) {
   const isA5 = paper === 'A5';
   return (
@@ -87,7 +92,7 @@ function LegacyLineItemsTable({
     // scrolling the table on its own axis on a narrow phone keeps every
     // column readable instead of letting service names and rupee figures
     // fight each other for space.
-    <div className={`mt-6 ${isSharing ? 'overflow-visible' : 'overflow-x-auto'} print:overflow-visible`}>
+    <div className="mt-3.5 overflow-x-auto print:overflow-visible">
       <table className={`w-full ${isA5 ? 'min-w-full text-xs' : 'min-w-[560px] print:min-w-full text-sm'}`}>
         <thead>
           <tr className={`border-b border-[var(--border)] text-left font-medium text-[var(--muted)] ${isA5 ? 'text-[10px]' : 'text-xs'}`}>
@@ -95,7 +100,7 @@ function LegacyLineItemsTable({
             <th className="py-2">Sessions</th>
             <th className="py-2 text-right">Catalog price</th>
             {hasAdjustments && <th className="py-2 text-right">Adjustment</th>}
-            <th className="py-2 text-right">Amount</th>
+            <th className="py-2 pr-3 text-right">Amount</th>
           </tr>
         </thead>
         <tbody>
@@ -116,240 +121,122 @@ function LegacyLineItemsTable({
                     : '1'}
                   <div className="text-xs text-[var(--muted)]">{sessionDatesCellText(li)}</div>
                 </td>
-                <td className="font-num py-2 text-right whitespace-nowrap">{formatINR(li.catalogPricePaise)}</td>
+                <td className="font-num py-2 text-right whitespace-nowrap">{formatAmount(li.catalogPricePaise)}</td>
                 {hasAdjustments && (
                   <td className="font-num py-2 text-right whitespace-nowrap">
                     {li.adjustmentPaise !== 0 ? (
                       <>
-                        {formatINR(li.adjustmentPaise)}
+                        {formatAmount(li.adjustmentPaise)}
                       </>
                     ) : (
                       '—'
                     )}
                   </td>
                 )}
-                <td className="font-num py-2 text-right font-medium whitespace-nowrap">{formatINR(li.totalPaise)}</td>
+                <td className="font-num py-2 pr-3 text-right font-medium whitespace-nowrap">{formatAmount(li.totalPaise)}</td>
               </tr>
             );
           })}
         </tbody>
-        <tfoot className="print:break-inside-avoid">
-          {hasAdjustments && (
-            <>
-              <tr>
-                <td
-                  colSpan={4}
-                  className="pt-3 pb-1 text-right font-medium text-[var(--muted)]"
-                >
-                  Subtotal
-                </td>
-                <td className="font-num pt-3 pb-1 text-right text-[var(--muted)] whitespace-nowrap">
-                  {formatINR(lineItems.reduce((acc, li) => acc + (li.totalPaise - li.adjustmentPaise), 0))}
-                </td>
-              </tr>
-              <tr>
-                <td
-                  colSpan={4}
-                  className="py-1 text-right font-medium text-[var(--muted)]"
-                >
-                  Total Adjustment
-                </td>
-                <td className="font-num py-1 text-right text-[var(--muted)] whitespace-nowrap">
-                  {(() => {
-                    const adj = lineItems.reduce((acc, li) => acc + li.adjustmentPaise, 0);
-                    return adj < 0 ? `-${formatINR(Math.abs(adj))}` : formatINR(adj);
-                  })()}
-                </td>
-              </tr>
-            </>
-          )}
-          <tr>
-            <td
-              colSpan={hasAdjustments ? 4 : 3}
-              className={`py-3 text-right font-semibold text-[var(--ink)] ${paymentLedger && paymentLedger.paidPaise > 0 ? 'border-b border-[var(--border)] border-dashed' : ''}`}
-            >
-              Total
-            </td>
-            <td className={`font-num py-3 text-right text-base font-bold text-[var(--ink)] whitespace-nowrap ${paymentLedger && paymentLedger.paidPaise > 0 ? 'border-b border-[var(--border)] border-dashed' : ''}`}>
-              {formatINR(totalPaise)}
-            </td>
-          </tr>
-          {paymentLedger && paymentLedger.paidPaise > 0 && (
-            <>
-              <tr>
-                <td
-                  colSpan={hasAdjustments ? 4 : 3}
-                  className="py-2 text-right font-medium text-[var(--muted)]"
-                >
-                  Amount Paid
-                </td>
-                <td className="font-num py-2 text-right text-[var(--ink)] whitespace-nowrap">
-                  {formatINR(paymentLedger.paidPaise)}
-                </td>
-              </tr>
-              <tr>
-                <td
-                  colSpan={hasAdjustments ? 4 : 3}
-                  className="py-2 text-right font-medium text-[var(--ink)]"
-                >
-                  Balance Due
-                </td>
-                <td className="font-num py-2 text-right text-[var(--ink)] whitespace-nowrap">
-                  {formatINR(paymentLedger.balancePaise)}
-                </td>
-              </tr>
-            </>
-          )}
-        </tfoot>
       </table>
     </div>
   );
 }
 
-function LineItemsTable({
+export function LineItemsTable({
   lineItems,
   hasAdjustments,
-  totalPaise,
   paper,
-  isSharing,
-  paymentLedger,
 }: {
   lineItems: InvoiceLineItem[];
   hasAdjustments: boolean;
-  totalPaise: number;
   paper: 'A4' | 'A5';
-  isSharing?: boolean;
-  paymentLedger?: InvoiceLedger;
 }) {
   const isA5 = paper === 'A5';
+  const longSessionsText = lineItems.some((li) => sessionsCellText(li).length > 12);
+  const mixedPlaces = billMixesPlaces(lineItems);
   return (
-    <div className={`mt-6 ${isSharing ? 'overflow-visible' : 'overflow-x-auto'} print:overflow-visible`}>
-      <table className={`w-full ${isA5 ? 'min-w-full text-xs' : 'min-w-[680px] print:min-w-full text-sm table-fixed'} border-b-2 border-[var(--border)] pb-2`}>
+    <div className="mt-3.5 overflow-x-auto print:overflow-visible">
+      <table className={`w-full table-fixed border-collapse ${isA5 ? 'text-[10.5px]' : 'min-w-[680px] text-[12px] print:min-w-full'}`}>
         <thead>
-          <tr className={`border-y-2 border-[var(--border)] bg-[var(--teal-mist)] text-left font-medium text-[var(--ink)] ${isA5 ? 'text-[10px]' : 'text-xs'}`}>
-            <th className={`py-2 ${hasAdjustments ? 'w-[28%]' : 'w-[35%]'}`}>Service</th>
-            <th className={`py-2 ${hasAdjustments ? 'w-[20%]' : 'w-[25%]'}`}>Dates of service</th>
-            <th className={`py-2 ${hasAdjustments ? 'w-[11%]' : 'w-[12%]'}`}>Sessions</th>
-            <th className={`py-2 text-right ${hasAdjustments ? 'w-[14%]' : 'w-[14%]'} pr-4`}>Unit Price</th>
-            {hasAdjustments && <th className="py-2 w-[13%] text-right pr-4">Adjustment</th>}
-            <th className={`py-2 text-right ${hasAdjustments ? 'w-[14%]' : 'w-[14%]'} pr-2`}>Amount</th>
+          <tr className={`border-y border-[var(--doc-rule)] bg-[var(--doc-fill)] text-left font-semibold text-[var(--doc-head)] ${isA5 ? 'text-[9.5px]' : 'text-[10.5px]'}`}>
+            <th className={`py-1.5 pl-3 pr-2 ${hasAdjustments ? 'w-[26%]' : isA5 ? 'w-[30%]' : 'w-[32%]'}`}>Service</th>
+            <th className={`py-1.5 pr-2 ${hasAdjustments ? 'w-[20%]' : isA5 ? 'w-[23%]' : 'w-[26%]'}`}>Dates of service</th>
+            <th className={`py-1.5 pr-2 ${longSessionsText ? 'w-[15%]' : isA5 ? 'w-[14%]' : 'w-[11%]'}`}>Sessions</th>
+            <th className="py-1.5 pr-3 text-right">Unit Price</th>
+            {hasAdjustments && <th className="py-1.5 pr-3 text-right">Adjustment</th>}
+            <th className="py-1.5 pr-3 text-right">Amount</th>
           </tr>
         </thead>
-        <tbody className="align-top border-b border-[var(--border)]">
+        <tbody className="align-top">
           {lineItems.map((li, i) => {
             const caption = lineCaption(li);
+            const where = linePlaceLabel(li, mixedPlaces);
             return (
               <tr key={i} className="border-b border-[var(--border)] align-top print:break-inside-avoid">
-                <td className="py-2 font-medium text-[var(--ink)]">
+                <td className="py-2 pl-3 pr-2 font-medium text-[var(--ink)]">
                   {li.serviceName}
+                  {where && (
+                    <div className={`mt-0.5 font-normal text-[var(--muted)] ${isA5 ? 'text-[9.5px]' : 'text-[10.5px]'}`}>{where}</div>
+                  )}
                   {caption && (
-                    <div className="mt-0.5 text-xs font-normal text-[var(--muted)]">{caption}</div>
+                    <div className={`mt-0.5 font-normal text-[var(--muted)] ${isA5 ? 'text-[9.5px]' : 'text-[10.5px]'}`}>{caption}</div>
                   )}
                 </td>
-                <td className="py-2 text-xs text-[var(--muted)]">{sessionDatesCellText(li)}</td>
-                <td className="py-2 text-[var(--muted)]">{sessionsCellText(li)}</td>
-                <td className="font-num py-2 text-right whitespace-nowrap pr-4">
-                  {formatINR(lineRatePerSessionPaise(li))}
+                <td className={`py-2 pr-2 text-[var(--muted)] ${isA5 ? 'text-[9.5px]' : 'text-[10.5px]'}`}>{sessionDatesCellText(li)}</td>
+                <td className="py-2 pr-2 text-[var(--muted)]">{sessionsCellText(li)}</td>
+                <td className="font-num whitespace-nowrap py-2 pr-3 text-right">
+                  {formatAmount(lineRatePerSessionPaise(li))}
                 </td>
                 {hasAdjustments && (
-                  <td className="font-num py-2 text-right whitespace-nowrap pr-4">
-                    {li.adjustmentPaise !== 0 ? (
-                      <>
-                        {formatINR(li.adjustmentPaise)}
-                      </>
-                    ) : (
-                      '—'
-                    )}
+                  <td className="font-num whitespace-nowrap py-2 pr-3 text-right">
+                    {li.adjustmentPaise !== 0 ? formatAmount(li.adjustmentPaise) : '—'}
                   </td>
                 )}
-                <td className="font-num py-2 text-right font-medium whitespace-nowrap pr-2">{formatINR(li.totalPaise)}</td>
+                <td className="font-num whitespace-nowrap py-2 pr-3 text-right font-medium">{formatAmount(li.totalPaise)}</td>
               </tr>
             );
           })}
         </tbody>
-        <tfoot className="print:break-inside-avoid">
-          {hasAdjustments && (
-            <>
-              <tr>
-                <td
-                  colSpan={5}
-                  className="pt-3 pb-1 text-right font-medium text-[var(--muted)]"
-                >
-                  Subtotal
-                </td>
-                <td className="font-num pt-3 pb-1 text-right text-[var(--muted)] whitespace-nowrap pr-2">
-                  {formatINR(lineItems.reduce((acc, li) => acc + (li.totalPaise - li.adjustmentPaise), 0))}
-                </td>
-              </tr>
-              <tr>
-                <td
-                  colSpan={5}
-                  className="py-1 text-right font-medium text-[var(--muted)]"
-                >
-                  Total Adjustment
-                </td>
-                <td className="font-num py-1 text-right text-[var(--muted)] whitespace-nowrap pr-2">
-                  {(() => {
-                    const adj = lineItems.reduce((acc, li) => acc + li.adjustmentPaise, 0);
-                    return adj < 0 ? `-${formatINR(Math.abs(adj))}` : formatINR(adj);
-                  })()}
-                </td>
-              </tr>
-            </>
-          )}
-          <tr>
-            <td
-              colSpan={hasAdjustments ? 5 : 4}
-              className={`py-3 text-right font-semibold text-[var(--ink)] ${paymentLedger && paymentLedger.paidPaise > 0 ? 'border-b border-[var(--border)] border-dashed' : ''}`}
-            >
-              Total
-            </td>
-            <td className={`font-num py-3 text-right text-base font-bold text-[var(--ink)] whitespace-nowrap ${paymentLedger && paymentLedger.paidPaise > 0 ? 'border-b border-[var(--border)] border-dashed' : ''} ${hasAdjustments ? '' : 'pr-2'}`}>
-              {formatINR(totalPaise)}
-            </td>
-          </tr>
-          {paymentLedger && paymentLedger.paidPaise > 0 && (
-            <>
-              <tr>
-                <td
-                  colSpan={hasAdjustments ? 5 : 4}
-                  className="py-2 text-right font-medium text-[var(--muted)]"
-                >
-                  Amount Paid
-                </td>
-                <td className={`font-num py-2 text-right text-[var(--ink)] whitespace-nowrap ${hasAdjustments ? '' : 'pr-2'}`}>
-                  {formatINR(paymentLedger.paidPaise)}
-                </td>
-              </tr>
-              <tr>
-                <td
-                  colSpan={hasAdjustments ? 5 : 4}
-                  className="py-2 text-right font-medium text-[var(--ink)]"
-                >
-                  Balance Due
-                </td>
-                <td className={`font-num py-2 text-right text-[var(--ink)] whitespace-nowrap ${hasAdjustments ? '' : 'pr-2'}`}>
-                  {formatINR(paymentLedger.balancePaise)}
-                </td>
-              </tr>
-            </>
-          )}
-        </tfoot>
       </table>
+    </div>
+  );
+}
+
+/** Non-printing prompt above the bill when the clinic has not entered an address yet. */
+export function MissingClinicAddressNotice({
+  address,
+  canEditSettings = true,
+}: {
+  address: string | null | undefined;
+  /** Only people who can open Settings see the link; for anyone else it would lead nowhere. */
+  canEditSettings?: boolean;
+}) {
+  if (!canEditSettings || (address ?? '').trim()) return null;
+  return (
+    <div className="no-print print:hidden mx-auto max-w-3xl px-4 pb-2">
+      <Link
+        to="/settings"
+        search={{ tab: 'general' }}
+        className="inline-flex items-center text-xs font-medium text-[var(--teal)] hover:underline"
+      >
+        Add your clinic address and logo so they appear on bills →
+      </Link>
     </div>
   );
 }
 
 export function InvoicePrintPage() {
   const clinic = useClinic();
-  const { canBill, invoicingOnPlan, entitlementsLoading, role } = usePermissions();
+  const { canBill, canEditSettings, invoicingOnPlan, entitlementsLoading, role } = usePermissions();
   // Voiding is admin / front desk only on the server (void_invoice()), whatever
   // invoicing access says; a therapist can issue and amend but not void.
   const canVoid = canBill && (role === 'admin' || role === 'front_desk');
   const { invoiceId } = useParams({ strict: false }) as { invoiceId: string };
-  const { from: backTo, tab: backTab } = useSearch({ strict: false }) as {
+  const { from: backTo, tab: backTab, patient: backPatient } = useSearch({ strict: false }) as {
     from?: InvoicePrintBackTarget;
     tab?: 'invoices';
+    patient?: string;
   };
   const invoice = useLiveQuery(() => repos.invoices.get(invoiceId), [invoiceId]);
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
@@ -382,15 +269,18 @@ export function InvoicePrintPage() {
     const visits = await repos.visits.listByInvoiceId(invoice.id);
     const payments = (await Promise.all(visits.map((v) => repos.payments.listByVisit(v.id)))).flat();
     const ip = await repos.invoicePayments.getByInvoiceId(invoice.id);
-    return buildInvoicePaymentLedger(invoice, visits, payments, ip ?? undefined);
+    const advanceIds = Array.from(new Set(payments.map((p) => p.advanceId).filter((id): id is string => Boolean(id))));
+    const advances = (await Promise.all(advanceIds.map((id) => repos.patientAdvances.get(id)))).filter(
+      (a): a is NonNullable<typeof a> => a !== undefined
+    );
+    return buildInvoicePaymentLedger(invoice, visits, payments, ip ?? undefined, new Map(advances.map((a) => [a.id, a])));
   }, [invoice?.id, invoice?.totalPaise, invoice?.issuedAt, invoice?.paymentMode]);
 
   const [paper, setPaper] = useState<'A4' | 'A5'>('A4');
   const [amending, setAmending] = useState(false);
   const [voiding, setVoiding] = useState(false);
+  const [correcting, setCorrecting] = useState(false);
   const [editingDetails, setEditingDetails] = useState(false);
-  const [sharing, setSharing] = useState(false);
-  const [shareError, setShareError] = useState<string | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
 
   const logoUrl = useMemo(() => publicLogoUrl(clinic.logoPath), [clinic.logoPath]);
@@ -398,7 +288,13 @@ export function InvoicePrintPage() {
     () => publicLogoUrl(clinic.partnerHospitalLogoPath),
     [clinic.partnerHospitalLogoPath]
   );
-  const signatureUrl = useMemo(() => publicLogoUrl(clinic.signaturePath), [clinic.signaturePath]);
+  // Who signs: the clinic's authorised signatory, or — when the clinic lets partners sign — the bill's one therapist if
+  // they are an admin with their own signature (documentIdentity.ts).
+  const singleBillTherapist = invoice && therapists ? soleBillTherapist(invoice, therapists) : null;
+  const partnerIsAdmin = useIsClinicAdmin(clinic.id, singleBillTherapist?.userId, clinic.invoiceSignatory === 'partners');
+  const signer = printedSignature(clinic, singleBillTherapist, 'bill', { therapistIsAdmin: partnerIsAdmin });
+  const signatureUrl = publicLogoUrl(signer.imagePath);
+  const letterheadRegNo = printedRegistrationNo(clinic, null).letterhead;
 
   // "Save as PDF" in the browser's print dialog names the file after
   // document.title, which is otherwise stuck on the app-wide "Thera.Net —
@@ -414,9 +310,41 @@ export function InvoicePrintPage() {
     };
   }, [invoice]);
 
+  // Anything printed on the bill is in this key, so a PDF prepared earlier is never sent after one of them changes.
+  const billShare = useBillShare({
+    contentRef,
+    fileName: `${(invoice?.invoiceNo ?? 'bill').replace(/\//g, '-')}.pdf`,
+    title: `Bill ${invoice?.invoiceNo ?? ''}`,
+    paper,
+    ready: Boolean(invoice) && invoicePaymentQuery !== undefined && paymentLedger !== undefined && balance !== undefined && therapists !== undefined,
+    freshnessKey: JSON.stringify([
+      invoice,
+      paymentLedger,
+      invoicePayment?.status,
+      balance?.paidPaise,
+      supersededBy?.id,
+      paper,
+      therapists?.map((t) => [t.id, t.name, t.registrationNo]),
+      clinic.registrationNo,
+      clinic.registrationPrint,
+      signer,
+      clinic.name,
+      clinic.tagline,
+      clinic.address,
+      clinic.phone,
+      clinic.email,
+      clinic.gstNo,
+      clinic.hasPartner,
+      clinic.partnerHospitalName,
+      logoUrl,
+      partnerLogoUrl,
+      signatureUrl,
+    ]),
+  });
+
   if (!invoice) {
     return (
-      <div className="p-8 text-sm text-[var(--muted)]">Invoice not found (or not yet synced).</div>
+      <div className={`${PRINT_EARLY_RETURN_SAFE} text-sm text-[var(--muted)]`}>Invoice not found (or not yet synced).</div>
     );
   }
 
@@ -425,67 +353,58 @@ export function InvoicePrintPage() {
   const isPaid = invoicePayment?.status !== 'outstanding' && !isVoid;
   const isPartial = !isPaid && !isVoid && !!balance && balance.paidPaise > 0;
   const hasAdjustments = invoice.lineItems.some((li) => li.adjustmentPaise !== 0);
+  const snap = invoice.clinicalSnapshot;
+  const placeLabel = placeOfServiceLabel(snap);
+  const period = treatmentPeriodOf(invoice.lineItems);
+  // Left column: where and what was done (on every bill); right column: what was found and who referred (only some bills
+  // have these). With the common ones on the left, a bill with no diagnosis or referral reads without a gap.
+  const clinicalLeft = [
+    ...(placeLabel ? [{ label: 'Place of service', value: placeLabel }] : []),
+    ...admissionRows(snap?.admission),
+    ...(snap?.treatmentPerformed ? [{ label: 'Treatment', value: snap.treatmentPerformed }] : []),
+    // A bill covering several days says which: first to last session.
+    ...(period ? [{ label: 'Treatment period', value: `${formatDateDMY(period.from)} – ${formatDateDMY(period.to)}` }] : []),
+  ];
+  const clinicalRight = [
+    ...(snap?.diagnosis ? [{ label: 'Diagnosis', value: `${snap.diagnosis}${snap.diagnosisIcdCode ? ` (${snap.diagnosisIcdCode})` : ''}` }] : []),
+    ...(snap?.referringPhysician
+      ? [{ label: 'Ref. Physician', value: `${snap.referringPhysician}${snap.physicianRegistrationNo ? ` (Reg. No. ${snap.physicianRegistrationNo})` : ''}` }]
+      : []),
+  ];
+
   const isV2Invoice = invoice.lineItems.length > 0 && invoice.lineItems.every(isV2Line);
 
   // v2: every distinct therapist across every line (a merged group can span
   // more than one) — fixes a pre-existing bug where a multi-line invoice's
   // single `therapistId` column was arbitrarily whichever group was
   // processed last. Legacy: unchanged, the one `invoice.therapistId`.
-  const footerTherapists: Therapist[] = isV2Invoice
-    ? Array.from(new Set(invoice.lineItems.flatMap((li) => li.therapistIds ?? [])))
-        .map((id) => therapists?.find((t) => t.id === id))
-        .filter((t): t is Therapist => t !== undefined)
-    : [therapists?.find((t) => t.id === invoice.therapistId)].filter(
-        (t): t is Therapist => t !== undefined
-      );
+  const footerTherapists = billTherapists(invoice, therapists ?? []);
 
-  // Renders the same content node "Print / Save PDF" shows into a PDF
-  // on-device (renderElementToPdf), then hands it to the OS share sheet so
-  // WhatsApp (or any other installed app) can receive the actual file —
-  // falling back to a text-only wa.me link on a browser without Web Share
-  // API file support (desktop, mainly). See src/lib/pdfShare.ts.
-  async function shareViaWhatsApp() {
-    if (!contentRef.current || !invoice) return;
-    setSharing(true);
-    setShareError(null);
-    const summary = `Invoice ${invoice.invoiceNo} for ${invoice.patientSnapshot.name} — ${formatINR(invoice.totalPaise)}. From ${clinic.name}.`;
-    const patientPhone = invoice.patientSnapshot.phone;
-    try {
-      let file: File | null = null;
-      try {
-        file = await renderElementToPdf(
-          contentRef.current,
-          `${invoice.invoiceNo.replace(/\//g, '-')}.pdf`,
-          paper
-        );
-      } catch (renderErr) {
-        console.warn('Could not generate PDF for WhatsApp share, falling back to text:', renderErr);
-      }
-
-      if (file) {
-        await shareFileToWhatsApp(file, `Invoice ${invoice.invoiceNo}`, summary, patientPhone);
-      } else {
-        openPatientWhatsAppChat(summary, patientPhone);
-      }
-    } catch (e) {
-      setShareError(toFriendlyMessage(e));
-    } finally {
-      setSharing(false);
-    }
-  }
+  const shareSummary = `Bill ${invoice.invoiceNo} for ${invoice.patientSnapshot.name} — ${formatAmount(invoice.totalPaise)}. From ${clinic.name}.`;
 
   return (
     <div className="min-h-screen bg-[var(--paper)] print:bg-[var(--surface)]">
-      <style>{`@page { size: ${paper}; margin: ${paper === 'A5' ? '10mm' : '16mm'}; }`}</style>
+      <style>{`@page { size: ${paper}; margin: ${paper === 'A5' ? '10mm' : '12mm'}; }`}</style>
 
-      <div className="no-print mx-auto flex max-w-3xl flex-wrap items-center gap-2 px-4 py-3">
-        <Link
-          to={backTo ?? '/ledger'}
-          search={backTab ? { tab: backTab } : undefined}
-          className={btnSecondary}
-        >
-          ← Back
-        </Link>
+      <div className={`no-print mx-auto flex max-w-3xl flex-wrap items-center gap-2 ${PRINT_TOOLBAR_SAFE}`}>
+        {backTo === '/patients' && backPatient ? (
+          <Link
+            to="/patients/$patientId"
+            params={{ patientId: backPatient }}
+            search={{ view: 'invoices' }}
+            className={`${btnSecondary} ${PRINT_BACK_TOUCH}`}
+          >
+            ← Back
+          </Link>
+        ) : (
+          <Link
+            to={backTo ?? '/ledger'}
+            search={backTab ? { tab: backTab } : undefined}
+            className={`${btnSecondary} ${PRINT_BACK_TOUCH}`}
+          >
+            ← Back
+          </Link>
+        )}
         <div className="ml-auto flex flex-wrap items-center gap-2 sm:gap-3">
           <div className="flex space-x-1 rounded-md bg-[var(--surface)] p-1 border border-[var(--border)] mr-2">
             <button
@@ -509,16 +428,25 @@ export function InvoicePrintPage() {
           <button
             type="button"
             className={btnSecondary}
-            disabled={sharing}
-            onClick={() => void shareViaWhatsApp()}
+            onClick={() => void billShare.send()}
           >
-            {sharing ? 'Preparing…' : 'Share via WhatsApp'}
+            Share via WhatsApp
           </button>
           {/* update_invoice_clinical_details()/amend_invoice() both reject a
               plain therapist when invoicingAccess is 'billing_staff' — canBill
               mirrors that exact rule (see usePermissions.ts). Without this
               gate, the buttons rendered fully clickable for every role and
               only failed with an opaque RPC error once submitted. */}
+          {hasHospitalSlip(invoice) && (
+            <Link
+              to="/invoices/$invoiceId/slip"
+              params={{ invoiceId }}
+              search={{ ...(backTo ? { from: backTo } : {}), ...(backPatient ? { patient: backPatient } : {}) }}
+              className={btnSecondary}
+            >
+              Hospital slip
+            </Link>
+          )}
           {!supersededBy && !isVoid && canBill && (
             <button type="button" className={btnSecondary} onClick={() => setEditingDetails(true)}>
               Edit details
@@ -530,6 +458,11 @@ export function InvoicePrintPage() {
             </button>
           )}
           {!supersededBy && !isVoid && canVoid && (
+            <button type="button" className={btnSecondary} onClick={() => setCorrecting(true)}>
+              Correct this invoice
+            </button>
+          )}
+          {!supersededBy && !isVoid && canVoid && (
             <button type="button" className={`${btnSecondary} !text-[var(--rust)]`} onClick={() => setVoiding(true)}>
               Void invoice
             </button>
@@ -537,10 +470,20 @@ export function InvoicePrintPage() {
         </div>
       </div>
 
-      {shareError && (
-        <div className="no-print mx-auto max-w-3xl px-4">
-          <ErrorNote message={shareError} />
-        </div>
+      {billShare.phase !== 'closed' && (
+        <ShareBillDialog
+          phase={billShare.phase}
+          patientName={invoice.patientSnapshot.name}
+          patientPhone={invoice.patientSnapshot.phone ?? null}
+          onSend={() => void billShare.send()}
+          onDownload={billShare.download}
+          onOpenChat={() => openWhatsAppWithText(shareSummary, invoice.patientSnapshot.phone)}
+          onSendTextOnly={() => {
+            openWhatsAppWithText(shareSummary, invoice.patientSnapshot.phone);
+            billShare.close();
+          }}
+          onClose={billShare.close}
+        />
       )}
 
       {!entitlementsLoading && !invoicingOnPlan && (
@@ -570,7 +513,7 @@ export function InvoicePrintPage() {
               <Link
                 to="/invoices/$invoiceId/print"
                 params={{ invoiceId: supersededBy.id }}
-                search={{ from: backTo, tab: backTab }}
+                search={{ from: backTo, tab: backTab, patient: backPatient }}
                 className="font-medium underline"
               >
                 {supersededBy.invoiceNo}
@@ -584,7 +527,7 @@ export function InvoicePrintPage() {
               <Link
                 to="/invoices/$invoiceId/print"
                 params={{ invoiceId: supersedes.id }}
-                search={{ from: backTo, tab: backTab }}
+                search={{ from: backTo, tab: backTab, patient: backPatient }}
                 className="font-medium underline"
               >
                 {supersedes.invoiceNo}
@@ -604,6 +547,15 @@ export function InvoicePrintPage() {
         />
       )}
 
+      {correcting && (
+        <CorrectInvoiceDialog
+          invoice={invoice}
+          receivedPaise={balance?.paidPaise ?? 0}
+          onClose={() => setCorrecting(false)}
+          returnTo={backTo ?? '/ledger'}
+        />
+      )}
+
       {voiding && (
         <VoidInvoiceDialog
           invoice={invoice}
@@ -620,9 +572,11 @@ export function InvoicePrintPage() {
         />
       )}
 
+      <MissingClinicAddressNotice address={clinic.address} canEditSettings={canEditSettings} />
+
       <div
         ref={contentRef}
-        className={`relative mx-auto flex flex-col max-w-3xl min-h-[calc(100vh-80px)] print:min-h-0 bg-[var(--surface)] p-4 sm:p-8 print:p-0 ${paper === 'A5' ? 'print:max-w-[128mm]' : 'print:max-w-[178mm]'}`}
+        className={`doc-paper relative mx-auto flex flex-col max-w-3xl min-h-[calc(100vh-80px)] bg-[var(--surface)] p-4 sm:p-8 print:p-0 ${paper === 'A5' ? 'print:min-h-[184mm] print:max-w-[128mm]' : 'print:min-h-[262mm] print:max-w-[186mm]'}`}
       >
         {isVoid && (
           <div
@@ -634,238 +588,122 @@ export function InvoicePrintPage() {
             </span>
           </div>
         )}
-        <PrintLetterhead clinic={clinic} logoUrl={logoUrl} partnerLogoUrl={partnerLogoUrl} />
+        <PrintLetterhead clinic={clinic} logoUrl={logoUrl} partnerLogoUrl={partnerLogoUrl} compact={paper === 'A5'} registrationNo={letterheadRegNo} />
+        <DocSpacer />
 
         {/* Document Title */}
-        <div className="mt-6 text-center">
-          <h2 className="font-display text-lg font-bold uppercase tracking-wide text-[var(--ink)]">
+        <div className="mt-4 text-center">
+          <h2 className="font-display text-sm font-bold uppercase tracking-widest text-[var(--doc-head)]">
             {isVoid ? 'BILL (VOID)' : supersededBy ? 'BILL (SUPERSEDED)' : isPaid ? 'BILL CUM RECEIPT' : 'BILL'}
           </h2>
         </div>
 
         {/* Invoice meta + patient grid */}
-        <section className="mt-6 grid grid-cols-2 gap-x-8 gap-y-1 text-[11px]">
-          {/* Left Column: Patient Info */}
-          <div>
-            <table className="w-full text-left table-fixed">
-              <tbody>
-                <tr>
-                  <th className="w-1/3 py-0.5 font-medium text-[var(--muted)] align-top">Patient Name</th>
-                  <td className="py-0.5 text-[var(--ink)] align-top font-semibold truncate">
-                    : {invoice.patientSnapshot.name}
-                  </td>
-                </tr>
-                <tr>
-                  <th className="w-1/3 py-0.5 font-medium text-[var(--muted)] align-top">Patient ID</th>
-                  <td className="py-0.5 text-[var(--ink)] align-top">
-                    : {invoice.patientSnapshot.mrno}
-                  </td>
-                </tr>
-                {(invoice.patientSnapshot.age != null || invoice.patientSnapshot.sex) && (
-                  <tr>
-                    <th className="w-1/3 py-0.5 font-medium text-[var(--muted)] align-top">Age / Gender</th>
-                    <td className="py-0.5 text-[var(--ink)] align-top">
-                      :{' '}
-                      {[
-                        invoice.patientSnapshot.age != null ? `${invoice.patientSnapshot.age} Y` : null,
-                        invoice.patientSnapshot.sex,
-                      ]
-                        .filter(Boolean)
-                        .join(' / ')}
-                    </td>
-                  </tr>
-                )}
-                {invoice.patientSnapshot.phone && (
-                  <tr>
-                    <th className="w-1/3 py-0.5 font-medium text-[var(--muted)] align-top">Phone</th>
-                    <td className="py-0.5 text-[var(--ink)] align-top">
-                      : {invoice.patientSnapshot.phone}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Right Column: Bill Info */}
-          <div>
-            <table className="w-full text-left table-fixed">
-              <tbody>
-                <tr>
-                  <th className="w-1/3 py-0.5 font-medium text-[var(--muted)] align-top">Bill No</th>
-                  <td className="py-0.5 text-[var(--ink)] align-top">
-                    : {invoice.invoiceNo}
-                  </td>
-                </tr>
-                <tr>
-                  <th className="w-1/3 py-0.5 font-medium text-[var(--muted)] align-top">Billing Date</th>
-                  <td className="py-0.5 text-[var(--ink)] align-top">
-                    : {formatDateDMY(invoice.issuedAt)}
-                  </td>
-                </tr>
-                {footerTherapists.length > 0 && (
-                  <tr>
-                    <th className="w-1/3 py-0.5 font-medium text-[var(--muted)] align-top">
-                      {footerTherapists.length === 1 ? 'Consultant' : 'Consultants'}
-                    </th>
-                    <td className="py-0.5 text-[var(--ink)] align-top truncate">
-                      : {footerTherapists.map((t) => t.name).join(', ')}
-                    </td>
-                  </tr>
-                )}
-                {statusLoaded && (
-                  <tr>
-                    <th className="w-1/3 py-0.5 font-medium text-[var(--muted)] align-top">Status</th>
-                    <td className="py-0.5 font-semibold align-top">
-                      :{' '}
-                      <span className={supersededBy ? 'text-[var(--muted)]' : isPaid ? 'text-[var(--moss-strong)]' : 'text-[var(--rust)]'}>
-                        {isVoid ? 'VOID' : supersededBy ? 'SUPERSEDED' : isPaid ? 'PAID' : isPartial ? 'PART PAID' : 'PAYMENT DUE'}
-                      </span>
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+        <section className={`mt-3 grid grid-cols-2 ${paper === 'A5' ? 'gap-x-4' : 'gap-x-7'}`}>
+          <DocFieldList
+            compact={paper === 'A5'}
+            rows={[
+              { label: 'Patient Name', value: invoice.patientSnapshot.name, strong: true },
+              { label: 'Patient ID', value: invoice.patientSnapshot.mrno },
+              ...(invoice.patientSnapshot.age != null || invoice.patientSnapshot.sex
+                ? [
+                  {
+                    label: 'Age / Gender',
+                    value: [invoice.patientSnapshot.age != null ? `${invoice.patientSnapshot.age} Y` : null, invoice.patientSnapshot.sex]
+                      .filter(Boolean)
+                      .join(' / '),
+                  },
+                ]
+                : []),
+              ...(invoice.patientSnapshot.phone ? [{ label: 'Phone', value: invoice.patientSnapshot.phone }] : []),
+            ]}
+          />
+          <DocFieldList
+            compact={paper === 'A5'}
+            rows={[
+              { label: 'Bill No', value: invoice.invoiceNo },
+              { label: 'Billing Date', value: formatDateDMY(invoice.issuedAt) },
+              ...(footerTherapists.length > 0
+                ? [
+                  {
+                    label: footerTherapists.length === 1 ? 'Therapist' : 'Therapists',
+                    value: footerTherapists
+                      .map((t) => {
+                        const reg = printedRegistrationNo(clinic, t).signature;
+                        return `${t.name}${reg ? ` · Reg. ${reg}` : ''}`;
+                      })
+                      .join(', '),
+                  },
+                ]
+                : []),
+              ...(statusLoaded
+                ? [
+                  {
+                    label: 'Status',
+                    value: isVoid ? 'VOID' : supersededBy ? 'SUPERSEDED' : isPaid ? 'PAID' : isPartial ? 'PART PAID' : 'PAYMENT DUE',
+                    tone: (supersededBy ? 'muted' : isPaid ? 'good' : 'due') as 'good' | 'due' | 'muted',
+                  },
+                ]
+                : []),
+            ]}
+          />
         </section>
 
-        {/* Clinical details — only when set (old invoices predate the
-            field; bulk-issued invoices carry no snapshot by design, see
-            the Phase 1 plan's 1.4 section). */}
-        {(invoice.clinicalSnapshot) && (
-          <section className="mt-4 pt-4 border-t border-[var(--border)] text-[11px] text-[var(--ink)]">
-            <h3 className="mb-2 font-medium text-[var(--muted)] uppercase tracking-wide text-[10px]">
-              Clinical details
-            </h3>
-            <table className="w-full text-left table-fixed">
-              <tbody>
-                {invoice.clinicalSnapshot?.diagnosis && (
-                  <tr>
-                    <th className="w-[16.666%] py-0.5 font-medium text-[var(--muted)] align-top">Diagnosis</th>
-                    <td className="py-0.5 text-[var(--ink)] align-top">
-                      : {invoice.clinicalSnapshot.diagnosis}
-                      {invoice.clinicalSnapshot.diagnosisIcdCode &&
-                        ` (${invoice.clinicalSnapshot.diagnosisIcdCode})`}
-                    </td>
-                  </tr>
-                )}
-                {invoice.clinicalSnapshot?.referringPhysician && (
-                  <tr>
-                    <th className="w-[16.666%] py-0.5 font-medium text-[var(--muted)] align-top">Ref. Physician</th>
-                    <td className="py-0.5 text-[var(--ink)] align-top">
-                      : {invoice.clinicalSnapshot.referringPhysician}
-                      {invoice.clinicalSnapshot.physicianRegistrationNo &&
-                        ` (Reg. No. ${invoice.clinicalSnapshot.physicianRegistrationNo})`}
-                    </td>
-                  </tr>
-                )}
-                {invoice.clinicalSnapshot?.placeOfService && (
-                  <tr>
-                    <th className="w-[16.666%] py-0.5 font-medium text-[var(--muted)] align-top">Place of service</th>
-                    <td className="py-0.5 text-[var(--ink)] align-top">
-                      : {invoice.clinicalSnapshot.placeOfService === 'home'
-                        ? 'Home (domiciliary)'
-                        : 'Clinic'}
-                    </td>
-                  </tr>
-                )}
-                {invoice.clinicalSnapshot?.treatmentPerformed && (
-                  <tr>
-                    <th className="w-[16.666%] py-0.5 font-medium text-[var(--muted)] align-top">Treatment</th>
-                    <td className="py-0.5 text-[var(--ink)] align-top">
-                      : {invoice.clinicalSnapshot.treatmentPerformed}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+        {/* Clinical details: row by row, only what is filled (old invoices predate the field; bulk-issued invoices
+            carry no snapshot by design). Two columns so it stays short. */}
+        {(clinicalLeft.length > 0 || clinicalRight.length > 0) && (
+          <section className="mt-2.5 border-t border-[var(--border)] pt-1.5">
+            <h3 className="mb-0.5 text-[9.5px] font-semibold uppercase tracking-[0.08em] text-[var(--muted)]">Clinical details</h3>
+            <div className={`grid grid-cols-2 ${paper === 'A5' ? 'gap-x-4' : 'gap-x-7'}`}>
+              <DocFieldList compact={paper === 'A5'} rows={clinicalLeft} />
+              <DocFieldList compact={paper === 'A5'} rows={clinicalRight} />
+            </div>
           </section>
         )}
 
+        <DocSpacer />
+
         {/* Line items */}
         {isV2Invoice ? (
-          <LineItemsTable
-            lineItems={invoice.lineItems}
-            hasAdjustments={hasAdjustments}
-            totalPaise={invoice.totalPaise}
-            paper={paper}
-            isSharing={sharing}
-            paymentLedger={paymentLedger}
-          />
+          <LineItemsTable lineItems={invoice.lineItems} hasAdjustments={hasAdjustments} paper={paper} />
         ) : (
-          <LegacyLineItemsTable
-            lineItems={invoice.lineItems}
-            hasAdjustments={hasAdjustments}
-            totalPaise={invoice.totalPaise}
-            paper={paper}
-            isSharing={sharing}
-            paymentLedger={paymentLedger}
-          />
+          <LegacyLineItemsTable lineItems={invoice.lineItems} hasAdjustments={hasAdjustments} paper={paper} />
         )}
 
-        {/* Payment Ledger */}
-        {paymentLedger && paymentLedger.rows.length > 0 && (
-          <div className="mt-8 flex justify-between items-start">
-            <div className="w-[55%] pr-8">
-              <p className="mb-2 font-medium text-[var(--muted)] border-b border-[var(--border)] pb-1 text-xs">
-                Payment Details
-              </p>
-              <table className="w-full text-left text-[11px] mb-4">
-                <thead>
-                  <tr className="text-[var(--muted)]">
-                    <th className="py-1 w-[30%] font-medium">Date</th>
-                    <th className="py-1 w-[40%] font-medium">Mode</th>
-                    <th className="py-1 w-[30%] font-medium text-right pr-2">Amount</th>
-                  </tr>
-                </thead>
-                <tbody className="align-top">
-                  {paymentLedger.rows.map((row, idx) => (
-                    <tr key={idx} className="border-b border-[var(--border)] border-dashed last:border-0">
-                      <td className="py-1.5 text-[var(--ink)]">{formatDateDMY(row.date)}</td>
-                      <td className="py-1.5 text-[var(--ink)]">{row.mode}</td>
-                      <td className="py-1.5 font-num text-right text-[var(--ink)] whitespace-nowrap pr-2">
-                        {formatINR(row.amountPaise)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+        {hasCondensedSessionDates(invoice.lineItems) && (
+          <p className="mt-1.5 pl-3 text-[10px] italic text-[var(--muted)]">Full session dates are in the session log.</p>
         )}
 
-        <p className="mt-4 text-[11px] text-[var(--muted)]">
+        <BillTotals
+          subtotalPaise={invoice.lineItems.reduce((acc, li) => acc + (li.totalPaise - li.adjustmentPaise), 0)}
+          adjustmentPaise={invoice.lineItems.reduce((acc, li) => acc + li.adjustmentPaise, 0)}
+          totalPaise={invoice.totalPaise}
+          ledger={paymentLedger}
+          compact={paper === 'A5'}
+        />
+
+        <DocSpacer />
+        <p className="pl-3 text-[11px] text-[var(--muted)]">
           {paymentLedger && paymentLedger.balancePaise === 0 ? 'Received with thanks: ' : 'Amount in words: '}
           {amountInWords(paymentLedger ? (paymentLedger.balancePaise === 0 ? paymentLedger.paidPaise : paymentLedger.grossPaise) : invoice.totalPaise)}
         </p>
 
-        {/* Push everything below this to the bottom of the page */}
-        <div className="mt-auto pt-12">
-          {/* Terms & Conditions */}
-          <div className="mb-8 border-t border-[var(--border)] pt-4 text-[10px] text-[var(--muted)]">
-            <h4 className="font-semibold text-[var(--ink)] mb-1">Terms & Conditions</h4>
-            <ul className="list-disc pl-4 space-y-0.5">
-              <li>All payments are final and non-refundable.</li>
-            </ul>
-          </div>
-
+        {/* Terms and signature stay together as one block. They follow the content, with clear space above so the
+            footer reads as separate from the bill (the free height goes to the gaps above and to the page's end). */}
+        <div className={`${paper === 'A5' ? 'mt-7' : 'mt-10'} print:break-inside-avoid`} data-pdf-block>
           <PrintSignatureFooter
             signatureUrl={signatureUrl}
+            signerName={signer.name}
+            signerDetail={signer.signer === 'therapist' ? signer.detail : null}
             left={
               <>
+                <h4 className="mb-0.5 font-semibold text-[var(--ink)]">Terms & Conditions</h4>
+                <ul className="mb-1.5 list-disc space-y-0.5 pl-3.5">
+                  <li>All payments are final and non-refundable.</li>
+                </ul>
                 <p>
                   {invoice.invoiceNo} · issued {formatDateDMY(invoice.issuedAt)}
                 </p>
-                {footerTherapists.length > 0 && (
-                  <p>
-                    {footerTherapists.length === 1 ? 'Therapist: ' : 'Therapists: '}
-                    {footerTherapists
-                      .map(
-                        (t) => `${t.name}${t.registrationNo ? ` (Reg. No. ${t.registrationNo})` : ''}`
-                      )
-                      .join(', ')}
-                  </p>
-                )}
               </>
             }
           />
@@ -873,4 +711,21 @@ export function InvoicePrintPage() {
       </div>
     </div>
   );
+}
+
+/**
+ * The therapists a bill names. v2: every distinct therapist across every line (a merged group can span more than one) —
+ * fixes a pre-existing bug where a multi-line invoice's single `therapistId` column was arbitrarily whichever group was
+ * processed last. Legacy: unchanged, the one `invoice.therapistId`.
+ */
+function billTherapists(invoice: Invoice, therapists: readonly Therapist[]): Therapist[] {
+  const isV2 = invoice.lineItems.length > 0 && invoice.lineItems.every(isV2Line);
+  const ids = isV2 ? Array.from(new Set(invoice.lineItems.flatMap((li) => li.therapistIds ?? []))) : [invoice.therapistId];
+  return ids.map((id) => therapists.find((t) => t.id === id)).filter((t): t is Therapist => t !== undefined);
+}
+
+/** The bill's one therapist, or null for a shared bill (several therapists) or none. */
+function soleBillTherapist(invoice: Invoice, therapists: readonly Therapist[]): Therapist | null {
+  const list = billTherapists(invoice, therapists);
+  return list.length === 1 ? list[0] : null;
 }

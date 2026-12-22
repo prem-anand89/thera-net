@@ -7,6 +7,7 @@ import {
 import { perSessionLabel } from '@/domain/catalogDisplay';
 import { nameCheck } from '@/domain/nameCheck';
 import { inputCls, RupeeInput } from '@/components/ui';
+import { currencySymbol } from '@/domain/money';
 
 type AddKind = 'single' | 'package';
 
@@ -16,9 +17,18 @@ const MAX_SESSIONS = 100;
 export function ServiceCatalogTemplateEditor({
   drafts,
   onChange,
+  showPrices = true,
+  hint,
+  rowNotes = true,
 }: {
   drafts: CatalogTemplateDraft[];
   onChange: (next: CatalogTemplateDraft[]) => void;
+  /** False hides the price boxes (names only). */
+  showPrices?: boolean;
+  /** Replaces the line under the list. */
+  hint?: string;
+  /** False drops the per-row "add a price" reminder (the caller's hint says it once). */
+  rowNotes?: boolean;
 }) {
   const groups = useMemo(
     () => [...groupCatalogDrafts(drafts).entries()],
@@ -55,7 +65,7 @@ export function ServiceCatalogTemplateEditor({
         <div className="flex items-center gap-1.5 border-b border-[var(--border)] bg-[var(--paper)] px-2.5 py-2 text-[11px] sm:gap-2 sm:px-3 font-semibold uppercase tracking-wider text-[var(--muted)]">
           <span className="w-4 shrink-0" aria-hidden="true" />
           <span className="flex-1">Service name</span>
-          <span className="w-[5.25rem] shrink-0 text-right sm:w-28">Price (₹)</span>
+          {showPrices && <span className="w-[5.25rem] shrink-0 text-right sm:w-28">Price ({currencySymbol()})</span>}
         </div>
 
         {groups.map(([group, rows], gIdx) => (
@@ -68,6 +78,8 @@ export function ServiceCatalogTemplateEditor({
                 <TemplateRow
                   key={row.key}
                   row={row}
+                  showPrices={showPrices}
+                  rowNotes={rowNotes}
                   otherSavedItems={pricedSavedItems.filter((item) => item.id !== row.key)}
                   onUpdate={(patch) => updateRow(row.key, patch)}
                 />
@@ -97,7 +109,7 @@ export function ServiceCatalogTemplateEditor({
         </div>
       </div>
       <p className="text-xs text-[var(--muted)]">
-        You can change prices, groups and treatments anytime in Settings → Services &amp; treatments.
+        {hint ?? <>You can change prices, groups and treatments anytime in Settings → Services &amp; treatments.</>}
       </p>
     </div>
   );
@@ -105,25 +117,29 @@ export function ServiceCatalogTemplateEditor({
 
 function TemplateRow({
   row,
+  showPrices,
+  rowNotes,
   otherSavedItems,
   onUpdate,
 }: {
   row: CatalogTemplateDraft;
+  showPrices: boolean;
+  rowNotes: boolean;
   otherSavedItems: { id: string; name: string; active: boolean }[];
   onUpdate: (patch: Partial<CatalogTemplateDraft>) => void;
 }) {
   const isPackage = row.sessionCount > 1;
   const perSession =
     isPackage && row.basePricePaise != null && row.basePricePaise > 0
-      ? perSessionLabel({ basePricePaise: row.basePricePaise, sessionCount: row.sessionCount })
+      ? perSessionLabel(row.basePricePaise, row.sessionCount)
       : null;
 
   const willBeSaved = isPricedDraft(row);
   // A ticked row with no price or no name is left out at Finish: say so on the row, not silently. ₹0 is a real price.
-  const missing = !row.enabled
+  const missing = !row.enabled || !rowNotes
     ? null
     : row.basePricePaise == null
-      ? "Add a price to include this (₹0 if it's free)."
+      ? `Add a price to include this (${currencySymbol()}0 if it's free).`
       : !row.name.trim()
         ? 'Add a name to include this.'
         : null;
@@ -136,7 +152,8 @@ function TemplateRow({
 
   return (
     <div className={`px-2.5 py-2.5 sm:px-3 ${row.enabled ? '' : 'opacity-50'}`}>
-      <div className="flex items-center gap-1.5 sm:gap-2">
+      {/* On a phone the name gets the full line and the price drops below it (right-aligned under the Price header), so long names are not cut off. */}
+      <div className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap sm:gap-2">
         <input
           type="checkbox"
           className="h-4 w-4 shrink-0 rounded accent-[var(--teal)]"
@@ -145,27 +162,32 @@ function TemplateRow({
           aria-label="Include this service"
         />
         <input
-          className={`${inputCls} min-w-0 flex-1 !px-2 py-1.5 sm:!px-3 ${hasExactDuplicate ? '!border-[var(--rust)]' : ''}`}
+          className={`${inputCls} !w-[calc(100%-1.75rem)] min-w-0 flex-none !px-2 py-1.5 sm:!w-auto sm:flex-1 sm:!px-3 ${hasExactDuplicate ? '!border-[var(--rust)]' : ''}`}
           value={row.name}
           onChange={(e) => onUpdate({ name: e.target.value })}
           placeholder="Service name on visits & invoices"
           aria-label="Service name"
         />
-        <div className="relative w-[5.25rem] shrink-0 sm:w-28">
+        {showPrices && (
+        <div className="relative ml-auto w-32 shrink-0 sm:ml-0 sm:w-28">
           <span
             aria-hidden="true"
             className="pointer-events-none absolute left-1.5 top-1/2 -translate-y-1/2 text-xs text-[var(--muted)]"
           >
-            ₹
+            {currencySymbol()}
           </span>
           <RupeeInput
             valuePaise={row.basePricePaise}
-            onChange={(p) => onUpdate({ basePricePaise: p })}
+            onChange={(p) => onUpdate({ basePricePaise: p, suggestedPrice: false })}
+            onFocus={row.suggestedPrice ? (e) => e.currentTarget.select() : undefined}
             ariaLabel="Price in rupees"
             placeholder="–"
-            className={`font-num ${inputCls} !py-1.5 !pl-4 !pr-1.5 text-right sm:!pl-5 sm:!pr-2 font-semibold tabular-nums text-[var(--ink)]`}
+            className={`font-num ${inputCls} !py-1.5 !pl-4 !pr-1.5 text-right sm:!pl-5 sm:!pr-2 font-semibold tabular-nums text-[var(--ink)] ${
+              row.suggestedPrice ? '!border-dashed !border-[var(--teal)] bg-[var(--teal-mist)]/40' : ''
+            }`}
           />
         </div>
+        )}
       </div>
 
       {missing && (

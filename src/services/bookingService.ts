@@ -1,4 +1,12 @@
-import type { UUID, WorkingHours } from '@/domain/types';
+import type {
+  CareLocation,
+  EnquiryCloseReason,
+  EnquiryContactResult,
+  EnquiryKind,
+  EnquiryTopic,
+  UUID,
+  WorkingHours,
+} from '@/domain/types';
 import type { TimeOfDay } from '@/domain/waitlistMatch';
 import { getSupabase } from '@/lib/supabase';
 import { openPatientWhatsAppChat } from '@/lib/pdfShare';
@@ -40,6 +48,14 @@ function localiseIsoTimes(message: string): string {
   return message.replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z/g, (iso) => whenLabel(iso));
 }
 
+/**
+ * The location argument for a booking call. A clinic booking sends nothing and takes the server's default, so what
+ * every existing clinic sends is exactly what it sent before.
+ */
+export function locationArg(location: CareLocation | undefined): { p_location?: CareLocation } {
+  return location && location !== 'clinic' ? { p_location: location } : {};
+}
+
 function supabaseOrThrow() {
   const supabase = getSupabase();
   if (!supabase) throw new Error('Supabase is not configured');
@@ -70,10 +86,10 @@ export const bookingService = {
     return (data as { id: UUID; name: string }[] | null) ?? [];
   },
 
-  async getBookingAvailability(slug: string, startDate: string, endDate: string): Promise<{ closedWeekdays: number[], closedDates: { date: string, label: string }[], appointments: { scheduled_at: string, therapist_id: UUID, duration_minutes?: number }[], therapistHours?: Record<string, WorkingHours> }> {
+  async getBookingAvailability(slug: string, startDate: string, endDate: string): Promise<{ closedWeekdays: number[], closedDates: { date: string, label: string }[], appointments: { scheduled_at: string, therapist_id: UUID, duration_minutes?: number }[], therapistHours?: Record<string, WorkingHours>, therapistLeave?: { therapistId: string, date: string, part: 'full' | 'am' | 'pm' }[] }> {
     const supabase = getSupabase();
     if (!supabase) throw new Error('Supabase is not configured');
-    const { data, error } = await supabase.rpc('get_booking_availability', { 
+    const { data, error } = await supabase.rpc('get_booking_availability', {
       p_slug: slug,
       p_start_date: startDate,
       p_end_date: endDate
@@ -136,7 +152,118 @@ export const bookingService = {
       p_preferred_time_of_day: params.preferredTimeOfDay ?? null,
     });
     if (error) throw new Error(error.message);
+    // The entry is read back through sync like every other request, so it shows in Enquiries at once.
+    syncEngine.schedule(0);
     return data as UUID;
+  },
+
+  /** Staff-entered enquiry: an appointment request or a general enquiry (`add_enquiry`). Online only. A general
+   *  enquiry has no day, time or therapist (the server refuses them). `referringSourceId` is the clinic's Referral
+   *  source, not the online/staff origin. */
+  async addEnquiry(params: {
+    clinicId: UUID;
+    kind: EnquiryKind;
+    name: string;
+    phone: string;
+    email?: string | null;
+    preferredTherapistId?: UUID | null;
+    notes?: string | null;
+    preferredDate?: string | null;
+    preferredTimeOfDay?: TimeOfDay | 'any' | null;
+    referringSourceId?: UUID | null;
+    topic?: EnquiryTopic | null;
+  }): Promise<UUID> {
+    const supabase = supabaseOrThrow();
+    const general = params.kind === 'general';
+    const { data, error } = await supabase.rpc('add_enquiry', {
+      p_clinic_id: params.clinicId,
+      p_kind: params.kind,
+      p_name: params.name,
+      p_phone: params.phone,
+      p_email: params.email ?? null,
+      p_preferred_therapist_id: general ? null : params.preferredTherapistId ?? null,
+      p_notes: params.notes ?? null,
+      p_preferred_date: general ? null : params.preferredDate ?? null,
+      p_preferred_time_of_day: general ? null : params.preferredTimeOfDay ?? null,
+      p_referring_source_id: params.referringSourceId ?? null,
+      p_topic: general ? params.topic ?? null : null,
+    });
+    if (error) throw new Error(error.message);
+    syncEngine.schedule(0);
+    return data as UUID;
+  },
+
+  /** Every contact recorded for an enquiry, newest first. Online only (read through a server call, not synced). */
+  async listEnquiryContacts(requestId: UUID): Promise<{ id: UUID; result: EnquiryContactResult; note: string | null; contactedAt: string }[]> {
+    const supabase = supabaseOrThrow();
+    const { data, error } = await supabase.rpc('list_enquiry_contacts', { p_request_id: requestId });
+    if (error) throw new Error(error.message);
+    return ((data ?? []) as { id: UUID; result: EnquiryContactResult; note: string | null; contacted_at: string }[]).map((r) => ({
+      id: r.id,
+      result: r.result,
+      note: r.note,
+      contactedAt: r.contacted_at,
+    }));
+  },
+
+  /** "Contacted": records a contact (every one is kept in the history). `followUpOn` replaces any earlier date. */
+  async logEnquiryContact(params: {
+    requestId: UUID;
+    result: EnquiryContactResult;
+    note?: string | null;
+    followUpOn?: string | null;
+  }): Promise<void> {
+    const supabase = supabaseOrThrow();
+    const { error } = await supabase.rpc('log_enquiry_contact', {
+      p_request_id: params.requestId,
+      p_result: params.result,
+      p_note: params.note?.trim() || null,
+      p_follow_up_on: params.followUpOn || null,
+    });
+    if (error) throw new Error(error.message);
+    syncEngine.schedule(0);
+  },
+
+  /** Closes an open enquiry with a reason (`other` needs a note; `lapsed` is the system's). */
+  async closeEnquiry(requestId: UUID, reason: Exclude<EnquiryCloseReason, 'lapsed'>, note?: string | null): Promise<void> {
+    const supabase = supabaseOrThrow();
+    const { error } = await supabase.rpc('close_enquiry', {
+      p_request_id: requestId,
+      p_reason: reason,
+      p_note: note?.trim() || null,
+    });
+    if (error) throw new Error(error.message);
+    syncEngine.schedule(0);
+  },
+
+  /** Puts a closed enquiry (not one that was booked) back on the Open list. */
+  async reopenEnquiry(requestId: UUID, followUpOn?: string | null): Promise<void> {
+    const supabase = supabaseOrThrow();
+    const { error } = await supabase.rpc('reopen_enquiry', {
+      p_request_id: requestId,
+      p_follow_up_on: followUpOn || null,
+    });
+    if (error) throw new Error(error.message);
+    syncEngine.schedule(0);
+  },
+
+  /** Turns an open general enquiry into an appointment request, so it can be booked. */
+  async setEnquiryKind(params: {
+    requestId: UUID;
+    preferredTherapistId?: UUID | null;
+    preferredDate?: string | null;
+    preferredTimeOfDay?: TimeOfDay | 'any' | null;
+  }): Promise<void> {
+    const supabase = supabaseOrThrow();
+    const { error } = await supabase.rpc('set_enquiry_kind', {
+      p_request_id: params.requestId,
+      p_kind: 'appointment',
+      p_preferred_therapist_id: params.preferredTherapistId ?? null,
+      p_preferred_date: params.preferredDate ?? null,
+      p_preferred_time_of_day: params.preferredTimeOfDay ?? null,
+    });
+    if (error) throw new Error(error.message);
+    syncEngine.schedule(0);
   },
 
   // ---- Staff (Requests → Bookings, Workspace "Expected today") ----------
@@ -151,6 +278,8 @@ export const bookingService = {
     requestId: UUID | null;
     /** Omit to use the clinic's slot length. */
     durationMinutes?: number;
+    location?: CareLocation;
+    admissionId?: UUID;
   }): Promise<UUID> {
     const supabase = supabaseOrThrow();
     const { data, error } = await supabase.rpc('confirm_booking_slot', {
@@ -162,6 +291,8 @@ export const bookingService = {
       p_scheduled_at: params.scheduledAt,
       p_request_id: params.requestId,
       p_duration_minutes: params.durationMinutes ?? null,
+      p_admission_id: params.admissionId ?? null,
+      ...locationArg(params.location),
     });
     if (error) throw new Error(`Could not confirm booking: ${error.message}`);
     syncEngine.schedule(0);
@@ -177,6 +308,8 @@ export const bookingService = {
     therapistId: UUID;
     starts: string[];
     durationMinutes: number;
+    location?: CareLocation;
+    admissionId?: UUID;
   }): Promise<UUID> {
     const supabase = supabaseOrThrow();
     const { data, error } = await supabase.rpc('confirm_booking_series', {
@@ -187,8 +320,35 @@ export const bookingService = {
       p_starts: params.starts,
       p_patient_id: params.patientId,
       p_duration_minutes: params.durationMinutes,
+      p_admission_id: params.admissionId ?? null,
+      ...locationArg(params.location),
     });
     if (error) throw new Error(`Could not book the sessions: ${localiseIsoTimes(error.message)}`);
+    syncEngine.schedule(0);
+    return data as UUID;
+  },
+
+  /**
+   * Books ward rounds for an admitted patient (IP). One start books one appointment, several book a series; all-or-nothing.
+   * Returns the appointment id (one start) or the series id (several). Needs the `book_ward_rounds` migration.
+   */
+  async bookWardRounds(params: {
+    clinicId: UUID;
+    admissionId: UUID;
+    therapistId: UUID;
+    starts: string[];
+    /** Omit to use IP's own slot length. */
+    durationMinutes?: number;
+  }): Promise<UUID> {
+    const supabase = supabaseOrThrow();
+    const { data, error } = await supabase.rpc('book_ward_rounds', {
+      p_clinic_id: params.clinicId,
+      p_admission_id: params.admissionId,
+      p_therapist_id: params.therapistId,
+      p_starts: params.starts,
+      p_duration_minutes: params.durationMinutes ?? null,
+    });
+    if (error) throw new Error(`Could not book the rounds: ${localiseIsoTimes(error.message)}`);
     syncEngine.schedule(0);
     return data as UUID;
   },
@@ -206,13 +366,16 @@ export const bookingService = {
   },
 
   /** Starts a walk-in: an arrived appointment now, no visit yet (service and
-   *  payment come later via New Visit). No overlap check — they're here. */
+   *  payment come later via New Visit). No overlap check — they're here.
+   *  `therapistId: null` is "Any therapist" (admin, front desk and managers only; the server refuses it for a
+   *  therapist). Calling again for the same person today returns the walk-in already waiting. */
   async startWalkIn(input: {
     clinicId: UUID;
-    therapistId: UUID;
+    therapistId: UUID | null;
     patientName: string;
     patientPhone: string | null;
     patientId: UUID | null;
+    location?: CareLocation;
   }): Promise<UUID> {
     const supabase = supabaseOrThrow();
     const { data, error } = await supabase.rpc('start_walk_in', {
@@ -221,6 +384,7 @@ export const bookingService = {
       p_name: input.patientName,
       p_phone: input.patientPhone,
       p_patient_id: input.patientId,
+      ...locationArg(input.location),
     });
     if (error) throw new Error(`Could not start the visit: ${error.message}`);
     syncEngine.schedule(0);
@@ -485,15 +649,27 @@ export const bookingService = {
   },
 
   /** Marks every day in [from, to] closed (holiday / one-off closure). */
-  async setClosedDates(clinicId: UUID, from: string, to: string, label: string | null): Promise<void> {
+  async setClosedDates(
+    clinicId: UUID,
+    from: string,
+    to: string,
+    label: string | null,
+    departments?: CareLocation[] | null
+  ): Promise<void> {
     const supabase = supabaseOrThrow();
-    const { error } = await supabase.rpc('set_clinic_closed_dates', {
+    const params: Record<string, unknown> = {
       p_clinic_id: clinicId,
       p_from: from,
       p_to: to,
       p_label: label,
-    });
-    if (error) throw new Error(`Could not save closed days: ${error.message}`);
+    };
+    if (departments && departments.length > 0) {
+      params.p_departments = departments;
+    }
+    const { error } = await supabase.rpc('set_clinic_closed_dates', params);
+    if (error) {
+      throw new Error(`Could not save closed days: ${error.message}`);
+    }
     syncEngine.schedule(0);
   },
 

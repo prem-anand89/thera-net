@@ -19,3 +19,16 @@ export function isUnlinked(person: LinkablePerson, membersLoaded: boolean): bool
   if (!person.therapist || person.member) return false;
   return membersLoaded || !person.therapist.userId;
 }
+
+/** Shown when someone on the support-staff roster would also join the therapist roster (one roster row per person). */
+export const ONE_ROSTER_MESSAGE =
+  'This person is on the support staff roster (Settings → Team → Support staff). Remove them there first: someone who treats patients stays on the therapist roster only.';
+
+/** Whether this login is on the active support-staff roster (server rule `clinic_staff_one_roster_row` guards the other side). */
+export function onSupportRoster(
+  staff: ReadonlyArray<{ userId: string | null; active: boolean; deleted: boolean }>,
+  userId: string | null | undefined
+): boolean {
+  if (!userId) return false;
+  return staff.some((s) => s.userId === userId && s.active && !s.deleted);
+}

@@ -294,6 +294,11 @@ describe('patient history helpers', () => {
     expect(patientAttendance(rows, { patientId: 'p1' }, now, { excludeId: 'a1' }).noShows).toBe(0);
   });
 
+  it('does not count a walk-in removed from the queue as a cancellation', () => {
+    const removed = appt({ id: 'w1', patientId: 'p1', status: 'cancelled', source: 'walk_in', scheduledAt: at('2026-09-15', '10:00') });
+    expect(patientAttendance([...rows, removed], { patientId: 'p1' }, now).cancelled).toBe(1);
+  });
+
   it('finds the patient’s next upcoming appointment', () => {
     expect(nextAppointmentFor(rows, { patientId: 'p1' }, now)?.id).toBe('a6');
     expect(nextAppointmentFor(rows, { patientId: 'p2' }, now)).toBeNull();
@@ -977,5 +982,13 @@ describe('monthDayState', () => {
       slotMinutes,
     });
     expect(sundayRes.hasFreeTime).toBe(false);
+  });
+});
+
+describe('nextAppointmentFor with a clinic country code', () => {
+  it('matches the same person by local and international form', () => {
+    const a = { id: 'a', status: 'confirmed', scheduledAt: '2099-01-01T10:00:00Z', patientPhone: '+971 50 123 4567' } as never;
+    expect(nextAppointmentFor([a], { phone: '0501234567' }, new Date('2026-01-01'), '+971')?.id).toBe('a');
+    expect(nextAppointmentFor([a], { phone: '0501234568' }, new Date('2026-01-01'), '+971')).toBeNull();
   });
 });

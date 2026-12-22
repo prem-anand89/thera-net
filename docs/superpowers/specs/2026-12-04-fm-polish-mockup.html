@@ -1,0 +1,1096 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FM Workspace — Design &amp; Layout Polish Mockup</title>
+  <style>
+    :root {
+      --paper: #f5f5f4;
+      --surface: #ffffff;
+      --ink: #262626;
+      --muted: #52595e;
+      --border: #e2e2e1;
+      --teal: #2c5f63;
+      --teal-strong: #244d50;
+      --teal-light: #e4edec;
+      --teal-mist: #f1f6f5;
+      --rust: #a6552f;
+      --rust-light: #f3e4dd;
+      --amber: #9c6f1e;
+      --amber-light: #f6ecd8;
+      --amber-strong: #80591a;
+      --moss-strong: #2f6b45;
+      --moss-light: #e5f1e9;
+      --cf-tint: #f6f1f7;
+      --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px 18px 72px;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    .page {
+      max-width: 1080px;
+      margin: 0 auto;
+    }
+
+    .intro {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .intro h1 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--teal-strong);
+    }
+    .intro p {
+      margin: 2px 0 0;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .workspace {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    .fm-card {
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+
+    .fm-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      background: var(--teal-mist);
+      border-radius: 9px;
+      padding: 7px 12px;
+    }
+    .fm-num {
+      display: inline-grid;
+      place-items: center;
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      background: var(--teal-light);
+      color: var(--teal-strong);
+      font-size: 12px;
+      font-weight: 700;
+      font-family: var(--font-mono);
+    }
+    .fm-title {
+      font-size: 14.5px;
+      font-weight: 700;
+      color: var(--teal-strong);
+    }
+    .fm-hint {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .fix-tag {
+      margin-left: auto;
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--surface);
+      color: var(--teal-strong);
+      border: 1px solid rgba(44, 95, 99, 0.22);
+    }
+
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .muted { color: var(--muted); font-size: 12px; }
+
+    /* Unified table/card container */
+    .box {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+      overflow: visible;
+    }
+    .box.primary { border-left: 4px solid var(--teal); }
+    .box.concurrent { border-left: 4px solid var(--amber); }
+
+    .box-head {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 12px 4px;
+    }
+    .box-title { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+    .code-tag {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      background: var(--paper);
+      color: var(--muted);
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th {
+      text-align: left;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      padding: 5px 10px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    td {
+      padding: 8px 10px;
+      vertical-align: middle;
+    }
+
+    /* Ghost controls */
+    .ghost-sel {
+      height: 30px;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      background: transparent;
+      padding: 0 6px;
+      font-size: 13px;
+      color: var(--ink);
+      cursor: pointer;
+    }
+    .ghost-sel:hover { border-color: var(--border); }
+    .ghost-sel:focus { outline: none; border-color: var(--teal); }
+    .ghost-sel.unset {
+      border: 1px dashed var(--amber);
+      color: var(--amber-strong);
+      font-size: 12px;
+    }
+
+    .num-inp {
+      width: 44px;
+      height: 30px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--surface);
+      text-align: center;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .num-inp:focus { outline: 2px solid rgba(44, 95, 99, 0.2); border-color: var(--teal); }
+    .num-inp::placeholder { color: rgba(82, 89, 94, 0.55); font-weight: 400; font-size: 11.5px; }
+
+    .seg-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-family: var(--font-mono);
+      font-weight: 700;
+      font-size: 13px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: var(--paper);
+      color: var(--ink);
+    }
+    .seg-chip button {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 11px;
+      cursor: pointer;
+      padding: 0 1px;
+    }
+    .seg-chip button:hover { color: var(--rust); }
+
+    /* Popover for Since (range / 1st started) */
+    .since-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .more-trigger {
+      height: 26px;
+      padding: 0 7px;
+      border-radius: 999px;
+      border: 1px dashed var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .more-trigger:hover, .more-trigger.has-data {
+      border-color: var(--teal);
+      color: var(--teal-strong);
+      background: var(--teal-mist);
+    }
+    .since-popover {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      z-index: 30;
+      width: 260px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .since-popover label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 500;
+    }
+
+    /* Action pills */
+    .pill-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      min-height: 30px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px dashed var(--teal);
+      background: var(--surface);
+      color: var(--teal);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .pill-btn:hover, .pill-btn.active {
+      background: var(--teal-light);
+      color: var(--teal-strong);
+      border-style: solid;
+    }
+    .pill-btn.amber {
+      border-color: var(--amber);
+      color: var(--amber-strong);
+    }
+    .pill-btn.amber:hover, .pill-btn.amber.active {
+      background: var(--amber-light);
+      border-style: solid;
+    }
+
+    .picker-drawer {
+      border: 1px dashed var(--teal);
+      background: var(--teal-mist);
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .picker-drawer.amber {
+      border-color: var(--amber);
+      background: #fdf9f1;
+    }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      min-height: 28px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .chip:hover { border-color: var(--teal); }
+    .chip.selected {
+      background: var(--teal-light);
+      border-color: var(--teal);
+      color: var(--teal-strong);
+      font-weight: 600;
+    }
+
+    /* Card 3 MoVe palpation cue */
+    .move-cue {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 12px;
+      border-radius: 8px;
+      background: var(--teal-mist);
+      border: 1px solid rgba(44, 95, 99, 0.2);
+      font-size: 12.5px;
+    }
+    .move-cue strong { color: var(--teal-strong); }
+    .plane-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--teal);
+      color: var(--teal-strong);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 700;
+    }
+    .plane-badge.worst {
+      background: var(--amber-light);
+      border-color: var(--amber);
+      color: var(--amber-strong);
+    }
+
+    /* Card 4 PV Grid */
+    .grid-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .seg-toggle {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--surface);
+    }
+    .seg-toggle button {
+      border: 0;
+      border-right: 1px solid var(--border);
+      background: transparent;
+      padding: 4px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .seg-toggle button:last-child { border-right: 0; }
+    .seg-toggle button.active { background: var(--teal); color: #fff; }
+
+    .visit-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: var(--teal-light);
+      color: var(--teal-strong);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .pv-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    .pv-table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      font-size: 12px;
+    }
+    .pv-table th, .pv-table td {
+      border-right: 1px solid #ececeb;
+      border-bottom: 1px solid #ececeb;
+      padding: 0;
+      text-align: center;
+    }
+    .pv-table tr:last-child td { border-bottom: 0; }
+    .pv-table th {
+      background: var(--paper);
+      padding: 4px 2px;
+      font-size: 10.5px;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .pv-table th.sub {
+      font-size: 11px;
+      text-transform: none;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .pv-table th.cf, .pv-table td.cf { background: var(--cf-tint); }
+    .pv-table th.mid-div, .pv-table td.mid-div { border-right: 2.5px solid #bfc6c9; }
+    .pv-table th.grp-div, .pv-table td.grp-div { border-right: 1.5px solid #d4d8da; }
+    .pv-table td.seg-col, .pv-table th.seg-col {
+      text-align: left;
+      padding: 0 9px;
+      width: 165px;
+      background: var(--surface);
+    }
+    .pv-table td.date-col, .pv-table th.date-col {
+      text-align: left;
+      padding: 0 8px;
+      width: 82px;
+      background: var(--paper);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .pv-table tr.visit-sep td {
+      border-top: 2px solid var(--teal);
+    }
+    .pv-cell {
+      position: relative;
+      height: 34px;
+      display: grid;
+      place-items: center;
+      font-family: var(--font-mono);
+      font-weight: 700;
+      font-size: 13px;
+    }
+    .pv-cell.g3 { background: var(--rust-light); color: var(--rust); }
+    .pv-cell.g2 { background: var(--amber-light); color: var(--amber-strong); }
+    .pv-cell.g1 { background: #eef1f2; color: var(--ink); }
+    .pv-cell.prior { opacity: 0.55; }
+    .pv-tick {
+      position: absolute;
+      top: 2px;
+      right: 3px;
+      font-size: 10px;
+      color: var(--teal-strong);
+      line-height: 1;
+    }
+    .pv-post {
+      position: absolute;
+      bottom: 2px;
+      right: 3px;
+      font-size: 9.5px;
+      color: var(--moss-strong);
+      font-weight: 800;
+      line-height: 1;
+    }
+
+    /* Card 6 Re-check aligned Response + Overall pain */
+    .recheck-footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px 18px;
+      padding-top: 4px;
+    }
+    .field-pair {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .field-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .v-sep {
+      width: 1px;
+      height: 22px;
+      background: var(--border);
+    }
+    .pain-transition {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 2px 8px 2px 10px;
+      height: 34px;
+    }
+    .pain-pre {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .pain-transition .num-inp {
+      width: 40px;
+      height: 26px;
+      border-radius: 5px;
+    }
+    .resp-group {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      height: 34px;
+    }
+    .resp-group button {
+      border: 0;
+      border-right: 1px solid var(--border);
+      background: var(--surface);
+      padding: 0 13px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .resp-group button:last-child { border-right: 0; }
+    .resp-group button.active-clear { background: var(--moss-light); color: var(--moss-strong); }
+    .resp-group button.active-neutral { background: var(--paper); color: var(--ink); }
+    .resp-group button.active-concern { background: var(--rust-light); color: var(--rust); }
+
+    .text-link {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 2px 0;
+    }
+    .text-link:hover { color: var(--teal); text-decoration: underline; }
+
+    .jump { position: sticky; top: 0; z-index: 40; display: flex; flex-wrap: wrap; gap: 6px; background: var(--surface); padding: 8px 0; margin: -8px 0 -12px; border-bottom: 1px solid var(--border); }
+    .jump a { border-radius: 999px; background: var(--paper); color: var(--muted); font-size: 12px; font-weight: 600; padding: 4px 11px; text-decoration: none; }
+    .fm-card { scroll-margin-top: 52px; }
+    .seg-chip { padding: 0 0 0 6px; } .seg-chip button { min-width: 24px; min-height: 28px; font-size: 12px; } .box.primary td .row, .box.concurrent td .row { flex-wrap: nowrap; }
+    .since-line { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; }
+    .since-sub { margin-top: 3px; display: flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--muted); }
+    .link { border: 0; background: transparent; color: var(--muted); font-size: 11.5px; font-weight: 600; cursor: pointer; padding: 2px 3px; white-space: nowrap; }
+    .link:hover { color: var(--teal); }
+    .name-inp { width: 100%; max-width: 260px; height: 30px; border: 1px solid transparent; border-radius: 6px; background: transparent; padding: 0 6px; font: inherit; color: var(--ink); }
+    .name-inp:hover, .name-inp:focus { border-color: var(--border); outline: none; }
+    .suggest { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+    .pv-cell { height: 40px; cursor: pointer; }
+    .pv-post.flat { color: var(--muted); }
+    .pv-pop { position: fixed; z-index: 60; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 9px 10px; box-shadow: 0 8px 24px rgba(0,0,0,.14); display: flex; flex-direction: column; gap: 7px; font-size: 12px; }
+    .pv-pop .gr { display: flex; align-items: center; gap: 3px; }
+    .pv-pop .gr span { width: 46px; color: var(--muted); font-weight: 700; font-size: 11px; }
+    .pv-pop button { min-width: 32px; height: 32px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); font-weight: 700; cursor: pointer; }
+    .pv-pop button.on { outline: 2px solid var(--teal); background: var(--teal-light); }
+    .table-scroll { overflow-x: auto; }
+    .box.primary th, .box.concurrent th, .box.primary td, .box.concurrent td { padding-left: 7px; padding-right: 7px; }
+    .box.primary th:nth-child(6), .box.concurrent th:nth-child(6) { text-transform: none; }
+    .box.primary .num-inp[title^="Pain"] { width: 36px; }
+    .pv-table tr.vhead td { text-align: left; padding: 4px 9px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; background: var(--paper); color: var(--muted); }
+    .pv-table tr.vhead.today td { background: var(--teal-mist); color: var(--teal-strong); }
+    .pv-table tr.gap td { height: 14px; border-right: 0; background: var(--surface); border-bottom: 1px solid #d4d8da; }
+    .pv-table.style-c tr.vhead td { background: var(--surface); padding-top: 16px; border-right: 0; border-bottom: 2px solid #bfc6c9; }
+    .pv-table.style-c tr.vhead.today td { background: var(--surface); border-bottom-color: var(--teal); }
+    .pv-stack { display: flex; flex-direction: column; gap: 14px; }
+    .pv-table tr.vhead td { height: 18px; padding: 0 9px; line-height: 16px; font-size: 10.5px; border-top: 1px solid #d4d8da; border-bottom: 1px solid #d4d8da; border-right: 0; }
+    .since-btn { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-height: 30px; padding: 2px 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+    .since-btn:hover, .since-btn[aria-expanded="true"] { border-color: var(--border); }
+    .since-btn.empty { border: 1px dashed var(--amber); color: var(--amber-strong); font-size: 12px; }
+    .since-btn small { display: block; font-size: 11.5px; color: var(--muted); }
+    .since-pop { position: fixed; z-index: 60; width: 270px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 11px 12px; box-shadow: 0 8px 24px rgba(0,0,0,.14); display: flex; flex-direction: column; gap: 10px; }
+    .since-pop .lbl { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 4px; }
+    .since-pop .units { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+    .since-pop .units .chip { padding: 0 8px; }
+    .since-pop { width: auto; display: grid; grid-template-columns: auto 40px 84px; align-items: center; gap: 6px 7px; padding: 8px 9px; border-radius: 9px; }
+    .since-lbl { font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+    .since-unit { height: 28px; border-color: var(--border); font-size: 12px; padding: 0 2px; }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <div class="intro">
+      <div>
+        <h1>FM Workspace — layout mockup (revised)</h1>
+        <p>Cards 1, 3, 4 and 6. Cards 2 and 5 stay as they are today. Tap a grid cell, or switch Today only / With earlier visit and Assessment / Session note.</p>
+      </div>
+    </div>
+
+    <div class="workspace">
+      <nav class="jump" aria-label="Jump to FM card">
+        <a href="#c1">1 Segments</a><a href="#c1">2 History</a><a href="#c3">3 MoVe</a><a href="#c4">4 Grid</a><a href="#c4">5 Sequence</a><a href="#c6">6 Re-check</a>
+      </nav>
+      <!-- CARD 1 -->
+      <section class="fm-card" id="c1">
+        <div class="fm-head">
+          <span class="fm-num">1</span>
+          <span class="fm-title">Segments</span>
+          <span class="fm-hint">One row per complaint; edits here update the Chief complaint</span>
+        </div>
+
+        <div class="box primary table-scroll">
+          <div class="box-head">
+            <span class="box-title">Primary complaint</span>
+            <span class="code-tag">SiPa</span>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th style="width:118px;">Segments</th>
+                <th style="width:76px;">Side</th>
+                <th style="width:170px;">Since</th>
+                <th style="width:122px;">Trauma</th>
+                <th style="width:70px;">Rec/Con</th>
+                <th style="width:110px;">VRS (n-M)</th>
+                <th>Painful movements</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
+                  <div class="row" style="gap:4px;">
+                    <span class="seg-chip">HU <button type="button" title="Remove">✕</button></span>
+                    <span class="seg-chip">SC <button type="button" title="Remove">✕</button></span>
+                  </div>
+                </td>
+                <td>
+                  <select class="ghost-sel"><option>Right</option><option>Left</option><option>Both</option></select>
+                </td>
+                <td>
+                  <div class="since-wrap" id="sincePriWrap"></div>
+                </td>
+                <td>
+                  <select class="ghost-sel"><option>No · gradual</option><option>Yes · sudden</option><option>Yes · post-op</option></select>
+                </td>
+                <td>
+                  <select class="ghost-sel"><option>Rec</option><option>Con</option></select>
+                </td>
+                <td>
+                  <div class="row" style="gap:4px;flex-wrap:nowrap;">
+                    <input type="text" class="num-inp" value="5" placeholder="now" title="Pain now (0–10)" />
+                    <span class="muted">/</span>
+                    <input type="text" class="num-inp" value="8" placeholder="max" title="Pain max (0–10)" />
+                  </div>
+                </td>
+                <td>
+                  <span style="font-size:12.5px;color:var(--ink);">Behind back, Horizontal add <span class="muted">▾</span></span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="box concurrent table-scroll">
+          <div class="box-head">
+            <span class="box-title">Concurrent complaint</span>
+            <span class="code-tag">PaConc</span>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th style="width:118px;">Segments</th><th style="width:76px;">Side</th><th style="width:170px;">Since</th><th style="width:122px;">Trauma</th><th style="width:70px;">Rec/Con</th><th style="width:110px;">VRS (n-M)</th><th>Painful movements</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td style="width:118px;">
+                  <span class="seg-chip">CU <button type="button" title="Remove">✕</button></span>
+                </td>
+                <td style="width:76px;">
+                  <select class="ghost-sel"><option>Right</option><option>Left</option><option>Both</option></select>
+                </td>
+                <td style="width:170px;">
+                  <div class="since-wrap" id="sinceConWrap"></div>
+                </td>
+                <td style="width:122px;">
+                  <select class="ghost-sel unset"><option>Not set</option><option>No · gradual</option><option>Yes · sudden</option></select>
+                </td>
+                <td style="width:70px;">
+                  <select class="ghost-sel unset"><option>Not set</option><option>Rec</option><option>Con</option></select>
+                </td>
+                <td style="width:110px;">
+                  <select class="ghost-sel unset"><option>Not set</option><option>Mild</option><option>Moderate</option><option>Severe</option></select>
+                </td>
+                <td>
+                  <span class="muted" style="font-weight:600;cursor:pointer;">Add movements ▾</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- External add buttons + picker right below them -->
+        <div class="row">
+          <button type="button" id="btnAddPri" class="pill-btn">+ Primary segment</button>
+          <button type="button" id="btnAddCon" class="pill-btn amber">+ Concurrent complaint</button>
+        </div>
+        <div id="segPickerSlot"></div>
+      </section>
+
+      <!-- CARD 3: MoVe with 1-line palpation cue -->
+      <section class="fm-card" id="c3">
+        <div class="fm-head">
+          <span class="fm-num">3</span>
+          <span class="fm-title">MoVe</span>
+          <span class="fm-hint">Test the movements you'll re-test after treatment — before palpation</span>
+        </div>
+
+        <div class="suggest">
+          <span class="muted" style="font-weight:700;">Suggested</span>
+          <button type="button" class="pill-btn">+ Flexion R</button>
+          <button type="button" class="pill-btn">+ Hawkins-Kennedy R (positive)</button>
+        </div>
+
+        <div class="box table-scroll">
+          <table>
+            <thead>
+              <tr style="background:var(--paper);">
+                <th style="width:150px;">Segment · side</th>
+                <th>Movement / test</th>
+                <th style="width:120px;">FM plane</th>
+                <th style="width:130px;">Pain before (0–10)</th>
+                <th style="width:36px;"></th>
+              </tr>
+            </thead>
+            <tbody id="moveTbody"></tbody>
+          </table>
+        </div>
+
+        <div><button type="button" class="pill-btn">+ Add test</button></div>
+
+        <!-- Derived from MoVe rows; not saved, confirmed later in Card 5 -->
+        <div class="move-cue" id="moveCue"></div>
+      </section>
+
+      <!-- CARD 4: Palpatory verification -->
+      <section class="fm-card" id="c4">
+        <div class="fm-head">
+          <span class="fm-num">4</span>
+          <span class="fm-title">Palpatory verification</span>
+          <span class="fm-hint">Tap a box · before and after stay editable · after-grade is green only when it drops</span>
+        </div>
+        <div class="grid-toolbar">
+          <div class="row" style="gap:12px;">
+            <div class="row" style="gap:6px;">
+              <span class="muted" style="font-weight:600;">Layout</span>
+              <div class="seg-toggle" id="layoutToggle">
+                <button type="button" data-layout="cf-cc">CF · CC</button>
+                <button type="button" data-layout="ante-retro" class="active">Ante · Retro</button>
+              </div>
+            </div>
+            <div class="row" style="gap:6px;">
+              <span class="muted" style="font-weight:600;">Visits</span>
+              <div class="seg-toggle" id="visitsToggle">
+                <button type="button" data-visits="today">Today only</button>
+                <button type="button" data-visits="earlier" class="active">With earlier visit</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="pvWrap"></div>
+      </section>
+
+      <!-- CARD 6: Re-check aligned Response + Overall pain -->
+      <section class="fm-card" id="c6">
+        <div class="fm-head">
+          <span class="fm-num">6</span>
+          <span class="fm-title">Re-check</span>
+          <span class="fm-hint">Tissue first, then movement</span>
+        </div>
+
+        <div class="row"><span class="muted" style="font-weight:600;">Shown on</span>
+          <div class="seg-toggle" id="noteToggle"><button type="button" class="active" data-k="a">Assessment</button><button type="button" data-k="s">Session note</button></div>
+        </div>
+        <div class="recheck-footer">
+          <div class="field-pair">
+            <span class="field-label">Response</span>
+            <div class="resp-group" id="respGroup">
+              <button type="button" data-r="Better" class="active-clear">Better</button>
+              <button type="button" data-r="Same">Same</button>
+              <button type="button" data-r="Worse">Worse</button>
+            </div>
+          </div>
+
+          <span class="v-sep" aria-hidden="true"></span>
+
+          <div class="field-pair">
+            <span class="field-label">Overall pain after</span>
+            <input type="text" class="num-inp" id="postVrsInp" value="2" placeholder="—" aria-label="Overall pain after" />
+            <span class="muted">/10</span>
+            <span class="muted" id="painBefore">· was 5/10 before treatment today</span>
+          </div>
+
+          <button type="button" class="text-link" style="margin-left:auto;">+ Add aftercare / next-visit note</button>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    // ---- Card 1: Since reads as a sentence; tap to edit ----
+    const sinceState = {
+      pri: { n: '2', unit: 'weeks', to: '', first: '3', firstUnit: 'years' },
+      con: { n: '', unit: 'months', to: '', first: '', firstUnit: 'years' },
+    };
+    const UNITS = ['days', 'weeks', 'months', 'years'];
+    const FIRST_UNITS = ['months', 'years'];
+    const words = (n, unit) => `${n} ${n === '1' ? unit.slice(0, -1) : unit}`;
+    let sincePop = null, sinceKey = null;
+
+    function renderSince(key, elId) {
+      const s = sinceState[key];
+      const el = document.getElementById(elId);
+      el.style.display = 'block';
+      const main = s.n ? words(s.n, s.unit) : '';
+      const first = s.first ? `first ${words(s.first, s.firstUnit)} ago` : '';
+      el.innerHTML = `<button type="button" class="since-btn ${main || first ? '' : 'empty'}" aria-haspopup="dialog" aria-expanded="${sinceKey === key}">
+        <span>${main || (first ? 'Since not set' : 'Add duration')}${first ? `<small>${first}</small>` : ''}</span><span class="muted">▾</span></button>`;
+      el.firstElementChild.addEventListener('click', (e) => { e.stopPropagation(); sinceKey === key ? closeSince() : openSince(key, elId); });
+    }
+    function closeSince() {
+      if (!sincePop) return;
+      sincePop.remove(); sincePop = null;
+      const k = sinceKey; sinceKey = null;
+      renderSince(k, k === 'pri' ? 'sincePriWrap' : 'sinceConWrap');
+    }
+    function openSince(key, elId) {
+      closeSince();
+      sinceKey = key;
+      const s = sinceState[key];
+      renderSince(key, elId);
+      sincePop = document.createElement('div');
+      sincePop.className = 'since-pop';
+      sincePop.setAttribute('role', 'dialog');
+      const line = (label, f, unitKey, list) => `<span class="since-lbl">${label}</span>
+        <input type="text" inputmode="numeric" class="num-inp" style="width:40px;height:28px;" data-f="${f}" value="${s[f]}" placeholder="—" aria-label="${label}" />
+        <select class="ghost-sel since-unit" data-u="${unitKey}" aria-label="${label} unit">${list.map((u) => `<option ${s[unitKey] === u ? 'selected' : ''}>${u}</option>`).join('')}</select>`;
+      const draw = () => {
+        sincePop.innerHTML = line('Since', 'n', 'unit', UNITS) + line('First started', 'first', 'firstUnit', FIRST_UNITS);
+        sincePop.querySelectorAll('[data-f]').forEach((i) => i.addEventListener('input', () => { s[i.dataset.f] = i.value.replace(/\D/g, ''); i.value = s[i.dataset.f]; renderSince(key, elId); }));
+        sincePop.querySelectorAll('[data-u]').forEach((u) => u.addEventListener('change', () => { s[u.dataset.u] = u.value; renderSince(key, elId); }));
+      };
+      draw();
+      document.body.appendChild(sincePop);
+      const r = document.getElementById(elId).getBoundingClientRect();
+      sincePop.style.left = Math.max(8, Math.min(r.left, innerWidth - sincePop.offsetWidth - 8)) + 'px';
+      sincePop.style.top = (r.bottom + 4 + sincePop.offsetHeight > innerHeight ? Math.max(8, r.top - sincePop.offsetHeight - 4) : r.bottom + 4) + 'px';
+      sincePop.querySelector('input').focus();
+    }
+    document.addEventListener('click', (e) => { if (sincePop && !sincePop.contains(e.target)) closeSince(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' || (e.key === 'Enter' && sincePop)) closeSince(); });
+    window.addEventListener('scroll', closeSince, true);
+
+    // ---- Card 1: External picker opening right below buttons ----
+    let pickerRole = null;
+    function renderPicker() {
+      document.getElementById('btnAddPri').classList.toggle('active', pickerRole === 'SiPa');
+      document.getElementById('btnAddCon').classList.toggle('active', pickerRole === 'PaConc');
+      const slot = document.getElementById('segPickerSlot');
+      if (!pickerRole) { slot.innerHTML = ''; return; }
+      const isCon = pickerRole === 'PaConc';
+      slot.innerHTML = `
+        <div class="picker-drawer ${isCon ? 'amber' : ''}">
+          <div class="row" style="justify-content:space-between;">
+            <span style="font-size:12px;font-weight:700;color:${isCon ? 'var(--amber-strong)' : 'var(--teal-strong)'};">
+              ${isCon ? 'Add a concurrent complaint (creates secondary complaint):' : 'Add a neighbouring segment to Primary complaint:'}
+            </span>
+            <button type="button" class="text-link" id="closePickerBtn">Cancel</button>
+          </div>
+          <div class="row" style="gap:6px;">
+            ${['CL Neck', 'TH Upper back', 'CU Elbow', 'CA Wrist', 'DI Hand', 'CX Hip', 'GE Knee', 'TA Ankle'].map((s) => `<button type="button" class="chip">+ ${s}</button>`).join('')}
+          </div>
+        </div>
+      `;
+      document.getElementById('closePickerBtn').addEventListener('click', () => { pickerRole = null; renderPicker(); });
+    }
+    document.getElementById('btnAddPri').addEventListener('click', () => { pickerRole = pickerRole === 'SiPa' ? null : 'SiPa'; renderPicker(); });
+    document.getElementById('btnAddCon').addEventListener('click', () => { pickerRole = pickerRole === 'PaConc' ? null : 'PaConc'; renderPicker(); });
+
+    // ---- Card 3: MoVe + live 1-line palpation cue ----
+    const moveRows = [
+      { seg: 'SC', side: 'R', name: 'Abduction', plane: 'La', pre: '7' },
+      { seg: 'HU', side: 'R', name: 'Horizontal adduction', plane: 'Me', pre: '5' },
+      { seg: 'HU', side: 'R', name: 'Behind back', plane: 'Ir', pre: '4' },
+    ];
+    const PLANES = ['An', 'Re', 'Me', 'La', 'Ir', 'Er', 'An-La', 'An-Me', 'Re-La', 'Re-Me'];
+
+    function renderMoVe() {
+      const tbody = document.getElementById('moveTbody');
+      tbody.innerHTML = moveRows.map((r, i) => `
+        <tr style="border-top:1px solid #ececeb;">
+          <td style="white-space:nowrap;">
+            <select class="ghost-sel mono" style="font-weight:700;">${['SC','HU','CU','CA','CL','TH'].map((x) => `<option ${r.seg === x ? 'selected' : ''}>${x}</option>`).join('')}</select>
+            <select class="ghost-sel"><option ${r.side === 'R' ? 'selected' : ''}>R</option><option ${r.side === 'L' ? 'selected' : ''}>L</option></select>
+          </td>
+          <td><input type="text" class="name-inp" value="${r.name}" aria-label="Movement / test" /></td>
+          <td>
+            <select class="ghost-sel" data-mp="${i}">
+              <option value="">—</option>
+              ${PLANES.map((p) => `<option ${r.plane === p ? 'selected' : ''}>${p}</option>`).join('')}
+            </select>
+          </td>
+          <td><input type="text" class="num-inp" data-mpre="${i}" value="${r.pre}" placeholder="—" /></td>
+          <td><span class="muted" style="cursor:pointer;">✕</span></td>
+        </tr>
+      `).join('');
+
+      tbody.querySelectorAll('[data-mp]').forEach((s) => s.addEventListener('change', (e) => { moveRows[s.dataset.mp].plane = e.target.value; renderMoVe(); }));
+      tbody.querySelectorAll('[data-mpre]').forEach((inp) => inp.addEventListener('input', (e) => { moveRows[inp.dataset.mpre].pre = e.target.value; renderCue(); }));
+      renderCue();
+    }
+
+    function renderCue() {
+      const cue = document.getElementById('moveCue');
+      const painful = moveRows.filter((r) => r.plane && Number(r.pre) > 0).sort((a, b) => Number(b.pre) - Number(a.pre));
+      cue.style.display = painful.length ? 'flex' : 'none';
+      if (!painful.length) return;
+      const NAMES = { An: 'Antemotion', Re: 'Retromotion', La: 'Lateromotion', Me: 'Mediomotion', Ir: 'Intrarotation', Er: 'Extrarotation' };
+      const OPPOSITE = { An: 'Re', Re: 'An', La: 'Me', Me: 'La', Ir: 'Er', Er: 'Ir' };
+      const top = Number(painful[0].pre);
+      const lead = [...new Map(painful.filter((r) => Number(r.pre) === top).map((r) => [r.plane + r.side, r])).values()];
+      const leadKeys = lead.flatMap((r) => [r.plane + r.side, OPPOSITE[r.plane] + r.side]);
+      const also = [...new Set(painful.filter((r) => !leadKeys.includes(r.plane + r.side)).map((r) => `${r.plane} ${r.side}`))];
+      const badge = (t) => `<span class="plane-badge">${t}</span>`;
+      cue.innerHTML = `<strong>Working hypothesis</strong>
+        <span>${lead.map((r) => `${NAMES[r.plane] || r.plane} (${r.side})`).join(' and ')}</span>
+        <span class="muted">· Palpate first</span>
+        ${lead.map((r) => badge(`${r.plane} ${r.side}`) + (OPPOSITE[r.plane] ? badge(`${OPPOSITE[r.plane]} ${r.side}`) : '')).join('')}
+        ${also.length ? `<span class="muted">· then ${also.join(', ')}</span>` : ''}`;
+    }
+
+    // ---- Card 4: PV Grid (unbroken columns + Ante-Retro R/L grouped properly) ----
+    let gridLayout = 'ante-retro';
+    let gridVisits = 'earlier';
+    let headStyle = 'a';
+
+    const TODAY_CELLS = {
+      'CL|R|Re': { g: '2', post: '1', t: true, cls: 'g2' },
+      'SC|R|An': { g: '2', post: '2', t: true, cls: 'g2' },
+      'SC|R|Re': { g: '1', cls: 'g1' },
+      'HU|R|An': { g: '3', post: '2', t: true, cls: 'g3' },
+      'HU|R|Re': { g: '2', cls: 'g2' },
+    };
+    const PRIOR_CELLS = {
+      'HU|R|An': { g: '3', post: '2', t: true, cls: 'g3' },
+      'SC|R|An': { g: '2', cls: 'g2' },
+    };
+
+    function renderCell(map, seg, side, plane, isPrior) {
+      const c = map[`${seg}|${side}|${plane}`];
+      if (!c) return `<div class="pv-cell"></div>`;
+      return `<div data-label="${seg} · ${side[0]} · ${plane}" data-g="${c.g}" data-post="${c.post || ''}" data-t="${c.t ? 1 : ''}" class="pv-cell ${c.cls} ${isPrior ? 'prior' : ''}">${c.g}${c.t ? '<span class="pv-tick">✓</span>' : ''}${c.post ? `<span class="pv-post ${parseFloat(c.post) < parseFloat(c.g) ? '' : 'flat'}">${c.post}</span>` : ''}</div>`;
+    }
+
+    function renderGrid() {
+      const wrap = document.getElementById('pvWrap');
+      const showDateCol = gridVisits === 'earlier';
+      
+
+      const CF = new Set(['AL', 'AM', 'RL', 'RM']);
+      let groups;
+      if (gridLayout === 'ante-retro') {
+        groups = [
+          { superHead: 'ANTE · Right', side: 'R', planes: ['AL', 'AM', 'An', 'Ir', 'Me'], div: 'grp-div' },
+          { superHead: 'ANTE · Left', side: 'L', planes: ['AL', 'AM', 'An', 'Ir', 'Me'], div: 'mid-div' },
+          { superHead: 'RETRO · Right', side: 'R', planes: ['RL', 'RM', 'Re', 'Er', 'La'], div: 'grp-div' },
+          { superHead: 'RETRO · Left', side: 'L', planes: ['RL', 'RM', 'Re', 'Er', 'La'], div: '' },
+        ];
+      } else {
+        groups = [
+          { superHead: 'Right · CF', side: 'R', planes: ['AL', 'AM', 'RL', 'RM'], div: 'grp-div' },
+          { superHead: 'Right · CC', side: 'R', planes: ['An', 'Re', 'Me', 'La', 'Ir', 'Er'], div: 'mid-div' },
+          { superHead: 'Left · CF', side: 'L', planes: ['AL', 'AM', 'RL', 'RM'], div: 'grp-div' },
+          { superHead: 'Left · CC', side: 'L', planes: ['An', 'Re', 'Me', 'La', 'Ir', 'Er'], div: '' },
+        ];
+      }
+
+      const cols = groups.flatMap((g) =>
+        g.planes.map((p, i) => ({
+          side: g.side,
+          plane: p,
+          cf: CF.has(p),
+          div: i === g.planes.length - 1 ? g.div : '',
+        }))
+      );
+
+      const segs = [
+        { code: 'CL', name: 'Cervical Spine' },
+        { code: 'SC', name: 'Scapula / Upper Trap' },
+        { code: 'HU', name: 'Shoulder / Upper Arm' },
+        { code: 'CU', name: 'Elbow / Forearm' },
+      ];
+
+      const row = (s, map, prior) => `<tr><td class="seg-col"><b class="mono">${s.code}</b> <span class="muted">${s.name}</span></td>${cols.map((c) => `<td class="${c.cf ? 'cf' : ''} ${c.div}">${renderCell(map, s.code, c.side, c.plane, prior)}</td>`).join('')}</tr>`;
+      const n = cols.length + 1;
+      const head = (text, today) => `<tr class="vhead ${today ? 'today' : ''}"><td colspan="${n}">${text}</td></tr>`;
+      const visits = [
+        ...(showDateCol ? [{ title: 'Earlier visit · 18 Nov 2026 · session note', today: false, rows: segs.filter((x) => x.code === 'SC' || x.code === 'HU').map((x) => row(x, PRIOR_CELLS, true)).join('') }] : []),
+        { title: 'Today · 4 Dec 2026 · assessment', today: true, rows: segs.map((x) => row(x, TODAY_CELLS, false)).join('') },
+      ];
+      const colgroup = `<colgroup><col style="width:165px">${cols.map(() => '<col>').join('')}</colgroup>`;
+      const thead = `<thead><tr><th class="seg-col" rowspan="2">Segment</th>${groups.map((g) => `<th colspan="${g.planes.length}" class="${g.div}">${g.superHead}</th>`).join('')}</tr><tr>${cols.map((c) => `<th class="sub ${c.cf ? 'cf' : ''} ${c.div}">${c.plane}</th>`).join('')}</tr></thead>`;
+      const table = (header, body) => `<div class="pv-wrap"><table class="pv-table style-${headStyle}">${colgroup}${header}<tbody>${body}</tbody></table></div>`;
+
+      wrap.innerHTML = table(thead, visits.map((v) => head(v.title, v.today) + v.rows).join(''));
+    }
+
+    document.querySelectorAll('#layoutToggle button').forEach((b) => b.addEventListener('click', () => {
+      gridLayout = b.dataset.layout;
+      document.querySelectorAll('#layoutToggle button').forEach((x) => x.classList.toggle('active', x === b));
+      renderGrid();
+    }));
+    document.querySelectorAll('#visitsToggle button').forEach((b) => b.addEventListener('click', () => {
+      gridVisits = b.dataset.visits;
+      document.querySelectorAll('#visitsToggle button').forEach((x) => x.classList.toggle('active', x === b));
+      renderGrid();
+    }));
+
+    // ---- Card 6: Response toggle ----
+    document.querySelectorAll('#respGroup button').forEach((b) => b.addEventListener('click', () => {
+      document.querySelectorAll('#respGroup button').forEach((x) => { x.className = ''; });
+      const r = b.dataset.r;
+      b.className = r === 'Better' ? 'active-clear' : r === 'Worse' ? 'active-concern' : 'active-neutral';
+    }));
+
+    document.querySelectorAll('#noteToggle button').forEach((b) => b.addEventListener('click', () => {
+      document.querySelectorAll('#noteToggle button').forEach((x) => x.classList.toggle('active', x === b));
+      document.getElementById('painBefore').textContent = b.dataset.k === 'a' ? '· was 5/10 before treatment today' : '· last recorded 5/10 on 18 Nov';
+    }));
+
+    let pop = null;
+    const closePop = () => { if (pop) { pop.remove(); pop = null; } };
+    document.addEventListener('click', (e) => {
+      if (e.target.closest('.pv-pop')) return;
+      closePop();
+      const cell = e.target.closest('.pv-cell[data-g]');
+      if (!cell) return;
+      const row = (name, list, cur) => `<div class="gr"><span>${name}</span>${list.map((g) => `<button type="button" class="${g === cur ? 'on' : ''}">${g}</button>`).join('')}</div>`;
+      pop = document.createElement('div');
+      pop.className = 'pv-pop';
+      pop.innerHTML = `<div class="muted">${cell.dataset.label}</div>${row('Before', ['1','2','2+','3','3+'], cell.dataset.g)}${cell.dataset.t ? row('After', ['0','1','2','2+','3','3+'], cell.dataset.post) : ''}<div class="gr"><button type="button" class="${cell.dataset.t ? 'on' : ''}">✓ Treated</button><button type="button">⌫ Clear</button></div>`;
+      document.body.appendChild(pop);
+      const r = cell.getBoundingClientRect();
+      pop.style.left = Math.max(8, Math.min(r.right + 8, innerWidth - pop.offsetWidth - 8)) + 'px';
+      pop.style.top = Math.max(8, Math.min(r.top - 30, innerHeight - pop.offsetHeight - 8)) + 'px';
+    });
+    window.addEventListener('scroll', closePop, true);
+
+    renderSince('pri', 'sincePriWrap');
+    renderSince('con', 'sinceConWrap');
+    renderMoVe();
+    renderGrid();
+  </script>
+</body>
+</html>

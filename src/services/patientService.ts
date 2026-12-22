@@ -3,32 +3,61 @@ import type { Repos } from '@/repositories/types';
 import { getSupabase } from '@/lib/supabase';
 import { formatWalkInMrno, maxWalkInSeq } from '@/domain/walkInMrno';
 import { toLocalDateStr } from '@/domain/schedule';
+import { ageFromDateOfBirth, localDateStr, type AthleteProfile } from '@/domain/athleteProfile';
 
 export interface NewPatientInput {
   clinicId: UUID;
   mrno?: string;
   name: string;
   age?: number | null;
+  /** YYYY-MM-DD; when set, `age` is worked out from it. */
+  dateOfBirth?: string | null;
+  athleteProfile?: AthleteProfile | null;
   sex?: 'M' | 'F' | 'Other' | null;
   phone?: string | null;
   email?: string | null;
   altPhone?: string | null;
+  address?: string | null;
   primaryCondition?: string | null;
   referringSourceId?: UUID | null;
   referringSourceDetail?: string | null;
+  /** The registered patient who referred this one (word-of-mouth sources). */
+  referredByPatientId?: UUID | null;
 }
 
 export interface UpdatePatientInput {
   mrno?: string;
   name?: string;
   age?: number | null;
+  /** YYYY-MM-DD; null clears; omitted leaves it. */
+  dateOfBirth?: string | null;
+  /** The whole profile; null clears; omitted leaves it. */
+  athleteProfile?: AthleteProfile | null;
   sex?: 'M' | 'F' | 'Other' | null;
   phone?: string | null;
   email?: string | null;
   altPhone?: string | null;
+  address?: string | null;
   primaryCondition?: string | null;
   referringSourceId?: UUID | null;
   referringSourceDetail?: string | null;
+  /** A patient id links; null clears an existing link; omitted leaves it as is. */
+  referredByPatientId?: UUID | null;
+}
+
+/**
+ * Age and date of birth after an update. A date of birth sets `age` (so screens that read `age` stay right); clearing
+ * it keeps the typed age. The date-of-birth key is left off the row unless it is set or being cleared.
+ */
+function datedAge(
+  patient: Patient,
+  patch: UpdatePatientInput
+): { age: number | null; dateOfBirth?: string | null } {
+  const dob = patch.dateOfBirth !== undefined ? patch.dateOfBirth || null : patient.dateOfBirth ?? null;
+  const typed = patch.age !== undefined ? patch.age : patient.age;
+  const age = ageFromDateOfBirth(dob, localDateStr()) ?? typed;
+  if (dob) return { age, dateOfBirth: dob };
+  return patient.dateOfBirth ? { age, dateOfBirth: null } : { age };
 }
 
 /**
@@ -101,14 +130,20 @@ export function createPatientService(repos: Repos) {
         mrno,
         mrnoSource,
         name: input.name.trim(),
-        age: input.age ?? null,
+        age: ageFromDateOfBirth(input.dateOfBirth, localDateStr()) ?? input.age ?? null,
+        // Left off the row when unset (as referredByPatientId below).
+        ...(input.dateOfBirth ? { dateOfBirth: input.dateOfBirth } : {}),
+        ...(input.athleteProfile ? { athleteProfile: input.athleteProfile } : {}),
         sex: input.sex ?? null,
         phone: input.phone?.trim() || null,
         email: input.email?.trim() || null,
         altPhone: input.altPhone?.trim() || null,
+        address: input.address?.trim() || null,
         primaryCondition: input.primaryCondition?.trim() || null,
         referringSourceId: input.referringSourceId ?? null,
         referringSourceDetail: input.referringSourceDetail?.trim() || null,
+        // Left off the row when unset: a write that names the column before a database has it is rejected.
+        ...(input.referredByPatientId ? { referredByPatientId: input.referredByPatientId } : {}),
         deletedAt: null,
         updatedAt: new Date().toISOString(),
       };
@@ -140,15 +175,44 @@ export function createPatientService(repos: Repos) {
         }
       }
 
+      // Referrer link: a patient id links, null clears, omitted leaves it. Never the patient themselves; a referrer
+      // from another clinic is refused here as well as by the database trigger. One not on this device yet is allowed.
+      let referredByPatientId = patient.referredByPatientId ?? null;
+      if (patch.referredByPatientId !== undefined) {
+        const next = patch.referredByPatientId || null;
+        if (next === id) throw new Error('A patient cannot be their own referrer.');
+        if (next) {
+          const referrer = await repos.patients.get(next);
+          if (referrer && referrer.clinicId !== patient.clinicId) {
+            throw new Error('The referring patient must belong to this clinic.');
+          }
+        }
+        referredByPatientId = next;
+      }
+
+      const { referredByPatientId: _previousLink, ...patientRest } = patient;
+      void _previousLink;
       const updated: Patient = {
-        ...patient,
+        ...patientRest,
+        // On the row only when linked, or null when an earlier link is being cleared (so the clear reaches the server).
+        ...(referredByPatientId
+          ? { referredByPatientId }
+          : patient.referredByPatientId
+            ? { referredByPatientId: null }
+            : {}),
         mrno,
         name: patch.name !== undefined ? patch.name.trim() : patient.name,
-        age: patch.age !== undefined ? patch.age : patient.age,
+        ...datedAge(patient, patch),
+        ...(patch.athleteProfile !== undefined
+          ? patch.athleteProfile || patient.athleteProfile
+            ? { athleteProfile: patch.athleteProfile ?? null }
+            : {}
+          : {}),
         sex: patch.sex !== undefined ? patch.sex : patient.sex,
         phone: patch.phone !== undefined ? patch.phone?.trim() || null : patient.phone,
         email: patch.email !== undefined ? patch.email?.trim() || null : patient.email ?? null,
         altPhone: patch.altPhone !== undefined ? patch.altPhone?.trim() || null : patient.altPhone ?? null,
+        address: patch.address !== undefined ? patch.address?.trim() || null : patient.address ?? null,
         primaryCondition:
           patch.primaryCondition !== undefined
             ? patch.primaryCondition?.trim() || null
@@ -237,6 +301,36 @@ export function createPatientService(repos: Repos) {
       const { error } = await supabase.rpc('hard_delete_patient', { p_patient_id: id });
       if (error) throw new Error(error.message);
       await repos.patients.removeLocal(id);
+    },
+
+    /**
+     * Moves a visit logged on the wrong person to the right one. The server (`move_visit_to_patient`) refuses a visit that
+     * is on an invoice (void it first), part of a package or an inpatient stay, paid from an advance, or with a note
+     * attached. Online-only.
+     */
+    async moveVisit(visitId: UUID, toPatientId: UUID): Promise<void> {
+      const supabase = getSupabase();
+      if (!supabase) throw new Error('Supabase is not configured');
+      if (!navigator.onLine) throw new Error('Moving a visit needs a connection — try again when online.');
+      const { error } = await supabase.rpc('move_visit_to_patient', { p_visit_id: visitId, p_patient_id: toPatientId });
+      if (error) throw new Error(error.message);
+      await repos.patients.moveVisitLocal(visitId, toPatientId);
+    },
+
+    /**
+     * Deletes a patient made by mistake together with their visits (admin only, server-enforced by
+     * `delete_patient_with_visits`: refused while a visit is on an invoice, or while notes or appointments still refer to
+     * the patient). Returns how many visits and payments went with them. Online-only.
+     */
+    async deleteWithVisits(id: UUID): Promise<{ visits: number; payments: number }> {
+      const supabase = getSupabase();
+      if (!supabase) throw new Error('Supabase is not configured');
+      if (!navigator.onLine) throw new Error('Deleting a patient needs a connection — try again when online.');
+      const { data, error } = await supabase.rpc('delete_patient_with_visits', { p_patient_id: id });
+      if (error) throw new Error(error.message);
+      await repos.patients.removeLocalWithVisits(id);
+      const r = (data ?? {}) as { visits?: number; payments?: number };
+      return { visits: r.visits ?? 0, payments: r.payments ?? 0 };
     },
   };
 }

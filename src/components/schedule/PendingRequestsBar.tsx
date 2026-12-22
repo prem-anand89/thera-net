@@ -1,3 +1,4 @@
+import { linkChip, pillSmPrimary, pillSmNeutral } from '@/components/ui';
 import type { AppointmentRequest, UUID } from '@/domain/types';
 import { requestWants, timeAgo } from './RequestsInbox';
 
@@ -38,7 +39,7 @@ export function PendingRequestsBar({
   return (
     <div
       role="region"
-      aria-label="Booking request to confirm"
+      aria-label="Enquiries"
       className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-[var(--amber)]/30 bg-[var(--amber-light)] px-3 py-2 text-sm text-[var(--ink)]"
     >
       <span className="min-w-0">
@@ -46,19 +47,19 @@ export function PendingRequestsBar({
         {therapist ? ` · ${therapist}` : ''}
         <span className="text-xs text-[var(--muted)]"> · {timeAgo(request.createdAt)}</span>
         {others > 0 && (
-          <button type="button" className="ml-2 text-xs font-medium text-[var(--teal)] underline" onClick={onSeeAll}>
+          <button type="button" className={`ml-2 ${linkChip}`} onClick={onSeeAll}>
             +{others} more
           </button>
         )}
       </span>
       <span className="flex items-center gap-2">
-        <button type="button" className="min-h-8 rounded-full bg-[var(--teal)] px-3 text-xs font-medium text-white hover:bg-[var(--teal-strong)]" onClick={() => onConfirm(request)}>
-          Confirm
+        <button type="button" className={pillSmPrimary} onClick={() => onConfirm(request)}>
+          Book
         </button>
-        <button type="button" className="min-h-8 px-1 text-xs font-medium text-[var(--muted)] hover:text-[var(--rust)]" onClick={() => onDecline(request)}>
-          Decline
+        <button type="button" className={pillSmNeutral} onClick={() => onDecline(request)}>
+          Close
         </button>
-        <button type="button" className="min-h-8 px-1 text-xs font-medium text-[var(--teal)] hover:underline" onClick={() => onFocus(request)}>
+        <button type="button" className={linkChip} onClick={() => onFocus(request)}>
           Show on calendar
         </button>
       </span>

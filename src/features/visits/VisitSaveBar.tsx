@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { formatINR } from '@/domain/money';
+import { formatAmount } from '@/domain/money';
 import { btnPrimary, btnSecondary } from '@/components/ui';
 
 export type SavePayment =
@@ -89,7 +89,7 @@ export function VisitSaveBar({
                   serviceCount > 0 ? 'font-num' : ''
                 }`}
               >
-                {serviceCount === 0 ? 'No service yet' : formatINR(totalPaise)}
+                {serviceCount === 0 ? 'No service yet' : formatAmount(totalPaise)}
               </span>
             </button>
 
@@ -110,7 +110,7 @@ export function VisitSaveBar({
                     isFree
                       ? 'border border-[var(--teal)]/30 bg-[var(--teal-light)] text-[var(--teal-strong)]'
                       : payment.kind === 'later'
-                        ? 'border border-[var(--amber)]/30 bg-[var(--amber-light)] text-[var(--amber)] hover:bg-[var(--amber-light)]/80'
+                        ? 'border border-[var(--amber)]/30 bg-[var(--amber-light)] text-[var(--amber-strong)] hover:bg-[var(--amber-light)]/80'
                         : 'border border-[var(--teal)]/30 bg-[var(--teal-light)] text-[var(--teal-strong)] hover:bg-[var(--teal-light)]/80'
                   } ${!isFree && onQuickChangePayment ? 'cursor-pointer' : 'cursor-default'}`}
                   title={!isFree && onQuickChangePayment ? 'Click to quick-switch payment method' : undefined}

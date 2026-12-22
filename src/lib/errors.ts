@@ -14,6 +14,14 @@ const MESSAGE_PATTERNS: Array<[RegExp, string]> = [
     "Can't reach the server right now. Your changes are saved on this device and will sync when the connection is back.",
   ],
   [
+    /inpatient admissions are not included/i,
+    "Inpatient admissions are not included in this clinic's plan. Ask your admin about moving to the Clinic plan or above.",
+  ],
+  [
+    /patients cannot be admitted until payment resumes/i,
+    "This clinic's plan is read-only, so patients cannot be admitted until payment resumes.",
+  ],
+  [
     /issued invoices are immutable/i,
     'This invoice has already been issued and can no longer be edited. Create an amendment instead.',
   ],
@@ -48,6 +56,14 @@ const MESSAGE_PATTERNS: Array<[RegExp, string]> = [
   [
     /one or more visits are missing, deleted, or already invoiced/i,
     'One of the selected visits is no longer available (it may already be on another invoice). Refresh and try again.',
+  ],
+  [/Nothing to bill/i, 'These visits have no charge, so there is nothing to put on an invoice.'],
+  [/must belong to the same patient/i, 'An invoice can only cover one patient. Select visits of a single patient.'],
+  [/must belong to the same department/i, 'Cannot combine visits from different departments on one invoice.'],
+  [/Advance belongs to a different department/i, 'This advance belongs to a different department and cannot be applied to this visit.'],
+  [
+    /does not match the visits|do not add up to its total|does not match its visits|No visits on this invoice/i,
+    "This invoice doesn't match the visits selected. Refresh the page and try again; if it keeps happening, tell your admin.",
   ],
   [
     /patient has \d+ visit\(s\); hide the patient instead/i,
@@ -103,6 +119,18 @@ function isNetworkError(e: unknown): boolean {
 
 function matchPattern(message: string): string | undefined {
   return MESSAGE_PATTERNS.find(([pattern]) => pattern.test(message))?.[1];
+}
+
+const NETWORK_MESSAGE = /failed to fetch|load failed|networkerror|network request failed|network unreachable|retryable/i;
+
+/**
+ * Same as {@link toFriendlyMessage} for sign-in, sign-up and password-reset errors. A dropped connection there must not
+ * say "your changes are saved on this device": nothing has been saved, the person simply has to try again.
+ */
+export function authErrorMessage(e: unknown): string {
+  const text = e instanceof Error ? `${e.name} ${e.message}` : typeof e === 'object' && e && 'message' in e ? String((e as { message: unknown }).message) : '';
+  if (NETWORK_MESSAGE.test(text)) return "Can't reach the server. Check your connection and try again.";
+  return toFriendlyMessage(e);
 }
 
 /** Translate any thrown value from a catch block into a message safe to show a clinic user. */

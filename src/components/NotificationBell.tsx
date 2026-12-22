@@ -48,7 +48,7 @@ export function NotificationBell({
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const rows: { key: string; label: string; tab: 'bookings' | 'feedback'; view?: 'requests' }[] = [];
   if (pendingRequestsCount > 0) {
-    rows.push({ key: 'requests', label: plural(pendingRequestsCount, 'new booking request'), tab: 'bookings', view: 'requests' });
+    rows.push({ key: 'requests', label: plural(pendingRequestsCount, 'new appointment request'), tab: 'bookings', view: 'requests' });
   }
   if (newFeedbackCount > 0) {
     const low = lowRatingCount > 0 ? ` · ${lowRatingCount} low-rated` : '';

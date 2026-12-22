@@ -1,3 +1,4 @@
+import type { TherapistPayRule } from '@/domain/therapistPay';
 import type { PushCategory } from '@/domain/pushPreferences';
 import type {
   SeenMarkerKey,
@@ -18,6 +19,7 @@ import type {
   Payment,
   Settlement,
   SettlementPayment,
+  TherapistPayPayment,
   ConsultationNote,
   PatientModuleEnrollment,
   PatientAdvance,
@@ -26,10 +28,12 @@ import type {
   AppointmentRequest,
   Appointment,
   ClinicClosedDate,
+  TherapistLeaveDay,
   NoteMode,
   UUID,
   ShiftTemplate,
   TherapistShiftAssignment,
+  Admission,
 } from '@/domain/types';
 
 /**
@@ -93,6 +97,10 @@ export interface PatientRepo {
   put(patient: Patient): Promise<void>;
   /** Local cache removal after a server-side hard delete (not outboxed) */
   removeLocal(id: UUID): Promise<void>;
+  /** Mirrors move_visit_to_patient() locally (not outboxed). */
+  moveVisitLocal(visitId: UUID, patientId: UUID): Promise<void>;
+  /** Mirrors delete_patient_with_visits() locally: the patient, their visits and those visits' payments, service lines and shares. */
+  removeLocalWithVisits(patientId: UUID): Promise<void>;
 }
 
 export interface VisitFilter {
@@ -181,6 +189,39 @@ export interface SettlementPaymentRepo {
   delete(id: UUID): Promise<void>;
 }
 
+export interface TherapistPayRuleRepo {
+  list(clinicId: UUID): Promise<TherapistPayRule[]>;
+  put(rule: TherapistPayRule): Promise<void>;
+}
+
+import type { LockLineInput, MyPayMonth, MyPayslipMonth, PayAdjustment, PayslipRequest, PayMonthLine, PayMonthStatus } from '@/domain/payAdjustments';
+
+/** Month lock, adjustments and snapshots: server-only like the other pay data. */
+export interface PayMonthRepo {
+  listAdjustments(clinicId: UUID, year: number, month: number): Promise<PayAdjustment[]>;
+  putAdjustment(adjustment: PayAdjustment): Promise<void>;
+  getMonth(clinicId: UUID, year: number, month: number): Promise<PayMonthStatus | null>;
+  lines(clinicId: UUID, year: number, month: number): Promise<PayMonthLine[]>;
+  lock(clinicId: UUID, year: number, month: number, lines: LockLineInput[]): Promise<void>;
+  unlock(clinicId: UUID, year: number, month: number, reason: string): Promise<void>;
+  /** The signed-in user's own locked months with their payments (`list_my_pay`; keyed to the login, never to an id). */
+  myPay(clinicId: UUID): Promise<MyPayMonth[]>;
+  /** The signed-in user's own locked months with the state of each payslip request. */
+  myPayslips(clinicId: UUID): Promise<MyPayslipMonth[]>;
+  /** A therapist asks for a locked month's payslip (admins are told). */
+  requestPayslip(clinicId: UUID, year: number, month: number): Promise<void>;
+  /** Admin: pending requests, oldest first. */
+  listPayslipRequests(clinicId: UUID): Promise<PayslipRequest[]>;
+  /** Admin: issue (true) or decline (false, with an optional note) a pending request. */
+  decidePayslipRequest(requestId: UUID, issue: boolean, note?: string): Promise<void>;
+}
+
+export interface TherapistPayPaymentRepo {
+  listByPeriod(clinicId: UUID, year: number, month: number): Promise<TherapistPayPayment[]>;
+  list(clinicId: UUID): Promise<TherapistPayPayment[]>;
+  put(payment: TherapistPayPayment): Promise<void>;
+}
+
 export interface PaymentRepo {
   get(id: UUID): Promise<Payment | undefined>;
   list(clinicId: UUID): Promise<Payment[]>;
@@ -251,6 +292,18 @@ export interface PatientModuleEnrollmentRepo {
   put(enrollment: PatientModuleEnrollment): Promise<void>;
 }
 
+/** Inpatient stays. Reads skip soft-deleted rows. */
+export interface AdmissionRepo {
+  get(id: UUID): Promise<Admission | undefined>;
+  /** Every stay in the clinic, newest admission first. */
+  listByClinic(clinicId: UUID): Promise<Admission[]>;
+  /** One patient's stays, newest admission first. */
+  listByPatient(clinicId: UUID, patientId: UUID): Promise<Admission[]>;
+  /** The stays with no discharge date yet: the ward-rounds list. */
+  listOpen(clinicId: UUID): Promise<Admission[]>;
+  put(admission: Admission): Promise<void>;
+}
+
 export interface PatientAdvanceRepo {
   get(id: UUID): Promise<PatientAdvance | undefined>;
   /** A patient's advances, most-recently-received first. */
@@ -305,6 +358,11 @@ export interface ShiftTemplatesRepo {
   list(clinicId: UUID, includeInactive?: boolean): Promise<ShiftTemplate[]>;
 }
 
+/** Read-only; approved, not-deleted leave days only. */
+export interface TherapistLeaveDaysRepo {
+  listByClinic(clinicId: UUID): Promise<TherapistLeaveDay[]>;
+}
+
 export interface TherapistShiftAssignmentsRepo {
   listByClinic(clinicId: UUID): Promise<TherapistShiftAssignment[]>;
   listByTherapist(therapistId: UUID): Promise<TherapistShiftAssignment[]>;
@@ -330,6 +388,7 @@ export interface Repos {
   referringSourceCatalog: ReferringSourceCatalogRepo;
   treatmentCatalog: TreatmentCatalogRepo;
   patients: PatientRepo;
+  admissions: AdmissionRepo;
   visits: VisitRepo;
   visitItems: VisitItemRepo;
   visitCredits: VisitCreditRepo;
@@ -338,6 +397,9 @@ export interface Repos {
   payments: PaymentRepo;
   settlements: SettlementRepo;
   settlementPayments: SettlementPaymentRepo;
+  therapistPayRules: TherapistPayRuleRepo;
+  therapistPayPayments: TherapistPayPaymentRepo;
+  payMonths: PayMonthRepo;
   consultationNotes: ConsultationNoteRepo;
   patientModuleEnrollments: PatientModuleEnrollmentRepo;
   patientAdvances: PatientAdvanceRepo;
@@ -348,6 +410,7 @@ export interface Repos {
   clinicClosedDates: ClinicClosedDateRepo;
   shiftTemplates: ShiftTemplatesRepo;
   therapistShiftAssignments: TherapistShiftAssignmentsRepo;
+  therapistLeaveDays: TherapistLeaveDaysRepo;
   userSeenMarkers: UserSeenMarkersRepo;
   userPushPreferences: UserPushPreferencesRepo;
 }

@@ -1,14 +1,17 @@
 import {
   clinicBillingConfig,
   type CatalogItem,
+  type CareLocation,
   type Visit,
   type VisitCredit,
   type VisitItem,
   type UUID,
 } from '@/domain/types';
-import { roundToRupeeHalfUp, type Paise } from '@/domain/money';
+import { roundToRupeeHalfUp, type Paise, currencySymbol } from '@/domain/money';
 import { packageValidityOf } from '@/domain/packageTracking';
-import { computeVisitSplit, uninvoicedSplitRates, visitNeedsSplitUpdate, type SplitRates } from '@/domain/split';
+import { computeVisitSplit, splitRatesFor, visitNeedsSplitUpdate } from '@/domain/split';
+import { DEPARTMENT_LABELS, departmentOf } from '@/domain/departments';
+import { priceAt, type PricePlace } from '@/domain/servicePrice';
 import {
   SHARE_BELOW_PACKAGE,
   SHARE_BELOW_ZERO,
@@ -81,7 +84,12 @@ export interface NewVisitInput {
    */
   pendingPaymentNote?: string | null;
   /** Where the visit happened. Defaults to 'clinic'. */
-  location?: 'clinic' | 'home';
+  location?: CareLocation;
+  /**
+   * The inpatient stay this session belongs to. Setting it makes the visit an Inpatient round (location 'ward'); the
+   * stay must be this patient's, in this clinic. Inpatient without a stay is refused (the server holds the same rule).
+   */
+  admissionId?: UUID | null;
 }
 
 export function createVisitService(repos: Repos) {
@@ -206,8 +214,10 @@ export function createVisitService(repos: Repos) {
     position: number,
     sp: LineSpec,
     item: CatalogItem,
-    now: string
+    now: string,
+    place: PricePlace
   ): VisitItem {
+    const price = priceAt(item, place);
     return {
       id: crypto.randomUUID(),
       clinicId,
@@ -215,8 +225,8 @@ export function createVisitService(repos: Repos) {
       position,
       serviceCatalogId: item.id,
       serviceName: item.name,
-      catalogPricePaise: item.basePricePaise,
-      pricePaise: sp.zeroPrice ? 0 : item.basePricePaise,
+      catalogPricePaise: price,
+      pricePaise: sp.zeroPrice ? 0 : price,
       assistingTherapistId: sp.assistingTherapistId,
       durationMinutes: item.durationMinutes ?? null,
       isPackageLine: sp.isPackage,
@@ -246,7 +256,8 @@ export function createVisitService(repos: Repos) {
     specs: LineSpec[],
     catalog: Map<UUID, CatalogItem>,
     existing: VisitItem[],
-    now: string
+    now: string,
+    place: PricePlace
   ) {
     const matched = matchExisting(specs, existing);
     const pool = [...existing];
@@ -255,7 +266,7 @@ export function createVisitService(repos: Repos) {
     const taking: VisitItem[] = [];
     let keptPackage = false;
     specs.forEach((sp, position) => {
-      const fresh = freshLine(visitId, clinicId, position, sp, catalog.get(sp.serviceCatalogId)!, now);
+      const fresh = freshLine(visitId, clinicId, position, sp, catalog.get(sp.serviceCatalogId)!, now, place);
       const old = matched[position];
       if (!old) {
         live.push(fresh);
@@ -263,8 +274,12 @@ export function createVisitService(repos: Repos) {
         return;
       }
       pool.splice(pool.indexOf(old), 1);
+      // A saved line keeps its price. Only for a package line does ₹0-ness matter: it tells the billing line from a
+      // continuation session. A one-visit line whose place price became (or stopped being) ₹0 keeps its snapshot,
+      // as Edit visit shows it, so the bill and its lines never disagree.
       const sameSnapshot =
-        old.isPackageLine === fresh.isPackageLine && (old.pricePaise === 0) === (fresh.pricePaise === 0);
+        old.isPackageLine === fresh.isPackageLine &&
+        (!fresh.isPackageLine || (old.pricePaise === 0) === (fresh.pricePaise === 0));
       const sessionShareFields = sp.sessionShare
         ? { sessionShareTherapistId: sp.sessionShare.therapistId, sessionSharePct: sp.sessionShare.pct }
         : old.sessionShareTherapistId
@@ -384,12 +399,20 @@ export function createVisitService(repos: Repos) {
         if (group.some((v) => !v.deleted && v.patientId !== input.patientId)) {
           throw new Error('That package belongs to another patient.');
         }
+        // A package stays in the place it was bought: OP, Home and IP charge (and split) differently (owner, 2026-12-10).
+        const here = departmentOf({ location: input.location, admissionId: input.admissionId });
+        const boughtAt = group.find((v) => !v.deleted);
+        if (boughtAt && departmentOf(boughtAt) !== here) {
+          throw new Error(
+            `This package was bought for ${DEPARTMENT_LABELS[departmentOf(boughtAt)]}, so it can't be continued at ${DEPARTMENT_LABELS[here]}. Start a ${DEPARTMENT_LABELS[here]} package instead.`
+          );
+        }
       }
 
       const visitId = crypto.randomUUID();
       const now = new Date().toISOString();
       const items = specs.map((sp, i) =>
-        freshLine(visitId, input.clinicId, i, sp, catalog.get(sp.serviceCatalogId)!, now)
+        freshLine(visitId, input.clinicId, i, sp, catalog.get(sp.serviceCatalogId)!, now, departmentOf({ location: input.location, admissionId: input.admissionId }))
       );
       const catalogPricePaise = items.reduce((sum, l) => sum + l.pricePaise, 0);
       const { actualBillPaise, adjustmentPaise } = billFor(
@@ -402,10 +425,13 @@ export function createVisitService(repos: Repos) {
       // the clinic's, no tax withheld. Snapshots stored as 100 / 0 keep the
       // visit self-consistent (share=bill, post-tax=bill, tds=0, hv=0) so
       // reports reconcile and the immutability trigger stays satisfied.
-      const { partnerSplit, therapistSplit } = clinicBillingConfig(clinic);
-      const splitPct = partnerSplit ? clinic.clinicSplitPct : 100;
-      const taxPct = partnerSplit ? clinic.taxPct : 0;
-      const tdsBasis = partnerSplit ? clinic.tdsBasis : 'gross_bill';
+      const { therapistSplit } = clinicBillingConfig(clinic);
+      // The rates come from one place (`splitRatesFor`): the clinic's, or Home / Inpatient's own rule.
+      const {
+        clinicSplitPct: splitPct,
+        taxPct,
+        tdsBasis,
+      } = splitRatesFor(clinic, departmentOf({ location: input.location, admissionId: input.admissionId }));
       const split = computeVisitSplit(actualBillPaise, splitPct, taxPct, tdsBasis);
 
       const pkgSpec = specs.find((s) => s.isPackage);
@@ -427,6 +453,22 @@ export function createVisitService(repos: Repos) {
         pkg = { sessionIndex: 1, packageTotal: pkgItem.sessionCount, packageGroupId: crypto.randomUUID(), packageValidityDays: pkgItem.validityDays ?? null };
       } else {
         pkg = NO_PACKAGE;
+      }
+
+      if (input.location === 'ward' && !input.admissionId) {
+        throw new Error('An inpatient session must belong to an admission.');
+      }
+      if (input.admissionId) {
+        const stay = await repos.admissions.get(input.admissionId);
+        if (!stay || stay.deleted || stay.clinicId !== input.clinicId || stay.patientId !== input.patientId) {
+          throw new Error("This session's stay must be the same patient's, in the same clinic.");
+        }
+        if (stay.dischargedOn && input.visitDate > stay.dischargedOn) {
+          throw new Error('This stay was closed when the patient was discharged, so a session cannot be added after that date.');
+        }
+        if (input.visitDate < stay.admittedOn) {
+          throw new Error('A session cannot be dated before the stay began.');
+        }
       }
 
       const visit: Visit = {
@@ -457,7 +499,8 @@ export function createVisitService(repos: Repos) {
         pendingPaymentNote: input.pendingPaymentNote?.trim() || null,
         creditsMode: 'auto',
         serviceLinesCount: items.length,
-        location: input.location ?? 'clinic',
+        location: input.admissionId ? 'ward' : (input.location ?? 'clinic'),
+        ...(input.admissionId ? { admissionId: input.admissionId } : {}),
         deleted: false,
         // Flags the visit for a clinical note until one is completed against
         // it (see consultationNoteService.saveAssessment, which closes this
@@ -513,7 +556,8 @@ export function createVisitService(repos: Repos) {
         specs,
         catalog,
         existingItems,
-        now
+        now,
+        departmentOf(visit)
       );
 
       // A package PURCHASE can't be removed while later sessions of it are logged: they'd be orphaned.
@@ -624,7 +668,7 @@ export function createVisitService(repos: Repos) {
       }
       await assertInClinic(visit.clinicId, rows.map((r) => r.therapistId));
       if (!rows.some((r) => r.therapistId === visit.therapistId)) {
-        throw new Error("The visit's therapist needs a share, even if it's ₹0.");
+        throw new Error(`The visit's therapist needs a share, even if it's ${currencySymbol()}0.`);
       }
 
       const { therapistSplit } = clinicBillingConfig(clinic);
@@ -883,11 +927,10 @@ export function createVisitService(repos: Repos) {
     async recomputeUninvoicedSplits(clinicId: UUID): Promise<{ updated: number }> {
       const clinic = await repos.clinics.get(clinicId);
       if (!clinic) throw new Error(`Clinic not found (id: ${clinicId})`);
-      const rates = uninvoicedSplitRates(clinic);
-
       const visits = await repos.visits.list({ clinicId });
       let updated = 0;
       for (const v of visits) {
+        const rates = splitRatesFor(clinic, departmentOf(v));
         if (!visitNeedsSplitUpdate(v, rates)) continue;
         const split = computeVisitSplit(v.actualBillPaise, rates.clinicSplitPct, rates.taxPct, rates.tdsBasis);
         await repos.visits.put({
@@ -905,10 +948,9 @@ export function createVisitService(repos: Repos) {
      * How many visits {@link recomputeUninvoicedSplits} would update if the clinic's partner settings were `settings`
      * (the unsaved form). Local data only, so Settings can ask before saving without waiting on the network.
      */
-    async countUninvoicedSplitChanges(clinicId: UUID, settings: Parameters<typeof uninvoicedSplitRates>[0]): Promise<number> {
-      const rates: SplitRates = uninvoicedSplitRates(settings);
+    async countUninvoicedSplitChanges(clinicId: UUID, settings: Parameters<typeof splitRatesFor>[0]): Promise<number> {
       const visits = await repos.visits.list({ clinicId });
-      return visits.filter((v) => visitNeedsSplitUpdate(v, rates)).length;
+      return visits.filter((v) => visitNeedsSplitUpdate(v, splitRatesFor(settings, departmentOf(v)))).length;
     },
   };
 }

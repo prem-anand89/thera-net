@@ -2,12 +2,16 @@
 // Dependency-free on purpose: the send-push edge function and the app's settings screen
 // both import this one file, so the mapping cannot drift between them.
 
-export type PushCategory = 'booking_request' | 'appointment_changes' | 'low_rating_feedback' | 'hide_patient_names';
+export type PushCategory = 'booking_request' | 'appointment_changes' | 'low_rating_feedback' | 'hep_high_pain' | 'payslip' | 'leave' | 'attendance' | 'hide_patient_names';
 
 export const PUSH_CATEGORIES: readonly PushCategory[] = [
   'booking_request',
   'appointment_changes',
   'low_rating_feedback',
+  'hep_high_pain',
+  'payslip',
+  'leave',
+  'attendance',
   'hide_patient_names',
 ];
 
@@ -16,6 +20,10 @@ export const PUSH_CATEGORY_DEFAULT: Record<PushCategory, boolean> = {
   booking_request: true,
   appointment_changes: true,
   low_rating_feedback: true,
+  hep_high_pain: true,
+  payslip: true,
+  leave: true,
+  attendance: true,
   hide_patient_names: false,
 };
 
@@ -28,6 +36,12 @@ export const PUSH_CATEGORY_BY_KIND = {
   booking_request: 'booking_request',
   overnight_requests: 'booking_request',
   low_rating_feedback: 'low_rating_feedback',
+  hep_high_pain: 'hep_high_pain',
+  payslip_request: 'payslip',
+  payslip_decision: 'payslip',
+  leave_request: 'leave',
+  leave_decision: 'leave',
+  clock_out_reminder: 'attendance',
 } as const satisfies Record<string, PushCategory>;
 
 export const PUSH_CATEGORY_COPY: Record<PushCategory, { label: string; description: string }> = {
@@ -43,6 +57,22 @@ export const PUSH_CATEGORY_COPY: Record<PushCategory, { label: string; descripti
     label: 'Low-rated feedback',
     description: 'When a patient rates their visit 2 stars or lower.',
   },
+  hep_high_pain: {
+    label: 'Patient exercise alerts',
+    description: 'When a patient reports pain of 7 or more after their home exercises.',
+  },
+  payslip: {
+    label: 'Payslip requests and replies',
+    description: 'Admins: when a therapist asks for a payslip. Therapists: when their request is issued or declined.',
+  },
+  leave: {
+    label: 'Leave requests and replies',
+    description: 'Admins and managers: when someone asks for leave. Everyone else: when their leave is approved, not approved or cancelled.',
+  },
+  attendance: {
+    label: 'Clock-out reminders',
+    description: 'When your shift has ended and you are still clocked in.',
+  },
   hide_patient_names: {
     label: 'Hide patient names in notifications',
     description: 'Notifications show the time but not the patient name, so nothing shows on a locked screen.',
@@ -55,8 +85,19 @@ export function pushCategoriesFor(role: string, hasTherapistProfile: boolean): P
   if (role === 'admin' || role === 'front_desk') out.push('booking_request');
   if (hasTherapistProfile) out.push('appointment_changes');
   if (role === 'admin') out.push('low_rating_feedback');
+  // HEP pain alerts go to the prescribing therapist (found through their linked therapist profile), or to the admins
+  // when there is none. So admins and linked therapists get the switch; front desk never does (HEP is clinical only).
+  if (role === 'admin' || (role === 'therapist' && hasTherapistProfile)) out.push('hep_high_pain');
+  // Payslip requests go to admins; the reply goes to the linked therapist.
+  if (role === 'admin' || hasTherapistProfile) out.push('payslip');
+  // Leave requests go to admins and managers; the outcome goes to the person it belongs to (a linked therapist).
+  if (role === 'admin' || role === 'manager' || hasTherapistProfile) out.push('leave');
   // Anyone who receives an alert naming a patient can choose to keep the name off their lock screen.
-  if (out.length) out.push('hide_patient_names');
+  const namesPatients = out.length > 0;
+  // The clock-out reminder goes to whoever is still clocked in, so every login has the switch (it names no patient),
+  // except a therapist login with no linked profile: it has no team record to clock in with.
+  if (role !== 'therapist' || hasTherapistProfile) out.push('attendance');
+  if (namesPatients) out.push('hide_patient_names');
   return out;
 }
 

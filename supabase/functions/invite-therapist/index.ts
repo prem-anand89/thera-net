@@ -1,3 +1,4 @@
+import { applyCors } from '../_shared/cors.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.47.0';
 
 interface InviteRequest {
@@ -5,7 +6,7 @@ interface InviteRequest {
   action?: 'invite' | 'resend';
   clinicId: string;
   email?: string;
-  role?: 'admin' | 'therapist' | 'front_desk';
+  role?: 'admin' | 'therapist' | 'front_desk' | 'manager';
   /** Required for every role — seeds clinic_members.display_name (shown
    *  throughout the app instead of raw email; the invited person can
    *  rename themselves once they've signed in) and, for a therapist
@@ -39,7 +40,6 @@ interface InviteRequest {
 // check inside the handler, not by which origin the browser says it's
 // calling from.
 const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
@@ -141,6 +141,20 @@ async function linkTherapistRosterRow(
     .eq('user_id', userId)
     .maybeSingle();
   if (alreadyLinked) return null;
+
+  // One roster row per person: someone on the active support-staff roster does not also join the therapist roster
+  // (leave and attendance would count them twice). The login is still created; only the roster row is skipped.
+  const { data: staffRows } = await serviceClient
+    .from('clinic_staff')
+    .select('id')
+    .eq('clinic_id', clinicId)
+    .eq('user_id', userId)
+    .eq('active', true)
+    .eq('deleted', false)
+    .limit(1);
+  if (staffRows && staffRows.length > 0) {
+    return 'They are on the support staff roster, so they were not added to the therapist roster. Remove them from Support staff first, then turn on "Treats patients" for them in Settings → Team.';
+  }
 
   const { data: unlinkedRows } = await serviceClient
     .from('therapists')
@@ -317,8 +331,8 @@ export default async function handler(req: Request): Promise<Response> {
       return json({ error: 'Missing required fields: email, role' }, 400);
     }
 
-    if (!['admin', 'therapist', 'front_desk'].includes(role)) {
-      return json({ error: 'Invalid role: must be admin, therapist, or front_desk' }, 400);
+    if (!['admin', 'therapist', 'front_desk', 'manager'].includes(role)) {
+      return json({ error: 'Invalid role: must be admin, manager, therapist, or front_desk' }, 400);
     }
 
     if (!name?.trim()) {
@@ -357,7 +371,7 @@ export default async function handler(req: Request): Promise<Response> {
     if (tierEnforcementEnabled) {
       const { data: planData } = await serviceClient
         .from('clinic_plans')
-        .select('max_members, status')
+        .select('plan_tier, max_members, status')
         .eq('clinic_id', clinicId)
         .maybeSingle();
 
@@ -366,6 +380,15 @@ export default async function handler(req: Request): Promise<Response> {
           {
             error:
               "This clinic's plan is read-only — invites are unavailable until payment resumes.",
+          },
+          403
+        );
+      }
+
+      if (role === 'manager' && planData && planData.plan_tier !== 'clinic_plus') {
+        return json(
+          {
+            error: 'The Manager role is included on the Clinic+ plan.',
           },
           403
         );
@@ -592,4 +615,4 @@ export default async function handler(req: Request): Promise<Response> {
 // That's the actual root cause of the stuck "Sending…"/no-email bug, not
 // the missing CORS headers or verify_jwt (both still worth having, but
 // neither would matter if the function never started listening).
-Deno.serve(handler);
+Deno.serve(async (request) => applyCors(request, await handler(request)));

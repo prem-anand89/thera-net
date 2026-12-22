@@ -2,7 +2,7 @@ import type { VisitLineInput } from '@/services/visitService';
 import type { BillAdjustmentMode, BillAdjustmentValueType } from '@/domain/billAdjustment';
 import type { UUID } from '@/domain/types';
 import type { Visit, VisitItem } from '@/domain/types';
-import { continuationLine, emptyDraftLine, hasService, type DraftLine, type OpenPackage } from './ServiceRows';
+import { continuationLine, emptyDraftLine, hasService, rowQuantity, type DraftLine, type OpenPackage } from './ServiceRows';
 
 /** The message an empty service row gets; the page checks for it to word its own summary. */
 export const CHOOSE_A_SERVICE = 'Choose a service.';
@@ -44,11 +44,14 @@ export function draftLinesToVisitLines(
       errors.set(i, CHOOSE_A_SERVICE);
       return;
     }
-    lines.push({
-      serviceCatalogId: r.serviceCatalogId!,
-      assistingTherapistId: r.assistingTherapistId,
-      ...(r.sessionShare ? { sessionShare: r.sessionShare } : {}),
-    });
+    // A row done several times is that many identical lines (`quantity`, New Visit only).
+    for (let copy = 0; copy < rowQuantity(r); copy += 1) {
+      lines.push({
+        serviceCatalogId: r.serviceCatalogId!,
+        assistingTherapistId: r.assistingTherapistId,
+        ...(r.sessionShare ? { sessionShare: r.sessionShare } : {}),
+      });
+    }
   });
   return errors.size > 0 ? { errors } : { lines };
 }
@@ -141,20 +144,6 @@ export function therapistReason(input: {
 }
 
 /**
- * Whether the Treatments card should fold itself to its summary line now: a service was just chosen (the count
- * grew), something was ticked or typed, and it has not folded before for this patient. Never on any other change,
- * so it can't jump away while someone is still ticking, and it stays open once they re-open it.
- */
-export function shouldFoldTreatments(input: {
-  previousServiceCount: number;
-  serviceCount: number;
-  hasTreatmentInfo: boolean;
-  foldedOnce: boolean;
-}): boolean {
-  return input.serviceCount > input.previousServiceCount && input.hasTreatmentInfo && !input.foldedOnce;
-}
-
-/**
  * The treatment chips to show: the first `limit` (most used first) plus anything already ticked, so a ticked
  * treatment is never hidden behind "+ N more". `showAll` shows every one.
  */
@@ -162,7 +151,7 @@ export function visibleTreatmentOptions<T extends { id: string }>(
   ordered: T[],
   selectedIds: string[],
   showAll: boolean,
-  limit = 6
+  limit = 8
 ): T[] {
   if (showAll) return ordered;
   return ordered.filter((t, i) => i < limit || selectedIds.includes(t.id));

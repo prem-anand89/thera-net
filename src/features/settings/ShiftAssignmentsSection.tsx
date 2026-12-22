@@ -6,10 +6,11 @@ import { usePermissions } from '@/app/usePermissions';
 import { PendingShiftRequestsStrip } from './PendingShiftRequestsStrip';
 import { ShiftCoverageGrid } from './ShiftCoverageGrid';
 import { SoloWorkingHours } from './SoloWorkingHours';
+import { SupportStaffShiftsCard } from './SupportStaffShiftsCard';
 
-export function ShiftAssignmentsSection() {
+export function ShiftAssignmentsSection({ onOpenClinicHours }: { onOpenClinicHours?: () => void } = {}) {
   const clinic = useClinic();
-  const { isAdmin } = usePermissions();
+  const { isAdmin, canManageHr } = usePermissions();
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
   const templates = useLiveQuery(() => repos.shiftTemplates.list(clinic.id, true), [clinic.id]);
   const assignments = useLiveQuery(
@@ -36,8 +37,8 @@ export function ShiftAssignmentsSection() {
 
   return (
     <div id="settings-card-team-shifts" className="scroll-mt-4 space-y-4" data-testid="shift-assignments-section">
-      {/* 1. Pending Shift Requests Strip (Admin only; shows when pending requests exist) */}
-      {isAdmin && (
+      {/* 1. Pending Shift Requests Strip (admins, and managers with HR on; shows when pending requests exist) */}
+      {(isAdmin || canManageHr) && (
         <PendingShiftRequestsStrip
           requests={pendingRequests}
           therapists={activeTherapists}
@@ -61,6 +62,25 @@ export function ShiftAssignmentsSection() {
           clinic={clinic}
         />
       )}
+
+      {/* 3. Non-clinical support & front-desk weekly shifts (Clinic+ HR only; never alters clinical coverage). */}
+      <SupportStaffShiftsCard templates={templates} clinic={clinic} />
+
+      <p className="text-xs text-[var(--muted)]">
+        Clinic opening hours and closed days are in{' '}
+        {onOpenClinicHours ? (
+          <button
+            type="button"
+            onClick={onOpenClinicHours}
+            className="font-medium text-[var(--teal)] hover:underline"
+          >
+            Hours &amp; booking → Hours &amp; closures
+          </button>
+        ) : (
+          <span className="font-medium text-[var(--ink)]">Hours &amp; booking → Hours &amp; closures</span>
+        )}
+        .
+      </p>
     </div>
   );
 }

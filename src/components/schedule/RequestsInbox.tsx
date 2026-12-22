@@ -1,11 +1,18 @@
 import { useState } from 'react';
 import type { AppointmentRequest } from '@/domain/types';
+import { linkChip } from '@/components/ui';
 
 export function timeAgo(iso: string, now = Date.now()): string {
   const minutes = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60_000));
   if (minutes < 60) return `${minutes || 1}m ago`;
   if (minutes < 60 * 24) return `${Math.floor(minutes / 60)}h ago`;
   return `${Math.floor(minutes / (60 * 24))}d ago`;
+}
+
+/** "Online": came from the public booking page, so nobody on the team has spoken to them yet. */
+export function OnlineTag({ request }: { request: AppointmentRequest }) {
+  if (request.source !== 'online') return null;
+  return <span className="rounded-full bg-[var(--teal-light)] px-1.5 text-[10px] font-semibold leading-4 text-[var(--teal-strong)]">Online</span>;
 }
 
 export function requestWants(request: AppointmentRequest): string {
@@ -24,18 +31,22 @@ function RequestRow({
   onConfirm,
   onDecline,
   onFocus,
+  onMessage,
+  bookedNote,
 }: {
   request: AppointmentRequest;
   therapistName: string | null;
   onConfirm: () => void;
   onDecline: () => void;
+  onMessage?: () => void;
+  bookedNote?: string | null;
   /** Show it on the calendar (jump to its day and time). The name and time become the button; the phone link and actions stay separate. */
   onFocus?: () => void;
 }) {
   const summary = (
     <>
       <span className="block text-sm font-medium text-[var(--ink)]">
-        {request.name} <span className="text-xs font-normal text-[var(--muted)]">· {timeAgo(request.createdAt)}</span>
+        {request.name} <OnlineTag request={request} /> <span className="text-xs font-normal text-[var(--muted)]">· {timeAgo(request.createdAt)}</span>
       </span>
       <span className="block text-xs text-[var(--muted)]">
         {requestWants(request)}
@@ -52,16 +63,22 @@ function RequestRow({
       ) : (
         <div>{summary}</div>
       )}
-      <a href={`tel:${request.phone}`} className="inline-block py-0.5 text-xs text-[var(--teal)] hover:underline">
+      <a href={`tel:${request.phone}`} className={linkChip}>
         {request.phone}
       </a>
       {request.notes && <p className="line-clamp-2 text-xs text-[var(--ink)]">{request.notes}</p>}
-      <div className="mt-1.5 flex items-center gap-2">
+      {bookedNote && <p className="text-xs font-medium text-[var(--teal-strong)]">{bookedNote}</p>}
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
         <button type="button" className="min-h-9 rounded-lg bg-[var(--teal)] px-3 text-xs font-medium text-white" onClick={onConfirm}>
-          Confirm
+          Book
         </button>
+        {onMessage && (
+          <button type="button" className="min-h-9 rounded-lg border border-[var(--border)] px-3 text-xs font-medium text-[var(--teal)]" onClick={onMessage}>
+            WhatsApp
+          </button>
+        )}
         <button type="button" className="min-h-9 px-2 text-xs font-medium text-[var(--muted)] hover:text-[var(--rust)]" onClick={onDecline}>
-          Decline
+          Close
         </button>
       </div>
     </li>
@@ -81,17 +98,25 @@ export function RequestsInbox({
   onDecline,
   onSeeAll,
   onFocus,
+  onMessage,
+  canMessage,
+  bookedNoteFor,
   limit = 5,
 }: {
   requests: AppointmentRequest[];
-  /** 'rows': flat divided rows sized like Workspace's visit list. */
-  variant: 'strip' | 'rail' | 'list' | 'rows';
+  variant: 'strip' | 'rail' | 'list';
   therapistNameFor: (id: string | null) => string | null;
   onConfirm: (request: AppointmentRequest) => void;
   onDecline: (request: AppointmentRequest) => void;
   onSeeAll: () => void;
   /** Jump the calendar to a request's day and time (Schedule only). */
   onFocus?: (request: AppointmentRequest) => void;
+  /** WhatsApp "we've noted your request" to the person. Omit to hide the button. */
+  onMessage?: (request: AppointmentRequest) => void;
+  /** False when this number belongs to a patient who asked not to be messaged (hides WhatsApp). */
+  canMessage?: (request: AppointmentRequest) => boolean;
+  /** "Already booked for …" when the person has an upcoming appointment. */
+  bookedNoteFor?: (request: AppointmentRequest) => string | null;
   limit?: number;
 }) {
   const [open, setOpen] = useState(false);
@@ -108,12 +133,14 @@ export function RequestsInbox({
           onConfirm={() => onConfirm(request)}
           onDecline={() => onDecline(request)}
           onFocus={onFocus ? () => onFocus(request) : undefined}
+          onMessage={onMessage && (canMessage?.(request) ?? true) ? () => onMessage(request) : undefined}
+          bookedNote={bookedNoteFor?.(request) ?? null}
         />
       ))}
       {requests.length > shown.length && (
         <li>
-          <button type="button" className="text-xs font-medium text-[var(--teal)] hover:underline" onClick={onSeeAll}>
-            See all {requests.length} requests
+          <button type="button" className={linkChip} onClick={onSeeAll}>
+            See all {requests.length} open enquiries
           </button>
         </li>
       )}
@@ -122,54 +149,12 @@ export function RequestsInbox({
 
   if (variant === 'list') return rows;
 
-  if (variant === 'rows') {
-    return (
-      <ul className="-mx-5 divide-y divide-[var(--border)] border-y border-[var(--border)]">
-        {shown.map((request) => {
-          const therapist = therapistNameFor(request.preferredTherapistId);
-          return (
-            <li key={request.id} className="flex items-center gap-3 px-5 py-2.5">
-              <span className="min-w-0 flex-1">
-                {/* Two lines, using the width: who and how to reach them, then when, with whom and why. */}
-                <span className="flex flex-wrap items-baseline gap-x-2">
-                  <span className="font-display text-sm font-medium text-[var(--ink)]">{request.name}</span>
-                  <span className="text-xs text-[var(--muted)]">{timeAgo(request.createdAt)}</span>
-                  <a href={`tel:${request.phone}`} className="py-0.5 text-xs text-[var(--teal)] hover:underline">
-                    {request.phone}
-                  </a>
-                </span>
-                <span className="block text-xs text-[var(--muted)]">
-                  {requestWants(request)}
-                  {therapist ? `, with ${therapist}` : ''}
-                  {request.notes && <span className="text-[var(--ink)]"> · {request.notes}</span>}
-                </span>
-              </span>
-              <button type="button" className="shrink-0 rounded-full bg-[var(--teal)] px-3 py-1 text-xs font-medium text-white hover:bg-[var(--teal-strong)]" onClick={() => onConfirm(request)}>
-                Confirm
-              </button>
-              <button type="button" className="shrink-0 px-1 py-1 text-xs font-medium text-[var(--muted)] hover:text-[var(--rust)]" onClick={() => onDecline(request)}>
-                Decline
-              </button>
-            </li>
-          );
-        })}
-        {requests.length > shown.length && (
-          <li className="px-5 py-2">
-            <button type="button" className="text-xs font-medium text-[var(--teal)] hover:underline" onClick={onSeeAll}>
-              See all {requests.length} requests
-            </button>
-          </li>
-        )}
-      </ul>
-    );
-  }
-
   if (variant === 'rail') {
     return (
-      <section aria-label="Booking requests" className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
+      <section aria-label="Enquiries" className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
         <div className="mb-2 flex items-center justify-between">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
-            Booking requests <span className="ml-1 rounded-full bg-[var(--rust)] px-1.5 text-[10px] text-white">{requests.length}</span>
+            Enquiries <span className="ml-1 rounded-full bg-[var(--rust)] px-1.5 text-[10px] text-white">{requests.length}</span>
           </h3>
           <button type="button" className="text-xs font-medium text-[var(--teal)]" onClick={onSeeAll}>
             All
@@ -181,7 +166,7 @@ export function RequestsInbox({
   }
 
   return (
-    <section aria-label="Booking requests" className="rounded-xl border border-[var(--amber)]/30 bg-[var(--amber-light)]">
+    <section aria-label="Enquiries" className="rounded-xl border border-[var(--amber)]/30 bg-[var(--amber-light)]">
       <button
         type="button"
         aria-expanded={open}
@@ -189,7 +174,7 @@ export function RequestsInbox({
         className="flex min-h-11 w-full items-center justify-between gap-2 px-3 text-left text-sm text-[var(--ink)]"
       >
         <span>
-          <strong>{requests.length} booking request{requests.length === 1 ? '' : 's'}</strong>
+          <strong>{requests.length} open {requests.length === 1 ? 'enquiry' : 'enquiries'}</strong>
           <span className="text-[var(--muted)]"> · oldest {timeAgo(oldest.createdAt)}</span>
         </span>
         <span className="text-xs font-medium text-[var(--teal)]">{open ? 'Hide' : 'Review'}</span>

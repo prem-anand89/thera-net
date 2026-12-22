@@ -3,12 +3,14 @@ import { Link, useSearch } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { dashboardService, reportService, repos } from '@/services';
 import { useClinic } from '@/app/clinicContext';
+import { useDepartment } from '@/app/DepartmentContext';
 import { useShowTherapistComparison } from '@/components/useShowTherapistComparison';
 import { publicLogoUrl } from '@/lib/supabase';
-import { formatINR } from '@/domain/money';
+import { formatAmount } from '@/domain/money';
 import { fiscalYearOf, monthName, formatDateDM } from '@/domain/fiscalYear';
 import { clinicBillingConfig, clinicShareLabels } from '@/domain/types';
 import { btnPrimary, btnSecondary, StatTile } from '@/components/ui';
+import { PRINT_BACK_TOUCH, PRINT_TOOLBAR_SAFE } from '@/lib/safeArea';
 import { RevenueTrendPanel } from '@/components/RevenueTrendPanel';
 import { SERIES_COLORS } from '@/components/chartColors';
 import { VisitsRevenueTrendChart } from '@/components/VisitsRevenueTrendChart';
@@ -43,6 +45,7 @@ function DeltaCaption({ value, suffix }: { value: number | null; suffix: string 
  */
 export function TrendsReviewPrintPage() {
   const clinic = useClinic();
+  const { department } = useDepartment();
   const compact = useCompactChart();
   const search = useSearch({ from: '/insights/trends-print' });
   const period = useMemo(
@@ -73,21 +76,21 @@ export function TrendsReviewPrintPage() {
   const fy = fiscalYearOf(new Date(period.year, period.month - 1, 1), clinic.fyStartMonth);
 
   const report = useLiveQuery(
-    () => reportService.monthly(clinic.id, period),
-    [clinic.id, period.year, period.month]
+    () => reportService.monthly(clinic.id, period, department),
+    [clinic.id, period.year, period.month, department]
   );
   const prevReport = useLiveQuery(
-    () => reportService.monthly(clinic.id, prevPeriod),
-    [clinic.id, prevPeriod.year, prevPeriod.month]
+    () => reportService.monthly(clinic.id, prevPeriod, department),
+    [clinic.id, prevPeriod.year, prevPeriod.month, department]
   );
 
   const trend = useLiveQuery(
-    () => dashboardService.revenueTrend(clinic.id, monthsInRange),
-    [clinic.id, monthsInRange]
+    () => dashboardService.revenueTrend(clinic.id, monthsInRange, department),
+    [clinic.id, monthsInRange, department]
   );
   const singleVisitPatients = useLiveQuery(
-    () => dashboardService.singleVisitPatients(clinic.id),
-    [clinic.id]
+    () => dashboardService.singleVisitPatients(clinic.id, undefined, department),
+    [clinic.id, department]
   );
   const openPackages = useLiveQuery(() => dashboardService.openPackages(clinic.id), [clinic.id]);
   const stalePackages = useMemo(() => (openPackages ?? []).filter((p) => p.stale), [openPackages]);
@@ -163,6 +166,7 @@ export function TrendsReviewPrintPage() {
   const comparisonRows = useMemo((): TherapistComparisonRow[] => {
     return (report?.rows ?? []).map((r) => {
       const live = engagementById.get(r.therapistId);
+      const util = utilisationById?.get(r.therapistId);
       return {
         therapistName: r.therapistName,
         billPaise: r.billPaise,
@@ -171,10 +175,13 @@ export function TrendsReviewPrintPage() {
         visitCount: r.visitCount,
         patientsTreated: r.patientsTreated,
         assistedVisitCount: r.assistedVisitCount,
+        activeDays: util?.activeDays,
         retentionPct: live?.retentionPct ?? null,
         newPackages: live?.newPackages ?? 0,
-        utilisation: utilisationById?.get(r.therapistId)?.ratio,
-        utilisationClinicHours: utilisationById?.get(r.therapistId)?.usesClinicHours,
+        utilisation: util?.ratio,
+        utilisationClinicHours: util?.usesClinicHours,
+        workedMinutes: util?.workedMinutes,
+        availableMinutes: util?.availableMinutes,
       };
     });
   }, [report?.rows, engagementById, utilisationById]);
@@ -196,10 +203,10 @@ export function TrendsReviewPrintPage() {
   const revenueDeltaPct =
     report && prevReport && prevReport.total.netPostTaxPaise > 0
       ? Math.round(
-          ((report.total.netPostTaxPaise - prevReport.total.netPostTaxPaise) /
-            prevReport.total.netPostTaxPaise) *
-            100
-        )
+        ((report.total.netPostTaxPaise - prevReport.total.netPostTaxPaise) /
+          prevReport.total.netPostTaxPaise) *
+        100
+      )
       : null;
   const visitsDelta =
     report && prevReport ? report.total.visitCount - prevReport.total.visitCount : null;
@@ -211,14 +218,14 @@ export function TrendsReviewPrintPage() {
     <div className="min-h-screen bg-[var(--paper)] print:bg-[var(--surface)]">
       <style>{`@page { size: A4 portrait; margin: 10mm; }`}</style>
 
-      <div className="no-print mx-auto flex max-w-6xl items-center gap-2 px-4 py-3">
-        <Link to="/insights" className={btnSecondary}>← Back to Trends</Link>
+      <div className={`no-print mx-auto flex max-w-6xl flex-wrap items-center gap-2 ${PRINT_TOOLBAR_SAFE}`}>
+        <Link to="/insights" className={`${btnSecondary} ${PRINT_BACK_TOUCH}`}>← Back to Trends</Link>
         <button type="button" className={`${btnPrimary} ml-auto`} onClick={() => window.print()}>
           Print / Save PDF
         </button>
       </div>
 
-      <div className="mx-auto max-w-6xl space-y-6 bg-[var(--surface)] p-8 print:max-w-[190mm] print:p-0">
+      <div className="mx-auto max-w-6xl space-y-6 bg-[var(--surface)] p-4 sm:p-8 print:max-w-[190mm] print:p-0">
         <header className="flex items-start justify-between border-b border-[var(--border)] pb-4">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             {logoUrl && (
@@ -241,7 +248,7 @@ export function TrendsReviewPrintPage() {
               label={revenueLabel}
               value={
                 <>
-                  {formatINR(report?.total.netPostTaxPaise ?? 0)}
+                  {formatAmount(report?.total.netPostTaxPaise ?? 0)}
                   <DeltaCaption value={revenueDeltaPct} suffix="%" />
                 </>
               }
@@ -289,7 +296,7 @@ export function TrendsReviewPrintPage() {
               revenuePaise={report.rows.map((r) => r.netPostTaxPaise)}
               visitsColor={SERIES_COLORS[1]}
               revenueColor={SERIES_COLORS[0]}
-              formatRevenue={formatINR}
+              formatRevenue={formatAmount}
               compact={compact}
               currentMonthIndices={[]}
             />
@@ -299,6 +306,7 @@ export function TrendsReviewPrintPage() {
                 total={comparisonTotal}
                 showPostTax={showPostTax}
                 ownLabel={labels.own}
+                layout="table"
               />
             </div>
           </section>
@@ -309,7 +317,7 @@ export function TrendsReviewPrintPage() {
           <p className="mb-2 text-xs text-[var(--muted)]">
             Live queues as of today — not limited to {monthName(period.month)}.
           </p>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-[var(--muted)]">
                 Single-visit patients ({(singleVisitPatients ?? []).length})

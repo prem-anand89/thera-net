@@ -38,6 +38,8 @@ export type Utilisation = {
   offHoursMinutes: number;
   /** No personal hours set, so the clinic's booking hours were used as capacity. */
   usesClinicHours: boolean;
+  /** Distinct days in the range (up to asOf) where this therapist logged at least one visit/line. */
+  activeDays?: number;
 };
 
 function liveItems(v: UtilisationVisit): VisitItem[] {
@@ -83,10 +85,12 @@ export function therapistUtilisation(input: UtilisationInput): Utilisation {
   let workedMinutes = 0;
   let availableMinutes = 0;
   let offHoursMinutes = 0;
+  let activeDays = 0;
 
   for (let date = input.from; date <= input.to; date = addDays(date, 1)) {
     if (input.asOf && date > input.asOf.date) break;
     const worked = byDate.get(date) ?? 0;
+    if (worked > 0) activeDays += 1;
     const closed = isClosedDay(date, input.closedWeekdays, input.closedDates).closed;
     const intervals = closed ? [] : workingIntervals(input.workingHours, date, input.clinicHours);
     const elapsedTo = input.asOf && date === input.asOf.date ? input.asOf.minutes : Infinity;
@@ -108,5 +112,6 @@ export function therapistUtilisation(input: UtilisationInput): Utilisation {
     ratio: availableMinutes > 0 ? workedMinutes / availableMinutes : null,
     offHoursMinutes,
     usesClinicHours: !input.workingHours,
+    activeDays,
   };
 }

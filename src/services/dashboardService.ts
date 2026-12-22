@@ -3,11 +3,13 @@ import { toLocalDateStr } from '@/domain/schedule';
 import {
   REFERRING_SOURCE_LABELS,
   referringSourceDetailLabel,
+  type Patient,
   type UUID,
   type Visit,
   type VisitItem,
   type AppointmentStatus,
 } from '@/domain/types';
+import { normalizeReferrerName } from '@/domain/patientReferral';
 import type { Paise } from '@/domain/money';
 import { lineNets } from '@/domain/visitLines';
 import { currentWeekRange, monthDateRange, type FyMonth } from '@/domain/fiscalYear';
@@ -28,14 +30,20 @@ import {
   type VisitPaymentState,
 } from '@/domain/paymentState';
 import type { Repos } from '@/repositories/types';
+import { enquiryStats, type EnquiryPeriodDays, type EnquiryStats } from '@/domain/enquiryStats';
+import { inDepartment, invoiceDepartment, type Department } from '@/domain/departments';
 import { createReportService, type MonthlyReport } from './reportService';
 import { isCashInHand, isFullyPartnerCollected, partnerPaymentsByVisit } from '@/domain/paymentMethods';
+import { collectionsByMethod, type CollectionsByMethod } from '@/domain/collectionsByMethod';
+import { paymentsForDepartment, advancesForDepartment, inDepartmentList } from '@/domain/departmentMoney';
 
 export interface OpenPackageRow {
   packageGroupId: UUID;
   patientId: UUID;
   patientName: string;
   phone: string | null;
+  /** Asked not to be messaged: no "Send reminder". */
+  doNotMessage?: boolean;
   mrno: string;
   serviceName: string;
   sessionsLogged: number;
@@ -164,6 +172,29 @@ export interface ConditionUsageRow {
  *  SERIES_COLORS' 8 so "Other" itself gets its own stable color. */
 export const CONDITION_TOP_N = 7;
 
+/** Merges patients by the normalised referring name ("Dr. Mehta" = "Dr Mehta"), showing the most common spelling. */
+export function groupReferralDetails(rows: readonly ReferralSourcePatientRow[]): ReferralDetailGroup[] {
+  const groups = new Map<string, { spellings: Map<string, number>; patients: number; visits: number; revenue: number }>();
+  for (const r of rows) {
+    const raw = r.detail?.trim() ?? '';
+    const key = normalizeReferrerName(raw) || '\u0000unspecified';
+    const g = groups.get(key) ?? { spellings: new Map(), patients: 0, visits: 0, revenue: 0 };
+    if (raw) g.spellings.set(raw, (g.spellings.get(raw) ?? 0) + 1);
+    g.patients += 1;
+    g.visits += r.visitCount;
+    g.revenue += r.revenuePaise;
+    groups.set(key, g);
+  }
+  return [...groups.values()]
+    .map((g) => ({
+      name: [...g.spellings.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? 'Unspecified',
+      patients: g.patients,
+      visits: g.visits,
+      revenuePaise: g.revenue as Paise,
+    }))
+    .sort((a, b) => b.revenuePaise - a.revenuePaise);
+}
+
 export interface ReferralSourcePatientRow {
   patientId: UUID;
   patientName: string;
@@ -174,9 +205,26 @@ export interface ReferralSourcePatientRow {
   revenuePaise: Paise;
 }
 
+/** One referring doctor / hospital / patient under a source, with spellings that normalise alike merged (R2). */
+export interface ReferralDetailGroup {
+  /** The most common spelling in the group ("Unspecified" when no name was recorded). */
+  name: string;
+  patients: number;
+  visits: number;
+  revenuePaise: Paise;
+}
+
 export interface ReferralSourceStat {
   source: string;
   count: number;
+  /** Conversion (R2): non-deleted patients tagged with this source (including those with no visit yet). */
+  registered: number;
+  /** Of those, how many have at least one visit in the department scope. */
+  visited: number;
+  /** Of those, how many have two or more visits in scope. */
+  returned: number;
+  /** Per referring name (merged by `normalizeReferrerName`); empty for a source with no detail field. */
+  groups: ReferralDetailGroup[];
   revenuePaise: Paise;
   avgRevenuePaise: Paise;
   /** Detail-field label for this source (e.g. "Referring doctor"), or null if it needs none. */
@@ -232,6 +280,10 @@ export interface TodayVisitRow {
   phone: string | null;
   therapistId: UUID;
   therapistName: string;
+  /** Where the visit was; absent or null reads as Clinic. */
+  location?: string | null;
+  /** Inpatient stay this visit belongs to, if any. */
+  admissionId?: UUID | null;
   serviceName: string;
   treatmentNotes: string | null;
   treatmentIds: UUID[];
@@ -254,6 +306,9 @@ export interface TodayVisitRow {
   needsNote: boolean;
   /** Set once this visit's note is completed. */
   consultationNoteId: UUID | null;
+  /** Who logged the visit (auth user), and its date, for the same-day "remove mistaken log" rule. */
+  createdBy?: UUID | null;
+  visitDate?: string;
   /** Sum of direct `payments` rows against this visit — see
    *  `VisitCardData.collectedPaise` in `VisitCard.tsx`. */
   collectedPaise: Paise;
@@ -300,6 +355,8 @@ export interface SingleVisitPatientRow {
   noReturnReasonId: UUID | null;
   noReturnReasonName: string | null;
   noReturnReasonClosed: boolean;
+  /** Asked not to be messaged: no "Send reminder". */
+  doNotMessage?: boolean;
 }
 
 /** Groups a clinic-wide visit list by patient, skipping deleted rows. */
@@ -331,26 +388,65 @@ function lastNMonths(n: number, from = new Date()): FyMonth[] {
 export function createDashboardService(repos: Repos) {
   const reportService = createReportService(repos);
 
+  async function dueVisits(
+    clinicId: UUID,
+    therapistId?: UUID,
+    department?: Department
+  ): Promise<{ patientId: UUID; duePaise: Paise }[]> {
+    const [visits, invoicePayments, payments] = await Promise.all([
+      repos.visits.list({ clinicId, therapistId }),
+      repos.invoicePayments.list(clinicId),
+      repos.payments.list(clinicId),
+    ]);
+    const statusByInvoiceId = new Map(invoicePayments.map((p) => [p.invoiceId, p.status]));
+    const paidByVisitId = new Map<UUID, Paise>();
+    for (const p of payments) {
+      paidByVisitId.set(p.visitId, (paidByVisitId.get(p.visitId) ?? 0) + p.amountPaise);
+    }
+    const out: { patientId: UUID; duePaise: Paise }[] = [];
+    for (const v of department ? inDepartmentList(department, visits) : visits) {
+      if (v.deleted) continue;
+      const collected = paidByVisitId.get(v.id) ?? 0;
+      const state = computeVisitPaymentState(
+        v.actualBillPaise,
+        v.invoiceId,
+        collected,
+        v.invoiceId ? statusByInvoiceId.get(v.invoiceId) : undefined
+      );
+      if (!hasDue(state)) continue;
+      out.push({ patientId: v.patientId, duePaise: visitDuePaise(state, v.actualBillPaise, collected) });
+    }
+    return out;
+  }
+
   return {
     /** Either a rolling window of `months` calendar months (default 6), or
      *  an explicit list of months (e.g. a fiscal year via monthsOfFiscalYear,
      *  trimmed to not run past the current month). */
-    revenueTrend(clinicId: UUID, monthsOrList: number | FyMonth[] = 6): Promise<MonthlyReport[]> {
+    revenueTrend(
+      clinicId: UUID,
+      monthsOrList: number | FyMonth[] = 6,
+      department?: Department
+    ): Promise<MonthlyReport[]> {
       const list = Array.isArray(monthsOrList) ? monthsOrList : lastNMonths(monthsOrList);
-      return Promise.all(list.map((m) => reportService.monthly(clinicId, m)));
+      return Promise.all(list.map((m) => reportService.monthly(clinicId, m, department)));
     },
 
-    async openPackages(clinicId: UUID): Promise<OpenPackageRow[]> {
+    async openPackages(clinicId: UUID, department?: Department): Promise<OpenPackageRow[]> {
       // Full history, deliberately unbounded: a date window would hide a
       // package's earlier sessions and miscount its progress (or resurrect
       // a completed package as open). Volume is small; visits.list scans
       // the clinic index either way.
-      const [visits, catalog, patients, therapists] = await Promise.all([
+      const [allVisits, catalog, patients, therapists] = await Promise.all([
         repos.visits.list({ clinicId }),
         repos.catalog.list(clinicId, true),
         repos.patients.list(clinicId),
         repos.therapists.list(clinicId, true),
       ]);
+      let visits = allVisits;
+      if (department) {
+        visits = visits.filter((v) => inDepartment(department, v));
+      }
       const serviceName = new Map(catalog.map((c) => [c.id, c.name]));
       const patientById = new Map(patients.map((p) => [p.id, p]));
       const therapistNameById = new Map(therapists.map((t) => [t.id, t.name]));
@@ -363,6 +459,7 @@ export function createDashboardService(repos: Repos) {
             patientId: g.patientId,
             patientName: patient?.name ?? 'Unknown',
             phone: patient?.phone ?? null,
+            doNotMessage: patient?.doNotMessage,
             mrno: patient?.mrno ?? '—',
             serviceName: serviceName.get(g.serviceCatalogId) ?? 'Unknown',
             sessionsLogged: g.sessionsLogged,
@@ -393,10 +490,29 @@ export function createDashboardService(repos: Repos) {
      * of today's visits, which misses a payment today on an older visit and
      * counts a bill whose cash came another day.
      */
-    async receivedOnDate(clinicId: UUID, date: string, therapistId?: UUID): Promise<Paise> {
-      const payments = (await repos.payments.listByDate(clinicId, date)).filter(
+    async receivedByMethodOnDate(clinicId: UUID, date: string, department?: Department): Promise<CollectionsByMethod> {
+      let [payments, advances] = await Promise.all([
+        repos.payments.listByDate(clinicId, date),
+        repos.patientAdvances.listByDate(clinicId, date),
+      ]);
+      if (department) {
+        const visits = await repos.visits.list({ clinicId });
+        const visitsById = new Map(visits.map((v) => [v.id, v]));
+        payments = paymentsForDepartment(department, payments, visitsById);
+        advances = advancesForDepartment(department, advances);
+      }
+      return collectionsByMethod(payments, advances);
+    },
+
+    async receivedOnDate(clinicId: UUID, date: string, therapistId?: UUID, department?: Department): Promise<Paise> {
+      let payments = (await repos.payments.listByDate(clinicId, date)).filter(
         (p) => !p.advanceId && isCashInHand(p.method)
       );
+      if (department) {
+        const visits = await repos.visits.list({ clinicId });
+        const visitsById = new Map(visits.map((v) => [v.id, v]));
+        payments = paymentsForDepartment(department, payments, visitsById);
+      }
       let ownVisitIds: Set<UUID> | null = null;
       if (therapistId) {
         const visits = await repos.visits.list({ clinicId, therapistId });
@@ -406,7 +522,10 @@ export function createDashboardService(repos: Repos) {
         .filter((p) => !ownVisitIds || ownVisitIds.has(p.visitId))
         .reduce((sum, p) => sum + p.amountPaise, 0);
       if (!therapistId) {
-        const advances = await repos.patientAdvances.listByDate(clinicId, date);
+        let advances = await repos.patientAdvances.listByDate(clinicId, date);
+        if (department) {
+          advances = advancesForDepartment(department, advances);
+        }
         total += advances.filter((a) => isCashInHand(a.method)).reduce((sum, a) => sum + a.amountPaise, 0);
       }
       return total;
@@ -421,38 +540,24 @@ export function createDashboardService(repos: Repos) {
      * outstanding, which misses the uninvoiced ones. All dates; whole clinic,
      * or one therapist's own visits when `therapistId` is given.
      */
-    async duesSummary(clinicId: UUID, therapistId?: UUID): Promise<DuesSummary> {
-      const [visits, invoicePayments, payments] = await Promise.all([
-        repos.visits.list({ clinicId, therapistId }),
-        repos.invoicePayments.list(clinicId),
-        repos.payments.list(clinicId),
-      ]);
-      const statusByInvoiceId = new Map(invoicePayments.map((p) => [p.invoiceId, p.status]));
-      const paidByVisitId = new Map<UUID, Paise>();
-      for (const p of payments) {
-        paidByVisitId.set(p.visitId, (paidByVisitId.get(p.visitId) ?? 0) + p.amountPaise);
-      }
-      let totalPaise = 0;
-      let visitCount = 0;
-      const patients = new Set<UUID>();
-      for (const v of visits) {
-        if (v.deleted) continue;
-        const collected = paidByVisitId.get(v.id) ?? 0;
-        const state = computeVisitPaymentState(
-          v.actualBillPaise,
-          v.invoiceId,
-          collected,
-          v.invoiceId ? statusByInvoiceId.get(v.invoiceId) : undefined
-        );
-        if (!hasDue(state)) continue;
-        totalPaise += visitDuePaise(state, v.actualBillPaise, collected);
-        visitCount += 1;
-        patients.add(v.patientId);
-      }
-      return { totalPaise, visitCount, patientCount: patients.size };
+    async duesSummary(clinicId: UUID, therapistId?: UUID, department?: Department): Promise<DuesSummary> {
+      const due = await dueVisits(clinicId, therapistId, department);
+      return {
+        totalPaise: due.reduce((sum, d) => sum + d.duePaise, 0),
+        visitCount: due.length,
+        patientCount: new Set(due.map((d) => d.patientId)).size,
+      };
     },
 
-    async outstandingInvoices(clinicId: UUID): Promise<OutstandingSummary> {
+    /**
+     * Patients who still owe something, by the same per-visit rule as `duesSummary` (so it always agrees with the
+     * Workspace Dues tile and the Ledger's Not collected filter) — what the calendar's "Balance due" dot uses.
+     */
+    async patientIdsWithDues(clinicId: UUID, department?: Department): Promise<Set<UUID>> {
+      return new Set((await dueVisits(clinicId, undefined, department)).map((d) => d.patientId));
+    },
+
+    async outstandingInvoices(clinicId: UUID, department?: Department): Promise<OutstandingSummary> {
       const [invoices, payments, visits, visitPayments] = await Promise.all([
         repos.invoices.list(clinicId),
         repos.invoicePayments.list(clinicId),
@@ -491,6 +596,7 @@ export function createDashboardService(repos: Repos) {
       const rows: OutstandingInvoiceRow[] = invoices
         .filter(
           (inv) =>
+            (!department || invoiceDepartment(inv) === department) &&
             !supersededInvoiceIds.has(inv.id) &&
             statusByInvoiceId.get(inv.id) === 'outstanding' &&
             // Fully covered by recorded payments but still flagged outstanding
@@ -500,17 +606,17 @@ export function createDashboardService(repos: Repos) {
         .map((inv) => {
           const paidPaise = paidByInvoiceId.get(inv.id) ?? 0;
           return {
-          invoiceId: inv.id,
-          invoiceNo: inv.invoiceNo,
-          patientName: inv.patientSnapshot.name,
-          mrno: inv.patientSnapshot.mrno,
-          totalPaise: inv.totalPaise,
-          paidPaise,
-          remainingPaise: Math.max(0, inv.totalPaise - paidPaise),
-          issuedAt: inv.issuedAt,
-          daysOutstanding: daysSince(inv.issuedAt.slice(0, 10)),
-          visitId: visitByInvoiceId.get(inv.id)?.id ?? null,
-          patientId: visitByInvoiceId.get(inv.id)?.patientId ?? null,
+            invoiceId: inv.id,
+            invoiceNo: inv.invoiceNo,
+            patientName: inv.patientSnapshot.name,
+            mrno: inv.patientSnapshot.mrno,
+            totalPaise: inv.totalPaise,
+            paidPaise,
+            remainingPaise: Math.max(0, inv.totalPaise - paidPaise),
+            issuedAt: inv.issuedAt,
+            daysOutstanding: daysSince(inv.issuedAt.slice(0, 10)),
+            visitId: visitByInvoiceId.get(inv.id)?.id ?? null,
+            patientId: visitByInvoiceId.get(inv.id)?.patientId ?? null,
           };
         })
         .sort((a, b) => b.daysOutstanding - a.daysOutstanding);
@@ -531,7 +637,7 @@ export function createDashboardService(repos: Repos) {
      * `outstandingInvoices()`'s own precedent — a backlog like this is by
      * definition old and shouldn't disappear behind a date filter.
      */
-    async needsReceipt(clinicId: UUID): Promise<NeedsReceiptRow[]> {
+    async needsReceipt(clinicId: UUID, department?: Department): Promise<NeedsReceiptRow[]> {
       const [visits, invoicePayments, directPayments, patients, catalog] = await Promise.all([
         repos.visits.list({ clinicId }),
         repos.invoicePayments.list(clinicId),
@@ -554,6 +660,7 @@ export function createDashboardService(repos: Repos) {
       const rows: NeedsReceiptRow[] = [];
       for (const v of visits) {
         if (v.deleted) continue;
+        if (department && !inDepartment(department, v)) continue;
         const collectedPaise = directPaymentByVisitId.get(v.id) ?? 0;
         const state = computeVisitPaymentState(
           v.actualBillPaise,
@@ -591,14 +698,16 @@ export function createDashboardService(repos: Repos) {
     async monthlyCollection(
       clinicId: UUID,
       month: FyMonth,
-      therapistId?: UUID
+      therapistId?: UUID,
+      department?: Department
     ): Promise<MonthlyCollection> {
       const { from, to } = monthDateRange(month);
-      const [visits, invoicePayments, directPayments] = await Promise.all([
+      const [allVisits, invoicePayments, directPayments] = await Promise.all([
         repos.visits.list({ clinicId, from, to, therapistId }),
         repos.invoicePayments.list(clinicId),
         repos.payments.list(clinicId),
       ]);
+      const visits = department ? allVisits.filter((v) => inDepartment(department, v)) : allVisits;
       const statusByInvoiceId = new Map(invoicePayments.map((p) => [p.invoiceId, p.status]));
       const directByVisitId = new Map<UUID, Paise>();
       for (const p of directPayments) {
@@ -660,14 +769,16 @@ export function createDashboardService(repos: Repos) {
     async repeatVisits(
       clinicId: UUID,
       month: FyMonth,
-      therapistId?: UUID
+      therapistId?: UUID,
+      department?: Department
     ): Promise<RepeatVisitStats> {
       const { from, to } = monthDateRange(month);
       const lookbackDate = new Date(`${from}T00:00:00`);
       lookbackDate.setDate(lookbackDate.getDate() - 30);
       const lookbackFrom = toLocalDateStr(lookbackDate);
 
-      const visits = await repos.visits.list({ clinicId, from: lookbackFrom, to, therapistId });
+      const allVisits = await repos.visits.list({ clinicId, from: lookbackFrom, to, therapistId });
+      const visits = department ? allVisits.filter((v) => inDepartment(department, v)) : allVisits;
       const inMonth = visits.filter((v) => v.visitDate >= from && v.visitDate <= to);
       const byPatient = groupByPatient(visits);
 
@@ -1032,14 +1143,16 @@ export function createDashboardService(repos: Repos) {
      */
     async singleVisitPatients(
       clinicId: UUID,
-      thresholdDays = STALE_PACKAGE_DAYS
+      thresholdDays = STALE_PACKAGE_DAYS,
+      department?: Department
     ): Promise<SingleVisitPatientRow[]> {
-      const [visits, patients, catalog, reasons] = await Promise.all([
+      const [allVisits, patients, catalog, reasons] = await Promise.all([
         repos.visits.list({ clinicId }),
         repos.patients.list(clinicId),
         repos.catalog.list(clinicId, true),
         repos.noReturnReasonCatalog.list(clinicId, true),
       ]);
+      const visits = department ? allVisits.filter((v) => inDepartment(department, v)) : allVisits;
       const patientById = new Map(patients.map((p) => [p.id, p]));
       const serviceNameById = new Map(catalog.map((c) => [c.id, c.name]));
       const reasonById = new Map(reasons.map((r) => [r.id, r]));
@@ -1066,6 +1179,7 @@ export function createDashboardService(repos: Repos) {
           noReturnReasonId: reason?.id ?? null,
           noReturnReasonName: reason?.name ?? null,
           noReturnReasonClosed: reason?.isClosed ?? false,
+          doNotMessage: patient?.doNotMessage,
         });
       }
       return rows.sort((a, b) => b.daysSince - a.daysSince);
@@ -1109,9 +1223,11 @@ export function createDashboardService(repos: Repos) {
     async todayWorklist(
       clinicId: UUID,
       asOf = new Date(),
-      therapistId?: UUID
+      therapistId?: UUID,
+      /** The clinic's own date (`clinicToday`); overrides the device date taken from `asOf`. */
+      dateStr?: string
     ): Promise<TodayWorklist> {
-      const todayStr = toLocalDateStr(asOf);
+      const todayStr = dateStr ?? toLocalDateStr(asOf);
       const [visits, patients, therapists, catalog, invoicePayments, directPayments, invoices] =
         await Promise.all([
           repos.visits.list({ clinicId, from: todayStr, to: todayStr, therapistId }),
@@ -1158,7 +1274,11 @@ export function createDashboardService(repos: Repos) {
             condition: v.condition,
             phone: patient?.phone ?? null,
             therapistId: v.therapistId,
+            createdBy: v.createdBy ?? null,
+            visitDate: v.visitDate,
             therapistName: therapistNameById.get(v.therapistId) ?? '—',
+            location: v.location ?? null,
+            admissionId: v.admissionId ?? null,
             serviceName: serviceNameById.get(v.serviceCatalogId) ?? '—',
             treatmentNotes: v.treatmentNotes,
             treatmentIds: v.treatmentIds ?? [],
@@ -1254,9 +1374,11 @@ export function createDashboardService(repos: Repos) {
     async monthlyNewCounts(
       clinicId: UUID,
       asOf = new Date(),
-      therapistId?: UUID
+      therapistId?: UUID,
+      department?: Department
     ): Promise<MonthlyNewCounts> {
-      const visits = await repos.visits.list({ clinicId, therapistId });
+      const allVisits = await repos.visits.list({ clinicId, therapistId });
+      const visits = department ? allVisits.filter((v) => inDepartment(department, v)) : allVisits;
       // Bounded both ends — an unbounded `>= monthStart` check (the old bug)
       // silently turns "new last month" into "new since last month started,"
       // double-counting anything new this month too.
@@ -1286,6 +1408,16 @@ export function createDashboardService(repos: Repos) {
       return { newPackages, newPatients };
     },
 
+    /** Numbers → Enquiries card: counts from the requests and appointments already saved on the device. */
+    async enquiryStats(clinicId: UUID, days: EnquiryPeriodDays, now: number = Date.now(), today?: string): Promise<EnquiryStats> {
+      const [requests, appointments, sources] = await Promise.all([
+        repos.appointmentRequests.listByClinic(clinicId),
+        repos.appointments.listByClinic(clinicId),
+        repos.referringSourceCatalog.list(clinicId, true),
+      ]);
+      return enquiryStats(requests, appointments, days, now, sources, today);
+    },
+
     /**
      * Per-source visit/revenue totals, plus each source's contributing
      * patients (with their referringSourceDetail free text) so the
@@ -1295,8 +1427,9 @@ export function createDashboardService(repos: Repos) {
      * value, not per-visit), so "revenue from a source" sums every visit
      * by patients currently tagged with it.
      */
-    async referralSourceStats(clinicId: UUID): Promise<ReferralSourceStat[]> {
-      const visits = await repos.visits.list({ clinicId });
+    async referralSourceStats(clinicId: UUID, department?: Department): Promise<ReferralSourceStat[]> {
+      const allVisits = await repos.visits.list({ clinicId });
+      const visits = department ? allVisits.filter((v) => inDepartment(department, v)) : allVisits;
       const patients = await repos.patients.list(clinicId);
       const patientById = new Map(patients.map((p) => [p.id, p]));
       const sources = await repos.referringSourceCatalog.list(clinicId, true);
@@ -1309,56 +1442,103 @@ export function createDashboardService(repos: Repos) {
           revenuePaise: number;
           detailLabel: string | null;
           patients: Map<UUID, ReferralSourcePatientRow>;
+          registered: number;
+          visited: number;
+          returned: number;
         }
       >();
-      for (const v of visits) {
-        const patient = patientById.get(v.patientId);
+      // The name a patient was referred by: the linked registered patient's name (R1), else the typed detail.
+      const detailOf = (p: Patient | undefined): string | null => {
+        if (!p) return null;
+        const referrer = p.referredByPatientId ? patientById.get(p.referredByPatientId) : undefined;
+        return referrer ? referrer.name : (p.referringSourceDetail ?? null);
+      };
+      const sourceOf = (p: Patient | undefined) => {
         // referringSourceId is the source of truth for patients created after the
         // catalog existed; older patients fall back to the legacy fixed-enum label.
-        const catalogSource = patient?.referringSourceId
-          ? sourceById.get(patient.referringSourceId)
-          : undefined;
-        const sourceLabel = catalogSource
+        const catalogSource = p?.referringSourceId ? sourceById.get(p.referringSourceId) : undefined;
+        const label = catalogSource
           ? catalogSource.name
-          : patient?.referringSource
-            ? REFERRING_SOURCE_LABELS[patient.referringSource]
+          : p?.referringSource
+            ? REFERRING_SOURCE_LABELS[p.referringSource]
             : 'Unknown';
         const detailLabel = catalogSource
           ? catalogSource.detailLabel
-          : patient?.referringSource
-            ? referringSourceDetailLabel(patient.referringSource)
+          : p?.referringSource
+            ? referringSourceDetailLabel(p.referringSource)
             : null;
-        const entry = bySource.get(sourceLabel) ?? {
+        return { label, detailLabel };
+      };
+      const entryFor = (label: string, detailLabel: string | null) => {
+        const entry = bySource.get(label) ?? {
           count: 0,
           revenuePaise: 0,
           detailLabel,
           patients: new Map(),
+          registered: 0,
+          visited: 0,
+          returned: 0,
         };
+        bySource.set(label, entry);
+        return entry;
+      };
+      for (const v of visits) {
+        const patient = patientById.get(v.patientId);
+        const { label: sourceLabel, detailLabel } = sourceOf(patient);
+        const entry = entryFor(sourceLabel, detailLabel);
         entry.count += 1;
         entry.revenuePaise += v.actualBillPaise;
         const patientRow = entry.patients.get(v.patientId) ?? {
           patientId: v.patientId,
           patientName: patient?.name ?? 'Unknown',
           mrno: patient?.mrno ?? '—',
-          detail: patient?.referringSourceDetail ?? null,
+          detail: detailOf(patient),
           visitCount: 0,
           revenuePaise: 0 as Paise,
         };
         patientRow.visitCount += 1;
         patientRow.revenuePaise = (patientRow.revenuePaise + v.actualBillPaise) as Paise;
         entry.patients.set(v.patientId, patientRow);
-        bySource.set(sourceLabel, entry);
+      }
+
+      // Conversion (R2, Option A): every non-deleted patient tagged with the source counts as registered, visited needs
+      // one visit in scope, and returned needs two visits or a package (RF3).
+      const visitCountByPatient = new Map<UUID, number>();
+      const hasPackageByPatient = new Set<UUID>();
+      for (const v of visits) {
+        visitCountByPatient.set(v.patientId, (visitCountByPatient.get(v.patientId) ?? 0) + 1);
+        if (v.packageGroupId || (v.packageTotal ?? 0) > 1) {
+          hasPackageByPatient.add(v.patientId);
+        }
+      }
+      for (const patient of patients) {
+        if (patient.deletedAt) continue;
+        const { label, detailLabel } = sourceOf(patient);
+        const n = visitCountByPatient.get(patient.id) ?? 0;
+        // A source nobody has visited yet still shows (with 0 visits) in the clinic-wide view, so it is not hidden.
+        if (!bySource.has(label) && (department || label === 'Unknown')) continue;
+        const entry = entryFor(label, detailLabel);
+        entry.registered += 1;
+        if (n >= 1) entry.visited += 1;
+        if (n >= 2 || hasPackageByPatient.has(patient.id)) entry.returned += 1;
       }
 
       return Array.from(bySource.entries())
-        .map(([source, { count, revenuePaise, detailLabel, patients: patientRows }]) => ({
-          source,
-          count,
-          revenuePaise: revenuePaise as Paise,
-          avgRevenuePaise: Math.round(revenuePaise / count) as Paise,
-          detailLabel,
-          patients: [...patientRows.values()].sort((a, b) => b.revenuePaise - a.revenuePaise),
-        }))
+        .map(([source, { count, revenuePaise, detailLabel, patients: patientRows, registered, visited, returned }]) => {
+          const rows = [...patientRows.values()].sort((a, b) => b.revenuePaise - a.revenuePaise);
+          return {
+            source,
+            count,
+            registered,
+            visited,
+            returned,
+            revenuePaise: revenuePaise as Paise,
+            avgRevenuePaise: (count ? Math.round(revenuePaise / count) : 0) as Paise,
+            detailLabel,
+            groups: detailLabel != null ? groupReferralDetails(rows) : [],
+            patients: rows,
+          };
+        })
         .sort((a, b) => b.count - a.count);
     },
   };

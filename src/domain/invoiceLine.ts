@@ -1,3 +1,4 @@
+import { CARE_LOCATION_LABELS, locationOf } from './careLocations';
 import type { InvoiceLineItem, UUID, Visit, VisitItem } from './types';
 import type { Paise } from './money';
 import { lineNets } from './visitLines';
@@ -49,6 +50,11 @@ export function sessionCountLabel(li: InvoiceLineItem): string {
   const authorized = normalizeAuthorizedCount(li.authorizedSessionCount ?? null);
   const billed = li.billedSessionCount ?? li.sessionCount;
   if (authorized == null) {
+    // Done more than once a day (a ×n row, or several lines of one service): say so, so 30 sessions over 15 dates reads as "2 a day".
+    const days = new Set(li.sessionDates).size;
+    if (days > 0 && billed > days && billed % days === 0) {
+      return `${billed} sessions (${billed / days} a day)`;
+    }
     return `${billed} session${billed === 1 ? '' : 's'}`;
   }
   const clampedBilled = Math.min(billed, authorized);
@@ -77,7 +83,8 @@ export function sessionDatesDisplay(li: InvoiceLineItem): SessionDatesDisplay {
   const dates = li.sessionDates;
   if (dates.length <= SESSION_DATE_LIST_THRESHOLD) return { mode: 'list', dates };
   const sorted = [...dates].sort();
-  return { mode: 'range', from: sorted[0], to: sorted[sorted.length - 1], count: dates.length };
+  // The count is sessions billed, not days: a service done twice a day has fewer dates than sessions.
+  return { mode: 'range', from: sorted[0], to: sorted[sorted.length - 1], count: li.billedSessionCount ?? dates.length };
 }
 
 export interface DatePeriod {
@@ -166,9 +173,19 @@ function asUnit(x: Visit | BillingUnit): BillingUnit {
  * into one line with one fabricated rate.
  */
 export function invoiceLineGroupKey(
-  v: Pick<Visit, 'packageGroupId' | 'serviceCatalogId' | 'catalogPricePaise'>
+  v: Pick<Visit, 'packageGroupId' | 'serviceCatalogId' | 'catalogPricePaise'> & { location?: string | null }
 ): string {
-  return v.packageGroupId ?? `svc:${v.serviceCatalogId}:${v.catalogPricePaise}`;
+  return v.packageGroupId ?? `svc:${v.serviceCatalogId}:${v.catalogPricePaise}${locationSuffix(v)}`;
+}
+
+/**
+ * Visits of one service at one price on different PLACES (a home visit and a clinic visit) stay separate lines, so the bill
+ * says where each was. A clinic visit adds nothing to the key (so every key from before this stays the same, and a visit with
+ * no location counts as the clinic); home and ward add their name.
+ */
+function locationSuffix(record: { location?: string | null }): string {
+  const where = locationOf(record);
+  return where === 'clinic' ? '' : `:${where}`;
 }
 
 /** A unit's group key: the package group only for the PACKAGE line; any other line of a package
@@ -176,7 +193,7 @@ export function invoiceLineGroupKey(
 export function unitGroupKey(u: BillingUnit): string {
   if (!u.item) return invoiceLineGroupKey(u.visit);
   if (u.item.isPackageLine && u.visit.packageGroupId) return u.visit.packageGroupId;
-  return `svc:${u.item.serviceCatalogId}:${u.item.catalogPricePaise}`;
+  return `svc:${u.item.serviceCatalogId}:${u.item.catalogPricePaise}${locationSuffix(u.visit)}`;
 }
 
 /**
@@ -282,6 +299,10 @@ export function buildLineItems(
       catalogPricePaise / Math.max(1, authorizedSessionCount ?? billedSessionCount)
     );
 
+    // One place for the line when every session was there (a package can span places: then none is claimed).
+    const places = new Set(ordered.map((u) => locationOf(u.visit)));
+    const lineLocation = places.size === 1 ? [...places][0] : undefined;
+
     for (const u of ordered) {
       billedByTherapist.set(
         u.visit.therapistId,
@@ -304,9 +325,14 @@ export function buildLineItems(
       rateBasis: authorizedSessionCount ? 'package_upfront' : 'per_session',
       adjustmentReasons: adjustmentReasons.length > 0 ? adjustmentReasons : undefined,
       therapistIds,
+      location: lineLocation,
     });
     totalPaise += groupTotalPaise;
   }
+
+  // Clinic lines first, then home, then inpatient, so a bill that mixes places reads as separate blocks.
+  const placeOrder: Record<string, number> = { clinic: 0, home: 1, ward: 2 };
+  lineItems.sort((a, b) => (placeOrder[a.location ?? 'clinic'] ?? 0) - (placeOrder[b.location ?? 'clinic'] ?? 0));
 
   let therapistId: UUID | undefined;
   let bestAmount = -1;
@@ -322,4 +348,32 @@ export function buildLineItems(
   if (!therapistId) throw new Error('No visits to invoice');
 
   return { lineItems, totalPaise, therapistId };
+}
+
+/**
+ * The line printed in an invoice's clinical details when it spans more than one day: first to last session date, as `from`
+ * and `to` ISO dates. Null for a one-day invoice or one with no dates.
+ */
+export function treatmentPeriodOf(lineItems: InvoiceLineItem[]): DatePeriod | null {
+  const period = invoicePeriod(lineItems);
+  return period && period.from < period.to ? period : null;
+}
+
+/**
+ * Whether a bill's lines were in more than one place, so each should say where. Older bills record no place on any line and
+ * read as not mixed. A line with no place on a bill that has places is a package spanning several, which is mixed by itself.
+ */
+export function billMixesPlaces(lineItems: InvoiceLineItem[]): boolean {
+  const known = new Set(lineItems.flatMap((li) => (li.location ? [li.location] : [])));
+  return known.size > 1 || (known.size === 1 && lineItems.some((li) => !li.location));
+}
+
+/** The place printed under a line's service name on a mixed bill. Null for a line spanning places: no one place is claimed. */
+export function linePlaceLabel(li: InvoiceLineItem, mixed: boolean): string | null {
+  return mixed && li.location ? CARE_LOCATION_LABELS[li.location] : null;
+}
+
+/** Whether any line shows its dates as a range ("01/11/26 – 30/11/26 (12 sessions)"): the bill then points to the session log. */
+export function hasCondensedSessionDates(lineItems: InvoiceLineItem[]): boolean {
+  return lineItems.some((li) => sessionDatesDisplay(li).mode === 'range');
 }

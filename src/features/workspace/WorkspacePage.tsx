@@ -9,7 +9,7 @@ import { db } from '@/lib/db';
 import { useClinic } from '@/app/clinicContext';
 import { useWorkspaceScope } from '@/app/useWorkspaceScope';
 import { usePermissions } from '@/app/usePermissions';
-import { formatINR } from '@/domain/money';
+import { formatAmount } from '@/domain/money';
 import { formatDateDM } from '@/domain/fiscalYear';
 import { formatExpiryDate } from '@/domain/packageTracking';
 import {
@@ -35,26 +35,28 @@ import { useShowMore, ShowMoreFooter } from '@/components/ShowMore';
 import { ReviewsPanel, type BookFollowUp } from '@/features/followUp/ReviewsPanel';
 import { useFollowUpData } from '@/features/followUp/useFollowUpData';
 import { RequestDeclinedStrip, type DeclinedRequest } from '@/components/schedule/RequestDeclinedStrip';
+import { AddToWaitlistSheet } from '@/components/schedule/AddToWaitlistSheet';
+import { CheckInSheet } from '@/components/schedule/CheckInSheet';
+import { matchesTherapistFilter } from '@/components/schedule/todayPartition';
+import { useDeskPresent } from '@/app/useDeskPresent';
+import { AwaitingOpenedStrip, useAwaitingOpening, type OpenedSlot } from '@/components/schedule/AwaitingOpenedStrip';
+import { awaitingMessage, awaitingWants, bookedNoteFor } from '@/domain/awaiting';
+import { countNeedsAttention, enquiryKind } from '@/domain/enquiry';
+import { phoneKey } from '@/domain/phoneDigits';
 import { requestWants } from '@/components/schedule/RequestsInbox';
 import { InstallAppBanner } from '@/components/InstallAppBanner';
 import { noteForVisit } from '@/domain/noteLinks';
+import { noteTargetFor } from '@/domain/noteEntry';
+import { clinicCountryCode, clinicTimezone, clinicToday } from '@/domain/clinicRegion';
+import { buildToCollect, type ToCollectRow } from '@/components/schedule/toCollect';
+import { pendingNotesFor, type ArrivedNoteContext } from '@/domain/pendingNotes';
+import { PendingNotesSheet } from './PendingNotesSheet';
 import { toFriendlyMessage } from '@/lib/errors';
 import { canAskForFeedbackOnVisit } from '@/domain/patientComms';
 import type { OpenPackageRow, TodayVisitRow } from '@/services/dashboardService';
-import {
-  btnPrimary,
-  btnSecondary,
-  LoadingRows,
-  SectionCard,
-  StatStrip,
-  ConfirmDialog,
-  Pill,
-  PackageThread,
-  th,
-  thNum,
-  td,
-  tdNum,
-} from '@/components/ui';
+import { EnquiriesList } from '@/components/schedule/EnquiriesList';
+import { useEnquiryActions, useReferralSources } from '@/components/schedule/EnquiryActions';
+import { btnPrimary, btnSecondary, LoadingRows, SectionCard, StatStrip, Pill, pillAccent, pillNeutral, pillSmAccent, pillSmPrimary, chipSelect, chipSelectChevron, PackageThread, th, thNum, td, tdNum, filterChip, ChipCount, segTrack, segOption } from '@/components/ui';
 import {
   ResponsiveVisitList,
   VisitColumnPicker,
@@ -62,6 +64,7 @@ import {
 } from '@/components/VisitCard';
 import { useVisitColumnPrefs } from '@/app/useVisitColumnPrefs';
 import { useSession } from '@/app/useSession';
+import { PartnerSignatureCard } from './PartnerSignatureCard';
 import {
   useNewFeedbackResponseCount,
   useGoogleReviewEligibleRequestIds,
@@ -69,21 +72,39 @@ import {
 import { TakePaymentDialog } from '@/components/TakePaymentDialog';
 import { IssueInvoiceDialog, type IssueInvoiceTarget } from '@/components/IssueInvoiceDialog';
 import { RevenueShareEditorLoader } from '@/components/RevenueShareEditorLoader';
-import { visitPermissions } from '@/features/visits/visitPermissions';
+import { canRemoveMistakenLog, visitPermissions } from '@/features/visits/visitPermissions';
 import { splitDisplay, useVisitDetails, type VisitDetails } from '@/features/visits/visitDetails';
 import { useAssistedVisits } from '@/features/visits/assistedVisits';
-import { AssistedVisitList } from '@/features/visits/AssistedVisitList';
-import { MyCreditsCard } from './MyCreditsCard';
+import type { AssistedVisitDisplay } from '@/features/visits/AssistedVisitList';
+import { resolveWorkspaceView, type WorkspaceViewChoice } from './workspaceView';
+import { WorkspaceViewToggle } from './WorkspaceViewToggle';
+import { TodayVisitsTotals } from './TodayVisitsExtras';
+import { todayVisitTotals } from './todayTotals';
+
+import { useClinicRole } from '@/app/useClinicRole';
+import { useDepartment } from '@/app/DepartmentContext';
+import { departmentHours } from '@/domain/departmentHours';
+import { inDepartment, DEPARTMENT_LABELS, therapistsInDepartment } from '@/domain/departments';
+import { offersLocationChoice } from '@/domain/careLocations';
+import { runningCharges, canBillInpatientStay, inpatientVisitBillingMode } from '@/domain/departmentMoney';
+import { collectionsLine } from '@/domain/collectionsByMethod';
+import { saveLedgerPrefs } from '@/features/visits/ledgerPrefs';
+import { InpatientsCard } from './InpatientsCard';
+import { HomeVisitsCard } from './HomeVisitsCard';
+
+const EMPTY_SET = new Set<string>();
 
 import { EditPatientModal } from '@/features/patients/EditPatientModal';
 import { AddPatientDetailsModal } from '@/features/visits/AddPatientDetailsModal';
 import { EditVisitModal } from '@/features/visits/EditVisitModal';
-import { SetupProgressBar } from '@/features/setup/SetupProgressBar';
+import { FinishSettingUpCard } from '@/features/setup/FinishSettingUpCard';
+import { useSetupProgress } from '@/features/setup/useSetupProgress';
 import { NotificationNudge } from '@/features/notifications/NotificationNudge';
 import {
   IconBook,
   IconCloud,
   IconPen,
+  IconPhone,
   IconPlus,
   IconRupee,
   IconStar,
@@ -145,15 +166,36 @@ export function todayRowToCardData(
   responseByRequestId: Map<string, FeedbackResponse>,
   googleReviewEligibleIds: Set<string>,
   googleReviewUrl: string | null,
-  details?: VisitDetails
+  details?: VisitDetails,
+  inpatientBilling?: 'stay_bill' | 'partner_billed' | null,
+  _offersChoice = false,
+  isManager = false,
+  mistake?: { userId: string | null; today: string }
 ): VisitCardData {
   const { canModify, canDelete } = visitPermissions({
     isAdmin,
     isFrontDesk,
+    isManager,
     myTherapistId,
     visitTherapistId: row.therapistId,
     invoiced: Boolean(row.invoiceId),
   });
+  // The logger's same-day "Remove mistaken log" (server: guard_visit_soft_delete). Today's rows are the clinic's day.
+  // A logger who cannot update the visit at all (a therapist who logged a colleague's visit) is refused by RLS.
+  const canRemoveOwnLog =
+    !canDelete &&
+    canModify &&
+    Boolean(mistake) &&
+    canRemoveMistakenLog({
+      userId: mistake?.userId,
+      createdBy: row.createdBy,
+      // The list is the device's day; the rule is the clinic's day.
+      visitDate: row.visitDate ?? '',
+      today: mistake?.today ?? '',
+      invoiced: Boolean(row.invoiceId),
+      collectedPaise: row.collectedPaise,
+      hasCompletedNote: Boolean(row.consultationNoteId),
+    });
   const linkedNote = noteForVisit(
     consultationNotes ?? [],
     row.visitId,
@@ -172,6 +214,8 @@ export function todayRowToCardData(
     age: row.age,
     sex: row.sex,
     condition: row.condition,
+    // Section header already carries the active department badge; omit per row to avoid clutter
+    placeLabel: null,
     canEdit: canModify,
     serviceName: row.serviceName,
     sessionIndex: row.sessionIndex,
@@ -198,15 +242,18 @@ export function todayRowToCardData(
       ? row.sharedTherapistName
       : null,
     // Delete stays admin / the visit's own therapist (front desk can correct a visit, not delete it).
-    canDelete,
+    canDelete: canDelete || canRemoveOwnLog,
+    removeAsMistakenLog: canRemoveOwnLog,
     needsNote: row.needsNote,
     canViewNotes: canViewClinicalNotes,
     consultationNoteId: linkedNote?.id ?? null,
     noteStatus: linkedNote?.status ?? null,
+    noteTarget: noteTargetFor((consultationNotes ?? []).filter((n) => n.patientId === row.patientId)),
     canAskForFeedback: canAskForFeedbackOnVisit({
       enablePatientComms,
       isAdmin,
       isFrontDesk,
+      isManager,
       myTherapistId,
       visitTherapistId: row.therapistId,
     }),
@@ -225,6 +272,8 @@ export function todayRowToCardData(
       }
       : null,
     googleReviewUrl,
+    inpatientBilling,
+    canCollect: row.location === 'ward' ? false : undefined,
     packageInvoicePending:
       row.billPaise === 0 &&
       !!row.sessionIndex &&
@@ -253,8 +302,24 @@ function PackageStatusPill({ pkg }: { pkg: OpenPackageRow }) {
 export function WorkspacePage() {
   const clinic = useClinic();
   const scope = useWorkspaceScope();
-  const { canBill, canCollectPayment, canViewClinicalNotes, canEditSettings } = usePermissions();
+  const { department } = useDepartment();
+  const { displayName: accountName } = useClinicRole(clinic.id);
+  const { canBill, canCollectPayment, canViewClinicalNotes, canEditSettings, canManageHr } = usePermissions();
+  // When HR is off (or plan lacks Clinic+ HR), treat Manager like Front Desk for clinic revenue visibility.
+  const treatAsFrontDesk = scope.isFrontDesk || (scope.isManager && !canManageHr);
   const navigate = useNavigate();
+  // The install prompt waits for the first saved visit, so a new clinic is not asked for it before it has seen the app work.
+  const visitLogged = useSetupProgress(clinic.id)?.signals.visitLogged ?? false;
+  // While Workspace sits idle, fetch New Visit's code so the first New Visit tap opens at once.
+  useEffect(() => {
+    const load = () => void import('@/features/visits/NewVisitPage');
+    if (typeof requestIdleCallback === 'function') {
+      const id = requestIdleCallback(load);
+      return () => cancelIdleCallback(id);
+    }
+    const timer = setTimeout(load, 1500);
+    return () => clearTimeout(timer);
+  }, []);
 
   const { therapistSplit } = clinicBillingConfig(clinic);
   // Patient Communications, Slice 2 — "something arrived" surface per the
@@ -279,7 +344,7 @@ export function WorkspacePage() {
   // (scope.scopeTherapistId already resolves to undefined for the
   // clinic-wide roles — see useWorkspaceScope's own doc comment).
   const workspaceAppointments = useLiveQuery(
-    // Loaded even with patient comms off: a walk-in started from "Start a note
+    // A walk-in started from "Start a note
     // first" is an arrived appointment, and it has to be completable here.
     () => repos.appointments.listByClinic(clinic.id),
     [clinic.id]
@@ -300,43 +365,62 @@ export function WorkspacePage() {
       ),
     [workspaceTherapists]
   );
-  // Same scoping as "Seen today": clinic-wide for admin/front desk, own column
-  // for a therapist (scopeTherapistId is undefined for the clinic-wide roles).
+  // Global Workspace scoping: pure staff therapists default to their own queue,
+  // admins / front desk default to clinic-wide.
+  // The person's own All | Mine choice (null until they make one); what it means is worked out on every render from
+  // the role and therapist link, so it is right once those have loaded (see `resolveWorkspaceView`).
+  const [viewChoice, setViewChoice] = useState<WorkspaceViewChoice | null>(null);
+  const [selectedTherapistId, setSelectedTherapistId] = useState('');
+  const workspaceView = resolveWorkspaceView(scope, viewChoice);
+  const workspaceMineOnly = workspaceView.mineOnly;
+  const deptTherapists = useMemo(
+    () =>
+      therapistsInDepartment(department, workspaceTherapists ?? []).sort((a, b) =>
+        a.name.localeCompare(b.name)
+      ),
+    [workspaceTherapists, department]
+  );
+  const scopedTherapistSelectId =
+    !workspaceMineOnly &&
+      scope.isClinicWideView &&
+      deptTherapists.some((t) => t.id === selectedTherapistId)
+      ? selectedTherapistId
+      : '';
+  const viewTherapistId = workspaceMineOnly
+    ? workspaceView.viewTherapistId
+    : scopedTherapistSelectId || workspaceView.viewTherapistId;
+
   const expectedToday = useMemo(() => {
     const todayStr = toLocalDateStr(new Date());
+    const filterTherapistId = viewTherapistId;
     return (workspaceAppointments ?? [])
       .filter(
         (a) =>
-          appointmentStartsOnDate(a, todayStr) &&
-          (!scope.scopeTherapistId || a.therapistId === scope.scopeTherapistId)
+          appointmentStartsOnDate(a, todayStr) && matchesTherapistFilter(a, filterTherapistId)
       )
       .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
-  }, [workspaceAppointments, scope.scopeTherapistId]);
+  }, [workspaceAppointments, viewTherapistId]);
   // Visits started (arrived / walk-in) but not completed with a service yet —
   // today's plus any left open in the last week, so none are forgotten.
   const todayAppointments = useMemo(() => {
     const weekAgo = toLocalDateStr(new Date(Date.now() - 7 * 86_400_000));
     const todayStr = toLocalDateStr(new Date());
+    const filterTherapistId = viewTherapistId;
     const olderOpen = (workspaceAppointments ?? []).filter((a) => {
       const day = toLocalDateStr(new Date(a.scheduledAt));
       return (
         a.status === 'arrived' && !a.visitId && day < todayStr && day >= weekAgo &&
-        (!scope.scopeTherapistId || a.therapistId === scope.scopeTherapistId)
+        matchesTherapistFilter(a, filterTherapistId)
       );
     });
-    // Patient comms off: no bookings to show, only visits in progress.
-    const todays = clinic.enablePatientComms
-      ? expectedToday
-      : expectedToday.filter((a) => a.status === 'arrived' && !a.visitId);
-    return [...olderOpen, ...todays];
-  }, [workspaceAppointments, expectedToday, scope.scopeTherapistId, clinic.enablePatientComms]);
-  const toCompleteCount = todayAppointments.filter((a) => a.status === 'arrived' && !a.visitId).length;
-  // The Appointments card: always with patient comms; otherwise only while a
-  // walk-in visit is in progress.
-  const showAppointmentsCard = Boolean(clinic.enablePatientComms) || toCompleteCount > 0;
+    return [...olderOpen, ...expectedToday];
+  }, [workspaceAppointments, expectedToday, viewTherapistId]);
   // "Next up": the first still-to-come appointment (15 minutes' grace for late arrivals).
   const nextUpId = expectedToday.find(
-    (a) => (a.status === 'confirmed' || a.status === 'rescheduled') && minutesOfDay(a.scheduledAt) >= nowMinutes - 15
+    (a) =>
+      inDepartment('clinic', a) &&
+      (a.status === 'confirmed' || a.status === 'rescheduled') &&
+      minutesOfDay(a.scheduledAt) >= nowMinutes - 15
   )?.id ?? null;
   const appointmentColor = useCallback(
     (a: Appointment) => (a.therapistId && therapistRoster.get(a.therapistId)?.color) || UNASSIGNED_COLOR,
@@ -348,13 +432,23 @@ export function WorkspacePage() {
   );
   const [openAppointmentId, setOpenAppointmentId] = useState<string | null>(null);
   const flagContext = usePatientFlagContext(clinic.id, workspaceAppointments ?? EMPTY_APPOINTMENTS);
-  const { mrnoFor } = usePatientDirectory(clinic.id);
+  const { mrnoFor, patients: directoryPatients } = usePatientDirectory(clinic.id);
+  const directoryPatientsMap = useMemo(
+    () => new Map(directoryPatients.map((p) => [p.id, p])),
+    [directoryPatients]
+  );
+  // Awaiting entries carry only a name and number: this is how "asked not to be messaged" reaches them.
+  const doNotMessagePhones = useMemo(
+    () => new Set(directoryPatients.filter((p) => p.doNotMessage && p.phone).map((p) => phoneKey(p.phone, clinicCountryCode(clinic)))),
+    [directoryPatients, clinic]
+  );
   const [bookingOpen, setBookingOpen] = useState(false);
   const [startVisit, setStartVisit] = useState<{ appointment?: Appointment } | null>(null);
   const hour = new Date().getHours();
   const greeting = hour < 4 ? 'Good evening' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const myTherapistName = scope.myTherapistId ? therapistRoster.get(scope.myTherapistId)?.name : undefined;
-  const firstName = (myTherapistName ?? '').replace(/^Dr\.?\s+/i, '').split(/\s+/)[0] || '';
+  // A therapist is greeted by their therapist name; front desk and admin without one by the name they set on their account.
+  const firstName = (myTherapistName ?? accountName ?? '').replace(/^Dr\.?\s+/i, '').split(/\s+/)[0] || '';
   const [reschedulingAppointment, setReschedulingAppointment] = useState<Appointment | null>(null);
   const openAppointment = openAppointmentId
     ? (workspaceAppointments ?? []).find((a) => a.id === openAppointmentId) ?? null
@@ -367,10 +461,8 @@ export function WorkspacePage() {
   // Today → Appointments for admin / front desk, oldest first.
   const appointmentRequests = useLiveQuery(
     () =>
-      canManageBookings && clinic.enablePatientComms
-        ? repos.appointmentRequests.listByClinic(clinic.id)
-        : undefined,
-    [clinic.id, clinic.enablePatientComms, canManageBookings]
+      canManageBookings ? repos.appointmentRequests.listByClinic(clinic.id) : undefined,
+    [clinic.id, canManageBookings]
   );
   const pendingRequests = useMemo(
     () =>
@@ -379,14 +471,31 @@ export function WorkspacePage() {
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
     [appointmentRequests]
   );
-  const pendingRequestCount = pendingRequests.length;
+  const awaitingOpening = useAwaitingOpening(pendingRequests);
+  const referralSources = useReferralSources(clinic.id);
+  const [addAwaitingOpen, setAddAwaitingOpen] = useState(false);
+  const [enquiriesExpand, setEnquiriesExpand] = useState(0);
+  const [checkInOpen, setCheckInOpen] = useState(false);
+  const deskPresent = useDeskPresent();
+  // Booking from the "a time opened" strip: the sheet opens on that time, not the person's own wish.
+  const [openedSlot, setOpenedSlot] = useState<OpenedSlot | null>(null);
   const [confirmingRequest, setConfirmingRequest] = useState<AppointmentRequest | null>(null);
   // After a booking, a strip offers the one-tap WhatsApp to the patient (booking never messages anyone itself).
   const [booked, setBooked] = useState<BookedSlot | null>(null);
   const [declined, setDeclined] = useState<DeclinedRequest | null>(null);
-  const [decliningRequest, setDecliningRequest] = useState<AppointmentRequest | null>(null);
+  const enquiryActions = useEnquiryActions({
+    today: clinicToday(clinic),
+    therapists: (workspaceTherapists ?? []).filter((t) => t.active !== false),
+    onBook: setConfirmingRequest,
+    // Only a request for an appointment offers the "tell them" message; a question has nothing to cancel.
+    onClosed: (request) => {
+      if (enquiryKind(request) !== 'appointment') return;
+      setDeclined({ name: request.name, phone: request.phone, requestedFor: requestWants(request), doNotMessage: doNotMessagePhones.has(phoneKey(request.phone, clinicCountryCode(clinic))) });
+    },
+  });
   const [invoicing, setInvoicing] = useState<InvoicingTarget | null>(null);
   const [takingPayment, setTakingPayment] = useState<VisitCardData | null>(null);
+  const [collectingRow, setCollectingRow] = useState<ToCollectRow | null>(null);
   const { prefs: visitColumnPrefs, setPref: setVisitColumnPref } = useVisitColumnPrefs();
   const [editPatientId, setEditPatientId] = useState<string | null>(null);
   const [editingVisitId, setEditingVisitId] = useState<string | null>(null);
@@ -396,15 +505,10 @@ export function WorkspacePage() {
   // "Open" = every open package, the ones needing a call (gone quiet, or
   // nearly used up) sorted first; "Needs attention" narrows to just those.
   const [pkgStatusFilter, setPkgStatusFilter] = useState<'open' | 'attention'>('open');
-  // Defaults on for anyone with a linked therapist record — admin included,
-  // since in most solo/small clinics the admin *is* the primary therapist.
-  // Role plays no part here: only whether this login has a `therapists` row
-  // to scope to.
-  const [pkgMineOnly, setPkgMineOnly] = useState(true);
   // "Follow up" card: Reviews (follow-ups due, missed, no-shows) and Packages share one card. With no reviews the
   // card is just Packages, as before. The tab the person last chose is remembered on this device; until then it opens
   // on Reviews when something is due and on Packages otherwise.
-  const followUp = useFollowUpData(clinic.id, scope.isClinicWideView ? undefined : scope.myTherapistId ?? '00000000-0000-0000-0000-000000000000');
+  const followUp = useFollowUpData(clinic.id, viewTherapistId, department);
   const [chosenFollowTab, setChosenFollowTab] = useState<'reviews' | 'packages' | null>(() => {
     try {
       const saved = localStorage.getItem('workspace.followUpTab');
@@ -456,24 +560,31 @@ export function WorkspacePage() {
     }
   }
 
-  // Staff (therapist) tier sees only their own visits in the today-scoped
-  // stats and Seen today (one shared query drives both); admin sees the
-  // whole clinic. While role hasn't resolved yet ('unknown'), useWorkspaceScope
-  // defaults to the narrower staff-scoped view rather than flashing
-  // clinic-wide data.
+  // Narrowed to the chosen therapist (Mine), or the whole clinic (All).
+  const effectiveVisitsTherapistId = viewTherapistId;
   const today = useLiveQuery(
-    () => dashboardService.todayWorklist(clinic.id, new Date(), scope.scopeTherapistId),
-    [clinic.id, scope.scopeTherapistId]
+    () => dashboardService.todayWorklist(clinic.id, new Date(), effectiveVisitsTherapistId),
+    [clinic.id, effectiveVisitsTherapistId]
   );
-  // Clinic-wide for admin/front_desk, scoped to just this therapist's own
-  // visits otherwise — matches "Collected today" above, which already
-  // scopes the same way via scope.scopeTherapistId.
+  // Counter collection (billing-staff clinics, viewers who can collect): every therapist's dues, whatever the
+  // therapist filter says, dated by the clinic's own today.
+  const collectsAtCounter = clinic.invoicingAccess === 'billing_staff' && canCollectPayment;
+  const clinicTodayStr = clinicToday(clinic);
+  const clinicWideToday = useLiveQuery(
+    () => (collectsAtCounter ? dashboardService.todayWorklist(clinic.id, new Date(), undefined, clinicTodayStr) : undefined),
+    [clinic.id, collectsAtCounter, clinicTodayStr]
+  );
+  const toCollectRows = useMemo(
+    () => (collectsAtCounter && department === 'clinic' ? buildToCollect(clinicWideToday?.visits ?? []) : []),
+    [collectsAtCounter, department, clinicWideToday]
+  );
+  // Monthly counts scoped to match today's chosen view and active department.
   const monthlyNew = useLiveQuery(
-    () => dashboardService.monthlyNewCounts(clinic.id, new Date(), scope.scopeTherapistId),
-    [clinic.id, scope.scopeTherapistId]
+    () => dashboardService.monthlyNewCounts(clinic.id, new Date(), effectiveVisitsTherapistId, department),
+    [clinic.id, effectiveVisitsTherapistId, department]
   );
-  // Clinic-wide open-packages list — feeds the Packages panel below.
-  const openPackages = useLiveQuery(() => dashboardService.openPackages(clinic.id), [clinic.id]);
+  // Department-scoped open-packages list — feeds the Packages panel below.
+  const openPackages = useLiveQuery(() => dashboardService.openPackages(clinic.id, department), [clinic.id, department]);
   const openPackageGroupIds = useMemo(
     () => new Set((openPackages ?? []).map((p) => p.packageGroupId)),
     [openPackages]
@@ -481,10 +592,10 @@ export function WorkspacePage() {
   const needsAttention = (p: OpenPackageRow) => p.stale || p.nearingCompletion || p.expiry !== null;
   const scopedPackages = useMemo(
     () =>
-      pkgMineOnly && scope.myTherapistId
-        ? (openPackages ?? []).filter((p) => p.startedByTherapistId === scope.myTherapistId)
+      viewTherapistId
+        ? (openPackages ?? []).filter((p) => p.startedByTherapistId === viewTherapistId)
         : openPackages ?? [],
-    [openPackages, pkgMineOnly, scope.myTherapistId]
+    [openPackages, viewTherapistId]
   );
   const attentionCount = scopedPackages.filter(needsAttention).length;
   const filteredPackages = useMemo(() => {
@@ -492,29 +603,78 @@ export function WorkspacePage() {
     // Stable sort: attention rows first, otherwise the service's own order.
     return [...scopedPackages].sort((a, b) => Number(needsAttention(b)) - Number(needsAttention(a)));
   }, [scopedPackages, pkgStatusFilter]);
-  const packageList = useShowMore(filteredPackages, `${pkgStatusFilter}|${pkgMineOnly}`, followPageSize);
+  const hasMoreThanFiveFollowUps =
+    followTab === 'reviews'
+      ? Math.max(followUp.due.length, followUp.missed.length, followUp.noShows.length) > 5
+      : filteredPackages.length > 5;
+  const followUpReviewCount =
+    followUp.due.length + followUp.missed.length + followUp.noShows.length;
+  const stalePackagesCount = scopedPackages.filter((p) => p.stale).length;
+  const renewPackagesCount = scopedPackages.filter((p) => !p.stale && p.nearingCompletion).length;
+  const expiringPackagesCount = scopedPackages.filter(
+    (p) => !p.stale && !p.nearingCompletion && p.expiry !== null
+  ).length;
+
+  const followUpBadge = useMemo(() => {
+    const parts: string[] = [];
+    if (followUpReviewCount > 0) {
+      parts.push(`${followUpReviewCount} due`);
+    }
+    if (stalePackagesCount > 0) {
+      parts.push(`${stalePackagesCount} stale`);
+    } else if (renewPackagesCount > 0) {
+      parts.push(`${renewPackagesCount} renew`);
+    } else if (expiringPackagesCount > 0) {
+      parts.push(`${expiringPackagesCount} expiring`);
+    }
+    if (parts.length === 0) {
+      return <Pill tone="slate">All caught up</Pill>;
+    }
+    return <Pill tone="amber">{parts.join(' · ')}</Pill>;
+  }, [followUpReviewCount, stalePackagesCount, renewPackagesCount, expiringPackagesCount]);
+
+  const packageList = useShowMore(filteredPackages, `${pkgStatusFilter}|${workspaceMineOnly}`, followPageSize);
 
   const now = new Date();
   const calendarMonth = { year: now.getFullYear(), month: now.getMonth() + 1 };
-  // "This month" numbers: a therapist's own row, or the clinic total.
+  // "This month" numbers: a therapist's own row, or the department total.
   const monthReport = useLiveQuery(
-    () => reportService.monthly(clinic.id, calendarMonth),
-    [clinic.id, calendarMonth.year, calendarMonth.month]
+    () => reportService.monthly(clinic.id, calendarMonth, department),
+    [clinic.id, calendarMonth.year, calendarMonth.month, department]
   );
   const myMonthRow = monthReport?.rows.find((r) => r.therapistId === scope.myTherapistId);
   // "Collected" = money received today (the Daybook's figure), scoped to the
   // therapist's own visits for a therapist login.
   const receivedToday = useLiveQuery(
-    () => dashboardService.receivedOnDate(clinic.id, toLocalDateStr(new Date()), scope.scopeTherapistId),
-    [clinic.id, scope.scopeTherapistId]
+    () => dashboardService.receivedOnDate(clinic.id, toLocalDateStr(new Date()), scope.scopeTherapistId, department),
+    [clinic.id, scope.scopeTherapistId, department]
+  );
+  // Front desk (and Manager while HR is off): what came in today by cash / UPI / card, in place of clinic net revenue.
+  const receivedByMethod = useLiveQuery(
+    () => (treatAsFrontDesk ? dashboardService.receivedByMethodOnDate(clinic.id, toLocalDateStr(new Date()), department) : undefined),
+    [clinic.id, treatAsFrontDesk, department]
   );
   // Dues: what's still owed — the whole clinic for admin/front desk, a
   // therapist's own visits for them (when billing is open to them). Per visit,
   // so "Take payment later" visits count too.
   const showDues = canCollectPayment && (scope.isClinicWideView || Boolean(scope.myTherapistId));
   const dues = useLiveQuery(
-    () => (showDues ? dashboardService.duesSummary(clinic.id, scope.scopeTherapistId) : undefined),
-    [clinic.id, showDues, scope.scopeTherapistId]
+    () => (showDues && department !== 'ward' ? dashboardService.duesSummary(clinic.id, scope.scopeTherapistId, department) : undefined),
+    [clinic.id, showDues, scope.scopeTherapistId, department]
+  );
+  const wardVisits = useLiveQuery(
+    () =>
+      department === 'ward' && showDues
+        ? repos.visits.list({
+          clinicId: clinic.id,
+          ...(scope.scopeTherapistId ? { therapistId: scope.scopeTherapistId } : {}),
+        })
+        : undefined,
+    [clinic.id, department, showDues, scope.scopeTherapistId]
+  );
+  const wardRunning = useMemo(
+    () => (department === 'ward' && wardVisits ? runningCharges(wardVisits) : null),
+    [department, wardVisits]
   );
 
   const editPatient = useLiveQuery(
@@ -534,7 +694,11 @@ export function WorkspacePage() {
     (id: string) => (therapists ?? []).find((t) => t.id === id)?.name ?? therapistRoster.get(id)?.name ?? 'Therapist',
     [therapists, therapistRoster]
   );
-  const todayDetails = useVisitDetails(todayDetailIds, nameOfTherapist, therapistSplit);
+  const colorOfTherapist = useCallback(
+    (id: string) => therapistColor(id, therapistRoster.get(id)?.color),
+    [therapistRoster]
+  );
+  const todayDetails = useVisitDetails(todayDetailIds, nameOfTherapist, therapistSplit, colorOfTherapist);
   // Visits a colleague billed where this therapist delivered a service: listed for them, never counted
   // in their Dues, Collected or visit count (those stay with the primary).
   const todayStr = toLocalDateStr(new Date());
@@ -551,6 +715,23 @@ export function WorkspacePage() {
   );
   const patientNameById = useMemo(() => new Map((allPatients ?? []).map((p) => [p.id, p.name])), [allPatients]);
   const patientNameOf = useCallback((id: string) => patientNameById.get(id) ?? 'Patient', [patientNameById]);
+  const [showAllAssisted, setShowAllAssisted] = useState(false);
+  const myAssistedRingColor = useMemo(() => {
+    const me = scope.myTherapistId ? therapistRoster.get(scope.myTherapistId) : undefined;
+    return therapistColor(scope.myTherapistId ?? '', me?.color);
+  }, [scope.myTherapistId, therapistRoster]);
+  const assistedTodayDisplay: AssistedVisitDisplay[] = useMemo(
+    () =>
+      assistedToday.map((visit) => ({
+        visit,
+        patientName: patientNameOf(visit.patientId),
+        ringColor: myAssistedRingColor,
+      })),
+    [assistedToday, patientNameOf, myAssistedRingColor]
+  );
+  const visibleAssistedToday = showAllAssisted
+    ? assistedTodayDisplay
+    : assistedTodayDisplay.slice(0, 5);
   const treatments = useLiveQuery(() => repos.treatmentCatalog.list(clinic.id, true), [clinic.id]);
   const treatmentName = useMemo(
     () => new Map((treatments ?? []).map((t) => [t.id, t.name])),
@@ -565,14 +746,33 @@ export function WorkspacePage() {
     () => (canViewClinicalNotes ? repos.consultationNotes.listByClinic(clinic.id) : undefined),
     [clinic.id, canViewClinicalNotes]
   );
-  // This therapist's unfinished notes, oldest first — the header chip opens the oldest.
-  const myDraftNotes = useMemo(
-    () =>
-      (consultationNotes ?? [])
-        .filter((n) => n.status === 'draft' && scope.myTherapistId && n.therapistId === scope.myTherapistId)
-        .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt)),
-    [consultationNotes, scope.myTherapistId]
+  // "N notes pending" (Needs you): this therapist's open drafts plus their recent visits still without a note.
+  // Clinical roles with clinical docs on only; an admin who is not a therapist has none.
+  const showPendingNotes = canViewClinicalNotes && Boolean(clinic.clinicalDocsEnabled) && Boolean(scope.myTherapistId);
+  const myVisits = useLiveQuery(
+    () => (showPendingNotes ? repos.visits.list({ clinicId: clinic.id, therapistId: scope.myTherapistId }) : undefined),
+    [clinic.id, showPendingNotes, scope.myTherapistId]
   );
+  const pendingNotes = useMemo(
+    () =>
+      pendingNotesFor({
+        notes: showPendingNotes ? (consultationNotes ?? []) : [],
+        visits: showPendingNotes ? (myVisits ?? []) : [],
+        myTherapistId: scope.myTherapistId,
+        // The clinic's calendar day (not the device's). Same formula as clinicToday in useHepData, which is not imported
+        // here because it pulls the whole sync engine into this page's module graph.
+        today: new Intl.DateTimeFormat('en-CA', { timeZone: clinicTimezone(clinic), year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()),
+      }),
+    [showPendingNotes, consultationNotes, myVisits, scope.myTherapistId, clinic]
+  );
+  const [pendingNotesOpen, setPendingNotesOpen] = useState(false);
+  // The note button on an arrived appointment: one lookup built from the notes already loaded, no per-row queries.
+  const arrivedNoteContext = useMemo<ArrivedNoteContext | undefined>(() => {
+    if (!canViewClinicalNotes || !clinic.clinicalDocsEnabled) return undefined;
+    const byPatient = new Map<string, ConsultationNote[]>();
+    for (const n of consultationNotes ?? []) byPatient.set(n.patientId, [...(byPatient.get(n.patientId) ?? []), n]);
+    return { notesFor: (patientId) => byPatient.get(patientId) ?? [], isAdmin: scope.isAdmin, myTherapistId: scope.myTherapistId };
+  }, [canViewClinicalNotes, clinic.clinicalDocsEnabled, consultationNotes, scope.isAdmin, scope.myTherapistId]);
   // Patient Communications, Slice 1 — same bulk-fetch-and-map shape as
   // consultationNotes above, see the identical note in LedgerPage.tsx.
   const feedbackRequests = useLiveQuery(
@@ -632,7 +832,7 @@ export function WorkspacePage() {
       })
     );
     return result;
-  }, [candidatePendingGroupIds]) ?? new Set<string>();
+  }, [candidatePendingGroupIds]) ?? EMPTY_SET;
 
   function openInvoiceFor(data: VisitCardData) {
     setInvoicing({
@@ -664,24 +864,19 @@ export function WorkspacePage() {
     unsyncedVisitCount > 0 && {
       key: 'unsynced',
       node: (
-        <span className={`${needsItem} !text-[var(--amber)] hover:!no-underline`}>
+        <span className={`${needsItem} !text-[var(--amber-strong)] hover:!no-underline`}>
           <IconCloud />
           {both(`${unsyncedVisitCount} not synced`, `${unsyncedVisitCount} ${plural(unsyncedVisitCount, 'visit')} not synced yet`)}
         </span>
       ),
     },
-    myDraftNotes.length > 0 && {
+    showPendingNotes && pendingNotes.total > 0 && {
       key: 'notes',
       node: (
-        <Link
-          to="/patients/$patientId/notes/$noteId"
-          params={{ patientId: myDraftNotes[0].patientId, noteId: myDraftNotes[0].id }}
-          search={{ from: '/workspace' }}
-          className={needsItem}
-        >
+        <button type="button" className={needsItem} onClick={() => setPendingNotesOpen(true)}>
           <IconPen className="text-[var(--slate)]" />
-          {both(`${myDraftNotes.length} ${plural(myDraftNotes.length, 'note')}`, `${myDraftNotes.length} ${plural(myDraftNotes.length, 'note')} to finish`)}
-        </Link>
+          {both(`${pendingNotes.total} pending`, `${pendingNotes.total} ${plural(pendingNotes.total, 'note')} pending`)}
+        </button>
       ),
     },
     newFeedbackCount > 0 && {
@@ -705,67 +900,177 @@ export function WorkspacePage() {
   const duesCount = dues?.visitCount ?? 0;
   const collectedCell = {
     label: 'Collected',
-    value: receivedToday === undefined ? <LoadingValue /> : formatINR(receivedToday),
+    value: receivedToday === undefined ? <LoadingValue /> : formatAmount(receivedToday),
     icon: <IconRupee />,
     tone: 'moss' as const,
     kind: 'money' as const,
-    onClick: (canBill || canCollectPayment) && scope.isClinicWideView ? () => void navigate({ to: '/ledger', search: { tab: 'daybook' } }) : undefined,
+    onClick:
+      (canBill || canCollectPayment) && scope.isClinicWideView
+        ? () => void navigate({ to: '/ledger', search: { tab: 'daybook' } })
+        : // A therapist: their own visits today, in the Ledger (it opens on what it was last left on, so set that first).
+        scope.myTherapistId
+          ? () => {
+            saveLedgerPrefs(clinic.id, { tab: 'visits', datePreset: 'today', therapistId: scope.myTherapistId ?? '' });
+            void navigate({ to: '/ledger', search: { tab: 'visits' } });
+          }
+          : undefined,
   };
   const duesCell = {
     label: duesCount > 0 ? `Dues · ${duesCount}` : 'Dues',
-    value: dues === undefined ? <LoadingValue /> : formatINR(dues.totalPaise),
+    value: dues === undefined ? <LoadingValue /> : formatAmount(dues.totalPaise),
     icon: <IconWallet />,
     tone: 'amber' as const,
     kind: 'money' as const,
     // Straight to the unpaid visits, all dates (a therapist's own).
     onClick: () => void navigate({ to: '/ledger', search: { tab: 'visits', filter: 'not_collected' } }),
   };
-  const statCells = showDues ? [collectedCell, duesCell] : [collectedCell];
+  const runningChargesCell = {
+    label:
+      wardRunning && wardRunning.stays > 0
+        ? `Running charges · ${wardRunning.stays} ${plural(wardRunning.stays, 'stay')}`
+        : 'Running charges',
+    value: wardRunning === null ? <LoadingValue /> : formatAmount(wardRunning.paise),
+    icon: <IconWallet />,
+    tone: 'amber' as const,
+    kind: 'money' as const,
+  };
+  const wardLoggedCell = {
+    label:
+      wardRunning && wardRunning.stays > 0
+        ? `Logged on stays · ${wardRunning.stays} ${plural(wardRunning.stays, 'stay')}`
+        : 'Logged on stays',
+    value: wardRunning === null ? <LoadingValue /> : formatAmount(wardRunning.paise),
+    icon: <IconWallet />,
+    tone: 'amber' as const,
+    kind: 'money' as const,
+  };
+  const canBillStays = canBillInpatientStay(clinic);
+  const enquiriesNeedAttention = countNeedsAttention(pendingRequests, clinicTodayStr);
+  const enquiriesCell = {
+    label: 'Enquiries',
+    value: pendingRequests.length,
+    icon: <IconPhone />,
+    tone: enquiriesNeedAttention > 0 ? ('amber' as const) : ('teal' as const),
+    // Scrolls to the Enquiries card and opens it if it was collapsed.
+    onClick: () => {
+      setEnquiriesExpand((n) => n + 1);
+      document.getElementById('enquiries-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
+  };
+  const baseStatCells =
+    department === 'ward'
+      ? !canBillStays
+        ? showDues
+          ? [wardLoggedCell]
+          : []
+        : showDues
+          ? [collectedCell, runningChargesCell]
+          : [collectedCell]
+      : showDues
+        ? [collectedCell, duesCell]
+        : [collectedCell];
+  const statCells = canManageBookings && department === 'clinic' ? [...baseStatCells, enquiriesCell] : baseStatCells;
 
-  const todayCardFor = (row: TodayVisitRow) =>
-    todayRowToCardData(
-      row,
+  const visitsInDept = useMemo(
+    () => (today?.visits ?? []).filter((v) => inDepartment(department, v)),
+    [today, department]
+  );
+  const visitsInView = visitsInDept;
+  const visitTotals = useMemo(() => todayVisitTotals(visitsInView), [visitsInView]);
+
+  const todayRows = useMemo(
+    () =>
+      today
+        ? visitsInView.map((row) =>
+          todayRowToCardData(
+            row,
+            openPackageGroupIds,
+            scope.isAdmin,
+            scope.isFrontDesk,
+            scope.myTherapistId,
+            canViewClinicalNotes,
+            canShareRevenue,
+            treatmentName,
+            invoicedSiblingGroupIds,
+            consultationNotes,
+            clinic.enablePatientComms ?? false,
+            feedbackRequestByVisitId,
+            responseByRequestId,
+            googleReviewEligibleIds,
+            clinic.googleReviewUrl ?? null,
+            todayDetails.get(row.visitId),
+            inpatientVisitBillingMode({ location: row.location, admissionId: row.admissionId }, clinic),
+            offersLocationChoice(clinic),
+            scope.isManager,
+            { userId: session?.user?.id ?? null, today: clinicTodayStr }
+          )
+        )
+        : [],
+    [
+      today,
+      visitsInView,
       openPackageGroupIds,
       scope.isAdmin,
       scope.isFrontDesk,
+      scope.isManager,
+      session?.user?.id,
+      clinicTodayStr,
       scope.myTherapistId,
       canViewClinicalNotes,
       canShareRevenue,
       treatmentName,
-      invoicedSiblingGroupIds ?? new Set(),
+      invoicedSiblingGroupIds,
       consultationNotes,
-      clinic.enablePatientComms ?? false,
+      clinic,
       feedbackRequestByVisitId,
       responseByRequestId,
       googleReviewEligibleIds,
-      clinic.googleReviewUrl ?? null,
-      todayDetails.get(row.visitId)
-    );
+      todayDetails,
+    ]
+  );
+  const todayList = useShowMore(todayRows, `${todayStr}|${workspaceMineOnly}|${scopedTherapistSelectId}`, 10);
   // Today's visits that still owe money (true) or are settled (false), for the
   // finished appointments' Due / Paid markers.
-  const dueByVisitId = new Map((today?.visits ?? []).map((row) => [row.visitId, hasDue(row.paymentState)]));
+  const dueByVisitId = new Map(visitsInDept.map((row) => [row.visitId, hasDue(row.paymentState)]));
   // An appointment carried over from an earlier day whose visit was logged today:
   // keep it listed (under Done) so it doesn't vanish when its visit is saved.
-  const todayVisitIds = new Set((today?.visits ?? []).map((row) => row.visitId));
-  const appointmentsForList = [
-    ...(workspaceAppointments ?? []).filter(
-      (a) =>
-        a.visitId &&
-        todayVisitIds.has(a.visitId) &&
-        toLocalDateStr(new Date(a.scheduledAt)) < toLocalDateStr(new Date()) &&
-        (!scope.scopeTherapistId || a.therapistId === scope.scopeTherapistId)
-    ),
-    ...todayAppointments,
-  ];
-  // `todayAppointments` now carries cancelled rows (for the Cancelled fold); counts ignore them.
-  const appointmentsLeft =
-    todayAppointments.filter((a) => (a.status === 'confirmed' || a.status === 'rescheduled' || (a.status === 'arrived' && !a.visitId))).length;
+  const filterAppointmentsTherapistId = viewTherapistId;
+  const appointmentsForList = useMemo(() => {
+    const todayVisitIds = new Set(visitsInDept.map((row) => row.visitId));
+    return [
+      ...(workspaceAppointments ?? []).filter(
+        (a) =>
+          a.visitId &&
+          todayVisitIds.has(a.visitId) &&
+          toLocalDateStr(new Date(a.scheduledAt)) < toLocalDateStr(new Date()) &&
+          matchesTherapistFilter(a, filterAppointmentsTherapistId)
+      ),
+      ...todayAppointments,
+    ];
+  }, [workspaceAppointments, visitsInDept, filterAppointmentsTherapistId, todayAppointments]);
+  const clinicAppointments = useMemo(
+    () => appointmentsForList.filter((a) => inDepartment('clinic', a)),
+    [appointmentsForList]
+  );
+  const clinicAppointmentsLeft = useMemo(
+    () =>
+      clinicAppointments.filter(
+        (a) => a.status === 'confirmed' || a.status === 'rescheduled' || (a.status === 'arrived' && !a.visitId)
+      ).length,
+    [clinicAppointments]
+  );
+  const homeAppointments = useMemo(
+    () => appointmentsForList.filter((a) => inDepartment('home', a)),
+    [appointmentsForList]
+  );
 
   return (
-    <div className="space-y-5">
-      <InstallAppBanner />
+    <div className="space-y-3.5 sm:space-y-5">
+      {visitLogged && <InstallAppBanner />}
+      <FinishSettingUpCard clinicId={clinic.id} isAdmin={canEditSettings} />
       <AppointmentDetailsPanel
         returnTo="/workspace"
+        arrivedNote={arrivedNoteContext}
         appointment={openAppointment}
         therapistName={openAppointment ? appointmentTherapistName(openAppointment) : ''}
         therapistColor={openAppointment ? appointmentColor(openAppointment) : UNASSIGNED_COLOR}
@@ -773,14 +1078,15 @@ export function WorkspacePage() {
         patientMrno={mrnoFor(openAppointment?.patientId) ?? null}
         attendance={
           openAppointment
-            ? patientAttendance(workspaceAppointments ?? [], { patientId: openAppointment.patientId, phone: openAppointment.patientPhone }, new Date(), { excludeId: openAppointment.id })
+            ? patientAttendance(workspaceAppointments ?? [], { patientId: openAppointment.patientId, phone: openAppointment.patientPhone }, new Date(), { excludeId: openAppointment.id, countryCode: clinicCountryCode(clinic) })
             : null
         }
-        slotMinutes={clinic.slotDurationMinutes || 30}
+        slotMinutes={departmentHours(clinic, department).slotMinutes}
         flags={openAppointment ? patientFlags(openAppointment, flagContext) : []}
         condition={openAppointment?.patientId ? flagContext?.conditionByPatient.get(openAppointment.patientId) ?? null : null}
         canManage={Boolean(openAppointment) && (canManageBookings || openAppointment?.therapistId === scope.myTherapistId)}
         onClose={() => setOpenAppointmentId(null)}
+        onCancelled={awaitingOpening.freed}
         onReschedule={(appointment) => {
           setOpenAppointmentId(null);
           setReschedulingAppointment(appointment);
@@ -794,6 +1100,14 @@ export function WorkspacePage() {
             : undefined
         }
       />
+      {showPendingNotes && (
+        <PendingNotesSheet
+          open={pendingNotesOpen}
+          onClose={() => setPendingNotesOpen(false)}
+          pending={pendingNotes}
+          patientNameOf={(id) => directoryPatientsMap.get(id)?.name ?? 'Patient'}
+        />
+      )}
       <StartVisitSheet open={startVisit !== null} appointment={startVisit?.appointment} returnTo="/workspace" onClose={() => setStartVisit(null)} />
       <BookSlotSheet
         isOpen={bookingOpen}
@@ -805,50 +1119,78 @@ export function WorkspacePage() {
       />
       <BookSlotSheet
         isOpen={confirmingRequest !== null}
-        onClose={() => setConfirmingRequest(null)}
+        onClose={() => {
+          setConfirmingRequest(null);
+          setOpenedSlot(null);
+        }}
         appointments={workspaceAppointments ?? []}
         prefilledDate={
-          confirmingRequest?.preferredDate && confirmingRequest.preferredDate >= toLocalDateStr(new Date())
-            ? confirmingRequest.preferredDate
-            : undefined
+          openedSlot
+            ? openedSlot.date
+            : confirmingRequest?.preferredDate && confirmingRequest.preferredDate >= clinicTodayStr
+              ? confirmingRequest.preferredDate
+              : undefined
         }
-        prefilledTherapistId={confirmingRequest?.preferredTherapistId ?? undefined}
+        prefilledTherapistId={openedSlot?.therapistId ?? confirmingRequest?.preferredTherapistId ?? undefined}
         prefilledTime={
-          confirmingRequest
-            ? requestedSlotTime(confirmingRequest, workspaceAppointments ?? [], toLocalDateStr(new Date()), clinic.slotDurationMinutes || 30) ?? undefined
-            : undefined
+          openedSlot
+            ? openedSlot.time
+            : confirmingRequest
+              ? requestedSlotTime(confirmingRequest, workspaceAppointments ?? [], clinicTodayStr, departmentHours(clinic, department).slotMinutes) ?? undefined
+              : undefined
         }
         prefilledPatientName={confirmingRequest?.name}
         prefilledPatientPhone={confirmingRequest?.phone}
         requestId={confirmingRequest?.id}
         requestNotes={confirmingRequest?.notes ?? undefined}
         requestPreferredTimeText={confirmingRequest?.preferredTimeText ?? undefined}
-        onBooked={setBooked}
-      />
-      <ConfirmDialog
-        open={decliningRequest !== null}
-        title="Decline this request?"
-        message={decliningRequest ? `${decliningRequest.name}'s request will be removed from the list. You can message them right after.` : ''}
-        confirmLabel="Decline"
-        destructive
-        onCancel={() => setDecliningRequest(null)}
-        onConfirm={() => {
-          const request = decliningRequest;
-          setDecliningRequest(null);
-          if (request) {
-            bookingService
-              .declineAppointmentRequest(request.id)
-              .then(() => setDeclined({ name: request.name, phone: request.phone, requestedFor: requestWants(request) }))
-              .catch((error: unknown) => notify.error(toFriendlyMessage(error)));
-          }
+        requestAsked={confirmingRequest ? awaitingWants(confirmingRequest, clinicTodayStr) : undefined}
+        onBooked={(result) => {
+          setBooked(result);
+          setOpenedSlot(null);
         }}
       />
+      {enquiryActions.sheets}
       <BookSlotSheet
         isOpen={reschedulingAppointment !== null}
         onClose={() => setReschedulingAppointment(null)}
         appointments={workspaceAppointments ?? []}
         rescheduleAppointment={reschedulingAppointment ?? undefined}
-        onBooked={setBooked}
+        onBooked={(result) => {
+          setBooked(result);
+          // Moved to another time or therapist: its old time is free for anyone awaiting it.
+          const old = reschedulingAppointment;
+          if (old && (old.scheduledAt !== result.scheduledAt || (old.therapistId ?? null) !== (result.therapistId ?? null))) {
+            awaitingOpening.freed(old);
+          }
+        }}
+      />
+      <CheckInSheet
+        open={checkInOpen}
+        clinicId={clinic.id}
+        therapists={(workspaceTherapists ?? []).filter((t) => t.active !== false)}
+        onClose={() => setCheckInOpen(false)}
+      />
+      <AddToWaitlistSheet
+        open={addAwaitingOpen}
+        clinicId={clinic.id}
+        initialDate={clinicTodayStr}
+        today={clinicTodayStr}
+        zone={clinicTimezone(clinic)}
+        countryCode={clinicCountryCode(clinic)}
+        therapists={(workspaceTherapists ?? []).filter((t) => t.active !== false)}
+        pending={pendingRequests}
+        appointments={workspaceAppointments ?? []}
+        sources={referralSources.active}
+        onClose={() => setAddAwaitingOpen(false)}
+      />
+      <AwaitingOpenedStrip
+        matches={awaitingOpening.matches}
+        onBook={(request) => {
+          setOpenedSlot(awaitingOpening.slot);
+          setConfirmingRequest(request);
+        }}
+        onDismiss={awaitingOpening.clear}
       />
       {declined && <RequestDeclinedStrip declined={declined} clinicName={clinic.name} onDismiss={() => setDeclined(null)} />}
       <BookSlotSheet
@@ -868,8 +1210,8 @@ export function WorkspacePage() {
           onDismiss={() => setBooked(null)}
         />
       )}
-      {canEditSettings && <SetupProgressBar clinicId={clinic.id} />}
       <NotificationNudge />
+      <PartnerSignatureCard />
       <header className="space-y-2.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm sm:space-y-3 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
@@ -881,8 +1223,8 @@ export function WorkspacePage() {
               {new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}
             </span>
           </div>
-          <div className="flex shrink-0 gap-2">
-            {clinic.enablePatientComms && (canManageBookings || scope.myTherapistId) && (
+          <div className="flex shrink-0 items-center gap-2">
+            {(canManageBookings || scope.myTherapistId) && department !== 'ward' && (
               <button type="button" className={`${btnSecondary} hidden gap-1.5 sm:inline-flex sm:items-center`} onClick={() => setBookingOpen(true)}>
                 <IconBook className="h-4 w-4" />
                 Book
@@ -890,7 +1232,7 @@ export function WorkspacePage() {
             )}
             <Link to="/visits/new" className={`${btnPrimary} hidden gap-1.5 text-center sm:inline-flex sm:items-center`}>
               <IconPlus className="h-4 w-4" />
-              New visit
+              Log visit
             </Link>
           </div>
         </div>
@@ -901,26 +1243,53 @@ export function WorkspacePage() {
             revenue, visits, new patients and packages with trends, so the
             header doesn't repeat it beyond this one line. Admin/front desk
             only; a therapist has no Reports access. */}
-        {scope.isClinicWideView && (
+        {scope.isClinicWideView && !treatAsFrontDesk && (
           <Link
             to="/insights"
             className="flex items-center justify-between gap-2 text-xs text-[var(--muted)] hover:text-[var(--teal)]"
           >
             <span className="min-w-0 truncate">
-              {monthCaption}: {monthReport ? formatINR(monthReport.total.netPostTaxPaise) : '—'} net revenue ·{' '}
-              {monthReport ? monthReport.total.visitCount : '—'} visits
+              <span className="hidden sm:inline">
+                <span className="font-medium text-[var(--ink)]">Whole clinic</span> ·{' '}
+              </span>
+              {monthCaption}: {monthReport ? formatAmount(monthReport.total.netPostTaxPaise) : '—'} net revenue ·{' '}
+              {monthReport ? `${monthReport.total.visitCount} ${monthReport.total.visitCount === 1 ? 'visit' : 'visits'}` : '— visits'}
             </span>
-            <span className="shrink-0 font-medium text-[var(--teal)]">Reports ›</span>
+            <span className="hidden shrink-0 font-medium text-[var(--teal)] sm:inline">Numbers ›</span>
           </Link>
+        )}
+
+        {/* Front desk (and Manager when HR is off) does not see the clinic's net revenue: they see what came in today. */}
+        {treatAsFrontDesk && scope.isClinicWideView && (
+          <p className="flex items-start justify-between gap-2 text-xs text-[var(--muted)]">
+            <span className="min-w-0">
+              <span className="hidden sm:inline">
+                <span className="font-medium text-[var(--ink)]">Whole clinic</span> ·{' '}
+              </span>
+              Today:{' '}
+              {receivedByMethod === undefined ? '…' : collectionsLine(receivedByMethod, formatAmount) || 'nothing collected yet'}
+            </span>
+            {(canBill || canCollectPayment) && (
+              <Link to="/ledger" search={{ tab: 'daybook' }} className="shrink-0 font-medium text-[var(--teal)]">
+                Daybook ›
+              </Link>
+            )}
+          </p>
         )}
 
         {!scope.isClinicWideView && scope.scopeTherapistId && (
           <p className="text-xs text-[var(--muted)]">
+            <span className="hidden sm:inline">
+              <span className="font-medium text-[var(--ink)]">
+                {scope.myTherapistId ? (therapistRoster.get(scope.myTherapistId)?.name.split(' ')[0] ?? 'You') : 'You'}
+              </span>{' '}
+              ·{' '}
+            </span>
             {monthCaption}:{' '}
             {monthReport === undefined || monthlyNew === undefined || (therapistSplit && therapists === undefined) ? (
               <LoadingValue />
             ) : (
-              `${myMonthRow?.visitCount ?? 0} visits · ${monthlyNew.newPackages} packages`
+              `${myMonthRow?.visitCount ?? 0} visits · ${monthlyNew.newPackages} ${monthlyNew.newPackages === 1 ? 'package' : 'packages'}`
             )}
           </p>
         )}
@@ -936,6 +1305,70 @@ export function WorkspacePage() {
           </ul>
         )}
       </header>
+
+      {(workspaceView.canToggle || (scope.isClinicWideView && deptTherapists.length > 1)) && (
+        workspaceView.canToggle ? (
+          <WorkspaceViewToggle
+            mineOnly={workspaceMineOnly}
+            onChange={(next) => {
+              setViewChoice(next);
+              setSelectedTherapistId('');
+            }}
+            extra={
+              deptTherapists.length > 1 ? (
+                <select
+                  aria-label="Filter by therapist"
+                  className={`${chipSelect} max-sm:!min-h-8 max-sm:!rounded-lg max-sm:!py-0.5 max-sm:!pl-2.5`}
+                  style={chipSelectChevron}
+                  value={workspaceMineOnly ? '' : scopedTherapistSelectId}
+                  onChange={(e) => {
+                    setViewChoice('all');
+                    setSelectedTherapistId(e.target.value);
+                  }}
+                >
+                  <option value="">All therapists</option>
+                  {deptTherapists.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              ) : undefined
+            }
+          />
+        ) : (
+          <div className="flex flex-wrap items-center gap-2 px-1">
+            <span className="text-xs text-[var(--muted)]">Showing</span>
+            <select
+              aria-label="Filter by therapist"
+              className={`${chipSelect} max-sm:!min-h-8 max-sm:!rounded-lg max-sm:!py-0.5 max-sm:!pl-2.5`}
+              style={chipSelectChevron}
+              value={scopedTherapistSelectId}
+              onChange={(e) => setSelectedTherapistId(e.target.value)}
+            >
+              <option value="">All therapists</option>
+              {deptTherapists.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )
+      )}
+      {workspaceView.canToggle && !workspaceMineOnly && scopedTherapistSelectId && (
+        <div className="px-1">
+          <button
+            type="button"
+            onClick={() => setSelectedTherapistId('')}
+            aria-label={`Showing only ${deptTherapists.find((t) => t.id === scopedTherapistSelectId)?.name ?? 'one therapist'}. Clear filter`}
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-[var(--teal)] bg-[var(--teal-light)] px-3 text-xs font-medium text-[var(--teal-strong)]"
+          >
+            <span>Showing: {deptTherapists.find((t) => t.id === scopedTherapistSelectId)?.name ?? 'one therapist'}</span>
+            <span aria-hidden>✕</span>
+          </button>
+        </div>
+      )}
 
       {scope.isUnlinkedTherapist && (
         <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
@@ -953,46 +1386,48 @@ export function WorkspacePage() {
         <SplitChangeBanner clinicId={clinic.id} changedAt={clinic.lastSplitChangeAt} />
       )}
 
-      {showAppointmentsCard && (
+      {department === 'clinic' && (
         <SectionCard
           title={
-            appointmentsLeft > 0
-              ? `Appointments · ${appointmentsLeft} left`
-              : appointmentsForList.some((a) => a.status !== 'cancelled')
-                ? 'Appointments · all done'
-                : 'Appointments · none today'
+            // Phones (mostly therapists) get the short form; tablets and desktops (the front desk) the full one.
+            <>
+              <span className="sm:hidden">Appointments</span>
+              <span className="hidden sm:inline">Appointments / Walk-ins</span>
+            </>
+          }
+          badge={
+            clinicAppointmentsLeft > 0 ? (
+              <Pill tone="teal">{clinicAppointmentsLeft} left</Pill>
+            ) : clinicAppointments.some((a) => a.status !== 'cancelled') ? (
+              <Pill tone="slate">All done</Pill>
+            ) : (
+              <Pill tone="slate">None today</Pill>
+            )
           }
           action={
-            <span className="flex shrink-0 items-center gap-2.5">
-              {pendingRequestCount > 0 && (
-                <span className="rounded-full bg-[var(--amber-light)] px-2 py-0.5 text-xs font-medium text-[var(--amber)]">
-                  {pendingRequestCount} {pendingRequestCount === 1 ? 'request' : 'requests'}
-                  <span className="hidden sm:inline"> to confirm</span>
-                </span>
-              )}
-              <Link to="/schedule" className="whitespace-nowrap text-xs font-medium text-[var(--teal)] hover:underline">
-                <span className="sm:hidden">Schedule →</span>
-                <span className="hidden sm:inline">Open schedule →</span>
-              </Link>
-            </span>
+            // The Schedule tab is in the main navigation, so there is no second link to it here.
+            // With a desk present: a plain Check in (the patient is here now). Enquiries have their own + Enquiry on their card.
+            canManageBookings && deskPresent ? (
+              <button type="button" className={`${pillAccent} ml-auto shrink-0`} onClick={() => setCheckInOpen(true)}>
+                + Check in
+              </button>
+            ) : undefined
           }
         >
           <TodayAppointments
-            appointments={appointmentsForList}
-            slotMinutes={clinic.slotDurationMinutes || 30}
+            appointments={clinicAppointments}
+            slotMinutes={departmentHours(clinic, department).slotMinutes}
             nextUpId={nextUpId}
             colorFor={appointmentColor}
             therapistNameFor={appointmentTherapistName}
             showTherapist={canManageBookings}
             onSelect={(a) => setOpenAppointmentId(a.id)}
-            requests={pendingRequests}
-            therapistNameForId={(id) => (id ? therapistRoster.get(id)?.name ?? null : null)}
-            onConfirmRequest={setConfirmingRequest}
-            onDeclineRequest={setDecliningRequest}
-            onSeeAllRequests={() => void navigate({ to: '/schedule', search: { tab: 'bookings', view: 'requests' } })}
+            arrivedNote={arrivedNoteContext}
             flagContext={flagContext}
             mrnoFor={mrnoFor}
             dueByVisitId={dueByVisitId}
+            toCollect={collectsAtCounter ? toCollectRows : undefined}
+            onTakePayment={setCollectingRow}
             onMarkArrived={
               canManageBookings || scope.myTherapistId
                 ? (a) => bookingService.markAppointmentArrived(a.id).catch((e) => notify.error(toFriendlyMessage(e)))
@@ -1017,383 +1452,480 @@ export function WorkspacePage() {
         </SectionCard>
       )}
 
+      {department === 'home' && (
+        <HomeVisitsCard
+          appointments={homeAppointments}
+          patientsById={directoryPatientsMap}
+          therapistRoster={therapistRoster}
+          showTherapist={canManageBookings}
+          onSelect={(a) => setOpenAppointmentId(a.id)}
+          onMarkArrived={
+            canManageBookings || scope.myTherapistId
+              ? (a) => bookingService.markAppointmentArrived(a.id).catch((e) => notify.error(toFriendlyMessage(e)))
+              : undefined
+          }
+          onUndoArrived={
+            canManageBookings || scope.myTherapistId
+              ? (a) => bookingService.restoreArrivedAppointment(a.id).catch((e) => notify.error(toFriendlyMessage(e)))
+              : undefined
+          }
+        />
+      )}
+
+      {department === 'ward' && <InpatientsCard viewTherapistId={viewTherapistId} />}
+
       <SectionCard
-        title={today ? `Today's visits · ${today.visits.length}` : "Today's visits"}
+        title={
+          <span className="flex items-center gap-2">
+            <span>Today's visits</span>
+            {offersLocationChoice(clinic) && (
+              <Pill
+                tone={
+                  department === 'home'
+                    ? 'sky'
+                    : department === 'ward'
+                      ? 'plum'
+                      : 'teal'
+                }
+              >
+                {DEPARTMENT_LABELS[department]}
+              </Pill>
+            )}
+          </span>
+        }
+        badge={
+          visitsInView.length > 0 ? (
+            <span className="font-num rounded-full bg-[var(--paper)] px-2 py-0.5 text-xs font-semibold text-[var(--ink)]">
+              {visitsInView.length}
+            </span>
+          ) : null
+        }
         action={
-          today && today.visits.length > 0 ? (
+          visitsInView.length > 0 ? (
             <div className="hidden tab:block">
               <VisitColumnPicker
                 columnPrefs={visitColumnPrefs}
                 onColumnPrefsChange={setVisitColumnPref}
               />
             </div>
-          ) : undefined
+          ) : null
         }
       >
         {!today ? (
           <LoadingRows label="Loading today's visits" />
-        ) : today.visits.length === 0 ? (
+        ) : visitsInView.length === 0 && assistedTodayDisplay.length === 0 ? (
           <p className="text-sm text-[var(--muted)]">
-            No visits logged today — log one with &ldquo;+ New visit&rdquo;.
+            No visits logged today — log one with &ldquo;+ Log visit&rdquo;.
           </p>
         ) : (
-          <ResponsiveVisitList
-            rows={today.visits.map(todayCardFor)}
-            showDate={false}
-            showPatient={true}
-            showColumnPicker={false}
-            onInvoice={(row) => openInvoiceFor(row)}
-            onTakePayment={(row) => setTakingPayment(row)}
-            onEditPatient={(row) => setEditPatientId(row.patientId)}
-            onEdit={(row) => {
-              setVisitEditError(null);
-              setEditingVisitId(row.visitId);
-            }}
-            onSplit={
-              canShareRevenue
-                ? (row) => {
-                  void repos.visits.get(row.visitId).then((v) => {
-                    if (v) setSplitting(v);
-                  });
-                }
-                : undefined
-            }
-            onDelete={(row) => void confirmAndDeleteVisit(row.visitId)}
-            onAskForFeedback={(row) => {
-              void feedbackService
-                .askForFeedback(row.visitId, row.patientName, row.patientPhone ?? null, clinic.name)
-                .catch((e) => notify.error(toFriendlyMessage(e)));
-            }}
-            onResendFeedback={(row) => {
-              const request = feedbackRequestByVisitId.get(row.visitId);
-              if (!request?.token) return;
-              void feedbackService
-                .resend(request, row.patientName, row.patientPhone ?? null, clinic.name)
-                .catch((e) => notify.error(toFriendlyMessage(e)));
-            }}
-            onAskForGoogleReview={(row) => {
-              if (!row.googleReviewUrl) return;
-              void feedbackService
-                .askForGoogleReview(
-                  clinic.id,
-                  row.patientName,
-                  row.patientPhone ?? null,
-                  clinic.name,
-                  row.googleReviewUrl
-                )
-                .catch((e) => notify.error(toFriendlyMessage(e)));
-            }}
-            canInvoice={canBill}
-            canCollect={canCollectPayment}
-            backTo="/workspace"
-          />
-        )}
-      </SectionCard>
-
-
-      {assistedToday.length > 0 && (
-        <SectionCard title={`Assisted today · ${assistedToday.length}`}>
-          <AssistedVisitList
-            rows={assistedToday}
-            patientName={patientNameOf}
-            showDate={false}
-            assistantName={nameOfTherapist(scope.myTherapistId ?? '')}
-            viewerIsAssistant
-          />
-        </SectionCard>
-      )}
-
-      {canShareRevenue && !scope.isClinicWideView && scope.myTherapistId && (
-        <SectionCard title="My credits and debits">
-          <MyCreditsCard therapistId={scope.myTherapistId} />
-        </SectionCard>
-      )}
-
-      <SectionCard
-        title="Follow up"
-        action={
-          <button
-            type="button"
-            aria-expanded={followOpen}
-            className="min-h-8 text-xs font-medium text-[var(--teal)] hover:underline"
-            onClick={() => setFollowOpen(!followOpen)}
-          >
-            {followOpen ? 'Hide ▴' : 'Show ▾'}
-          </button>
-        }
-      >
-        {!followOpen && (
-          <p className="text-sm text-[var(--muted)]">
-            {[
-              followUp.due.length ? `${followUp.due.length} review${followUp.due.length === 1 ? '' : 's'} due` : null,
-              followUp.missed.length ? `${followUp.missed.length} missed` : null,
-              followUp.noShows.length ? `${followUp.noShows.length} no-show${followUp.noShows.length === 1 ? '' : 's'}` : null,
-              attentionCount ? `${attentionCount} package${attentionCount === 1 ? '' : 's'} need attention` : null,
-            ]
-              .filter(Boolean)
-              .join(' · ') || 'Nothing needs following up.'}
-          </p>
-        )}
-        {followOpen && (
           <>
-        <div className="mb-3.5 flex items-center justify-between gap-2">
-          <div role="tablist" aria-label="Follow up" className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--paper)] p-0.5">
-            {(
-              [
-                { key: 'reviews', label: `Reviews (${followUp.due.length})` },
-                { key: 'packages', label: `Packages (${scopedPackages.length})` },
-              ] as const
-            ).map((tab) => {
-              const active = followTab === tab.key;
-              return (
+            <ResponsiveVisitList
+              rows={todayList.visible}
+              assistedRows={visibleAssistedToday}
+              assistedPlacement="after"
+              assistedCreditRight
+              showDate={false}
+              showPatient={true}
+              showColumnPicker={false}
+              onInvoice={(row) => openInvoiceFor(row)}
+              onTakePayment={(row) => setTakingPayment(row)}
+              onEditPatient={(row) => setEditPatientId(row.patientId)}
+              onEdit={(row) => {
+                setVisitEditError(null);
+                setEditingVisitId(row.visitId);
+              }}
+              onSplit={
+                canShareRevenue
+                  ? (row) => {
+                    void repos.visits.get(row.visitId).then((v) => {
+                      if (v) setSplitting(v);
+                    });
+                  }
+                  : undefined
+              }
+              onDelete={(row) => void confirmAndDeleteVisit(row.visitId)}
+              onAskForFeedback={(row) => {
+                void feedbackService
+                  .askForFeedback(row.visitId, row.patientName, row.patientPhone ?? null, clinic.name)
+                  .catch((e) => notify.error(toFriendlyMessage(e)));
+              }}
+              onResendFeedback={(row) => {
+                const request = feedbackRequestByVisitId.get(row.visitId);
+                if (!request?.token) return;
+                void feedbackService
+                  .resend(request, row.patientName, row.patientPhone ?? null, clinic.name)
+                  .catch((e) => notify.error(toFriendlyMessage(e)));
+              }}
+              onAskForGoogleReview={(row) => {
+                if (!row.googleReviewUrl) return;
+                void feedbackService
+                  .askForGoogleReview(
+                    clinic.id,
+                    row.patientName,
+                    row.patientPhone ?? null,
+                    clinic.name,
+                    row.googleReviewUrl
+                  )
+                  .catch((e) => notify.error(toFriendlyMessage(e)));
+              }}
+              canInvoice={canBill}
+              canCollect={canCollectPayment}
+              backTo="/workspace"
+            />
+            <ShowMoreFooter list={todayList} noun="visits" />
+            {assistedTodayDisplay.length > 5 && (
+              <div className="mt-2 flex justify-center">
                 <button
-                  key={tab.key}
                   type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => chooseFollowTab(tab.key)}
-                  className={`min-h-8 rounded-md px-3 text-xs transition-colors ${
-                    active
-                      ? 'bg-[var(--surface)] text-[var(--teal-strong)] font-semibold shadow-sm'
-                      : 'text-[var(--muted)] hover:text-[var(--ink)] font-medium'
-                  }`}
+                  className="text-xs font-medium text-[var(--teal)] hover:underline"
+                  onClick={() => setShowAllAssisted((v) => !v)}
                 >
-                  {tab.label}
+                  {showAllAssisted
+                    ? 'Show fewer assisted'
+                    : `Show ${assistedTodayDisplay.length - 5} more assisted`}
                 </button>
-              );
-            })}
-          </div>
-          <span className="flex items-center gap-1 text-xs text-[var(--muted)]" role="group" aria-label="Rows to show">
-            Rows
-            {([5, 10] as const).map((size) => (
-              <button
-                key={size}
-                type="button"
-                aria-pressed={followPageSize === size}
-                onClick={() => setFollowPageSize(size)}
-                className={`min-h-7 rounded-full px-2 text-xs font-medium ${followPageSize === size ? 'bg-[var(--teal-light)] text-[var(--teal)]' : 'text-[var(--muted)] hover:text-[var(--ink)]'}`}
-              >
-                {size}
-              </button>
-            ))}
-          </span>
-        </div>
-        {followTab === 'reviews' ? (
-          <ReviewsPanel
-            data={followUp}
-            pageSize={followPageSize}
-            clinicName={clinic.name}
-            canMessage={Boolean(clinic.enablePatientComms)}
-            showTherapist={scope.isClinicWideView}
-            therapistNameFor={(id) => (id ? workspaceTherapists?.find((t) => t.id === id)?.name ?? null : null)}
-            onBook={setBookingFollowUp}
-          />
-        ) : (
-          <>
-        <p className="mb-3 text-xs text-[var(--muted)]">
-          Every patient on a package — who&rsquo;s still owed sessions, and whose package has gone
-          quiet.
-        </p>
-        <div className="mb-3 flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-1.5">
-            {(
-              [
-                { key: 'open', label: 'Open' },
-                { key: 'attention', label: `Needs attention${attentionCount ? ` (${attentionCount})` : ''}` },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.key}
-                type="button"
-                onClick={() => setPkgStatusFilter(opt.key)}
-                className="rounded-full border px-3 py-1 text-xs font-medium"
-                style={{
-                  background: pkgStatusFilter === opt.key ? 'var(--teal-light)' : 'var(--surface)',
-                  borderColor: pkgStatusFilter === opt.key ? 'transparent' : 'var(--border)',
-                  color: pkgStatusFilter === opt.key ? 'var(--teal)' : 'var(--muted)',
-                }}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-          {scope.myTherapistId && (
-            <label className="flex items-center gap-1.5 text-xs text-[var(--muted)]">
-              <input
-                type="checkbox"
-                checked={pkgMineOnly}
-                onChange={(e) => setPkgMineOnly(e.target.checked)}
-              />
-              Mine only
-            </label>
-          )}
-          <span className="text-xs text-[var(--muted)]">
-            {filteredPackages.length} package{filteredPackages.length === 1 ? '' : 's'}
-          </span>
-        </div>
-        {filteredPackages.length === 0 ? (
-          <p className="py-6 text-center text-sm text-[var(--muted)]">
-            No packages match this filter.
-          </p>
-        ) : (
-          <>
-            {/* Below tab: pill cards on phone; table from iPad portrait up. */}
-            <div className="tab:hidden space-y-2">
-              {packageList.visible.map((p) => (
-                <div
-                  key={p.packageGroupId}
-                  className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5 shadow-sm"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <Link
-                      to="/patients/$patientId"
-                      params={{ patientId: p.patientId }}
-                      search={{ from: '/workspace' }}
-                      className="min-w-0"
-                    >
-                      <div className="font-display text-sm font-medium text-[var(--ink)]">
-                        {p.patientName}
-                      </div>
-                      <div className="font-num text-xs text-[var(--muted)]">{p.mrno}</div>
-                    </Link>
-                    <PackageStatusPill pkg={p} />
-                  </div>
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                    <Pill tone="slate">{p.serviceName}</Pill>
-                    <Pill tone="slate">{p.startedByTherapistName}</Pill>
-                  </div>
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5 text-xs text-[var(--muted)]">
-                      <PackageThread
-                        sessionIndex={p.sessionsLogged}
-                        packageTotal={p.packageTotal}
-                      />
-                      <span className="font-num">
-                        {p.sessionsLogged}/{p.packageTotal}
-                      </span>
-                      <span className="ml-1">
-                        Started {formatDateDM(p.startedOn)} · Last {formatDateDM(p.lastVisitOn)} (
-                        {p.daysSinceLastVisit}d ago)
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {p.stale && clinic.enablePatientComms && (
-                        <button
-                          type="button"
-                          className="rounded-full border border-[var(--border)] px-2.5 py-1 text-xs font-medium text-[var(--teal)] hover:bg-[var(--paper)]"
-                          onClick={() => {
-                            void feedbackService
-                              .sendStalePackageReminder(
-                                clinic.id,
-                                p.patientName,
-                                p.phone,
-                                clinic.name,
-                                p.serviceName
-                              )
-                              .catch((e) => notify.error(toFriendlyMessage(e)));
-                          }}
-                        >
-                          Send reminder
-                        </button>
-                      )}
-                      <Link
-                        to="/visits/new"
-                        search={{ repeatVisitId: p.lastVisitId }}
-                        className="rounded-full bg-[var(--teal)] px-2.5 py-1 text-xs font-medium text-white hover:bg-[var(--teal-strong)]"
-                      >
-                        Log visit
-                      </Link>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="hidden tab:block overflow-x-auto">
-              <table className="min-w-full divide-y divide-[var(--border)]">
-                <thead className="bg-[var(--paper)]">
-                  <tr>
-                    <th className={th}>Patient</th>
-                    <th className={th}>Package</th>
-                    <th className={th}>Therapist</th>
-                    <th className={thNum}>Sessions</th>
-                    <th className={th}>Started</th>
-                    <th className={th}>Last visit</th>
-                    <th className={th}>Status</th>
-                    <th className={th}></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border)]">
-                  {packageList.visible.map((p) => (
-                    <tr key={p.packageGroupId}>
-                      <td className={td}>
-                        <span className="font-display font-medium">{p.patientName}</span>{' '}
-                        <span className="font-num text-xs text-[var(--muted)]">{p.mrno}</span>
-                      </td>
-                      <td className={td}>{p.serviceName}</td>
-                      <td className={td}>{p.startedByTherapistName}</td>
-                      <td className={tdNum}>
-                        <span className="inline-flex items-center gap-1.5">
-                          <PackageThread
-                            sessionIndex={p.sessionsLogged}
-                            packageTotal={p.packageTotal}
-                          />
-                          <span className="font-num">
-                            {p.sessionsLogged}/{p.packageTotal}
-                          </span>
-                        </span>
-                      </td>
-                      <td className={td}>{formatDateDM(p.startedOn)}</td>
-                      <td className={td}>
-                        {formatDateDM(p.lastVisitOn)}{' '}
-                        <span className="text-[var(--muted)]">({p.daysSinceLastVisit}d ago)</span>
-                      </td>
-                      <td className={td}>
-                        <PackageStatusPill pkg={p} />
-                      </td>
-                      <td className={td}>
-                        <div className="flex items-center gap-2">
-                          {p.stale && clinic.enablePatientComms && (
-                            <button
-                              type="button"
-                              className="whitespace-nowrap text-xs font-medium text-[var(--teal)] hover:underline"
-                              onClick={() => {
-                                void feedbackService
-                                  .sendStalePackageReminder(
-                                    clinic.id,
-                                    p.patientName,
-                                    p.phone,
-                                    clinic.name,
-                                    p.serviceName
-                                  )
-                                  .catch((e) => notify.error(toFriendlyMessage(e)));
-                              }}
-                            >
-                              Send reminder
-                            </button>
-                          )}
-                          <Link
-                            to="/visits/new"
-                            search={{ repeatVisitId: p.lastVisitId }}
-                            className="whitespace-nowrap text-xs font-medium text-[var(--teal)] hover:underline"
-                          >
-                            Log visit
-                          </Link>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <ShowMoreFooter list={packageList} noun="packages" />
-          </>
-        )}
-          </>
-        )}
+              </div>
+            )}
+            <TodayVisitsTotals
+              totals={visitTotals}
+              label={
+                scopedTherapistSelectId
+                  ? therapistRoster.get(scopedTherapistSelectId)?.name
+                  : undefined
+              }
+              showMoney={canBill || canCollectPayment}
+              inpatientBillingMode={
+                department === 'ward'
+                  ? canBillInpatientStay(clinic)
+                    ? 'stay_bill'
+                    : 'partner_billed'
+                  : null
+              }
+            />
           </>
         )}
       </SectionCard>
+
+      {canManageBookings && department === 'clinic' && (
+        <SectionCard
+          id="enquiries-card"
+          title="Enquiries"
+          collapsible
+          storageKey="theranet:workspace:enquiries-collapsed"
+          expandSignal={enquiriesExpand}
+          badge={
+            <>
+              <Pill tone="slate">{pendingRequests.length} open</Pill>
+              {enquiriesNeedAttention > 0 && <Pill tone="amber">{enquiriesNeedAttention} need attention</Pill>}
+            </>
+          }
+          action={
+            <button type="button" className={`${pillAccent} ml-auto shrink-0`} onClick={() => setAddAwaitingOpen(true)}>
+              + Enquiry
+            </button>
+          }
+        >
+          <EnquiriesList
+            requests={appointmentRequests ?? []}
+            today={clinicTodayStr}
+            zone={clinicTimezone(clinic)}
+            countryCode={clinicCountryCode(clinic)}
+            limit={5}
+            therapistNameFor={(id) => (id ? therapistRoster.get(id)?.name ?? null : null)}
+            sourceNameFor={referralSources.nameFor}
+            onBook={enquiryActions.bookRequest}
+            onContacted={enquiryActions.contactRequest}
+            onHistory={enquiryActions.historyRequest}
+            onClose={enquiryActions.closeRequest}
+            onReopen={enquiryActions.reopenRequest}
+            onMessage={(r) => bookingService.sendText(awaitingMessage({ patientName: r.name, clinicName: clinic.name, kind: enquiryKind(r) }), r.phone)}
+            canMessage={(r) => !doNotMessagePhones.has(phoneKey(r.phone, clinicCountryCode(clinic)))}
+            bookedNoteFor={(r) => bookedNoteFor(r, workspaceAppointments ?? [], new Date(), clinicTimezone(clinic), clinicCountryCode(clinic))}
+            onSeeAll={() => void navigate({ to: '/enquiries' })}
+          />
+        </SectionCard>
+      )}
+
+      {department !== 'ward' && (
+        <SectionCard
+          title="Follow up"
+          badge={followUpBadge}
+          action={
+            <button
+              type="button"
+              aria-expanded={followOpen}
+              className={pillNeutral}
+              onClick={() => setFollowOpen(!followOpen)}
+            >
+              <span>{followOpen ? 'Hide' : 'Show'}</span>
+              <span className="text-[10px] text-[var(--muted)]" aria-hidden="true">
+                {followOpen ? '▴' : '▾'}
+              </span>
+            </button>
+          }
+        >
+          {!followOpen && (
+            <p className="text-sm text-[var(--muted)]">
+              {[
+                followUp.due.length ? `${followUp.due.length} review${followUp.due.length === 1 ? '' : 's'} due` : null,
+                followUp.missed.length ? `${followUp.missed.length} missed` : null,
+                followUp.noShows.length ? `${followUp.noShows.length} no-show${followUp.noShows.length === 1 ? '' : 's'}` : null,
+                attentionCount ? `${attentionCount} package${attentionCount === 1 ? '' : 's'} need attention` : null,
+              ]
+                .filter(Boolean)
+                .join(' · ') || 'Nothing needs following up.'}
+            </p>
+          )}
+          {followOpen && (
+            <>
+              <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+                <div role="tablist" aria-label="Follow up" className={segTrack}>
+                  {(
+                    [
+                      { key: 'reviews', label: 'Reviews', count: followUp.due.length },
+                      { key: 'packages', label: 'Packages', count: scopedPackages.length },
+                    ] as const
+                  ).map((tab) => {
+                    const active = followTab === tab.key;
+                    return (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => chooseFollowTab(tab.key)}
+                        className={`${segOption(active)} gap-1.5`}
+                      >
+                        {tab.label}
+                        <ChipCount n={tab.count} />
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center gap-3">
+                  {hasMoreThanFiveFollowUps && (
+                    <label className="flex items-center gap-1.5 text-xs text-[var(--muted)]">
+                      Rows
+                      <select
+                        aria-label="Rows per page"
+                        className={chipSelect}
+                        style={chipSelectChevron}
+                        value={followPageSize}
+                        onChange={(e) => setFollowPageSize(Number(e.target.value) as 5 | 10)}
+                      >
+                        <option value={5}>5</option>
+                        <option value={10}>10</option>
+                      </select>
+                    </label>
+                  )}
+                </div>
+              </div>
+              {followTab === 'reviews' ? (
+                <ReviewsPanel
+                  data={followUp}
+                  pageSize={followPageSize}
+                  clinicName={clinic.name}
+                  showTherapist={scope.isClinicWideView}
+                  therapistNameFor={(id) => (id ? workspaceTherapists?.find((t) => t.id === id)?.name ?? null : null)}
+                  onBook={setBookingFollowUp}
+                />
+              ) : (
+                <>
+                  <div className="mb-3 flex flex-wrap items-center gap-3">
+                    <div className="flex items-center gap-1.5">
+                      {(
+                        [
+                          { key: 'open', label: 'Open', count: 0 },
+                          { key: 'attention', label: 'Needs attention', count: attentionCount },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          aria-pressed={pkgStatusFilter === opt.key}
+                          onClick={() => setPkgStatusFilter(opt.key)}
+                          className={filterChip(pkgStatusFilter === opt.key)}
+                        >
+                          {opt.label}
+                          {opt.count ? <ChipCount n={opt.count} /> : null}
+                        </button>
+                      ))}
+                    </div>
+                    <span className="text-xs text-[var(--muted)]">
+                      {filteredPackages.length} package{filteredPackages.length === 1 ? '' : 's'}
+                    </span>
+                  </div>
+                  {filteredPackages.length === 0 ? (
+                    <p className="py-6 text-center text-sm text-[var(--muted)]">
+                      No packages match this filter.
+                    </p>
+                  ) : (
+                    <>
+                      {/* Below tab: pill cards on phone; table from iPad portrait up. */}
+                      <div className="tab:hidden space-y-2">
+                        {packageList.visible.map((p) => (
+                          <div
+                            key={p.packageGroupId}
+                            className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5 shadow-sm"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <Link
+                                to="/patients/$patientId"
+                                params={{ patientId: p.patientId }}
+                                search={{ from: '/workspace' }}
+                                className="min-w-0"
+                              >
+                                <div className="font-display text-sm font-medium text-[var(--ink)]">
+                                  {p.patientName}
+                                </div>
+                                <div className="font-num text-xs text-[var(--muted)]">{p.mrno}</div>
+                              </Link>
+                              <PackageStatusPill pkg={p} />
+                            </div>
+                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                              <Pill tone="slate">{p.serviceName}</Pill>
+                              <Pill tone="slate">{p.startedByTherapistName}</Pill>
+                            </div>
+                            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5 text-xs text-[var(--muted)]">
+                                <PackageThread
+                                  sessionIndex={p.sessionsLogged}
+                                  packageTotal={p.packageTotal}
+                                />
+                                <span className="font-num">
+                                  {p.sessionsLogged}/{p.packageTotal}
+                                </span>
+                                <span className="ml-1">
+                                  Started {formatDateDM(p.startedOn)} · Last {formatDateDM(p.lastVisitOn)} (
+                                  {p.daysSinceLastVisit}d ago)
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                {p.stale && !p.doNotMessage && (
+                                  <button
+                                    type="button"
+                                    className={pillSmAccent}
+                                    onClick={() => {
+                                      void feedbackService
+                                        .sendStalePackageReminder(
+                                          clinic.id,
+                                          p.patientName,
+                                          p.phone,
+                                          clinic.name,
+                                          p.serviceName
+                                        )
+                                        .catch((e) => notify.error(toFriendlyMessage(e)));
+                                    }}
+                                  >
+                                    Send reminder
+                                  </button>
+                                )}
+                                <Link
+                                  to="/visits/new"
+                                  search={{ repeatVisitId: p.lastVisitId }}
+                                  className={pillSmPrimary}
+                                >
+                                  Log visit
+                                </Link>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="hidden tab:block overflow-x-auto">
+                        <table className="min-w-full divide-y divide-[var(--border)]">
+                          <thead className="bg-[var(--paper)]">
+                            <tr>
+                              <th className={th}>Patient</th>
+                              <th className={th}>Package</th>
+                              <th className={th}>Therapist</th>
+                              <th className={thNum}>Sessions</th>
+                              <th className={th}>Started</th>
+                              <th className={th}>Last visit</th>
+                              <th className={th}>Status</th>
+                              <th className={th}></th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[var(--border)]">
+                            {packageList.visible.map((p) => (
+                              <tr key={p.packageGroupId}>
+                                <td className={td}>
+                                  <Link
+                                    to="/patients/$patientId"
+                                    params={{ patientId: p.patientId }}
+                                    search={{ from: '/workspace' }}
+                                    className="font-display font-medium text-[var(--ink)] hover:underline hover:text-[var(--teal)]"
+                                  >
+                                    {p.patientName}
+                                  </Link>{' '}
+                                  <span className="font-num text-xs text-[var(--muted)]">{p.mrno}</span>
+                                </td>
+                                <td className={td}>{p.serviceName}</td>
+                                <td className={td}>{p.startedByTherapistName}</td>
+                                <td className={tdNum}>
+                                  <span className="inline-flex items-center gap-1.5">
+                                    <PackageThread
+                                      sessionIndex={p.sessionsLogged}
+                                      packageTotal={p.packageTotal}
+                                    />
+                                    <span className="font-num">
+                                      {p.sessionsLogged}/{p.packageTotal}
+                                    </span>
+                                  </span>
+                                </td>
+                                <td className={td}>{formatDateDM(p.startedOn)}</td>
+                                <td className={td}>
+                                  {formatDateDM(p.lastVisitOn)}{' '}
+                                  <span className="text-[var(--muted)]">({p.daysSinceLastVisit}d ago)</span>
+                                </td>
+                                <td className={td}>
+                                  <PackageStatusPill pkg={p} />
+                                </td>
+                                <td className={td}>
+                                  <div className="flex items-center gap-2">
+                                    {p.stale && !p.doNotMessage && (
+                                      <button
+                                        type="button"
+                                        className={pillSmAccent}
+                                        onClick={() => {
+                                          void feedbackService
+                                            .sendStalePackageReminder(
+                                              clinic.id,
+                                              p.patientName,
+                                              p.phone,
+                                              clinic.name,
+                                              p.serviceName
+                                            )
+                                            .catch((e) => notify.error(toFriendlyMessage(e)));
+                                        }}
+                                      >
+                                        Send reminder
+                                      </button>
+                                    )}
+                                    <Link
+                                      to="/visits/new"
+                                      search={{ repeatVisitId: p.lastVisitId }}
+                                      className={pillSmPrimary}
+                                    >
+                                      Log visit
+                                    </Link>
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      <ShowMoreFooter list={packageList} noun="packages" />
+                    </>
+                  )}
+                </>
+              )}
+            </>
+          )}
+        </SectionCard>
+      )}
 
       {invoicing && (
         <IssueInvoiceDialog
@@ -1415,6 +1947,25 @@ export function WorkspacePage() {
           mrno={takingPayment.mrno}
           patientId={takingPayment.patientId}
           onClose={() => setTakingPayment(null)}
+        />
+      )}
+
+      {collectingRow && (
+        <TakePaymentDialog
+          clinicId={clinic.id}
+          visitId={collectingRow.visitId}
+          invoiceId={collectingRow.invoiceId}
+          amountPaise={collectingRow.billPaise}
+          visitDate={clinicTodayStr}
+          patientLabel={collectingRow.patientName}
+          mrno={collectingRow.mrno}
+          patientId={collectingRow.patientId}
+          therapistName={collectingRow.therapistName}
+          onChangeBill={() => {
+            setEditingVisitId(collectingRow.visitId);
+            setCollectingRow(null);
+          }}
+          onClose={() => setCollectingRow(null)}
         />
       )}
 

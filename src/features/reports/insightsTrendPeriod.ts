@@ -105,18 +105,29 @@ export function parseFocusMonth(search: Record<string, unknown>, asOf = new Date
 }
 
 export type InsightsTrendSearch = {
-  tab?: 'monthly' | 'audit' | 'performance';
+  tab?: 'monthly' | 'payouts' | 'expenses' | 'audit' | 'performance';
+  /** Optional inner Payouts tab when deep-linking from Monthly statement or P&L. */
+  section?: 'overview' | 'partner' | 'therapists';
   period?: InsightsTrendPeriodMode;
   year?: number;
   month?: number;
-  /** Attribution audit: open filtered to this therapist. */
+  /** Legacy link param (the Attribution audit page was folded into Ledger → Credits): the therapist to open there. */
   therapist?: string;
 };
 
 export function validateInsightsSearch(search: Record<string, unknown>): InsightsTrendSearch {
   const out: InsightsTrendSearch = {};
-  if (search.tab === 'monthly' || search.tab === 'audit' || search.tab === 'performance') {
+  if (
+    search.tab === 'monthly' ||
+    search.tab === 'payouts' ||
+    search.tab === 'expenses' ||
+    search.tab === 'audit' ||
+    search.tab === 'performance'
+  ) {
     out.tab = search.tab;
+  }
+  if (search.section === 'overview' || search.section === 'partner' || search.section === 'therapists') {
+    out.section = search.section;
   }
   if (search.period != null && search.period !== '') {
     out.period = parseInsightsTrendPeriodMode(search.period);

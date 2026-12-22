@@ -144,13 +144,28 @@ describe('OperatingHoursEditor', () => {
     expect(stored['1']).toEqual([[540, 780], [960, 1200]]);
   });
 
-  it('Add different hours starts a card with no days; tapping a day gives it those hours', () => {
+  it('Add different hours: pick a day first, then change continuous times', () => {
+    const onChange = vi.fn();
+    render(<OperatingHoursEditor operatingHours={null} startHour={9} endHour={17} closedWeekdays={[0]} onChange={onChange} />);
+    fireEvent.click(screen.getByRole('button', { name: /Add different hours/ }));
+    const draft = screen.getByRole('group', { name: 'New hours' });
+    const days = within(draft).getByRole('group', { name: 'Days with the new hours' });
+    fireEvent.click(within(days).getByRole('button', { name: 'Sat' }));
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.change(within(draft).getByLabelText('Open ends'), { target: { value: '13:00' } });
+    const stored = onChange.mock.calls[0][0].operatingHours;
+    expect(stored['6']).toEqual([[540, 780]]);
+    expect(stored['1']).toEqual([[540, 1020]]);
+    expect(screen.queryByRole('group', { name: 'New hours' })).toBeNull();
+  });
+
+  it('Add different hours: change continuous times first, then pick the day', () => {
     const onChange = vi.fn();
     render(<OperatingHoursEditor operatingHours={null} startHour={9} endHour={17} closedWeekdays={[0]} onChange={onChange} />);
     fireEvent.click(screen.getByRole('button', { name: /Add different hours/ }));
     const draft = screen.getByRole('group', { name: 'New hours' });
     fireEvent.change(within(draft).getByLabelText('Open ends'), { target: { value: '13:00' } });
-    expect(onChange).not.toHaveBeenCalled(); // nothing stored until a day uses it
+    expect(onChange).not.toHaveBeenCalled();
     fireEvent.click(within(within(draft).getByRole('group', { name: 'Days with the new hours' })).getByRole('button', { name: 'Sat' }));
     const stored = onChange.mock.calls[0][0].operatingHours;
     expect(stored['6']).toEqual([[540, 780]]);
@@ -173,13 +188,15 @@ describe('OperatingHoursEditor', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(/second session must start after the first one ends/);
   });
 
-  it('a new set of hours asks for the times first: its days cannot be picked while it matches the usual hours', () => {
+  it('a new set of hours does not save until the times differ from the usual hours', () => {
     const onChange = vi.fn();
     render(<OperatingHoursEditor operatingHours={null} startHour={9} endHour={17} closedWeekdays={[0]} onChange={onChange} />);
     fireEvent.click(screen.getByRole('button', { name: /Add different hours/ }));
     const tiles = screen.getByRole('group', { name: 'Days with the new hours' });
-    expect(within(tiles).getByRole('button', { name: 'Sat' })).toBeDisabled();
-    expect(screen.getByText(/Change the times above/)).toBeInTheDocument();
+    expect(within(tiles).getByRole('button', { name: 'Sat' })).not.toBeDisabled();
+    fireEvent.click(within(tiles).getByRole('button', { name: 'Sat' }));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByText(/Set times that differ from the usual hours/)).toBeInTheDocument();
   });
 
   it('a different-hours day really unselects: tapping it again sends it back to the usual hours', () => {

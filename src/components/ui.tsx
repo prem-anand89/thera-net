@@ -15,7 +15,7 @@ export const inputCls =
  *  `<select>` can't take an SVG child, so the arrow has to be a
  *  background-image, applied via `style`, not a class). */
 export const chipSelect =
-  'min-h-9 shrink-0 appearance-none rounded-full border border-[var(--border)] bg-[var(--surface)] bg-[length:12px] bg-[right_10px_center] bg-no-repeat py-1 pl-3 pr-7 text-xs font-medium text-[var(--ink)] focus:border-[var(--teal)] focus:outline-none';
+  'min-h-9 shrink-0 appearance-none rounded-full border border-[var(--border)] bg-[var(--surface)] bg-[length:12px] bg-[right_10px_center] bg-no-repeat py-1 pl-3 pr-7 text-xs font-medium text-[var(--ink)] focus:outline-none focus-visible:border-[var(--teal)]';
 export const chipSelectChevron = {
   backgroundImage:
     "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%2355636e' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E\")",
@@ -30,9 +30,60 @@ export const btnSecondary =
 const pillBase =
   'inline-flex min-h-8 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-50';
 export const pillPrimary = `${pillBase} bg-[var(--teal)] text-white hover:bg-[var(--teal-strong)]`;
-export const pillAttention = `${pillBase} border border-[var(--amber)] bg-[var(--amber-light)] text-[var(--amber)] hover:bg-[var(--amber)] hover:text-white`;
+export const pillAttention = `${pillBase} border border-[var(--amber)] bg-[var(--amber-light)] text-[var(--amber-strong)] hover:bg-[var(--amber)] hover:text-white`;
 export const pillAccent = `${pillBase} border border-[var(--teal)] bg-[var(--surface)] text-[var(--teal)] hover:bg-[var(--teal-light)]`;
 export const pillNeutral = `${pillBase} border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]`;
+/** Compact versions of the same ladder (24px) — the one size for actions on a row (a visit, a bill, a request, a
+ *  follow-up). The full-size pills above stay for actions beside a card title. On a touch screen an invisible band
+ *  (4px above and below, 2px at the sides) makes each one 32px to tap without growing on screen; with the usual 8px gap
+ *  between pills the bands never overlap. Shape: pills are a row's actions, rounded rectangles (`btnPrimary`) the page's. */
+const pillSmBase =
+  "relative inline-flex min-h-6 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors disabled:opacity-50 pointer-coarse:before:absolute pointer-coarse:before:-inset-x-0.5 pointer-coarse:before:-inset-y-1 pointer-coarse:before:content-['']";
+export const pillSmPrimary = `${pillSmBase} bg-[var(--teal)] text-white hover:bg-[var(--teal-strong)]`;
+export const pillSmAttention = `${pillSmBase} border border-[var(--amber)] bg-[var(--amber-light)] text-[var(--amber-strong)] hover:bg-[var(--amber)] hover:text-white`;
+export const pillSmAccent = `${pillSmBase} border border-[var(--teal)] bg-[var(--surface)] text-[var(--teal)] hover:bg-[var(--teal-light)]`;
+export const pillSmNeutral = `${pillSmBase} border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]`;
+export const pillSmDanger = `${pillSmBase} border border-[var(--rust)] bg-[var(--rust-light)] text-[var(--rust)] hover:bg-[var(--rust)] hover:text-white`;
+/** An inline action that reads as a link in running UI (Open →, View, All notes →, + Advance): the same tinted chip as the
+ *  assessment form's "+" reveals, so every quiet action looks the same and has a real tap area (owner, 2026-11-30). */
+export const linkChip =
+  'inline-flex min-h-8 items-center gap-1 rounded-lg bg-[var(--teal-mist)] px-2.5 py-1 text-[12.5px] font-semibold text-[var(--teal-strong)] transition-colors hover:bg-[var(--teal-light)] disabled:opacity-50 motion-reduce:transition-none';
+/** Collect on a visit that still owes money: amber while due, rust once overdue. */
+export const pillSmDue = `${pillSmBase} bg-[var(--amber-strong)] text-white hover:bg-[var(--amber)]`;
+export const pillSmOverdue = `${pillSmBase} bg-[var(--rust)] text-white hover:opacity-90`;
+
+/**
+ * Choices. Three looks, each used for one kind of choice; the selected one never relies on colour alone (a raised
+ * tile, a border or a tick, plus heavier text). Always pair with `aria-pressed` (or `role="tab"` + `aria-selected`).
+ * - `segTrack` + `segOption`: switch a view, one of 2–4 always on (All | Mine, Past | Upcoming).
+ * - `filterChip`: narrow a list (Due / Missed / No-shows) or pick values; only the chosen chip is filled. For a
+ *   multi-pick, put "✓ " before the label of each chosen chip.
+ * - Status-coloured chips (the Schedule status filter) keep their own colour and get `ring-1 ring-current` when chosen.
+ * Put a count inside the chip with `ChipCount`, not as "(3)".
+ */
+export const segTrack = 'inline-flex rounded-lg border border-[var(--border)] bg-[var(--paper)] p-0.5 text-xs';
+export function segOption(active: boolean): string {
+  return `inline-flex min-h-6 items-center rounded-md px-3 py-0.5 text-xs transition-colors ${active
+      ? 'bg-[var(--surface)] font-semibold text-[var(--ink)] shadow-2xs ring-1 ring-[var(--border)]'
+      : 'font-medium text-[var(--muted)] hover:text-[var(--ink)]'
+    }`;
+}
+export function filterChip(active: boolean): string {
+  return `inline-flex min-h-[26px] items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs transition-colors ${active
+      ? 'border-[var(--teal)] bg-[var(--teal-light)] font-semibold text-[var(--teal-strong)]'
+      : 'border-[var(--border)] bg-transparent font-medium text-[var(--muted)] hover:border-[var(--muted)] hover:text-[var(--ink)]'
+    }`;
+}
+export function ChipCount({ n }: { n: number }) {
+  // The space before keeps the accessible name readable ("Due 3", not "Due3"); a flex chip drops it visually.
+  return (
+    <>
+      {' '}
+      <span className="font-num tabular-nums opacity-80">{n}</span>
+    </>
+  );
+}
+
 export const pillDanger =
   'inline-flex min-h-9 sm:min-h-8 items-center gap-1.5 rounded-full border border-[var(--rust)] bg-[var(--rust-light)] px-3 py-1.5 text-xs font-medium text-[var(--rust)] transition-colors hover:bg-[var(--rust)] hover:text-white disabled:opacity-50';
 /** A row inside a `KebabMenu` dropdown — pair with `menuItemDestructive` for Delete-style actions. */
@@ -85,25 +136,101 @@ export function Field({
   );
 }
 
+/** Phones are strictly below the `tab:` breakpoint (46.5rem); same query as `useIsPhone`. */
+const PHONE_QUERY = '(max-width: 46.49rem)';
+
+function readCollapsed(storageKey: string | undefined): boolean {
+  if (storageKey) {
+    try {
+      const stored = window.localStorage.getItem(storageKey);
+      if (stored === 'collapsed') return true;
+      if (stored === 'open') return false;
+    } catch {
+      /* storage unavailable: fall through to the default */
+    }
+  }
+  return typeof window.matchMedia === 'function' && window.matchMedia(PHONE_QUERY).matches;
+}
+
 export function SectionCard({
   id,
   title,
+  badge,
+  subtitle,
   action,
+  collapsible = false,
+  storageKey,
+  expandSignal,
   children,
 }: {
   /** Anchor for Settings search: the card scrolls into view at this id. */
   id?: string;
-  title: string;
+  title: ReactNode;
+  badge?: ReactNode;
+  subtitle?: ReactNode;
   action?: ReactNode;
+  /** A chevron at the start of the header hides the body; the header (title, badge, action) stays. */
+  collapsible?: boolean;
+  /** localStorage key remembering open/collapsed per device. With none stored: open from `tab:` up, collapsed on phones. */
+  storageKey?: string;
+  /** Change this number to expand the card from outside (e.g. a stat tile that scrolls to it). */
+  expandSignal?: number;
   children: ReactNode;
 }) {
-  return (
-    <section id={id} className="scroll-mt-24 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
-      <div className="mb-3 flex items-center justify-between gap-2">
+  const [collapsed, setCollapsed] = useState(() => collapsible && readCollapsed(storageKey));
+  const lastSignal = useRef(expandSignal);
+  const toggle = (next: boolean) => {
+    setCollapsed(next);
+    if (storageKey) {
+      try {
+        window.localStorage.setItem(storageKey, next ? 'collapsed' : 'open');
+      } catch {
+        /* storage unavailable: the choice just is not remembered */
+      }
+    }
+  };
+  useEffect(() => {
+    if (expandSignal === lastSignal.current) return;
+    lastSignal.current = expandSignal;
+    setCollapsed(false);
+  }, [expandSignal]);
+  const isCollapsed = collapsible && collapsed;
+  const chevron = collapsible ? (
+    <button
+      type="button"
+      aria-expanded={!isCollapsed}
+      aria-label={`${isCollapsed ? 'Expand' : 'Collapse'} ${typeof title === 'string' ? title : 'section'}`}
+      onClick={() => toggle(!isCollapsed)}
+      className="-ml-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--paper)] pointer-coarse:h-9 pointer-coarse:w-9"
+    >
+      <svg aria-hidden width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className={`transition-transform ${isCollapsed ? '-rotate-90' : ''}`}>
+        <path d="m6 9 6 6 6-6" />
+      </svg>
+    </button>
+  ) : null;
+  const heading = (
+    <div>
+      <div className="flex items-center gap-2">
         <h2 className="font-display text-base font-semibold text-[var(--ink)]">{title}</h2>
+        {badge}
+      </div>
+      {subtitle && <p className="mt-0.5 text-xs text-[var(--muted)]">{subtitle}</p>}
+    </div>
+  );
+  return (
+    <section id={id} className="scroll-mt-24 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm sm:p-5">
+      <div className={`${isCollapsed ? '' : 'mb-2.5 sm:mb-3'} flex flex-wrap justify-between gap-2 ${subtitle ? 'items-start' : 'items-center'}`}>
+        {collapsible ? (
+          <div className="flex min-w-0 items-center gap-1.5">
+            {chevron}
+            {heading}
+          </div>
+        ) : (
+          heading
+        )}
         {action}
       </div>
-      {children}
+      {!isCollapsed && children}
     </section>
   );
 }
@@ -121,6 +248,7 @@ export function ErrorNote({ message }: { message: string | null }) {
 export function RupeeInput({
   valuePaise,
   onChange,
+  onFocus,
   disabled,
   className,
   id,
@@ -129,6 +257,7 @@ export function RupeeInput({
 }: {
   valuePaise: Paise | null;
   onChange: (paise: Paise | null) => void;
+  onFocus?: (e: React.FocusEvent<HTMLInputElement>) => void;
   disabled?: boolean;
   className?: string;
   id?: string;
@@ -147,6 +276,7 @@ export function RupeeInput({
       className={className ?? `font-num ${inputCls}`}
       disabled={disabled}
       value={valuePaise == null ? '' : paiseToRupees(valuePaise)}
+      onFocus={onFocus}
       onChange={(e) => {
         const raw = e.target.value;
         onChange(raw === '' ? null : rupeesToPaise(Number(raw)));
@@ -267,7 +397,7 @@ export function StatTile({
       <div className="line-clamp-2 text-[11px] font-medium leading-snug text-[var(--muted)] sm:line-clamp-1 sm:truncate sm:text-[10px] sm:uppercase sm:tracking-wide">
         {label}
       </div>
-      <div className="font-num mt-0.5 truncate text-base font-semibold tabular-nums text-[var(--ink)] sm:text-xl md:text-2xl">
+      <div className="font-num mt-0.5 truncate text-base font-semibold tabular-nums text-[var(--ink)] sm:text-xl tab:text-2xl">
         {value}
       </div>
       {detail != null && detail !== '' && (
@@ -287,19 +417,32 @@ const PILL_TONES = {
   // deliberate, coherent fix, not incidental: it now matches how the rest
   // of the app already uses these two colors (screening-banner/flag-pill's
   // amber = caution vs. rust = alert distinction).
-  amber: 'border border-[var(--border)] bg-[var(--amber-light)] text-[var(--amber)]',
+  amber: 'border border-[var(--border)] bg-[var(--amber-light)] text-[var(--amber-strong)]',
   rust: 'border border-[var(--border)] bg-[var(--rust-light)] text-[var(--rust)]',
   // `slate-light` + border — not `paper` fill, which vanished on striped visit rows.
   slate:
     'border border-[var(--border)] bg-[var(--slate-light)] text-[var(--slate)]',
   teal: 'border border-[var(--border)] bg-[var(--teal-light)] text-[var(--teal-strong)]',
+  sky: 'border border-[var(--border)] bg-[var(--sky-light)] text-[var(--sky)]',
+  plum: 'border border-[var(--border)] bg-[var(--plum-light)] text-[var(--plum)]',
 } as const;
 
 /** Status badge. Pair color with words/icons — never color alone. */
-export function Pill({ tone, children }: { tone: keyof typeof PILL_TONES; children: ReactNode }) {
+export function Pill({
+  tone,
+  children,
+  className = '',
+  title,
+}: {
+  tone: keyof typeof PILL_TONES;
+  children: ReactNode;
+  className?: string;
+  title?: string;
+}) {
   return (
     <span
-      className={`inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${PILL_TONES[tone]}`}
+      title={title}
+      className={`inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${PILL_TONES[tone]} ${className}`.trim()}
     >
       {children}
     </span>
@@ -307,8 +450,20 @@ export function Pill({ tone, children }: { tone: keyof typeof PILL_TONES; childr
 }
 
 /** Therapist name badge — teal fill so "who treated" stands out from condition/treatment text. */
-export function TherapistPill({ children }: { children: ReactNode }) {
-  return <Pill tone="teal">{children}</Pill>;
+export function TherapistPill({
+  children,
+  className,
+  title,
+}: {
+  children: ReactNode;
+  className?: string;
+  title?: string;
+}) {
+  return (
+    <Pill tone="teal" className={className} title={title}>
+      {children}
+    </Pill>
+  );
 }
 
 /**
@@ -405,9 +560,9 @@ export function KebabMenu({
         pos &&
         createPortal(
           <>
-            <div className="fixed inset-0 z-10" onClick={close} />
+            <div className="fixed inset-0 z-[70]" onClick={close} />
             <div
-              className="fixed z-30 min-w-32 rounded-md border border-[var(--border)] bg-[var(--surface)] py-1 shadow-lg"
+              className="fixed z-[71] min-w-32 rounded-md border border-[var(--border)] bg-[var(--surface)] py-1 shadow-lg"
               style={{ top: pos.top, bottom: pos.bottom, right: pos.right }}
             >
               {children(close)}
@@ -424,7 +579,7 @@ export function KebabMenu({
  * work on phones/tablets, since there's no hover state to trigger it, and
  * these are aimed squarely at non-technical staff who may be on one.
  */
-export function InfoTip({ text }: { text: string }) {
+export function InfoTip({ text, align = 'right' }: { text: string; align?: 'left' | 'right' }) {
   const [open, setOpen] = useState(false);
   return (
     <span className="relative inline-block align-middle">
@@ -439,7 +594,11 @@ export function InfoTip({ text }: { text: string }) {
         ?
       </button>
       {open && (
-        <span className="absolute right-0 top-full z-30 mt-1 w-52 rounded-md bg-[var(--ink)] px-2.5 py-1.5 text-left text-xs font-normal leading-snug text-white">
+        <span
+          className={`absolute top-full z-30 mt-1 w-56 max-w-[calc(100vw-2rem)] rounded-md bg-[var(--ink)] px-2.5 py-1.5 text-left text-xs font-normal leading-snug text-white ${
+            align === 'left' ? 'left-0' : 'right-0'
+          }`}
+        >
           {text}
         </span>
       )}
@@ -459,9 +618,24 @@ export function PackageThread({
   sessionIndex: number;
   packageTotal: number;
 }) {
+  // One dot per session reads well up to a dozen; a long package (20, 30 sessions) would run out of its cell, so it
+  // becomes a slim progress bar of fixed width.
+  if (packageTotal > 12) {
+    const pct = Math.min(100, Math.max(0, Math.round((sessionIndex / packageTotal) * 100)));
+    return (
+      <span
+        className="inline-block h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-[var(--border)] align-middle"
+        title={`Session ${sessionIndex} of ${packageTotal}`}
+        role="img"
+        aria-label={`Session ${sessionIndex} of ${packageTotal}`}
+      >
+        <span className="block h-full rounded-full bg-[var(--teal)]" style={{ width: `${pct}%` }} />
+      </span>
+    );
+  }
   return (
     <span
-      className="inline-flex items-center gap-0.5 align-middle"
+      className="inline-flex max-w-full items-center gap-0.5 align-middle"
       title={`Session ${sessionIndex} of ${packageTotal}`}
     >
       {Array.from({ length: packageTotal }, (_, i) => {
@@ -531,22 +705,28 @@ export function Panel({
   title: string;
   children: ReactNode;
 }) {
+  const panelRef = useDialogBehavior<HTMLDivElement>(open, onClose);
+  const titleId = useId();
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-20 flex items-end justify-center bg-[var(--ink)]/40"
+      className="fixed inset-0 z-[60] flex items-end justify-center bg-[var(--ink)]/40"
       onClick={onClose}
     >
       <div
-        className="max-h-[80vh] w-full max-w-2xl overflow-y-auto rounded-t-2xl bg-[var(--surface)] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-5"
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="max-h-[85dvh] w-full max-w-2xl overflow-y-auto rounded-t-2xl bg-[var(--surface)] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-5"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="font-display text-base font-semibold text-[var(--ink)]">{title}</h2>
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h2 id={titleId} className="font-display text-base font-semibold text-[var(--ink)]">{title}</h2>
           <button
             type="button"
             aria-label="Close"
-            className="rounded-md p-1 text-[var(--muted)] hover:bg-[var(--paper)]"
+            className="flex min-h-9 min-w-9 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--paper)]"
             onClick={onClose}
           >
             ✕
@@ -598,7 +778,8 @@ export function ConfirmDialog({
   if (!open) return null;
   const canConfirm = !typeToConfirm || typeToConfirm.isMatch(typed);
 
-  return (
+  // Portalled to the body like the other dialogs, so no ancestor (a transformed or stacked page wrapper) can trap or hide it.
+  return createPortal(
     <div
       className="fixed inset-0 z-[60] flex items-center justify-center bg-[var(--ink)]/40 p-4"
       onClick={onCancel}
@@ -640,7 +821,8 @@ export function ConfirmDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -658,20 +840,26 @@ export function SheetDialog({
   footer,
   error,
   busy = false,
+  wide = false,
+  headerAction,
 }: {
   open: boolean;
   title: string;
   onClose: () => void;
   children: ReactNode;
   footer: ReactNode;
+  /** A small control at the right of the title row (e.g. a "Preview" button). */
+  headerAction?: ReactNode;
   error?: string | null;
   /** While true, Escape and the backdrop don't close it (a save is in flight). */
   busy?: boolean;
+  /** A wider panel on large screens, for forms with two columns. */
+  wide?: boolean | 'xl';
 }) {
   const panelRef = useDialogBehavior<HTMLDivElement>(open, onClose, () => !busy);
   const titleId = useId();
   if (!open) return null;
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-[60] flex items-end justify-center bg-[var(--ink)]/40 sm:items-center sm:p-4"
       onClick={() => !busy && onClose()}
@@ -681,20 +869,32 @@ export function SheetDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="dialog-panel flex max-h-[92dvh] w-full flex-col rounded-t-2xl bg-[var(--surface)] sm:max-w-md sm:rounded-2xl"
+        className={`flex max-h-[92dvh] w-full min-w-0 flex-col rounded-t-2xl bg-[var(--surface)] shadow-xl ${
+          wide === 'xl'
+            ? 'sm:max-w-md tab:max-w-3xl desktop:max-w-6xl'
+            : wide
+              ? 'sm:max-w-md tab:max-w-2xl desktop:max-w-4xl'
+              : 'sm:max-w-md'
+        } sm:rounded-2xl`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="shrink-0 px-5 pt-2.5 sm:pt-5">
           <div aria-hidden="true" className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--border)] sm:hidden" />
-          <h2 id={titleId} className="font-display text-base font-semibold text-[var(--ink)]">{title}</h2>
+          <div className="flex items-center justify-between gap-3">
+            <h2 id={titleId} className="font-display text-base font-semibold text-[var(--ink)]">{title}</h2>
+            {headerAction}
+          </div>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4 pt-3">{children}</div>
-        <div className="shrink-0 space-y-2 border-t border-[var(--border)] px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <ErrorNote message={error ?? null} />
-          <div className="flex gap-2 [&>*]:flex-1">{footer}</div>
-        </div>
+        {(footer != null || Boolean(error)) && (
+          <div className="shrink-0 space-y-2 border-t border-[var(--border)] px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            <ErrorNote message={error ?? null} />
+            {footer != null && <div className="flex flex-wrap gap-2 [&>*]:flex-1 [&>*]:min-w-[6.5rem]">{footer}</div>}
+          </div>
+        )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -713,6 +913,12 @@ export const th =
   'px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]';
 export const td = 'px-3 py-3 text-sm text-[var(--ink)]';
 export const tdNum = 'font-num px-3 py-3 text-sm text-[var(--ink)] text-right';
+/**
+ * Table cell typography, one rule everywhere: the value a column is about is 14px (`td` / `tdNum`, ink); a second line
+ * under it ("3 visits", "₹500 due", an ID under a name) is 12px (`cellSub`, muted or a status colour). Never a
+ * primary date or amount at 12px: `tableTypography.test.ts` fails on that.
+ */
+export const cellSub = 'text-xs text-[var(--muted)]';
 export const thNum =
   'px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]';
 
@@ -784,9 +990,8 @@ export function Segmented<T extends string>({
           aria-checked={value === option.value}
           title={option.hint}
           onClick={() => option.value !== value && onChange(option.value)}
-          className={`min-h-9 rounded-md px-3 text-xs font-medium ${
-            value === option.value ? 'bg-[var(--surface)] text-[var(--teal-strong)] shadow-sm' : 'text-[var(--muted)] hover:text-[var(--ink)]'
-          }`}
+          className={`min-h-9 rounded-md px-3 text-xs font-medium ${value === option.value ? 'bg-[var(--surface)] text-[var(--teal-strong)] shadow-sm' : 'text-[var(--muted)] hover:text-[var(--ink)]'
+            }`}
         >
           {option.label}
           {option.badge ? (

@@ -18,7 +18,7 @@ async function login(page: import('@playwright/test').Page) {
   await expect(page.getByRole('heading', { name: 'Workspace' })).toBeVisible({ timeout: 30_000 });
 }
 
-const ROUTES = ['/workspace', '/schedule?tab=feedback', '/ledger', '/patients', '/settings?tab=team'];
+const ROUTES = ['/workspace', '/schedule?tab=feedback', '/ledger', '/patients', '/settings?tab=billing', '/team'];
 
 for (const viewport of [
   { name: 'phone', width: 375, height: 812 },

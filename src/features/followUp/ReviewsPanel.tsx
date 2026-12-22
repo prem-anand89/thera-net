@@ -2,14 +2,14 @@ import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { followUpMessage } from '@/domain/bookingMessages';
 import { toLocalDateStr } from '@/domain/schedule';
-import { formatDateDMY } from '@/domain/fiscalYear';
+import { formatExpiryDate } from '@/domain/packageTracking';
 import type { FollowUpRow, NoShowRow } from '@/domain/followUp';
 import type { UUID } from '@/domain/types';
 import { notify } from '@/lib/notify';
 import { toFriendlyMessage } from '@/lib/errors';
 import { bookingService, patientService } from '@/services';
 import { ShowMoreFooter, useShowMore } from '@/components/ShowMore';
-import { TherapistPill } from '@/components/ui';
+import { TherapistPill, pillSmAccent, pillSmNeutral, pillSmPrimary, filterChip, ChipCount } from '@/components/ui';
 import type { FollowUpData } from './useFollowUpData';
 
 type Filter = 'due' | 'missed' | 'no_shows';
@@ -42,7 +42,6 @@ export function ReviewsPanel({
   data,
   pageSize = 5,
   clinicName,
-  canMessage,
   therapistNameFor,
   showTherapist = true,
   onBook,
@@ -52,7 +51,6 @@ export function ReviewsPanel({
   pageSize?: number;
   clinicName: string;
   /** The clinic has patient messaging on. */
-  canMessage: boolean;
   therapistNameFor: (id: UUID | null) => string | null;
   /** False for a therapist's own list: every row would repeat their own name. */
   showTherapist?: boolean;
@@ -91,7 +89,6 @@ export function ReviewsPanel({
     therapistId: UUID | null,
     date: string
   ) => {
-    if (!canMessage) return null;
     const blocked = Boolean(patient.doNotMessage) || !patient.phone;
     const sent = wasMessagedToday(patient.id, today);
     return (
@@ -99,7 +96,7 @@ export function ReviewsPanel({
         type="button"
         disabled={blocked}
         title={patient.doNotMessage ? 'This patient asked not to be messaged' : !patient.phone ? 'No phone number on file' : undefined}
-        className="min-h-9 rounded-full border border-[var(--border)] px-2.5 text-xs font-medium text-[var(--teal)] hover:bg-[var(--paper)] disabled:opacity-40"
+        className={pillSmAccent}
         onClick={() => message(kind, patient, therapistId, date)}
       >
         {sent ? 'Messaged ✓' : 'Message patient'}
@@ -121,9 +118,16 @@ export function ReviewsPanel({
     return (
       <li key={p.id} className="py-2.5">
         <div className="flex items-start justify-between gap-2">
-          <Link to="/patients/$patientId" params={{ patientId: p.id }} search={{ from: '/workspace' }} className="min-w-0 break-words font-display text-sm font-medium text-[var(--ink)] hover:underline">
-            {p.name}
-          </Link>
+          <div className="min-w-0">
+            <Link to="/patients/$patientId" params={{ patientId: p.id }} search={{ from: '/workspace' }} className="break-words font-display text-sm font-medium text-[var(--ink)] hover:underline">
+              {p.name}
+            </Link>
+            {p.mrno && (
+              <span className="ml-1.5 font-num text-xs text-[var(--muted)]">
+                {p.mrno}
+              </span>
+            )}
+          </div>
           {therapistName ? (
             <div className="shrink-0">
               <TherapistPill>{therapistName}</TherapistPill>
@@ -131,19 +135,19 @@ export function ReviewsPanel({
           ) : null}
         </div>
         <p className={`mt-0.5 text-xs ${row.daysFromDue < 0 && kind === 'due' ? 'text-[var(--rust)]' : 'text-[var(--muted)]'}`}>
-          {kind === 'missed' ? `Missed · was due ${formatDateDMY(row.dueOn)}` : `${dueLine(row)} · ${formatDateDMY(row.dueOn)}`}
+          {kind === 'missed' ? `Missed · was due ${formatExpiryDate(row.dueOn)}` : `${dueLine(row)} · ${formatExpiryDate(row.dueOn)}`}
         </p>
         {p.followUpNote && <p className="mt-0.5 text-xs text-[var(--ink)]">{p.followUpNote}</p>}
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <div className="mt-2 flex flex-wrap items-center gap-2">
           {messageButton(kind, p, therapistId, row.dueOn)}
           <button
             type="button"
-            className="min-h-9 rounded-full bg-[var(--teal)] px-3 text-xs font-medium text-white hover:bg-[var(--teal-strong)]"
+            className={pillSmPrimary}
             onClick={() => onBook({ patientId: p.id, therapistId, date: row.dueOn >= today ? row.dueOn : today })}
           >
             Book
           </button>
-          <button type="button" className="min-h-9 px-2 text-xs font-medium text-[var(--muted)] hover:text-[var(--rust)]" onClick={() => void dismiss(p.id)}>
+          <button type="button" className={pillSmNeutral} onClick={() => void dismiss(p.id)}>
             Dismiss
           </button>
         </div>
@@ -159,7 +163,20 @@ export function ReviewsPanel({
     return (
       <li key={a.id} className="py-2.5">
         <div className="flex items-start justify-between gap-2">
-          <p className="min-w-0 break-words font-display text-sm font-medium text-[var(--ink)]">{a.patientName}</p>
+          <div className="min-w-0">
+            {row.patient ? (
+              <Link to="/patients/$patientId" params={{ patientId: row.patient.id }} search={{ from: '/workspace' }} className="break-words font-display text-sm font-medium text-[var(--ink)] hover:underline">
+                {a.patientName}
+              </Link>
+            ) : (
+              <span className="break-words font-display text-sm font-medium text-[var(--ink)]">{a.patientName}</span>
+            )}
+            {row.patient?.mrno && (
+              <span className="ml-1.5 font-num text-xs text-[var(--muted)]">
+                {row.patient.mrno}
+              </span>
+            )}
+          </div>
           {therapistName ? (
             <div className="shrink-0">
               <TherapistPill>{therapistName}</TherapistPill>
@@ -167,14 +184,14 @@ export function ReviewsPanel({
           ) : null}
         </div>
         <p className="mt-0.5 text-xs text-[var(--muted)]">
-          No-show · {formatDateDMY(day)}
+          No-show · {formatExpiryDate(day)}
         </p>
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <div className="mt-2 flex flex-wrap items-center gap-2">
           {messageButton('no_show', patient, a.therapistId, day)}
           {row.patient && (
             <button
               type="button"
-              className="min-h-9 rounded-full bg-[var(--teal)] px-3 text-xs font-medium text-white hover:bg-[var(--teal-strong)]"
+              className={pillSmPrimary}
               onClick={() => onBook({ patientId: row.patient!.id, therapistId: a.therapistId, date: today })}
             >
               Book
@@ -206,14 +223,10 @@ export function ReviewsPanel({
             type="button"
             aria-pressed={filter === chip.key}
             onClick={() => setFilter(chip.key)}
-            className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
-              filter === chip.key
-                ? 'border-transparent bg-[var(--teal-light)] text-[var(--teal-strong)]'
-                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--muted)] hover:text-[var(--ink)]'
-            }`}
+            className={filterChip(filter === chip.key)}
           >
             {chip.label}
-            {chip.count ? ` (${chip.count})` : ''}
+            {chip.count ? <ChipCount n={chip.count} /> : null}
           </button>
         ))}
       </div>

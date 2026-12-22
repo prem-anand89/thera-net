@@ -2,7 +2,7 @@ import type { DatePreset } from '@/components/DatePresetBar';
 import { currentWeekRange } from '@/domain/fiscalYear';
 
 // Mirrors LEDGER_TABS in the router (kept local so this module doesn't import the router).
-const TABS = ['visits', 'patients', 'invoices', 'daybook'] as const;
+const TABS = ['visits', 'patients', 'invoices', 'daybook', 'credits'] as const;
 export type LedgerTab = (typeof TABS)[number];
 
 const PRESETS: readonly DatePreset[] = ['today', 'yesterday', 'week', 'month', 'lastMonth', 'all', 'custom'];
@@ -18,6 +18,7 @@ export type LedgerPrefs = {
   onlyCollectedNoReceipt?: boolean;
   onlyNotCollected?: boolean;
   onlyNotDocumented?: boolean;
+  showAssisted?: boolean;
 };
 
 const key = (clinicId: string) => `ledger:prefs:${clinicId}`;
@@ -35,7 +36,7 @@ export function loadLedgerPrefs(clinicId: string): LedgerPrefs {
     if (typeof p.from === 'string' && isoDate.test(p.from)) out.from = p.from;
     if (typeof p.to === 'string' && isoDate.test(p.to)) out.to = p.to;
     if (typeof p.therapistId === 'string') out.therapistId = p.therapistId;
-    for (const k of ['onlyCollectedNoReceipt', 'onlyNotCollected', 'onlyNotDocumented'] as const) {
+    for (const k of ['onlyCollectedNoReceipt', 'onlyNotCollected', 'onlyNotDocumented', 'showAssisted'] as const) {
       if (typeof p[k] === 'boolean') out[k] = p[k] as boolean;
     }
     return out;

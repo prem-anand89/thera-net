@@ -10,6 +10,7 @@ import type {
   NoReturnReasonItem,
   Payment,
   Patient,
+  ReferringSourceItem,
   Therapist,
   Visit,
 } from '@/domain/types';
@@ -112,6 +113,8 @@ function makeFakeRepos() {
       list: async () => [...patients.values()],
       put: async (p) => void patients.set(p.id, p),
       removeLocal: async (id) => void patients.delete(id),
+      moveVisitLocal: async () => {},
+      removeLocalWithVisits: async () => {},
     },
     visits: {
       get: async (id) => visits.get(id),
@@ -140,6 +143,7 @@ function makeFakeRepos() {
       markInvoiced: async () => {},
       markUninvoiced: async () => {},
     },
+    admissions: { get: async () => undefined, listByClinic: async () => [], listByPatient: async () => [], listOpen: async () => [], put: async () => {} },
     visitItems: { listByVisitIds: async () => [], listByClinic: async () => [], listByClinicIncludingDeleted: async () => [], bulkPut: async () => {} },
     visitCredits: { listByVisitIds: async () => [], listByClinic: async () => [], listByClinicIncludingDeleted: async () => [], bulkPut: async () => {} },
     invoices: {
@@ -170,6 +174,9 @@ function makeFakeRepos() {
       list: async () => [],
       put: async () => {},
     },
+    therapistPayRules: { list: async () => [], put: async () => undefined },
+    therapistPayPayments: { listByPeriod: async () => [], list: async () => [], put: async () => undefined },
+    payMonths: { listAdjustments: async () => [], putAdjustment: async () => undefined, getMonth: async () => null, lines: async () => [], lock: async () => undefined, unlock: async () => undefined, myPay: async () => [], myPayslips: async () => [], requestPayslip: async () => undefined, listPayslipRequests: async () => [], decidePayslipRequest: async () => undefined },
     settlementPayments: {
       listByPeriod: async () => [],
       list: async () => [],
@@ -223,6 +230,7 @@ function makeFakeRepos() {
       listByClinic: async () => [],
       listByTherapist: async () => [],
     },
+    therapistLeaveDays: { listByClinic: async () => [] },
     userSeenMarkers: {
       get: async () => undefined,
       markSeen: async () => undefined,
@@ -343,6 +351,14 @@ describe('dashboardService.openPackages', () => {
     expect(rows.find((r) => r.packageGroupId === 'g2')).toMatchObject({ expiresOn: null, expiry: null, stale: true });
   });
 
+  it('carries the patient\'s do-not-message flag, so the reminder button can stay away', async () => {
+    fake.visits.set('v1', baseVisit('v1', { visitDate: '2026-06-01', packageGroupId: 'g1', packageTotal: 3 }));
+    const patient = await fake.repos.patients.get('pat-1');
+    patient!.doNotMessage = true;
+    const rows = await createDashboardService(fake.repos).openPackages('clinic-1');
+    expect(rows[0].doNotMessage).toBe(true);
+  });
+
   it('excludes a completed package', async () => {
     fake.visits.set(
       'v1',
@@ -370,6 +386,23 @@ describe('dashboardService.openPackages', () => {
     );
     const svc = createDashboardService(fake.repos);
     expect(await svc.openPackages('clinic-1')).toEqual([]);
+  });
+
+  it('scopes open packages by department so OP packages do not leak into Home', async () => {
+    fake.visits.set(
+      'v-op',
+      baseVisit('v-op', { visitDate: '2026-06-01', packageGroupId: 'g-op', packageTotal: 3, location: 'clinic' })
+    );
+    fake.visits.set(
+      'v-home',
+      baseVisit('v-home', { visitDate: '2026-06-02', packageGroupId: 'g-home', packageTotal: 5, location: 'home' })
+    );
+    const svc = createDashboardService(fake.repos);
+    const opRows = await svc.openPackages('clinic-1', 'clinic');
+    const homeRows = await svc.openPackages('clinic-1', 'home');
+
+    expect(opRows.map((r) => r.packageGroupId)).toEqual(['g-op']);
+    expect(homeRows.map((r) => r.packageGroupId)).toEqual(['g-home']);
   });
 });
 
@@ -408,6 +441,16 @@ describe('dashboardService.receivedOnDate', () => {
     expect(await svc.receivedOnDate('clinic-1', '2026-06-10')).toBe(rs(700));
     expect(await svc.receivedOnDate('clinic-1', '2026-06-10', 'th-prem')).toBe(rs(300));
   });
+
+  it('scopes to department when department is passed', async () => {
+    fake.visits.set('v1', baseVisit('v1', { location: 'clinic' }));
+    fake.visits.set('v2', baseVisit('v2', { location: 'home' }));
+    pay('p1', 'v1', rs(300), '2026-06-10');
+    pay('p2', 'v2', rs(400), '2026-06-10');
+    const svc = createDashboardService(fake.repos);
+    expect(await svc.receivedOnDate('clinic-1', '2026-06-10', undefined, 'clinic')).toBe(rs(300));
+    expect(await svc.receivedOnDate('clinic-1', '2026-06-10', undefined, 'home')).toBe(rs(400));
+  });
 });
 
 describe('dashboardService.duesSummary', () => {
@@ -440,6 +483,14 @@ describe('dashboardService.duesSummary', () => {
     expect(await svc.duesSummary('clinic-1', 'th-prem')).toMatchObject({ totalPaise: rs(600), visitCount: 1 });
   });
 
+  it('scopes to department when department is passed', async () => {
+    fake.visits.set('v1', baseVisit('v1', { actualBillPaise: rs(600), location: 'clinic' }));
+    fake.visits.set('v2', baseVisit('v2', { actualBillPaise: rs(900), location: 'home' }));
+    const svc = createDashboardService(fake.repos);
+    expect(await svc.duesSummary('clinic-1', undefined, 'clinic')).toMatchObject({ totalPaise: rs(600), visitCount: 1 });
+    expect(await svc.duesSummary('clinic-1', undefined, 'home')).toMatchObject({ totalPaise: rs(900), visitCount: 1 });
+  });
+
   it('ignores collected, ₹0 and deleted visits', async () => {
     fake.visits.set('v1', baseVisit('v1', { actualBillPaise: rs(500) }));
     fake.payments.set('pay-1', { id: 'pay-1', clinicId: 'clinic-1', visitId: 'v1', amountPaise: rs(500), method: 'upi', receivedDate: '2026-06-01', notes: null, updatedAt: '' });
@@ -447,6 +498,19 @@ describe('dashboardService.duesSummary', () => {
     fake.visits.set('v3', baseVisit('v3', { actualBillPaise: rs(900), deleted: true }));
     const svc = createDashboardService(fake.repos);
     expect(await svc.duesSummary('clinic-1')).toEqual({ totalPaise: 0, visitCount: 0, patientCount: 0 });
+  });
+});
+
+describe('dashboardService.patientIdsWithDues', () => {
+  it('lists only patients with money still owed, by the same rule as the Dues tile', async () => {
+    const fake = makeFakeRepos();
+    fake.visits.set('v1', baseVisit('v1', { patientId: 'p-owes', actualBillPaise: rs(600) }));
+    fake.visits.set('v2', baseVisit('v2', { patientId: 'p-paid', actualBillPaise: rs(500) }));
+    fake.payments.set('pay-2', { id: 'pay-2', clinicId: 'clinic-1', visitId: 'v2', amountPaise: rs(500), method: 'upi', receivedDate: '2026-06-01', notes: null, updatedAt: '' });
+    fake.visits.set('v3', baseVisit('v3', { patientId: 'p-deleted', actualBillPaise: rs(900), deleted: true }));
+    const svc = createDashboardService(fake.repos);
+    expect([...(await svc.patientIdsWithDues('clinic-1'))]).toEqual(['p-owes']);
+    expect((await svc.duesSummary('clinic-1')).patientCount).toBe(1);
   });
 });
 
@@ -577,6 +641,74 @@ describe('dashboardService.outstandingInvoices', () => {
     expect(summary.count).toBe(1);
     expect(summary.rows[0].invoiceId).toBe('inv-2');
     expect(summary.totalPaise).toBe(rs(1500));
+  });
+
+  it('scopes outstanding invoices by department when provided', async () => {
+    fake.invoices.set(
+      'inv-op',
+      baseInvoice('inv-op', {
+        totalPaise: rs(1000),
+        clinicalSnapshot: {
+          diagnosis: null,
+          referringPhysician: null,
+          physicianRegistrationNo: null,
+          placeOfService: 'clinic',
+          treatmentPerformed: null,
+        },
+      })
+    );
+    fake.invoices.set(
+      'inv-home',
+      baseInvoice('inv-home', {
+        totalPaise: rs(2000),
+        clinicalSnapshot: {
+          diagnosis: null,
+          referringPhysician: null,
+          physicianRegistrationNo: null,
+          placeOfService: 'home',
+          treatmentPerformed: null,
+        },
+      })
+    );
+    fake.invoices.set(
+      'inv-ward',
+      baseInvoice('inv-ward', {
+        totalPaise: rs(3000),
+        clinicalSnapshot: {
+          diagnosis: null,
+          referringPhysician: null,
+          physicianRegistrationNo: null,
+          placeOfService: 'ward',
+          treatmentPerformed: null,
+        },
+      })
+    );
+
+    fake.invoicePayments.set('p-op', { id: 'p-op', clinicId: 'clinic-1', invoiceId: 'inv-op', status: 'outstanding', paidAt: null, updatedAt: '' });
+    fake.invoicePayments.set('p-home', { id: 'p-home', clinicId: 'clinic-1', invoiceId: 'inv-home', status: 'outstanding', paidAt: null, updatedAt: '' });
+    fake.invoicePayments.set('p-ward', { id: 'p-ward', clinicId: 'clinic-1', invoiceId: 'inv-ward', status: 'outstanding', paidAt: null, updatedAt: '' });
+
+    const svc = createDashboardService(fake.repos);
+
+    const clinicSummary = await svc.outstandingInvoices('clinic-1', 'clinic');
+    expect(clinicSummary.count).toBe(1);
+    expect(clinicSummary.rows[0].invoiceId).toBe('inv-op');
+    expect(clinicSummary.totalPaise).toBe(rs(1000));
+
+    const homeSummary = await svc.outstandingInvoices('clinic-1', 'home');
+    expect(homeSummary.count).toBe(1);
+    expect(homeSummary.rows[0].invoiceId).toBe('inv-home');
+    expect(homeSummary.totalPaise).toBe(rs(2000));
+
+    const wardSummary = await svc.outstandingInvoices('clinic-1', 'ward');
+    expect(wardSummary.count).toBe(1);
+    expect(wardSummary.rows[0].invoiceId).toBe('inv-ward');
+    expect(wardSummary.totalPaise).toBe(rs(3000));
+
+    // Without department filter: clinic-wide
+    const allSummary = await svc.outstandingInvoices('clinic-1');
+    expect(allSummary.count).toBe(3);
+    expect(allSummary.totalPaise).toBe(rs(6000));
   });
 });
 
@@ -1048,6 +1180,73 @@ describe('dashboardService.recentVisitsWindow', () => {
     const svc = createDashboardService(fake.repos);
     const rows = await svc.recentVisitsWindow('clinic-1', 7, asOf);
     expect(rows.map((r) => r.visitId)).toEqual(['yesterday']);
+  });
+});
+
+describe('dashboardService.referralSourceStats (R2)', () => {
+  const src = (id: string, name: string, detailLabel: string | null, over: Partial<ReferringSourceItem> = {}): ReferringSourceItem =>
+    ({ id, clinicId: 'clinic-1', name, detailLabel, active: true, updatedAt: '', ...over });
+  const pat = (id: string, name: string, over: Partial<Patient> = {}): Patient =>
+    ({ id, clinicId: 'clinic-1', mrno: id, mrnoSource: 'hospital', name, age: null, sex: null, phone: null, primaryCondition: null, deletedAt: null, updatedAt: '', ...over }) as Patient;
+  let fake: ReturnType<typeof makeFakeRepos>;
+  beforeEach(() => {
+    fake = makeFakeRepos();
+    fake.patients.clear();
+    fake.repos.referringSourceCatalog.list = async () => [
+      src('s-doc', 'Doctor referral', 'Referring doctor'),
+      src('s-wom', 'Word of mouth', 'Referred by (patient name)', { isPatientReferral: true }),
+      src('s-walk', 'Walk-in', null),
+    ];
+  });
+
+  it('counts conversion over every registered patient: registered, visited (1+ visit), returned (2+), with deleted patients left out', async () => {
+    for (const p of [
+      pat('a', 'A', { referringSourceId: 's-doc' }),
+      pat('b', 'B', { referringSourceId: 's-doc' }),
+      pat('c', 'C', { referringSourceId: 's-doc' }),
+      pat('d', 'D', { referringSourceId: 's-doc', deletedAt: '2026-01-01T00:00:00Z' }),
+    ]) fake.patients.set(p.id, p);
+    fake.visits.set('v1', baseVisit('v1', { patientId: 'a' }));
+    fake.visits.set('v2', baseVisit('v2', { patientId: 'a', visitDate: '2026-06-08' }));
+    fake.visits.set('v3', baseVisit('v3', { patientId: 'b' }));
+    const [doc] = (await createDashboardService(fake.repos).referralSourceStats('clinic-1')).filter((r) => r.source === 'Doctor referral');
+    expect(doc).toMatchObject({ registered: 3, visited: 2, returned: 1, count: 3 });
+  });
+
+  it('shows a source whose patients have not visited yet (clinic-wide) with 0 visits and no divide-by-zero', async () => {
+    fake.patients.set('n', pat('n', 'New', { referringSourceId: 's-walk' }));
+    const rows = await createDashboardService(fake.repos).referralSourceStats('clinic-1');
+    const walk = rows.find((r) => r.source === 'Walk-in');
+    expect(walk).toMatchObject({ registered: 1, visited: 0, returned: 0, count: 0, avgRevenuePaise: 0, groups: [] });
+  });
+
+  it('groups doctor spellings that normalise alike, showing the most common spelling', async () => {
+    const detail = (id: string, d: string) => pat(id, id, { referringSourceId: 's-doc', referringSourceDetail: d });
+    for (const p of [detail('a', 'Dr. Mehta'), detail('b', 'Dr Mehta'), detail('c', 'Dr Mehta'), detail('d', 'Dr. Rao'), detail('e', '')]) fake.patients.set(p.id, p);
+    for (const id of ['a', 'b', 'c', 'd', 'e']) fake.visits.set(`v-${id}`, baseVisit(`v-${id}`, { patientId: id }));
+    const [doc] = (await createDashboardService(fake.repos).referralSourceStats('clinic-1')).filter((r) => r.source === 'Doctor referral');
+    const byName = Object.fromEntries(doc.groups.map((g) => [g.name, g.patients]));
+    expect(byName).toEqual({ 'Dr Mehta': 3, 'Dr. Rao': 1, Unspecified: 1 });
+  });
+
+  it('names a linked referring patient (not the typed text) and groups their referrals together', async () => {
+    for (const p of [
+      pat('r', 'Anita Rao'),
+      pat('x', 'X', { referringSourceId: 's-wom', referredByPatientId: 'r' }),
+      pat('y', 'Y', { referringSourceId: 's-wom', referredByPatientId: 'r' }),
+      pat('z', 'Z', { referringSourceId: 's-wom', referringSourceDetail: 'a friend' }),
+    ]) fake.patients.set(p.id, p);
+    for (const id of ['x', 'y', 'z']) fake.visits.set(`v-${id}`, baseVisit(`v-${id}`, { patientId: id }));
+    const [wom] = (await createDashboardService(fake.repos).referralSourceStats('clinic-1')).filter((r) => r.source === 'Word of mouth');
+    const byName = Object.fromEntries(wom.groups.map((g) => [g.name, g.patients]));
+    expect(byName).toEqual({ 'Anita Rao': 2, 'a friend': 1 });
+  });
+
+  it('counts a patient who bought a package (even on visit 1) as returned (RF3)', async () => {
+    fake.patients.set('pkg', pat('pkg', 'Pkg Patient', { referringSourceId: 's-doc' }));
+    fake.visits.set('v-pkg', baseVisit('v-pkg', { patientId: 'pkg', packageGroupId: 'pg-1', packageTotal: 5 }));
+    const [doc] = (await createDashboardService(fake.repos).referralSourceStats('clinic-1')).filter((r) => r.source === 'Doctor referral');
+    expect(doc).toMatchObject({ registered: 1, visited: 1, returned: 1, count: 1 });
   });
 });
 

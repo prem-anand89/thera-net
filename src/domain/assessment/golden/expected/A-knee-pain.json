@@ -1,0 +1,300 @@
+{
+  "case": "A-knee-pain",
+  "description": "Priya, 38: right knee pain 6 weeks after starting running; exam and plan (TRYOUT_KIT case A)",
+  "export": {
+    "payloadDraft": "1.4",
+    "region": "Knee",
+    "headFaceProblems": [],
+    "lenses": {
+      "msk": true,
+      "neuro": false,
+      "cardio": false,
+      "internal": false
+    },
+    "schools": {
+      "fm": false,
+      "vm": false,
+      "cst": false,
+      "nkt": false,
+      "dns": false
+    },
+    "sections": {
+      "sec-chief-complaint": {
+        "fields": [
+          {
+            "label": "Presenting problem",
+            "value": "Right knee pain on stairs after starting running"
+          },
+          {
+            "label": "Most limited activity today",
+            "value": "Running 5 km"
+          },
+          {
+            "label": "Anatomical region",
+            "value": "Knee"
+          },
+          {
+            "label": "Side",
+            "value": "Right"
+          },
+          {
+            "label": "Primary symptoms",
+            "value": "Pain"
+          },
+          {
+            "label": "Onset",
+            "value": "Insidious"
+          },
+          {
+            "label": "Since",
+            "value": "1-4 weeks"
+          },
+          {
+            "label": "Course",
+            "value": "First episode"
+          },
+          {
+            "label": "Pain intensity (NRS 0–10)",
+            "value": [
+              "5",
+              "7"
+            ]
+          },
+          {
+            "label": "Aggravating movements",
+            "value": "Stairs ↓"
+          },
+          {
+            "label": "Easing factors",
+            "value": "Rest"
+          }
+        ],
+        "fold": "Presenting problem: Right knee pain on stairs after starting running. Pain began gradually 1–4 weeks ago. This is the first episode. Pain is 5/10. Aggravated by going down stairs; eased by rest. Most limited activity: Running 5 km.",
+        "print": "Presenting problem: Right knee pain on stairs after starting running. Pain began gradually 1–4 weeks ago. This is the first episode. Pain is 5/10 (worst 7). Aggravated by going down stairs; eased by rest. Most limited activity: Running 5 km."
+      },
+      "sec-history": {
+        "fields": [],
+        "fold": "",
+        "print": ""
+      },
+      "sec-safety-checkpoint": {
+        "fields": [
+          {
+            "label": "On blood thinner",
+            "value": "no"
+          },
+          {
+            "label": "History of cancer or unexplained weight loss",
+            "value": "No",
+            "redFlag": true
+          },
+          {
+            "label": "Fever, night sweats, recent infection or immunosuppression",
+            "value": "No",
+            "redFlag": true
+          },
+          {
+            "label": "Constant, worsening pain not eased by rest or position (incl. night pain)",
+            "value": "No",
+            "redFlag": true
+          },
+          {
+            "label": "Significant trauma, or minor trauma with osteoporosis / long-term steroids",
+            "value": "No",
+            "redFlag": true
+          },
+          {
+            "label": "Spreading or worsening numbness or weakness",
+            "value": "No",
+            "redFlag": true
+          },
+          {
+            "label": "Calf pain, swelling or warmth (DVT signs)",
+            "value": "No",
+            "redFlag": true
+          }
+        ],
+        "fold": "No red flags, reviewed with patient. Not on a blood thinner.",
+        "print": "No red flags, reviewed with patient. Not on a blood thinner."
+      },
+      "sec-objective": {
+        "fields": [],
+        "fold": "Key findings: flexion R 120° painful, L 140° (20° difference); quadriceps R 4/5. Recorded: 1 movement, 1 muscle group and 1 special test.",
+        "print": "Key findings: flexion R 120° painful, L 140° (20° difference); quadriceps R 4/5. Recorded: 1 movement, 1 muscle group and 1 special test."
+      },
+      "sec-clinical-impression": {
+        "fields": [
+          {
+            "label": "Diagnosis / impression",
+            "value": "Patellofemoral pain"
+          }
+        ],
+        "fold": "Working diagnosis: Patellofemoral pain.",
+        "print": "Working diagnosis: Patellofemoral pain."
+      },
+      "sec-intervention": {
+        "fields": [],
+        "fold": "Treatment: strengthening (general).",
+        "print": "Treatment: strengthening (general)."
+      },
+      "sec-plan-goals": {
+        "fields": [
+          {
+            "label": "What should the patient be able to do?",
+            "value": "Return to 5 km runs"
+          },
+          {
+            "label": "Goal description",
+            "value": "Return to 5 km runs"
+          }
+        ],
+        "fold": "Goal: Return to 5 km runs.",
+        "print": "Goal: Return to 5 km runs."
+      },
+      "cc-secondary": {
+        "fold": "",
+        "print": ""
+      }
+    },
+    "exam": {
+      "rom": [
+        {
+          "name": "Flexion",
+          "sides": {
+            "R": {
+              "active": 120,
+              "painful": true
+            },
+            "L": {
+              "active": 140
+            }
+          }
+        }
+      ],
+      "strength": [
+        {
+          "name": "Quadriceps",
+          "sides": {
+            "R": {
+              "grade": "4"
+            },
+            "L": {
+              "grade": "5"
+            }
+          }
+        }
+      ],
+      "jointMobility": [],
+      "muscleLength": [],
+      "functionalScreen": [],
+      "specialTests": [
+        {
+          "name": "Lachman's",
+          "choices": [
+            "Negative"
+          ]
+        }
+      ],
+      "secondaryRegions": {
+        "rom": [],
+        "strength": [],
+        "specialTests": []
+      }
+    },
+    "flags": {
+      "statements": {
+        "noRelevantHistory": false,
+        "screenedNoOtherDeficits": false,
+        "noPsychosocialConcerns": false,
+        "noRedFlags": true
+      },
+      "yellow": []
+    },
+    "notes": {
+      "subjective": "",
+      "objective": ""
+    },
+    "pins": [],
+    "hep": [],
+    "interventionDosage": [
+      {
+        "category": "Therapeutic exercise",
+        "type": "Strengthening (general)"
+      }
+    ],
+    "modules": {
+      "neuro": {
+        "version": "1.0",
+        "enabled": false,
+        "conditions": [],
+        "tools": {},
+        "basicExam": []
+      },
+      "fm": {
+        "enabled": false,
+        "segments": [
+          {
+            "id": "seg-<id>",
+            "segment": "GE",
+            "side": "rt",
+            "duration": "1-4 wks",
+            "trauma": "N",
+            "vrs": 5,
+            "painfulMovements": "Stairs ↓",
+            "autoFilled": true,
+            "role": "SiPa"
+          }
+        ],
+        "history": [],
+        "pv": [],
+        "hypothesis": {
+          "steps": [],
+          "derived": "None",
+          "tags": [],
+          "reasoning": ""
+        },
+        "moVe": [
+          {
+            "segId": "seg-<id>",
+            "key": "GE_rt",
+            "segment": "GE",
+            "side": "rt",
+            "movement": "Stairs ↓",
+            "pre": 5,
+            "post": null
+          }
+        ],
+        "palpatoryRecheck": [],
+        "internalDysfunction": {
+          "notes": "",
+          "apparatuses": [],
+          "tensileStructures": [],
+          "targets": [],
+          "sequences": [],
+          "catenary": ""
+        },
+        "sessionResponse": [],
+        "treatmentNotes": ""
+      },
+      "vmInhibition": []
+    },
+    "narrativeOverrides": {},
+    "keyFindings": [
+      {
+        "kind": "subj",
+        "text": "R Knee · Insidious · NRS 5/10"
+      },
+      {
+        "kind": "rom",
+        "text": "Flexion R 120° ⚡ · L 140° (Δ20°)"
+      },
+      {
+        "kind": "mmt",
+        "text": "Quadriceps R 4/5"
+      }
+    ],
+    "hints": "",
+    "printedText": "Core AssessmentPriya Reddy · Patient ID: 00214 · Draft preview — not a signed record Assessment <date> · Initial assessment · Therapist: Dr. A. Kumar, PT Chief Complaint & Origin Presenting problem: Right knee pain on stairs after starting running. Pain began gradually 1–4 weeks ago. This is the first episode. Pain is 5/10 (worst 7). Aggravated by going down stairs; eased by rest. Most limited activity: Running 5 km. Safety Checkpoint No red flags, reviewed with patient. Not on a blood thinner. Objective Range of motion MovementRightLeft Flexion120° active, painful140° active Strength / MMT Muscle / GroupRightLeft QuadricepsMMT 4/5MMT 5/5 Special tests: Lachman's (−) Clinical Impression Working diagnosis: Patellofemoral pain. Intervention / Therapy Treatment today Treatment today: Strengthening (general) Plan & Goals Goal: Return to 5 km runs."
+  },
+  "hintsSchoolsOn": ""
+}

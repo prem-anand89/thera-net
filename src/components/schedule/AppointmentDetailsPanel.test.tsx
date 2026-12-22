@@ -1,17 +1,23 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Appointment } from '@/domain/types';
 import { localDateTime } from '@/domain/schedule';
+import type { ArrivedNoteContext } from '@/domain/pendingNotes';
+import type { ConsultationNote } from '@/domain/types';
 
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children, className }: { children: React.ReactNode; className?: string }) => (
-    <a href="#link" className={className}>{children}</a>
+  Link: ({ children, className, to, search }: { children: React.ReactNode; className?: string; to?: string; search?: unknown }) => (
+    <a href="#link" className={className} data-to={to} data-search={JSON.stringify(search)}>{children}</a>
   ),
 }));
-vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c', name: 'BM Physio' }) }));
-vi.mock('@/services', () => ({ bookingService: {} }));
+vi.mock('@/app/clinicContext', async () => {
+  const { createContext } = await import('react');
+  return { useClinic: () => ({ id: 'c', name: 'BM Physio' }), ClinicContext: createContext(null) };
+});
+const cancelAppointment = vi.hoisted(() => vi.fn());
+vi.mock('@/services', () => ({ bookingService: { cancelAppointment: (id: string) => cancelAppointment(id) } }));
 
 import { AppointmentDetailsPanel } from './AppointmentDetailsPanel';
 
@@ -25,7 +31,7 @@ const appt = (over: Partial<Appointment> = {}): Appointment => ({
 function show(
   appointment: Appointment,
   canManage = true,
-  extra: { condition?: string | null; requestNotes?: string | null; therapistPhone?: string | null; patientMrno?: string | null } = {}
+  extra: { condition?: string | null; requestNotes?: string | null; therapistPhone?: string | null; patientMrno?: string | null; arrivedNote?: ArrivedNoteContext } = {}
 ) {
   render(
     <AppointmentDetailsPanel
@@ -41,6 +47,7 @@ function show(
       onClose={() => {}}
       onReschedule={() => {}}
       onStartNote={() => {}}
+      arrivedNote={extra.arrivedNote}
     />
   );
 }
@@ -295,5 +302,97 @@ describe('AppointmentDetailsPanel restore actions', () => {
     cleanup();
     show(appt({ status: 'cancelled' })); // its time has passed: the server would refuse
     expect(screen.queryByRole('button', { name: 'Restore appointment' })).not.toBeInTheDocument();
+  });
+});
+
+describe('AppointmentDetailsPanel cancel', () => {
+  afterEach(cleanup);
+
+  it('tells the page once the appointment is cancelled, so its time can be offered to anyone awaiting', async () => {
+    cancelAppointment.mockResolvedValue(undefined);
+    const onCancelled = vi.fn();
+    const appointment = appt({});
+    render(
+      <AppointmentDetailsPanel
+        appointment={appointment}
+        therapistName="Bm"
+        therapistColor="#a6552f"
+        therapistPhone={null}
+        slotMinutes={30}
+        canManage
+        onClose={() => {}}
+        onReschedule={() => {}}
+        onCancelled={onCancelled}
+      />
+    );
+    fireEvent.click(screen.getByText('Cancel appointment'));
+    expect(onCancelled).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Cancel this appointment?' })).getByRole('button', { name: 'Cancel appointment' }));
+    await waitFor(() => expect(onCancelled).toHaveBeenCalledWith(expect.objectContaining({ id: 'a1' })));
+    expect(cancelAppointment).toHaveBeenCalledWith('a1');
+  });
+
+  it('does not offer the time when the cancel fails', async () => {
+    cancelAppointment.mockRejectedValue(new Error('boom'));
+    const onCancelled = vi.fn();
+    render(
+      <AppointmentDetailsPanel appointment={appt({})} therapistName="Bm" therapistColor="#a6552f" therapistPhone={null} slotMinutes={30} canManage onClose={() => {}} onReschedule={() => {}} onCancelled={onCancelled} />
+    );
+    fireEvent.click(screen.getByText('Cancel appointment'));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Cancel this appointment?' })).getByRole('button', { name: 'Cancel appointment' }));
+    await waitFor(() => expect(cancelAppointment).toHaveBeenCalled());
+    expect(onCancelled).not.toHaveBeenCalled();
+  });
+
+  it('removes a walk-in from the queue: its own wording, and no freed time offered', async () => {
+    cancelAppointment.mockResolvedValue(undefined);
+    const onCancelled = vi.fn();
+    render(
+      <AppointmentDetailsPanel appointment={appt({ source: 'walk_in', status: 'arrived' })} therapistName="Bm" therapistColor="#a6552f" therapistPhone={null} slotMinutes={30} canManage onClose={() => {}} onReschedule={() => {}} onCancelled={onCancelled} />
+    );
+    expect(screen.queryByText('Cancel appointment')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('Remove from queue'));
+    const dialog = screen.getByRole('dialog', { name: /from today's queue\?/ });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(cancelAppointment).toHaveBeenCalledWith('a1'));
+    expect(onCancelled).not.toHaveBeenCalled();
+  });
+
+  it('offers no messages for a removed walk-in', () => {
+    render(
+      <AppointmentDetailsPanel appointment={appt({ source: 'walk_in', status: 'cancelled', patientPhone: '9876543210' })} therapistName="Bm" therapistColor="#a6552f" therapistPhone="9123456780" slotMinutes={30} canManage onClose={() => {}} onReschedule={() => {}} />
+    );
+    expect(screen.queryByText('Let them know:')).not.toBeInTheDocument();
+  });
+});
+
+describe('AppointmentDetailsPanel arrived note button', () => {
+  afterEach(cleanup);
+  const note = (id: string, over: Partial<ConsultationNote> = {}) =>
+    ({ id, clinicId: 'c', patientId: 'pat', therapistId: 'me', status: 'completed', noteMode: 'initial', updatedAt: '2026-11-20T09:00:00Z', ...over }) as ConsultationNote;
+  const ctx = (notes: ConsultationNote[]): ArrivedNoteContext => ({ notesFor: () => notes, isAdmin: false, myTherapistId: 'me' });
+
+  it('names the note button by what the patient has, only on an arrived appointment with a patient', () => {
+    show(appt({ status: 'arrived', patientId: 'pat' }), true, { arrivedNote: ctx([]) });
+    const link = screen.getByRole('link', { name: '+ Assessment' });
+    expect(JSON.parse(link.getAttribute('data-search')!)).toEqual({ appointmentId: 'a1', from: '/workspace' });
+    cleanup();
+    show(appt({ status: 'arrived', patientId: 'pat' }), true, { arrivedNote: ctx([note('a1')]) });
+    expect(screen.getByRole('link', { name: '+ Session note' })).toBeInTheDocument();
+    cleanup();
+    show(appt({ status: 'arrived', patientId: 'pat' }), true, { arrivedNote: ctx([note('d', { status: 'draft' })]) });
+    expect(screen.getByRole('link', { name: 'Continue draft' })).toHaveAttribute('data-to', '/patients/$patientId/notes/$noteId');
+  });
+
+  it('hidden for a confirmed appointment, without a patient, and without the clinical context', () => {
+    const none = /^\+ Assessment$|^\+ Session note$|^Continue draft$/;
+    show(appt({ status: 'confirmed', patientId: 'pat' }), true, { arrivedNote: ctx([]) });
+    expect(screen.queryByRole('link', { name: none })).toBeNull();
+    cleanup();
+    show(appt({ status: 'arrived', patientId: null }), true, { arrivedNote: ctx([]) });
+    expect(screen.queryByRole('link', { name: none })).toBeNull();
+    cleanup();
+    show(appt({ status: 'arrived', patientId: 'pat' }), true);
+    expect(screen.queryByRole('link', { name: none })).toBeNull();
   });
 });

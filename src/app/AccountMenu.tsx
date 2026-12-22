@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { signOutSafely } from './signOut';
 import { checkForUpdateAndReload } from './registerServiceWorker';
 import { CLINIC_ROLE_LABELS, type ClinicRole } from './useClinicRole';
@@ -6,20 +7,34 @@ import { ChangePasswordDialog } from '@/components/ChangePasswordDialog';
 import { ShiftRequestSheet } from '@/components/schedule/ShiftRequestSheet';
 import { InstallPrompt } from '@/features/notifications/InstallPrompt';
 import { useInstallState } from '@/features/notifications/useInstallState';
+import { DeskLeaveSheet } from '@/features/desk/DeskLeaveSheet';
 import { MyAccountSheet } from '@/features/me/MyAccountSheet';
 import { MyNotificationsSheet } from '@/features/me/MyNotificationsSheet';
+import { MyAttendanceSheet } from '@/features/me/MyAttendanceSheet';
 import { useMyTherapist } from '@/features/me/useMyTherapist';
 import { useMySchedule } from '@/features/me/useMySchedule';
+import { clinicStaffService } from '@/services';
 import { useClinic } from './clinicContext';
+import { useEntitlements } from './useEntitlements';
+import { useSelfAttendance } from './SelfAttendance';
+import { useClockActions } from '@/features/desk/useClockActions';
+import { clinicTimezone } from '@/domain/clinicRegion';
+import { formatClinicTime } from '@/features/desk/deskTime';
+import { pillSmAccent, pillSmDanger, pillSmNeutral, pillSmPrimary } from '@/components/ui';
+import { usePermissions } from './usePermissions';
 import { publicTherapistPhotoUrl } from '@/lib/supabase';
 import { HelpFeedbackDialog } from '@/components/HelpFeedbackDialog';
-import { IconBell, IconCalendar, IconUser } from '@/components/NavIcons';
+import { IconBell, IconCalendar, IconSettings, IconUser } from '@/components/NavIcons';
 import { SetupProgressBar } from '@/features/setup/SetupProgressBar';
+import { useSetupProgress } from '@/features/setup/useSetupProgress';
 import { BrandMark } from '@/components/BrandMark';
 import { initialsFor } from './accountInitials';
 
 const rowCls =
   'flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-[var(--ink)] hover:bg-[var(--paper)]';
+const tileCls =
+  'flex min-h-16 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl border border-[var(--border)] px-1.5 py-2 text-center text-[var(--ink)] hover:bg-[var(--paper)]';
+const tileIcon = 'h-4 w-4 shrink-0 text-[var(--muted)]';
 const rowIcon = 'h-4 w-4 shrink-0 text-[var(--muted)]';
 
 function Avatar({ name, photoUrl, size }: { name: string; photoUrl: string | null; size: 'sm' | 'lg' }) {
@@ -38,11 +53,8 @@ function Avatar({ name, photoUrl, size }: { name: string; photoUrl: string | nul
 }
 
 /**
- * The one account-corner menu. Everything about *you* lives here, for every
- * role — My account (profile + security), working hours (a linked
- * therapist), notifications, install — while Settings stays clinic-wide and
- * admin-only. A bottom sheet on phones, a dropdown from `sm:` up. Switching
- * or adding clinics lives in the header's clinic pill (`ClinicSwitcher`).
+ * The unified account and clinic hub. Houses personal profile, working hours,
+ * notifications, and clinic settings & switching for admins and multi-clinic staff.
  */
 export function AccountMenu({
   active = false,
@@ -65,15 +77,46 @@ export function AccountMenu({
   hasPasswordIdentity: boolean;
 }) {
   const clinic = useClinic();
+  const navigate = useNavigate();
+  const setup = useSetupProgress(clinicId);
   const [open, setOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  useEffect(() => {
+    // The Workspace partner-signature card opens My account at its Signature section.
+    const onOpen = () => {
+      setAccountOpen(true);
+      window.setTimeout(() => document.getElementById('my-signature-heading')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 150);
+    };
+    window.addEventListener('theranet:open-account-signature', onOpen);
+    return () => window.removeEventListener('theranet:open-account-signature', onOpen);
+  }, []);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [attendanceOpen, setAttendanceOpen] = useState(false);
   const [hoursOpen, setHoursOpen] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+
   const name = displayName ?? fallbackName;
   const roleLabel = role !== 'unknown' ? CLINIC_ROLE_LABELS[role] : '';
   const myTherapist = useMyTherapist(clinicId);
+  const { hrOn, isSharedDesk } = usePermissions();
+  const [deskLeaveOpen, setDeskLeaveOpen] = useState(false);
+  // A support-staff login (no therapist row) still has leave of its own; read the record once, only when HR is on.
+  const hasTherapist = Boolean(myTherapist);
+  const [hasStaffRecord, setHasStaffRecord] = useState(false);
+  useEffect(() => {
+    if (!hrOn || hasTherapist) {
+      setHasStaffRecord(false);
+      return;
+    }
+    let cancelled = false;
+    void clinicStaffService.mine(clinicId).then((r) => {
+      if (!cancelled) setHasStaffRecord(r !== null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [hrOn, hasTherapist, clinicId]);
   const mySchedule = useMySchedule(
     myTherapist?.id ?? '',
     clinicId,
@@ -98,6 +141,19 @@ export function AccountMenu({
   const hasUpdatedDot = Boolean(lastChangeAt && (!seenAt || seenAt < lastChangeAt));
   const hoursSubtitle = mySchedule?.pending ? 'Request pending' : mySchedule?.summary ?? null;
 
+  const teamPay = useEntitlements(clinicId).can('teamPay');
+  const selfClock = useSelfAttendance();
+  const clockActions = useClockActions();
+  const showHours = Boolean(myTherapist);
+  const showLeave = Boolean((myTherapist || hasStaffRecord) && hrOn);
+  const showDeskLeave = Boolean(isSharedDesk && hrOn);
+  let clockText = 'Not in yet';
+  if (selfClock.open) clockText = `In since ${formatClinicTime(selfClock.open.startedAt, clinicTimezone(clinic))}`;
+  else if (selfClock.deskPinOnly) clockText = 'Clock in with your PIN at the desk';
+  else if (selfClock.dayOff) clockText = 'Day off';
+  // A PIN-only person gets a pill only while clocked in (an admin or the desk clocked them in): clocking out is always their own.
+  const showClockPill = !selfClock.deskPinOnly || Boolean(selfClock.open);
+
   function closeMenu() {
     setOpen(false);
   }
@@ -117,12 +173,6 @@ export function AccountMenu({
     openSheet(setHoursOpen);
   }
 
-  /** Proactive version of what auto-update already does in the background
-   *  (see appUpdate.ts) — gives a user who's unsure whether they're on the
-   *  latest deploy a way to check and reload on demand, rather than only
-   *  ever recovering after a crash via the error screen's own Reload. Asks
-   *  the service worker to check for a new version right now (instead of
-   *  waiting for its own periodic check) before reloading. */
   async function refreshApp() {
     await checkForUpdateAndReload();
   }
@@ -131,18 +181,27 @@ export function AccountMenu({
     <div className="relative">
       <button
         type="button"
-        className={`flex items-center gap-2 rounded-full p-0.5 hover:bg-[var(--paper)] sm:rounded-md sm:px-1.5 sm:py-1 ${
-          active ? 'sm:bg-[var(--teal-light)] sm:ring-1 sm:ring-[var(--teal)]/40' : ''
-        }`}
+        className={`flex shrink-0 items-center gap-1.5 rounded-full p-0.5 hover:bg-[var(--paper)] desktop:gap-2 desktop:rounded-lg desktop:px-1.5 desktop:py-1 ${active ? 'desktop:bg-[var(--teal-light)] desktop:ring-1 desktop:ring-[var(--teal)]/40' : ''
+          }`}
         aria-label="Account"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
         <Avatar name={name} photoUrl={photoUrl} size="sm" />
-        <span className="hidden max-w-[9rem] truncate text-xs font-medium text-[var(--ink)] desktop:inline">
-          {name}
-        </span>
+        {/* Phone & iPad portrait (< desktop): initials avatar alone so names like "Dr Prem Anand" never clip to "Dr".
+            Wide screens (wide:, 1280px+): full name with shrink-0 and truncate. */}
+        <div className="hidden shrink-0 flex-col text-left wide:flex wide:max-w-[9rem]">
+          <span className="truncate text-xs font-semibold leading-tight text-[var(--ink)]">
+            {name}
+          </span>
+          {roleLabel && (
+            <span className="truncate text-[10px] leading-tight text-[var(--muted)] desktop:text-[11px]">
+              {roleLabel}
+            </span>
+          )}
+        </div>
       </button>
+      {clockActions.confirm}
 
       {open && (
         <>
@@ -159,27 +218,109 @@ export function AccountMenu({
                   {roleLabel && <p className="text-xs text-[var(--muted)]">{roleLabel}</p>}
                 </div>
               </div>
-              {role === 'admin' && (
-                <div className="mt-2.5" onClick={closeMenu}>
-                  <SetupProgressBar clinicId={clinicId} />
-                </div>
-              )}
             </div>
+
+            {/* Clock status: one line, one pill */}
+            {selfClock.eligible && (
+              <div className="border-t border-[var(--border)] px-3 py-2.5" data-testid="clock-status">
+                <div className="flex items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    data-state={selfClock.open ? 'in' : 'out'}
+                    className={`h-2.5 w-2.5 shrink-0 rounded-full ${selfClock.open ? 'bg-[var(--teal)]' : 'bg-[var(--muted)]'}`}
+                  />
+                  <span className="min-w-0 flex-1 text-sm text-[var(--ink)]">{clockText}</span>
+                  {showClockPill && (
+                    <button
+                      type="button"
+                      className={selfClock.open ? pillSmNeutral : pillSmPrimary}
+                      disabled={selfClock.busy}
+                      onClick={() => (selfClock.open ? clockActions.clockOut() : clockActions.clockIn())}
+                    >
+                      {selfClock.open ? 'Clock out' : 'Clock in'}
+                    </button>
+                  )}
+                </div>
+                {selfClock.open?.offDay && (
+                  <p className="mt-1 pl-[18px] text-xs text-[var(--muted)]">
+                    Day off: counts toward comp off once an admin approves.
+                  </p>
+                )}
+                {selfClock.error && showClockPill && <p className="mt-1 pl-[18px] text-xs text-[var(--rust)]">{selfClock.error}</p>}
+              </div>
+            )}
 
             <div className="border-t border-[var(--border)] px-2 py-2">
               <button type="button" role="menuitem" className={rowCls} onClick={() => openSheet(setAccountOpen)}>
                 <IconUser className={rowIcon} />
                 <span className="min-w-0 flex-1 text-left">
                   <span className="block leading-tight">My account</span>
-                  <span className="mt-0.5 block text-xs text-[var(--muted)]">Profile, password</span>
+                  <span className="mt-0.5 block text-xs text-[var(--muted)]">
+                    {myTherapist && teamPay ? 'Profile, signature, password, payslips' : 'Profile, password'}
+                  </span>
                 </span>
               </button>
-              {myTherapist && (
-                <button type="button" role="menuitem" className={rowCls} onClick={openHoursSheet}>
+              {selfClock.eligible && !isSharedDesk && (
+                <button type="button" role="menuitem" className={rowCls} onClick={() => openSheet(setAttendanceOpen)}>
                   <IconCalendar className={rowIcon} />
                   <span className="min-w-0 flex-1 text-left">
-                    <span className="flex items-center gap-1.5 leading-tight">
-                      <span>My working hours</span>
+                    <span className="block leading-tight">My attendance</span>
+                    <span className="mt-0.5 block text-xs text-[var(--muted)]">Clock-ins, hours, ask for a fix</span>
+                  </span>
+                </button>
+              )}
+            </div>
+
+            {/* Clinic administration */}
+            {role === 'admin' && (
+              <div className="border-t border-[var(--border)] px-2 py-2">
+                <Link
+                  to="/settings"
+                  role="menuitem"
+                  className={rowCls}
+                  onClick={closeMenu}
+                >
+                  <IconSettings className={rowIcon} />
+                  <span className="min-w-0 flex-1 text-left">
+                    <span className="block font-medium leading-tight">Clinic settings</span>
+                    <span className="mt-0.5 block text-xs text-[var(--muted)]">
+                      Profile, places, team, billing
+                    </span>
+                  </span>
+                </Link>
+                <div className="mt-1 flex items-center gap-2 px-1">
+                  <div className="min-w-0 flex-1" onClick={closeMenu}>
+                    <SetupProgressBar clinicId={clinicId} />
+                  </div>
+                  {setup?.dismissed && !setup.allDone && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={pillSmAccent}
+                      onClick={() => {
+                        void setup.reopen().then(() => {
+                          closeMenu();
+                          void navigate({ to: '/workspace' });
+                        });
+                      }}
+                    >
+                      Reopen
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {showHours || showLeave || showDeskLeave ? (
+              <div
+                className="grid gap-2 border-t border-[var(--border)] px-2 py-2"
+                style={{ gridTemplateColumns: `repeat(${[showHours, showLeave, showDeskLeave].filter(Boolean).length}, minmax(0, 1fr))` }}
+              >
+                {showHours && (
+                  <button type="button" role="menuitem" className={tileCls} onClick={openHoursSheet}>
+                    <IconCalendar className={tileIcon} />
+                    <span className="flex items-center gap-1.5 text-sm font-semibold leading-tight">
+                      <span>Hours</span>
                       {hasUpdatedDot && (
                         <span
                           data-testid="hours-updated-dot"
@@ -190,45 +331,48 @@ export function AccountMenu({
                       )}
                     </span>
                     {hoursSubtitle && (
-                      <span className="mt-0.5 block truncate text-xs text-[var(--muted)]">
-                        {hoursSubtitle}
-                      </span>
+                      <span className="block max-w-full truncate text-[11px] text-[var(--muted)]">{hoursSubtitle}</span>
                     )}
-                  </span>
-                </button>
-              )}
-              <button type="button" role="menuitem" className={rowCls} onClick={() => openSheet(setNotificationsOpen)}>
-                <IconBell className={rowIcon} />
-                Notifications
-              </button>
-            </div>
+                  </button>
+                )}
+                {showLeave && (
+                  <Link to="/my-leave" role="menuitem" className={tileCls} onClick={closeMenu}>
+                    <IconCalendar className={tileIcon} />
+                    <span className="text-sm font-semibold leading-tight">Leave</span>
+                  </Link>
+                )}
+                {showDeskLeave && (
+                  <button type="button" role="menuitem" className={tileCls} onClick={() => openSheet(setDeskLeaveOpen)}>
+                    <IconCalendar className={tileIcon} />
+                    <span className="text-sm font-semibold leading-tight">Ask for leave for…</span>
+                    <span className="block text-[11px] text-[var(--muted)]">Staff with no login</span>
+                  </button>
+                )}
+              </div>
+            ) : null}
 
-            <div className="border-t border-[var(--border)] px-2 py-2">
-              {showInstall && (
-                <div className="px-2.5 py-1.5">
-                  <InstallPrompt />
-                </div>
-              )}
-              <button type="button" role="menuitem" className={rowCls} onClick={() => openSheet(setHelpOpen)}>
-                Help &amp; feedback
-              </button>
-            </div>
+            {showInstall && (
+              <div className="border-t border-[var(--border)] px-3 py-2">
+                <InstallPrompt />
+              </div>
+            )}
 
-            <div className="border-t border-[var(--border)] bg-[var(--paper)] px-2 py-2">
-              <button
-                type="button"
-                role="menuitem"
-                className="flex min-h-11 w-full items-center rounded-lg px-2.5 py-2 text-left text-sm font-medium text-[var(--rust)] hover:bg-[var(--rust-light)]"
-                onClick={() => void signOutSafely()}
-              >
+            <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border)] bg-[var(--paper)] px-3 py-2.5">
+              <button type="button" role="menuitem" className={pillSmNeutral} onClick={() => openSheet(setHelpOpen)}>
+                Help
+              </button>
+              <button type="button" role="menuitem" className={pillSmNeutral} onClick={() => openSheet(setNotificationsOpen)}>
+                <IconBell className="h-3.5 w-3.5" />
+                Alert settings
+              </button>
+              <button type="button" role="menuitem" className={`${pillSmDanger} ml-auto`} onClick={() => void signOutSafely()}>
                 Sign out
               </button>
             </div>
-            <div className="flex items-center justify-center gap-2 border-t border-[var(--border)] px-3 py-2 text-[11px] text-[var(--muted)]">
+            <div className="flex flex-wrap items-center justify-center gap-2 border-t border-[var(--border)] px-3 py-2 text-[11px] text-[var(--muted)]">
               <BrandMark size={14} decorative />
               <span>Thera.Net v{__APP_VERSION__} · {__APP_BUILD__}</span>
-              <span aria-hidden>·</span>
-              <button type="button" className="font-medium text-[var(--teal)] hover:underline" onClick={() => void refreshApp()}>
+              <button type="button" className={pillSmNeutral} onClick={() => void refreshApp()}>
                 Refresh app
               </button>
             </div>
@@ -250,6 +394,8 @@ export function AccountMenu({
           setChangingPassword(true);
         }}
       />
+      {selfClock.eligible && !isSharedDesk && <MyAttendanceSheet open={attendanceOpen} onClose={() => setAttendanceOpen(false)} />}
+      {isSharedDesk && hrOn && <DeskLeaveSheet open={deskLeaveOpen} onClose={() => setDeskLeaveOpen(false)} />}
       <MyNotificationsSheet
         open={notificationsOpen}
         onClose={() => setNotificationsOpen(false)}

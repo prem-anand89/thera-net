@@ -3,12 +3,14 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useClinic } from '@/app/clinicContext';
 import { repos, catalogService } from '@/services';
 import type { CatalogItem } from '@/domain/types';
-import { formatINR } from '@/domain/money';
-import { OTHER_GROUP, orderedServices, perSessionLabel, serviceSubline, usageLabel } from '@/domain/catalogDisplay';
+import { formatAmount } from '@/domain/money';
+import { placePricesLine } from '@/domain/servicePrice';
+import { OTHER_GROUP, departmentTag, orderedServices, perSessionLabel, serviceSubline, usageLabel } from '@/domain/catalogDisplay';
 import { groupNameCheck } from '@/domain/nameCheck';
 import { btnPrimary, btnSecondary, Field, inputCls, LoadingRows, SectionCard, SheetDialog } from '@/components/ui';
 import { useIsDesktop } from '@/components/useMediaQuery';
 import { HiddenItemsFooter, MiniSwitch, saveErrorMessage } from './catalogShared';
+import { clinicDepartments, DEPARTMENT_LABELS } from '@/domain/departments';
 import { ServiceFormSheet, type ServiceSheetMode } from './ServiceFormSheet';
 import { useShowUsage } from './useShowUsage';
 
@@ -26,7 +28,10 @@ const FLASH_MS = 1600;
 export function ServicesView() {
   const clinic = useClinic();
   const items = useLiveQuery(() => repos.catalog.list(clinic.id, true), [clinic.id]);
-  const usage = useLiveQuery(() => catalogService.usageCounts(clinic.id), [clinic.id]) ?? EMPTY_USAGE;
+  const usageRows = useLiveQuery(() => catalogService.usageCounts(clinic.id), [clinic.id]);
+  // Counts that haven't arrived are not zeros: no count (and no "Not used yet") until they have.
+  const usageLoaded = usageRows !== undefined;
+  const usage = usageRows ?? EMPTY_USAGE;
   const [showUsage, setShowUsage] = useShowUsage('services');
   const isDesktop = useIsDesktop();
   const [search, setSearch] = useState('');
@@ -64,7 +69,7 @@ export function ServicesView() {
 
   const openAdd = () => setSheet({ kind: 'add' });
   const openEdit = (item: CatalogItem) => setSheet({ kind: 'edit', item });
-  const usageFor = (item: CatalogItem) => (showUsage ? usage.get(item.id) ?? 0 : undefined);
+  const usageFor = (item: CatalogItem) => (showUsage && usageLoaded ? usage.get(item.id) ?? 0 : undefined);
 
   return (
     <SectionCard
@@ -105,7 +110,7 @@ export function ServicesView() {
               : 'No services yet. Add the first one with "+ Add".'}
         </p>
       ) : isDesktop ? (
-        <ServicesTable rows={rows} usage={usage} showUsage={showUsage} flashId={flashId} onEdit={openEdit} onGroup={setGroupSheet} />
+        <ServicesTable rows={rows} usage={usage} showUsage={showUsage && usageLoaded} flashId={flashId} onEdit={openEdit} onGroup={setGroupSheet} />
       ) : (
         <div className="overflow-clip rounded-xl border border-[var(--border)] bg-[var(--surface)]">
           {blocks.map((block, b) => (
@@ -137,7 +142,7 @@ export function ServicesView() {
             <ServiceRow
               key={item.id}
               item={item}
-              note={used > 0 ? usageLabel(used) : 'Not used yet · can be deleted'}
+              note={!usageLoaded ? undefined : used > 0 ? usageLabel(used) : 'Not used yet · can be deleted'}
               flash={item.id === flashId}
               onOpen={() => openEdit(item)}
             />
@@ -198,14 +203,17 @@ function ServiceRow({
   flash: boolean;
   onOpen: () => void;
 }) {
+  const clinic = useClinic();
+  const deptLabel = departmentTag(item.departments, clinicDepartments(clinic));
   const sub = serviceSubline(item);
+  const placeLine = placePricesLine(item, DEPARTMENT_LABELS);
   // How much it is used is a different kind of fact from what the service is: its own chip on its own line.
   const usageText = note ?? (usage !== undefined ? usageLabel(usage) : null);
   const subId = useId();
   return (
     <button
       type="button"
-      aria-label={`Edit ${item.name}, ${formatINR(item.basePricePaise)}`}
+      aria-label={`Edit ${item.name}, ${formatAmount(item.basePricePaise)}`}
       aria-describedby={sub ? subId : undefined}
       className={`flex min-h-11 w-full items-center gap-3 border-t border-[var(--border)] px-3 py-2.5 text-left transition-colors first:border-t-0 hover:bg-[var(--paper)] active:bg-[var(--paper)] ${
         flash ? 'bg-[var(--teal-light)]' : ''
@@ -214,12 +222,16 @@ function ServiceRow({
     >
       <span className="min-w-0 flex-1">
         <span className="block break-words text-sm font-medium text-[var(--ink)]">{item.name}</span>
+        {deptLabel && <span className="block text-xs text-[var(--muted)]">{deptLabel}</span>}
         {sub && <span id={subId} className="block text-xs text-[var(--muted)]">{sub}</span>}
         {usageText && (
           <span className="mt-1 inline-block rounded-full bg-[var(--slate-light)] px-2 py-0.5 text-[11px] font-medium text-[var(--slate)]">{usageText}</span>
         )}
       </span>
-      <span className="shrink-0 text-sm font-semibold tabular-nums text-[var(--ink)]">{formatINR(item.basePricePaise)}</span>
+      <span className="shrink-0 text-right">
+        <span className="block text-sm font-semibold tabular-nums text-[var(--ink)]">{formatAmount(item.basePricePaise)}</span>
+        {placeLine && <span className="block text-xs tabular-nums text-[var(--muted)]">{placeLine}</span>}
+      </span>
       <span aria-hidden="true" className="shrink-0 text-lg text-[var(--muted)]">›</span>
     </button>
   );
@@ -241,6 +253,7 @@ function ServicesTable({
   onEdit: (item: CatalogItem) => void;
   onGroup: (name: string) => void;
 }) {
+  const clinic = useClinic();
   const cols = showUsage ? 7 : 6;
   const dash = <span className="text-[var(--muted)]">—</span>;
   const activate = (fn: () => void) => (e: React.KeyboardEvent) => {
@@ -295,17 +308,27 @@ function ServicesTable({
               <tr
                 key={item.id}
                 tabIndex={0}
-                aria-label={`Edit ${item.name}, ${formatINR(item.basePricePaise)}`}
+                aria-label={`Edit ${item.name}, ${formatAmount(item.basePricePaise)}`}
                 className={`group cursor-pointer border-t border-[var(--border)] outline-none hover:bg-[var(--teal-light)] focus-visible:bg-[var(--teal-light)] ${
                   item.id === flashId ? 'bg-[var(--teal-light)]' : ''
                 }`}
                 onClick={() => onEdit(item)}
                 onKeyDown={activate(() => onEdit(item))}
               >
-                <td className="break-words px-3.5 py-2.5 text-[var(--ink)]">{item.name}</td>
+                <td className="break-words px-3.5 py-2.5 text-[var(--ink)]">
+                  <div>{item.name}</div>
+                  {departmentTag(item.departments, clinicDepartments(clinic)) && (
+                    <div className="text-xs text-[var(--muted)]">{departmentTag(item.departments, clinicDepartments(clinic))}</div>
+                  )}
+                </td>
                 <td className="px-3.5 py-2.5 text-right">{isPackage ? item.sessionCount : dash}</td>
-                <td className="px-3.5 py-2.5 text-right font-semibold">{formatINR(item.basePricePaise)}</td>
-                <td className="px-3.5 py-2.5 text-right">{isPackage ? perSessionLabel(item).replace(' each', '') : dash}</td>
+                <td className="px-3.5 py-2.5 text-right">
+                  <div className="font-semibold">{formatAmount(item.basePricePaise)}</div>
+                  {placePricesLine(item, DEPARTMENT_LABELS) && (
+                    <div className="whitespace-nowrap text-xs text-[var(--muted)]">{placePricesLine(item, DEPARTMENT_LABELS)}</div>
+                  )}
+                </td>
+                <td className="px-3.5 py-2.5 text-right">{isPackage ? perSessionLabel(item.basePricePaise, item.sessionCount).replace(' each', '') : dash}</td>
                 <td className="px-3.5 py-2.5 text-right">{item.durationMinutes != null ? `${item.durationMinutes} min` : dash}</td>
                 {showUsage && (
                   <td className={`whitespace-nowrap px-3.5 py-2.5 text-right ${used ? '' : 'text-[var(--muted)]'}`}>{used ? used : 'Not used yet'}</td>

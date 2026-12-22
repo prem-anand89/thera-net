@@ -1,15 +1,16 @@
 import type { UUID } from '@/domain/types';
 
-/** Mirrors `feedback_requests_insert` RLS: admin, front desk, or the visit's therapist. */
+/** Mirrors `feedback_requests_insert` RLS: admin, front desk, manager, or the visit's therapist. */
 export function canAskForFeedbackOnVisit(params: {
   enablePatientComms: boolean;
   isAdmin: boolean;
   isFrontDesk: boolean;
+  isManager?: boolean;
   myTherapistId?: UUID | null;
   visitTherapistId: UUID;
 }): boolean {
   if (!params.enablePatientComms) return false;
-  if (params.isAdmin || params.isFrontDesk) return true;
+  if (params.isAdmin || params.isFrontDesk || params.isManager) return true;
   return params.myTherapistId != null && params.visitTherapistId === params.myTherapistId;
 }
 

@@ -11,8 +11,9 @@ const put = vi.fn().mockResolvedValue(undefined);
 const bulkPut = vi.fn().mockResolvedValue(undefined);
 const hardDelete = vi.fn().mockResolvedValue(undefined);
 
+let clinicObj: { id: string; careLocations?: string[] } = { id: 'c1' };
 vi.mock('@/lib/supabase', () => ({ getSupabase: () => null }));
-vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1' }) }));
+vi.mock('@/app/clinicContext', () => ({ useClinic: () => clinicObj }));
 // The real catalogService (name checks, group writes, usage counts) on mocked repos; only the online delete is stubbed.
 vi.mock('@/services', async () => {
   const { createCatalogService } = await import('@/services/catalogService');
@@ -128,12 +129,14 @@ describe('Services list — phone', () => {
     expect(screen.queryByRole('button', { name: /^Edit S1,/ })).toBeNull();
   });
 
-  it('keeps stopped services in a collapsed "Inactive" footer that says which can be deleted', () => {
+  it('keeps stopped services in a collapsed "Inactive" footer that says which can be deleted, once the counts have loaded', async () => {
     catalogItems = [item(), item({ name: 'Old', active: false })];
     render(<ServicesView />);
     expect(screen.queryByRole('button', { name: /^Edit Old/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Inactive/ }));
-    expect(screen.getByRole('button', { name: /^Edit Old/ })).toHaveTextContent('Not used yet · can be deleted');
+    // Counts that haven't arrived are not zeros: no "Not used yet" until they have.
+    expect(screen.getByRole('button', { name: /^Edit Old/ })).not.toHaveTextContent('Not used yet');
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Edit Old/ })).toHaveTextContent('Not used yet · can be deleted'));
   });
 });
 
@@ -305,18 +308,21 @@ describe('Package validity', () => {
 
 describe('Services list — desktop table', () => {
   it('shows columns, "—" for one-visit rows, and Used unless "Show usage" is off', async () => {
-    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('min-width'), media: q, addEventListener() {}, removeEventListener() {} }));
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('min-width'), media: q, addEventListener() { }, removeEventListener() { } }));
     const pkg = item({ name: 'Package', sessionCount: 10, basePricePaise: 1000000 });
     catalogItems = [item(), pkg];
     visits = [{ id: 'v1', serviceCatalogId: pkg.id }];
     render(<ServicesView />);
     const table = screen.getByRole('table');
-    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Service', 'Sessions', 'Price', 'Each', 'Length', 'Used', 'Edit']);
+    // The Used column waits for the counts, so a table never shows zeros that are really "not loaded yet".
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Service', 'Sessions', 'Price', 'Each', 'Length', 'Edit']);
+    await act(async () => { });
+    expect(within(screen.getByRole('table')).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Service', 'Sessions', 'Price', 'Each', 'Length', 'Used', 'Edit']);
     const row = within(table).getByRole('row', { name: 'Edit Package, ₹10,000' });
     expect(row).toHaveTextContent('10');
     expect(row).toHaveTextContent('₹1,000');
     expect(within(table).getByRole('row', { name: 'Edit Initial assessment, ₹1,000' })).toHaveTextContent('—');
-    await act(async () => {});
+    await act(async () => { });
     expect(within(screen.getByRole('table')).getAllByRole('columnheader').map((h) => h.textContent)).toContain('Used');
     fireEvent.click(screen.getByRole('switch', { name: 'Show usage' }));
     expect(within(screen.getByRole('table')).getAllByRole('columnheader').map((h) => h.textContent)).not.toContain('Used');
@@ -419,6 +425,86 @@ describe('Edit a service — form refinements', () => {
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
     expect(put.mock.calls[0][0]).toMatchObject({ durationMinutes: null });
+  });
+});
+
+describe('ServicesView - ServiceFormSheet departments', () => {
+  it('shows department checkboxes when clinic has multiple departments and saves normalized departments', async () => {
+    clinicObj = { id: 'c1', careLocations: ['clinic', 'home', 'ward'] };
+    catalogItems = [];
+    render(<ServicesView />);
+
+    // Click "+ Add"
+    fireEvent.click(screen.getByRole('button', { name: /\+ Add/i }));
+
+    // Checkboxes should exist
+    expect(screen.getByLabelText('OP')).toBeInTheDocument();
+    expect(screen.getByLabelText('Home')).toBeInTheDocument();
+    expect(screen.getByLabelText('IP')).toBeInTheDocument();
+
+    // Fill form
+    fireEvent.change(screen.getByLabelText(/Name/i), { target: { value: 'Inpatient Physio' } });
+    fireEvent.change(screen.getByLabelText(/^Price$/i), { target: { value: '1500' } });
+
+    // Tick only IP
+    fireEvent.click(screen.getByLabelText('IP'));
+
+    // Save
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0][0]).toMatchObject({
+      name: 'Inpatient Physio',
+      departments: ['ward'],
+    });
+  });
+
+  it('a one-visit service can have its own home and ward price; blank stays "same as OP"', async () => {
+    clinicObj = { id: 'c1', careLocations: ['clinic', 'home', 'ward'] };
+    catalogItems = [];
+    render(<ServicesView />);
+    fireEvent.click(screen.getByRole('button', { name: /\+ Add/i }));
+    fireEvent.change(screen.getByLabelText(/Name/i), { target: { value: 'Home Physio' } });
+    fireEvent.change(screen.getByLabelText(/^Price$/i), { target: { value: '800' } });
+    fireEvent.change(screen.getByLabelText(/Price at home/i), { target: { value: '1200' } });
+    expect(screen.getByLabelText(/Price on the ward/i)).toHaveValue(null);
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0][0]).toMatchObject({ homePricePaise: 120000, wardPricePaise: null });
+  });
+
+  it('a package can have its own home price for the whole package', async () => {
+    clinicObj = { id: 'c1', careLocations: ['clinic', 'home'] };
+    catalogItems = [];
+    render(<ServicesView />);
+    fireEvent.click(screen.getByRole('button', { name: /\+ Add/i }));
+    fireEvent.click(within(dialog()).getByRole('radio', { name: 'Package' }));
+    fireEvent.change(within(dialog()).getByRole('textbox', { name: 'Name' }), { target: { value: 'Home package' } });
+    fireEvent.change(within(dialog()).getByRole('spinbutton', { name: 'Price for the whole package' }), { target: { value: '5000' } });
+    fireEvent.change(screen.getByLabelText(/Price at home for the whole package/i), { target: { value: '7000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0][0]).toMatchObject({ basePricePaise: 500000, homePricePaise: 700000 });
+  });
+
+  it('hides the place prices for a place the service is not offered at, and for OP-only clinics', () => {
+    clinicObj = { id: 'c1', careLocations: ['clinic', 'home'] };
+    catalogItems = [];
+    render(<ServicesView />);
+    fireEvent.click(screen.getByRole('button', { name: /\+ Add/i }));
+    expect(screen.getByLabelText(/Price at home/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Price on the ward/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('OP'));
+    expect(screen.queryByLabelText(/Price at home/i)).not.toBeInTheDocument();
+  });
+
+  it('does not show department checkboxes when clinic has only clinic (OP)', () => {
+    clinicObj = { id: 'c1', careLocations: ['clinic'] };
+    catalogItems = [];
+    render(<ServicesView />);
+
+    fireEvent.click(screen.getByRole('button', { name: /\+ Add/i }));
+    expect(screen.queryByLabelText('OP')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('IP')).not.toBeInTheDocument();
   });
 });
 

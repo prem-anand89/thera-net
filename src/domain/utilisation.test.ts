@@ -118,9 +118,18 @@ describe('therapistUtilisation', () => {
     expect(r.ratio).toBeNull();
   });
 
-  it('flags when it fell back to clinic hours', () => {
-    const r = therapistUtilisation({ ...base, visits: [], from: '2026-10-12', to: '2026-10-12' });
-    expect(r.usesClinicHours).toBe(true);
+  it('flags when it fell back to clinic hours and counts distinct active days worked', () => {
+    const empty = therapistUtilisation({ ...base, visits: [], from: '2026-10-12', to: '2026-10-12' });
+    expect(empty.usesClinicHours).toBe(true);
+    expect(empty.activeDays).toBe(0);
+
+    const active = therapistUtilisation({
+      ...base,
+      visits: [visit('2026-10-12'), visit('2026-10-12'), visit('2026-10-14')],
+      from: '2026-10-12',
+      to: '2026-10-15',
+    });
+    expect(active.activeDays).toBe(2);
   });
 });
 

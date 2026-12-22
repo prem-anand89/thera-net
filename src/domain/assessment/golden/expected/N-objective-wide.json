@@ -1,0 +1,390 @@
+{
+  "case": "N-objective-wide",
+  "description": "Wide Objective exam: obs/palp graded + one-tap, ROM passive/end-feel/Full/painful/negative, 3 strength modes, special tests, joint/muscle/func/neurodyn/neuro screen, pin, screened, note, neuro-screen hint",
+  "export": {
+    "payloadDraft": "1.4",
+    "region": "Knee",
+    "headFaceProblems": [],
+    "lenses": {
+      "msk": true,
+      "neuro": false,
+      "cardio": false,
+      "internal": false
+    },
+    "schools": {
+      "fm": false,
+      "vm": false,
+      "cst": false,
+      "nkt": false,
+      "dns": false
+    },
+    "sections": {
+      "sec-chief-complaint": {
+        "fields": [
+          {
+            "label": "Anatomical region",
+            "value": "Knee"
+          },
+          {
+            "label": "Side",
+            "value": "Right"
+          },
+          {
+            "label": "Primary symptoms",
+            "value": "Numbness/tingling"
+          },
+          {
+            "label": "Onset",
+            "value": "Insidious"
+          }
+        ],
+        "fold": "Right knee numbness/tingling began gradually.",
+        "print": "Right knee numbness/tingling began gradually."
+      },
+      "sec-history": {
+        "fields": [],
+        "fold": "",
+        "print": ""
+      },
+      "sec-safety-checkpoint": {
+        "fields": [],
+        "fold": "",
+        "print": ""
+      },
+      "sec-objective": {
+        "fields": [
+          {
+            "label": "Joint effusion",
+            "value": "Moderate"
+          },
+          {
+            "label": "Muscle bulk",
+            "value": "Mild atrophy"
+          },
+          {
+            "label": "Skin / soft tissue",
+            "value": "Bruising"
+          },
+          {
+            "label": "Tenderness",
+            "value": [
+              "Localised",
+              "Joint line"
+            ]
+          },
+          {
+            "label": "Other findings",
+            "value": [
+              "Trigger points",
+              "Warmth"
+            ]
+          },
+          {
+            "label": "Symptom reproduction",
+            "value": "Concordant"
+          },
+          {
+            "label": "Result",
+            "value": "Symptoms increased"
+          }
+        ],
+        "fold": "Key findings: flexion R 110° painful, L WNL; extension R -15°, L 0° (15° difference); quadriceps R 4-/5; hamstrings LSI 74%; and 3 more. Observed: moderate effusion, mild atrophy, bruising, localised tenderness — joint line, trigger points and warmth. Recorded: 2 movements, 3 muscle groups, 2 special tests and 3 other items. Neuro screen recorded. Screened — no other deficits. Examination notes added.",
+        "print": "Key findings: flexion R 110° painful, L WNL; extension R -15°, L 0° (15° difference); quadriceps R 4-/5; hamstrings LSI 74%; and 3 more. Observed: moderate effusion, mild atrophy, bruising, localised tenderness — joint line, trigger points and warmth. Recorded: 2 movements, 3 muscle groups, 2 special tests and 3 other items. Neuro screen recorded. Screened — no other deficits. Examination notes added."
+      },
+      "sec-clinical-impression": {
+        "fields": [],
+        "fold": "",
+        "print": ""
+      },
+      "sec-intervention": {
+        "fields": [],
+        "fold": "",
+        "print": ""
+      },
+      "sec-plan-goals": {
+        "fields": [],
+        "fold": "",
+        "print": ""
+      },
+      "cc-secondary": {
+        "fold": "",
+        "print": ""
+      }
+    },
+    "exam": {
+      "rom": [
+        {
+          "name": "Flexion",
+          "sides": {
+            "R": {
+              "active": 110,
+              "passive": 120,
+              "endFeel": "Capsular",
+              "painful": true
+            },
+            "L": {
+              "full": true
+            }
+          }
+        },
+        {
+          "name": "Extension",
+          "sides": {
+            "R": {
+              "active": -15
+            },
+            "L": {
+              "active": 0
+            }
+          }
+        }
+      ],
+      "strength": [
+        {
+          "name": "Quadriceps",
+          "sides": {
+            "R": {
+              "grade": "4-"
+            },
+            "L": {
+              "grade": "5"
+            }
+          }
+        },
+        {
+          "name": "Hamstrings",
+          "sides": {
+            "R": {
+              "peak": 20,
+              "mean": 19,
+              "trials": [
+                18,
+                20,
+                19
+              ]
+            },
+            "L": {
+              "peak": 27,
+              "mean": 26,
+              "trials": [
+                26,
+                25,
+                27
+              ]
+            }
+          },
+          "dynamometer": true,
+          "unit": "kg",
+          "gradeHidden": true,
+          "choices": [
+            "kg"
+          ]
+        },
+        {
+          "name": "Hip abductors",
+          "sides": {
+            "R": {
+              "grade": "4",
+              "peak": 140
+            },
+            "L": {
+              "grade": "5",
+              "peak": 180
+            }
+          },
+          "dynamometer": true,
+          "unit": "N"
+        }
+      ],
+      "jointMobility": [
+        {
+          "name": "Tibiofemoral",
+          "sides": {
+            "R": {
+              "choices": [
+                "II"
+              ]
+            },
+            "L": {
+              "choices": [
+                "III"
+              ]
+            }
+          }
+        }
+      ],
+      "muscleLength": [
+        {
+          "name": "Hamstrings",
+          "sides": {
+            "R": {
+              "choices": [
+                "Very tight"
+              ]
+            },
+            "L": {
+              "choices": [
+                "WNL"
+              ]
+            }
+          }
+        }
+      ],
+      "functionalScreen": [
+        {
+          "name": "Single-leg squat quality",
+          "choices": [
+            "Poor"
+          ]
+        }
+      ],
+      "specialTests": [
+        {
+          "name": "McMurray's",
+          "choices": [
+            "Positive"
+          ]
+        },
+        {
+          "name": "Lachman's",
+          "choices": [
+            "Equivocal"
+          ]
+        }
+      ],
+      "secondaryRegions": {
+        "rom": [],
+        "strength": [],
+        "specialTests": []
+      }
+    },
+    "flags": {
+      "statements": {
+        "noRelevantHistory": false,
+        "screenedNoOtherDeficits": true,
+        "noPsychosocialConcerns": false,
+        "noRedFlags": false
+      },
+      "yellow": []
+    },
+    "notes": {
+      "subjective": "",
+      "objective": "Patient guarded on right knee flexion."
+    },
+    "pins": [
+      {
+        "id": "rom:knee:flexion",
+        "kind": "rom",
+        "region": "Knee",
+        "name": "Flexion",
+        "baseline": {
+          "R": {
+            "active": 110,
+            "passive": 120
+          },
+          "L": {
+            "active": null,
+            "passive": null,
+            "full": true
+          }
+        }
+      }
+    ],
+    "hep": [],
+    "interventionDosage": [],
+    "modules": {
+      "neuro": {
+        "version": "1.0",
+        "enabled": false,
+        "conditions": [],
+        "tools": {},
+        "basicExam": []
+      },
+      "fm": {
+        "enabled": false,
+        "segments": [
+          {
+            "id": "seg-<id>",
+            "segment": "GE",
+            "side": "rt",
+            "duration": "",
+            "trauma": "N",
+            "vrs": null,
+            "painfulMovements": "",
+            "autoFilled": true,
+            "role": "SiPa"
+          }
+        ],
+        "history": [],
+        "pv": [],
+        "hypothesis": {
+          "steps": [],
+          "derived": "None",
+          "tags": [],
+          "reasoning": ""
+        },
+        "moVe": [
+          {
+            "segId": "seg-<id>",
+            "key": "GE_rt",
+            "segment": "GE",
+            "side": "rt",
+            "movement": "",
+            "pre": null,
+            "post": null
+          }
+        ],
+        "palpatoryRecheck": [],
+        "internalDysfunction": {
+          "notes": "",
+          "apparatuses": [],
+          "tensileStructures": [],
+          "targets": [],
+          "sequences": [],
+          "catenary": ""
+        },
+        "sessionResponse": [],
+        "treatmentNotes": ""
+      },
+      "vmInhibition": []
+    },
+    "narrativeOverrides": {},
+    "keyFindings": [
+      {
+        "kind": "subj",
+        "text": "R Knee · Insidious"
+      },
+      {
+        "kind": "rom",
+        "text": "Flexion R 110° ⚡ · L WNL"
+      },
+      {
+        "kind": "rom",
+        "text": "Extension R -15° · L 0° (Δ15°)"
+      },
+      {
+        "kind": "mmt",
+        "text": "Quadriceps R 4-/5"
+      },
+      {
+        "kind": "mmt",
+        "text": "Hamstrings LSI 74%"
+      },
+      {
+        "kind": "mmt",
+        "text": "Hip abductors LSI 78%"
+      },
+      {
+        "kind": "mmt",
+        "text": "Hip abductors R 4/5"
+      },
+      {
+        "kind": "test",
+        "text": "McMurray's positive"
+      }
+    ],
+    "hints": "Also worth consideringNeurological screenmyotomes/dermatomes/reflexes · in Objective✕",
+    "printedText": "Core AssessmentPriya Reddy · Patient ID: 00214 · Draft preview — not a signed record Assessment <date> · Initial assessment · Therapist: Dr. A. Kumar, PT Chief Complaint & Origin Right knee numbness/tingling began gradually. Objective Examination notes — anything the chips did not capture (dictation works here): Patient guarded on right knee flexion. Observation & palpation Joint effusion: Moderate Muscle bulk: Mild atrophy Skin / soft tissue: Bruising Tenderness: Localised Tenderness: Joint line Other findings: Trigger points, Warmth Range of motion MovementRightLeft Flexion110° active, 120° passive, capsular end-feel, painfulfull / WNL Extension-15° active0° active Strength / MMT Muscle / GroupRightLeft QuadricepsMMT 4-/5MMT 5/5 Hamstrings (dynamometer, best of 3, LSI 74%)20 kg (mean 19)27 kg (mean 26) Hip abductors (dynamometer, LSI 78%)MMT 4/5, 140 NMMT 5/5, 180 N Joint mobility Tibiofemoral: R: ii; L: iii Muscle length Hamstrings: R: very tight; L: wnl Functional screening Single-leg squat quality: poor Neurodynamic test Test: S-NDT (SLR) Symptom reproduction: Concordant Distant maneuver used: Ankle dorsiflexion added Result: Increased Interpretation: Symptoms changed with a distant maneuver → neural origin supported Dermatomes L4: R: reduced; L: normal Myotomes L4 — Ankle dorsiflexors: R: 4; L: 5 Reflexes Patellar (L3–4): R: 1+; L: 2+ Special tests: McMurray's (+), Lachman's (±) Screening: Screened, no other deficits Pinned for follow-up: Knee Flexion"
+  },
+  "hintsSchoolsOn": "Also worth consideringNeurological screenmyotomes/dermatomes/reflexes · in Objective✕"
+}

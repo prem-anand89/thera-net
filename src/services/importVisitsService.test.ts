@@ -102,6 +102,8 @@ function makeFakeRepos() {
       list: async () => [...patients.values()],
       put: async (p) => void patients.set(p.id, p),
       removeLocal: async (id) => void patients.delete(id),
+      moveVisitLocal: async () => {},
+      removeLocalWithVisits: async () => {},
     },
     visits: {
       get: async (id) => visits.get(id),
@@ -123,6 +125,7 @@ function makeFakeRepos() {
       markInvoiced: async () => {},
       markUninvoiced: async () => {},
     },
+    admissions: { get: async () => undefined, listByClinic: async () => [], listByPatient: async () => [], listOpen: async () => [], put: async () => {} },
     visitItems: { listByVisitIds: async () => [], listByClinic: async () => [], listByClinicIncludingDeleted: async () => [], bulkPut: async () => {} },
     visitCredits: { listByVisitIds: async () => [], listByClinic: async () => [], listByClinicIncludingDeleted: async () => [], bulkPut: async () => {} },
     invoices: {
@@ -150,6 +153,9 @@ function makeFakeRepos() {
       list: async () => [],
       put: async () => {},
     },
+    therapistPayRules: { list: async () => [], put: async () => undefined },
+    therapistPayPayments: { listByPeriod: async () => [], list: async () => [], put: async () => undefined },
+    payMonths: { listAdjustments: async () => [], putAdjustment: async () => undefined, getMonth: async () => null, lines: async () => [], lock: async () => undefined, unlock: async () => undefined, myPay: async () => [], myPayslips: async () => [], requestPayslip: async () => undefined, listPayslipRequests: async () => [], decidePayslipRequest: async () => undefined },
     settlementPayments: {
       listByPeriod: async () => [],
       list: async () => [],
@@ -202,6 +208,7 @@ function makeFakeRepos() {
       listByClinic: async () => [],
       listByTherapist: async () => [],
     },
+    therapistLeaveDays: { listByClinic: async () => [] },
     userSeenMarkers: {
       get: async () => undefined,
       markSeen: async () => undefined,

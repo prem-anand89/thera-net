@@ -9,6 +9,11 @@ describe('showsTherapistComparison', () => {
     expect(showsTherapistComparison({ ...on, activeTherapistCount: 5 })).toBe(true);
   });
 
+  it('shows for an Operations Manager when HR is on, and hides when HR is off', () => {
+    expect(showsTherapistComparison({ ...on, isAdmin: false, isManager: true, canManageHr: true })).toBe(true);
+    expect(showsTherapistComparison({ ...on, isAdmin: false, isManager: true, canManageHr: false })).toBe(false);
+  });
+
   it('each condition off hides it', () => {
     expect(showsTherapistComparison({ ...on, isAdmin: false })).toBe(false);
     expect(showsTherapistComparison({ ...on, hasRevenueSplit: false })).toBe(false);

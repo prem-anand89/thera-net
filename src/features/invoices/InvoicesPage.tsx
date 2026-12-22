@@ -1,25 +1,27 @@
 import { useCallback, useMemo, useState } from 'react';
-import { canMarkOutstanding, invoiceRowStatus } from '@/domain/invoiceStatus';
+import { canMarkOutstanding, invoiceBalance, invoiceDisplayStatus, invoiceRowStatus } from '@/domain/invoiceStatus';
 import { toLocalDateStr } from '@/domain/schedule';
 import { Link } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { repos, paymentService, dashboardService } from '@/services';
 import { useClinic } from '@/app/clinicContext';
-import { formatINR } from '@/domain/money';
+import { useDepartment } from '@/app/DepartmentContext';
+import { inDepartment, invoiceDepartment } from '@/domain/departments';
+import { formatAmount } from '@/domain/money';
 import { formatDateDM, currentWeekRange } from '@/domain/fiscalYear';
-import { type Invoice } from '@/domain/types';
+import { type Invoice, type PaymentStatus } from '@/domain/types';
 
 const toIsoDate = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 import { DatePresetBar, type DatePreset } from '@/components/DatePresetBar';
-import { buildUpiPayUri, clinicCanShowUpiQr, clinicUpiPayeeName } from '@/domain/upiPay';
-import { th, thNum, td, tdNum, btnPrimary, ErrorNote, Pill, SectionCard } from '@/components/ui';
+import { ToolbarSearchInput } from '@/components/ToolbarControls';
+import { remindToPay } from './remindToPay';
+import { th, thNum, td, tdNum, btnPrimary, ErrorNote, Pill, SectionCard, KebabMenu, menuItem, filterChip, pillSmPrimary, pillSmAccent, pillSmNeutral } from '@/components/ui';
 import { Pager, usePagination } from '@/components/Pager';
 import { EmptyState } from '@/components/EmptyState';
 import { applySort, byNumber, byString, SortHeader, useSort } from '@/components/sortable';
 import { toFriendlyMessage } from '@/lib/errors';
-import { openPatientWhatsAppChat } from '@/lib/pdfShare';
 import { TakePaymentDialog } from '@/components/TakePaymentDialog';
 import { IssueInvoiceDialog, type IssueInvoiceTarget } from '@/components/IssueInvoiceDialog';
 
@@ -35,11 +37,19 @@ const INVOICE_COMPARATORS = {
 /** `canIssue` false: a plan that no longer issues invoices. Past invoices stay (view, print, collect); nothing new is issued. */
 export function InvoicesPage({ canIssue = true }: { canIssue?: boolean } = {}) {
   const clinic = useClinic();
+  const { department } = useDepartment();
   const invoices = useLiveQuery(() => repos.invoices.list(clinic.id), [clinic.id]);
+  const deptInvoices = useMemo(
+    () => (invoices ?? []).filter((inv) => invoiceDepartment(inv) === department),
+    [invoices, department]
+  );
   const payments = useLiveQuery(() => repos.invoicePayments.list(clinic.id), [clinic.id]);
   // 1.7's needs-receipt queue — same live-query mechanism every other
   // count in the app uses, so it re-runs on any local write or sync pull.
-  const needsReceipt = useLiveQuery(() => dashboardService.needsReceipt(clinic.id), [clinic.id]);
+  const needsReceipt = useLiveQuery(
+    () => dashboardService.needsReceipt(clinic.id, department),
+    [clinic.id, department]
+  );
   const [invoicingNeedsReceipt, setInvoicingNeedsReceipt] = useState<IssueInvoiceTarget | null>(
     null
   );
@@ -57,6 +67,8 @@ export function InvoicesPage({ canIssue = true }: { canIssue?: boolean } = {}) {
   const [from, setFrom] = useState(toIsoDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1)));
   const [to, setTo] = useState(toIsoDate(new Date()));
   const [datePreset, setDatePreset] = useState<DatePreset>('month');
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'paid' | 'outstanding'>('all');
 
   function applyDatePreset(preset: DatePreset) {
     setDatePreset(preset);
@@ -121,64 +133,113 @@ export function InvoicesPage({ canIssue = true }: { canIssue?: boolean } = {}) {
     [patients]
   );
 
-  async function remindToPay(inv: Invoice, remainingPaise: number) {
+  function sendReminder(inv: Invoice, remainingPaise: number) {
     const patientId = patientIdByInvoiceId.get(inv.id);
     const phone = (patientId ? (phoneByPatientId.get(patientId) ?? null) : null) || inv.patientSnapshot?.phone || null;
     
-    if (!phone) {
+    if (!remindToPay({ clinic, invoice: inv, remainingPaise, phone })) {
       setError('Patient has no phone number on file');
-      return;
     }
+  }
 
-    const upiPayUri = clinicCanShowUpiQr(clinic)
-      ? buildUpiPayUri({
-          vpa: clinic.upiVpa ?? '',
-          payeeName: clinicUpiPayeeName(clinic),
-          amountPaise: remainingPaise,
-          note: inv.invoiceNo,
-        })
-      : null;
-
-    let text = `Hi ${inv.patientSnapshot.name},\n\nThis is a reminder from ${clinic.name} regarding your pending bill (${inv.invoiceNo}) of ${formatINR(remainingPaise)}.`;
-    
-    if (upiPayUri) {
-      text += `\n\nYou can pay directly via UPI using this link:\n${upiPayUri}`;
-    }
-
-    openPatientWhatsAppChat(text, phone);
+  /**
+   * A bill's actions, the same on the phone card and in the table: Take payment (the main one), Send reminder and
+   * Print as compact pills, and the rare "Mark outstanding" in the row's ⋮ menu instead of a fourth pill.
+   */
+  function invoiceActions(inv: Invoice, status: PaymentStatus, isSuperseded: boolean, remainingPaise: number) {
+    const open = !isSuperseded && status === 'outstanding';
+    const canUndoPaid = canMarkOutstanding(status, paidByInvoiceId.get(inv.id) ?? 0);
+    return (
+      <>
+        {open && sampleVisitIdByInvoiceId.has(inv.id) && (
+          <button type="button" className={pillSmPrimary} disabled={busy} onClick={() => setTakingPayment(inv)}>
+            Take payment
+          </button>
+        )}
+        {open && !sampleVisitIdByInvoiceId.has(inv.id) && (
+          <span className="text-xs text-[var(--muted)]" title="Open the invoice and use Void invoice to clear it">
+            Visit removed — void to clear
+          </span>
+        )}
+        {open && (
+          <button type="button" className={pillSmAccent} onClick={() => sendReminder(inv, remainingPaise)}>
+            Send reminder
+          </button>
+        )}
+        <Link
+          to="/invoices/$invoiceId/print"
+          params={{ invoiceId: inv.id }}
+          search={{ from: '/ledger', tab: 'invoices' }}
+          className={pillSmNeutral}
+        >
+          Print
+        </Link>
+        {/* Paying goes through Take payment (amount + method, so the cash reaches the Daybook). Only an invoice
+            flagged paid with no payment behind it can be flipped back. */}
+        {canUndoPaid && (
+          <KebabMenu ariaLabel={`More for ${inv.invoiceNo}`}>
+            {(close) => (
+              <button
+                type="button"
+                className={menuItem}
+                disabled={busy}
+                onClick={() => {
+                  close();
+                  void markOutstanding(inv.id);
+                }}
+              >
+                Mark outstanding
+              </button>
+            )}
+          </KebabMenu>
+        )}
+      </>
+    );
   }
 
   function balanceFor(inv: Invoice): { paidPaise: number; remainingPaise: number } {
-    const status = invoiceStatus(inv.id);
-    if (status === 'paid') return { paidPaise: inv.totalPaise, remainingPaise: 0 };
-    if (status === 'void') return { paidPaise: 0, remainingPaise: 0 };
-    const paidPaise = paidByInvoiceId.get(inv.id) ?? 0;
-    return { paidPaise, remainingPaise: Math.max(0, inv.totalPaise - paidPaise) };
+    return invoiceBalance({
+      status: invoiceStatus(inv.id),
+      totalPaise: inv.totalPaise,
+      recordedPaise: paidByInvoiceId.get(inv.id) ?? 0,
+    });
   }
 
   const filteredInvoices = useMemo(() => {
-    let filtered = invoices ?? [];
+    const q = query.trim().toLowerCase();
+    let filtered = deptInvoices;
     if (from) filtered = filtered.filter((i) => i.issuedAt.slice(0, 10) >= from);
     if (to) filtered = filtered.filter((i) => i.issuedAt.slice(0, 10) <= to);
+    if (q) {
+      filtered = filtered.filter(
+        (i) =>
+          i.invoiceNo.toLowerCase().includes(q) ||
+          i.patientSnapshot.name.toLowerCase().includes(q) ||
+          (i.patientSnapshot.mrno ?? '').toLowerCase().includes(q)
+      );
+    }
+    if (statusFilter !== 'all') {
+      filtered = filtered.filter((i) => invoiceStatus(i.id) === statusFilter);
+    }
     return filtered;
-  }, [invoices, from, to]);
+  }, [deptInvoices, from, to, query, statusFilter, invoiceStatus]);
 
   const sortedInvoices = useMemo(
     () => applySort(filteredInvoices, INVOICE_COMPARATORS, sort),
     [filteredInvoices, sort]
   );
 
-  const invPager = usePagination(sortedInvoices, `${from}|${to}|${sort.key}|${sort.dir}`, 'invoices');
+  const invPager = usePagination(sortedInvoices, `${from}|${to}|${query}|${statusFilter}|${sort.key}|${sort.dir}`, 'invoices');
   const needsReceiptPager = usePagination(needsReceipt ?? [], 'needs-receipt', 'invoices-needs-receipt', 10);
 
   const supersededInvoiceIds = useMemo(
     () =>
       new Set(
-        (invoices ?? [])
+        deptInvoices
           .map((i) => i.supersedesInvoiceId)
           .filter((id): id is string => Boolean(id))
       ),
-    [invoices]
+    [deptInvoices]
   );
 
   const { totalOutstanding, totalCollected, totalInvoiced, unbilledTotal } = useMemo(() => {
@@ -201,7 +262,7 @@ export function InvoicesPage({ canIssue = true }: { canIssue?: boolean } = {}) {
 
     let unbilled = 0;
     for (const v of visits ?? []) {
-      if (v.deleted || v.invoiceId) continue;
+      if (v.deleted || v.invoiceId || !inDepartment(department, v)) continue;
       if (from && v.visitDate < from) continue;
       if (to && v.visitDate > to) continue;
       
@@ -212,7 +273,7 @@ export function InvoicesPage({ canIssue = true }: { canIssue?: boolean } = {}) {
     }
 
     return { totalOutstanding: outstanding, totalCollected: collected, totalInvoiced: invoiced, unbilledTotal: unbilled };
-  }, [filteredInvoices, invoiceStatus, paidByInvoiceId, visits, from, to, directPaymentByVisitId, supersededInvoiceIds]);
+  }, [filteredInvoices, invoiceStatus, paidByInvoiceId, visits, from, to, directPaymentByVisitId, supersededInvoiceIds, department]);
 
   // Undo for an invoice flagged paid with no payment behind it. Paying is
   // Take payment, which logs the cash.
@@ -243,55 +304,94 @@ export function InvoicesPage({ canIssue = true }: { canIssue?: boolean } = {}) {
   );
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <DatePresetBar value={datePreset} onChange={applyDatePreset} />
-          {datePreset === 'custom' && (
-            <div className="flex items-center gap-1.5 text-xs text-[var(--muted)]">
-              <input
-                type="date"
-                aria-label="From date"
-                value={from}
-                onChange={(e) => setFrom(e.target.value)}
-                className="min-h-9 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs text-[var(--ink)] transition-colors hover:border-[var(--muted)] focus:border-[var(--teal)] focus:outline-none focus:ring-2 focus:ring-[var(--teal)]/20"
-              />
-              <span className="font-medium text-[var(--muted)]">–</span>
-              <input
-                type="date"
-                aria-label="To date"
-                value={to}
-                onChange={(e) => setTo(e.target.value)}
-                className="min-h-9 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs text-[var(--ink)] transition-colors hover:border-[var(--muted)] focus:border-[var(--teal)] focus:outline-none focus:ring-2 focus:ring-[var(--teal)]/20"
-              />
-            </div>
-          )}
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <DatePresetBar value={datePreset} onChange={applyDatePreset} />
+        <div role="group" aria-label="Invoice status" className="hide-scrollbar flex items-center gap-1.5 overflow-x-auto">
+          {(
+            [
+              ['all', 'All'],
+              ['outstanding', 'Outstanding'],
+              ['paid', 'Paid'],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={statusFilter === value}
+              onClick={() => setStatusFilter(value)}
+              className={filterChip(statusFilter === value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {(statusFilter !== 'all' || query) && (
+          <button
+            type="button"
+            className="text-xs font-medium text-[var(--teal)] hover:underline"
+            onClick={() => {
+              setQuery('');
+              setStatusFilter('all');
+            }}
+          >
+            Reset filters
+          </button>
+        )}
+        {datePreset === 'custom' && (
+          <div className="flex items-center gap-1.5 text-xs text-[var(--muted)]">
+            <input
+              type="date"
+              aria-label="From date"
+              value={from}
+              onChange={(e) => setFrom(e.target.value)}
+              className="min-h-9 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs text-[var(--ink)] transition-colors hover:border-[var(--muted)] focus:border-[var(--teal)] focus:outline-none focus:ring-2 focus:ring-[var(--teal)]/20"
+            />
+            <span className="font-medium text-[var(--muted)]">–</span>
+            <input
+              type="date"
+              aria-label="To date"
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+              className="min-h-9 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs text-[var(--ink)] transition-colors hover:border-[var(--muted)] focus:border-[var(--teal)] focus:outline-none focus:ring-2 focus:ring-[var(--teal)]/20"
+            />
+          </div>
+        )}
+        <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
+          <ToolbarSearchInput
+            value={query}
+            onChange={setQuery}
+            placeholder="Search invoice or patient"
+            ariaLabel="Search invoices"
+            className="min-w-0 flex-1 sm:w-56 sm:flex-none"
+          />
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-3">
-        <div className="flex-1 min-w-48 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
-          <div className="text-xs text-[var(--muted)] mb-1">Invoice Collections</div>
-          <div className="text-2xl font-display font-semibold text-[var(--ink)]">
-            {formatINR(totalCollected)}
+
+      <div className="grid grid-cols-2 tab:grid-cols-4 gap-2">
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+          <div className="text-xs text-[var(--muted)]">Invoice Collections</div>
+          <div className="text-xl font-display font-semibold text-[var(--ink)]">
+            {formatAmount(totalCollected)}
           </div>
         </div>
-        <div className="flex-1 min-w-48 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
-          <div className="text-xs text-[var(--muted)] mb-1">Outstanding Invoices</div>
-          <div className="text-2xl font-display font-semibold text-[var(--rust)]">
-            {formatINR(totalOutstanding)}
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+          <div className="text-xs text-[var(--muted)]">Outstanding Invoices</div>
+          <div className="text-xl font-display font-semibold text-[var(--rust)]">
+            {formatAmount(totalOutstanding)}
           </div>
         </div>
-        <div className="flex-1 min-w-48 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
-          <div className="text-xs text-[var(--muted)] mb-1">Total Invoiced</div>
-          <div className="text-2xl font-display font-semibold text-[var(--ink)]">
-            {formatINR(totalInvoiced)}
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+          <div className="text-xs text-[var(--muted)]">Total Invoiced</div>
+          <div className="text-xl font-display font-semibold text-[var(--ink)]">
+            {formatAmount(totalInvoiced)}
           </div>
         </div>
-        <div className="flex-1 min-w-48 rounded-xl border border-[var(--teal-light)] bg-[var(--teal-light)] p-4">
-          <div className="text-xs text-[var(--teal-strong)] mb-1">Unbilled Visits</div>
-          <div className="text-2xl font-display font-semibold text-[var(--teal-strong)]">
-            {formatINR(unbilledTotal)}
+        <div className="rounded-xl border border-[var(--teal-light)] bg-[var(--teal-light)] px-3 py-2">
+          <div className="text-xs text-[var(--teal-strong)]">Unbilled Visits</div>
+          <div className="text-xl font-display font-semibold text-[var(--teal-strong)]">
+            {formatAmount(unbilledTotal)}
           </div>
         </div>
       </div>
@@ -324,7 +424,7 @@ export function InvoicesPage({ canIssue = true }: { canIssue?: boolean } = {}) {
                       </div>
                     </div>
                     <span className="font-num shrink-0 text-sm font-medium text-[var(--ink)]">
-                      {formatINR(row.collectedPaise)}
+                      {formatAmount(row.collectedPaise)}
                     </span>
                   </div>
                   <button
@@ -374,7 +474,7 @@ export function InvoicesPage({ canIssue = true }: { canIssue?: boolean } = {}) {
                         <span className="text-xs text-[var(--muted)]">{row.mrno}</span>
                       </td>
                       <td className={td}>{row.serviceName}</td>
-                      <td className={tdNum}>{formatINR(row.collectedPaise)}</td>
+                      <td className={tdNum}>{formatAmount(row.collectedPaise)}</td>
                       <td className={`${td} text-right`}>
                         <button
                           type="button"
@@ -413,7 +513,8 @@ export function InvoicesPage({ canIssue = true }: { canIssue?: boolean } = {}) {
               const isSuperseded = supersededInvoiceIds.has(inv.id);
               const status = invoiceStatus(inv.id);
               const { paidPaise, remainingPaise } = balanceFor(inv);
-              const isPartial = !isSuperseded && status === 'outstanding' && paidPaise > 0;
+              const display = invoiceDisplayStatus({ isSuperseded, status, paidPaise });
+              const isPartial = display.isPartial;
               const initials = inv.patientSnapshot.name
                 .split(/\s+/)
                 .slice(0, 2)
@@ -443,63 +544,17 @@ export function InvoicesPage({ canIssue = true }: { canIssue?: boolean } = {}) {
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <span className="font-num text-sm font-medium text-[var(--ink)]">
-                        {formatINR(inv.totalPaise)}
+                        {formatAmount(inv.totalPaise)}
                       </span>
-                      <Pill tone={isSuperseded ? 'slate' : status === 'paid' ? 'green' : status === 'void' ? 'slate' : 'amber'}>
-                        {isSuperseded ? 'Superseded' : status === 'paid' ? 'Paid' : status === 'void' ? 'Void' : isPartial ? 'Partially paid' : 'Outstanding'}
-                      </Pill>
+                      <Pill tone={display.tone}>{display.label}</Pill>
                     </div>
-                    <div className="flex items-center gap-2">
-                      {!isSuperseded && status === 'outstanding' && sampleVisitIdByInvoiceId.has(inv.id) && (
-                        <button
-                          type="button"
-                          className="text-xs font-medium text-[var(--teal)] hover:underline disabled:cursor-not-allowed disabled:opacity-50"
-                          disabled={busy}
-                          onClick={() => setTakingPayment(inv)}
-                        >
-                          Take payment
-                        </button>
-                      )}
-                      {!isSuperseded && status === 'outstanding' && !sampleVisitIdByInvoiceId.has(inv.id) && (
-                        <span className="text-xs text-[var(--muted)]" title="Open the invoice and use Void invoice to clear it">
-                          Visit removed — void to clear
-                        </span>
-                      )}
-                      {!isSuperseded && status === 'outstanding' && (
-                        <button
-                          type="button"
-                          className="text-xs font-medium text-[var(--teal)] hover:underline disabled:cursor-not-allowed disabled:opacity-50"
-                          onClick={() => void remindToPay(inv, remainingPaise)}
-                        >
-                          Send WhatsApp reminder
-                        </button>
-                      )}
-                      {/* Paying goes through Take payment (amount + method, so the
-                          cash reaches the Daybook). Only an invoice flagged paid with
-                          no payment behind it can be flipped back. */}
-                      {canMarkOutstanding(status, paidByInvoiceId.get(inv.id) ?? 0) && (
-                        <button
-                          type="button"
-                          className="text-xs font-medium text-[var(--teal)] hover:underline disabled:cursor-not-allowed disabled:opacity-50"
-                          disabled={busy}
-                          onClick={() => void markOutstanding(inv.id)}
-                        >
-                          Mark outstanding
-                        </button>
-                      )}
-                      <Link
-                        to="/invoices/$invoiceId/print"
-                        params={{ invoiceId: inv.id }}
-                        search={{ from: '/ledger', tab: 'invoices' }}
-                        className="rounded-full border border-[var(--border)] px-2.5 py-1 text-xs font-medium text-[var(--ink)] hover:bg-[var(--paper)]"
-                      >
-                        Print
-                      </Link>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {invoiceActions(inv, status, isSuperseded, remainingPaise)}
                     </div>
                   </div>
                   {isPartial && (
                     <p className="mt-1.5 text-xs text-[var(--muted)]">
-                      {formatINR(paidPaise)} collected · {formatINR(remainingPaise)} due
+                      {formatAmount(paidPaise)} collected · {formatAmount(remainingPaise)} due
                     </p>
                   )}
                 </div>
@@ -509,12 +564,11 @@ export function InvoicesPage({ canIssue = true }: { canIssue?: boolean } = {}) {
           </div>
 
           <div className="hidden tab:block overflow-x-auto">
-            <table className="w-full min-w-[900px] table-fixed text-sm">
+            <table className="w-full min-w-[860px] table-fixed text-sm">
               <colgroup>
                 <col className="w-32" />
                 <col className="w-24" />
-                <col className="w-40" />
-                <col className="w-24" />
+                <col className="w-48" />
                 <col className="w-28" />
                 <col className="w-24" />
                 <col className="w-36" />
@@ -525,7 +579,6 @@ export function InvoicesPage({ canIssue = true }: { canIssue?: boolean } = {}) {
                   <SortHeader label="Invoice No" k="no" sort={sort} firstDir="desc" />
                   <SortHeader label="Date" k="date" sort={sort} firstDir="desc" />
                   <SortHeader label="Patient" k="patient" sort={sort} />
-                  <th className={th}>Patient ID</th>
                   <SortHeader label="Total" k="total" sort={sort} numeric firstDir="desc" />
                   <th className={th}>Mode</th>
                   <SortHeader label="Status" k="status" sort={sort} />
@@ -537,84 +590,40 @@ export function InvoicesPage({ canIssue = true }: { canIssue?: boolean } = {}) {
                   const isSuperseded = supersededInvoiceIds.has(inv.id);
                   const status = invoiceStatus(inv.id);
                   const { paidPaise, remainingPaise } = balanceFor(inv);
-                  const isPartial = !isSuperseded && status === 'outstanding' && paidPaise > 0;
+                  const display = invoiceDisplayStatus({ isSuperseded, status, paidPaise });
+                  const isPartial = display.isPartial;
                   return (
                     <tr key={inv.id} className="hover:bg-[var(--paper)]">
                       <td className={`${td} font-medium`}>{inv.invoiceNo}</td>
                       <td className={td}>{formatDateDM(inv.issuedAt)}</td>
-                      <td className={`${td} font-display truncate`} title={inv.patientSnapshot.name}>{inv.patientSnapshot.name}</td>
-                      <td className={td}>{inv.patientSnapshot.mrno}</td>
-                      <td className={tdNum}>{formatINR(inv.totalPaise)}</td>
+                      <td className={td}>
+                        <div className="font-display truncate" title={inv.patientSnapshot.name}>
+                          {inv.patientSnapshot.name}
+                        </div>
+                        <div className="text-xs text-[var(--muted)]">{inv.patientSnapshot.mrno}</div>
+                      </td>
+                      <td className={tdNum}>{formatAmount(inv.totalPaise)}</td>
                       <td className={td}>{inv.paymentMode}</td>
                       <td className={td}>
-                        <Pill tone={isSuperseded ? 'slate' : status === 'paid' ? 'green' : status === 'void' ? 'slate' : 'amber'}>
-                          {isSuperseded
-                            ? 'Superseded'
-                            : status === 'paid'
-                              ? 'Paid'
-                              : status === 'void'
-                                ? 'Void'
-                                : isPartial
-                                  ? 'Partially paid'
-                                  : 'Outstanding'}
-                        </Pill>
+                        <Pill tone={display.tone}>{display.label}</Pill>
                         {isPartial && (
                           <div className="mt-1 text-xs text-[var(--muted)]">
-                            {formatINR(paidPaise)} of {formatINR(inv.totalPaise)} ·{' '}
-                            {formatINR(remainingPaise)} due
+                            {formatAmount(paidPaise)} of {formatAmount(inv.totalPaise)} ·{' '}
+                            {formatAmount(remainingPaise)} due
                           </div>
                         )}
-                        {!isSuperseded && status === 'outstanding' && sampleVisitIdByInvoiceId.has(inv.id) && (
-                          <button
-                            type="button"
-                            className="ml-2 text-xs text-[var(--teal)] hover:underline disabled:opacity-50 disabled:cursor-not-allowed"
-                            onClick={() => setTakingPayment(inv)}
-                            disabled={busy}
-                          >
-                            Take payment
-                          </button>
-                        )}
-                        {!isSuperseded && status === 'outstanding' && !sampleVisitIdByInvoiceId.has(inv.id) && (
-                          <span className="ml-2 text-xs text-[var(--muted)]" title="Open the invoice and use Void invoice to clear it">
-                            Visit removed — void to clear
-                          </span>
-                        )}
-                        {!isSuperseded && status === 'outstanding' && (
-                          <button
-                            type="button"
-                            className="ml-2 text-xs text-[var(--teal)] hover:underline disabled:opacity-50 disabled:cursor-not-allowed"
-                            onClick={() => void remindToPay(inv, remainingPaise)}
-                          >
-                            Send WhatsApp reminder
-                          </button>
-                        )}
-                        {canMarkOutstanding(status, paidByInvoiceId.get(inv.id) ?? 0) && (
-                          <button
-                            type="button"
-                            className="ml-2 text-xs text-[var(--teal)] hover:underline disabled:opacity-50 disabled:cursor-not-allowed"
-                            onClick={() => void markOutstanding(inv.id)}
-                            disabled={busy}
-                          >
-                            Mark outstanding
-                          </button>
-                        )}
                       </td>
-                      <td className={`${td} text-right`}>
-                        <Link
-                          to="/invoices/$invoiceId/print"
-                          params={{ invoiceId: inv.id }}
-                          search={{ from: '/ledger', tab: 'invoices' }}
-                          className="font-medium text-[var(--teal)] hover:underline"
-                        >
-                          Print
-                        </Link>
+                      <td className={td}>
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          {invoiceActions(inv, status, isSuperseded, remainingPaise)}
+                        </div>
                       </td>
                     </tr>
                   );
                 })}
                 {invoices !== undefined && sortedInvoices.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="p-3">
+                    <td colSpan={7} className="p-3">
                       {invoicesEmpty}
                     </td>
                   </tr>
@@ -639,6 +648,7 @@ export function InvoicesPage({ canIssue = true }: { canIssue?: boolean } = {}) {
           visitDate={toLocalDateStr(new Date())}
           patientLabel={takingPayment.patientSnapshot.name}
           mrno={takingPayment.patientSnapshot.mrno}
+          patientId={patientIdByInvoiceId.get(takingPayment.id)}
           onClose={() => setTakingPayment(null)}
         />
       )}

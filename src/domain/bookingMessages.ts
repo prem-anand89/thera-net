@@ -49,6 +49,15 @@ export function patientMessage(
   }
 }
 
+/**
+ * Sent when the therapist's approved leave falls on a booked appointment: asks to find another time. Never says why
+ * (the leave reason is private to admins and managers).
+ */
+export function leaveConflictMessage(input: { patientName: string; clinicName: string; scheduledAt: string; therapistName?: string | null }): string {
+  const who = input.therapistName ? ` with ${input.therapistName}` : '';
+  return `Hi ${input.patientName}, we need to move your appointment at ${input.clinicName}${who} on ${whenLabel(input.scheduledAt)}. Reply here and we'll find another time that suits you.`;
+}
+
 /** Sent when staff decline a public booking request: polite, and offers to find another time. */
 export function requestDeclinedMessage(input: { patientName: string; clinicName: string; requestedFor: string }): string {
   const asked = input.requestedFor ? ` for ${input.requestedFor}` : '';

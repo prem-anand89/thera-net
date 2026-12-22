@@ -4,7 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-vi.mock('dexie-react-hooks', () => ({ useLiveQuery: (q: () => unknown) => q() }));
+// An async query (the dialog reads every visit on the invoice) reads as empty array when resolved.
+vi.mock('dexie-react-hooks', () => ({
+  useLiveQuery: (q: () => unknown) => {
+    const result = q();
+    return result instanceof Promise ? [] : result;
+  },
+}));
 const perms = { isAdmin: true };
 vi.mock('@/app/usePermissions', () => ({ usePermissions: () => ({ canViewClinicalNotes: true, isAdmin: perms.isAdmin }) }));
 const clinicRow = { current: { id: 'c1', address: '12 MG Road' } as { id: string; address: string | null } };
@@ -26,6 +32,7 @@ vi.mock('@/services', () => ({
     treatmentCatalog: { list: () => [] },
   },
   invoiceService: {
+    visitsOnInvoice: async () => [],
     previewLineItems: (...a: unknown[]) => (previewLineItems as (...x: unknown[]) => unknown)(...a),
     issueForVisit: (...a: unknown[]) => (issueForVisit as (...x: unknown[]) => unknown)(...a),
     issueForVisits: (...a: unknown[]) => (issueForVisits as (...x: unknown[]) => unknown)(...a),

@@ -1,0 +1,271 @@
+{
+  "case": "G-abdominal-surgery-back",
+  "description": "Sunita, 41: back pain after C-section, bloating, old whiplash (TRYOUT_KIT case G)",
+  "export": {
+    "payloadDraft": "1.4",
+    "region": "Lumbar Spine",
+    "headFaceProblems": [],
+    "lenses": {
+      "msk": true,
+      "neuro": false,
+      "cardio": false,
+      "internal": false
+    },
+    "schools": {
+      "fm": false,
+      "vm": false,
+      "cst": false,
+      "nkt": false,
+      "dns": false
+    },
+    "sections": {
+      "sec-chief-complaint": {
+        "fields": [
+          {
+            "label": "Presenting problem",
+            "value": "Central low back pain worse after meals and on bending"
+          },
+          {
+            "label": "Anatomical region",
+            "value": "Lumbar Spine"
+          },
+          {
+            "label": "Primary symptoms",
+            "value": "Pain"
+          },
+          {
+            "label": "Onset",
+            "value": "Insidious"
+          },
+          {
+            "label": "Since",
+            "value": "6+ months"
+          },
+          {
+            "label": "Course",
+            "value": "Chronic"
+          },
+          {
+            "label": "Pain intensity (NRS 0–10)",
+            "value": "5"
+          },
+          {
+            "label": "Non-mechanical triggers",
+            "value": "After meals"
+          }
+        ],
+        "fold": "Presenting problem: Central low back pain worse after meals and on bending. Pain began gradually over 6 months ago. This is a chronic problem. Pain is 5/10. Associated digestive symptoms: bloating / abdominal discomfort and heartburn / reflux, worse with eating.",
+        "print": "Presenting problem: Central low back pain worse after meals and on bending. Pain began gradually over 6 months ago. This is a chronic problem. Pain is 5/10. Associated digestive symptoms: bloating / abdominal discomfort and heartburn / reflux, worse with eating."
+      },
+      "sec-history": {
+        "fields": [],
+        "fold": "Past surgery: C-section (2019), adherent scar.",
+        "print": "Past surgery: C-section (Mar 2019), adherent scar."
+      },
+      "sec-safety-checkpoint": {
+        "fields": [
+          {
+            "label": "History of cancer or unexplained weight loss",
+            "value": "No",
+            "redFlag": true
+          },
+          {
+            "label": "Fever, night sweats, recent infection or immunosuppression",
+            "value": "No",
+            "redFlag": true
+          },
+          {
+            "label": "Constant, worsening pain not eased by rest or position (incl. night pain)",
+            "value": "No",
+            "redFlag": true
+          },
+          {
+            "label": "Significant trauma, or minor trauma with osteoporosis / long-term steroids",
+            "value": "No",
+            "redFlag": true
+          },
+          {
+            "label": "Spreading or worsening numbness or weakness",
+            "value": "No",
+            "redFlag": true
+          },
+          {
+            "label": "Saddle numbness or a new bladder / bowel change",
+            "value": "No",
+            "redFlag": true
+          }
+        ],
+        "fold": "No red flags, reviewed with patient.",
+        "print": "No red flags, reviewed with patient."
+      },
+      "sec-objective": {
+        "fields": [],
+        "fold": "",
+        "print": ""
+      },
+      "sec-clinical-impression": {
+        "fields": [],
+        "fold": "",
+        "print": ""
+      },
+      "sec-intervention": {
+        "fields": [],
+        "fold": "",
+        "print": ""
+      },
+      "sec-plan-goals": {
+        "fields": [],
+        "fold": "",
+        "print": ""
+      },
+      "cc-secondary": {
+        "fold": "",
+        "print": ""
+      }
+    },
+    "exam": {
+      "rom": [],
+      "strength": [],
+      "jointMobility": [],
+      "muscleLength": [],
+      "functionalScreen": [],
+      "specialTests": [],
+      "secondaryRegions": {
+        "rom": [],
+        "strength": [],
+        "specialTests": []
+      }
+    },
+    "flags": {
+      "statements": {
+        "noRelevantHistory": false,
+        "screenedNoOtherDeficits": false,
+        "noPsychosocialConcerns": false,
+        "noRedFlags": true
+      },
+      "yellow": []
+    },
+    "notes": {
+      "subjective": "",
+      "objective": ""
+    },
+    "pins": [],
+    "hep": [],
+    "interventionDosage": [],
+    "modules": {
+      "neuro": {
+        "version": "1.0",
+        "enabled": false,
+        "conditions": [],
+        "tools": {},
+        "basicExam": []
+      },
+      "fm": {
+        "enabled": false,
+        "segments": [
+          {
+            "id": "seg-<id>",
+            "segment": "LU",
+            "side": "",
+            "duration": "6+ mos",
+            "trauma": "N",
+            "vrs": 5,
+            "painfulMovements": "",
+            "autoFilled": true,
+            "role": "SiPa"
+          },
+          {
+            "id": "seg-<id>",
+            "segment": "LU",
+            "side": "N/A",
+            "duration": "",
+            "trauma": "",
+            "vrs": null,
+            "painfulMovements": "Digestive / GI: Bloating / abdominal discomfort, Heartburn / reflux",
+            "autoFilled": true,
+            "role": "Int"
+          },
+          {
+            "id": "seg-<id>",
+            "segment": "PV",
+            "side": "N/A",
+            "duration": "",
+            "trauma": "",
+            "vrs": null,
+            "painfulMovements": "Digestive / GI: Bloating / abdominal discomfort",
+            "autoFilled": true,
+            "role": "Int"
+          }
+        ],
+        "history": [
+          {
+            "type": "Surgery",
+            "segment": "Other",
+            "region": "Other",
+            "date": "Mar 2019",
+            "diagnosis": "C-section (adherent scar)",
+            "recovery": "Surgery"
+          }
+        ],
+        "pv": [],
+        "hypothesis": {
+          "steps": [],
+          "derived": "None",
+          "tags": [],
+          "reasoning": ""
+        },
+        "moVe": [
+          {
+            "segId": "seg-<id>",
+            "key": "LU_",
+            "segment": "LU",
+            "side": "",
+            "movement": "",
+            "pre": 5,
+            "post": null
+          },
+          {
+            "segId": "seg-<id>",
+            "key": "LU_N/A",
+            "segment": "LU",
+            "side": "N/A",
+            "movement": "Digestive / GI: Bloating / abdominal discomfort, Heartburn / reflux",
+            "pre": null,
+            "post": null
+          },
+          {
+            "segId": "seg-<id>",
+            "key": "PV_N/A",
+            "segment": "PV",
+            "side": "N/A",
+            "movement": "Digestive / GI: Bloating / abdominal discomfort",
+            "pre": null,
+            "post": null
+          }
+        ],
+        "palpatoryRecheck": [],
+        "internalDysfunction": {
+          "notes": "",
+          "apparatuses": [],
+          "tensileStructures": [],
+          "targets": [],
+          "sequences": [],
+          "catenary": ""
+        },
+        "sessionResponse": [],
+        "treatmentNotes": ""
+      },
+      "vmInhibition": []
+    },
+    "narrativeOverrides": {},
+    "keyFindings": [
+      {
+        "kind": "subj",
+        "text": "Lumbar Spine · Insidious · NRS 5/10"
+      }
+    ],
+    "hints": "",
+    "printedText": "Core AssessmentPriya Reddy · Patient ID: 00214 · Draft preview — not a signed record Assessment <date> · Initial assessment · Therapist: Dr. A. Kumar, PT Chief Complaint & Origin Presenting problem: Central low back pain worse after meals and on bending. Pain began gradually over 6 months ago. This is a chronic problem. Pain is 5/10. Associated digestive symptoms: bloating / abdominal discomfort and heartburn / reflux, worse with eating. History Past surgery: C-section (Mar 2019), adherent scar. Safety Checkpoint No red flags, reviewed with patient."
+  },
+  "hintsSchoolsOn": "Also worth consideringVisceral AssessmentAbdominal or pelvic surgery recorded✕"
+}

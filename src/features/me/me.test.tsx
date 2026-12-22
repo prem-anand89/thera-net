@@ -19,12 +19,24 @@ vi.mock('@/services', () => ({
   },
   bookingService: { setWorkingHours: vi.fn() },
 }));
+const uploadSig = vi.fn().mockResolvedValue('c1/sig-t1.png');
+const clearSig = vi.fn().mockResolvedValue(undefined);
+vi.mock('@/services/therapistSignatureService', () => ({
+  uploadTherapistSignature: (...args: unknown[]) => uploadSig(...args),
+  clearTherapistSignature: (...args: unknown[]) => clearSig(...args),
+}));
 vi.mock('@/lib/supabase', () => ({
   getSupabase: () => ({ auth: { signOut } }),
   publicTherapistPhotoUrl: () => null,
+  publicLogoUrl: (p: string | null | undefined) => (p ? `https://cdn.test/${p}` : null),
 }));
 vi.mock('@/app/useSession', () => ({
   useSession: () => ({ session: { user: { id: 'u1', email: 'ritu@clinic.test' } } }),
+}));
+let teamPay = false;
+vi.mock('@/app/useEntitlements', () => ({ useEntitlements: () => ({ can: () => teamPay }) }));
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children, to, onClick }: { children: React.ReactNode; to: string; onClick?: () => void }) => <a href={to} onClick={onClick}>{children}</a>,
 }));
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1' }) }));
 vi.mock('@/features/notifications/PushSettingsCard', () => ({ PushSettingsCard: () => <div>push card</div> }));
@@ -49,6 +61,9 @@ afterEach(() => {
   setEnabled.mockClear();
   savedChoices = [];
   signOut.mockClear();
+  uploadSig.mockClear();
+  clearSig.mockClear();
+  teamPay = false;
 });
 
 describe('MyNotificationsSheet', () => {
@@ -83,17 +98,31 @@ describe('MyNotificationsSheet', () => {
   it('offers only the alerts that apply to the role', () => {
     const names = () => screen.queryAllByRole('switch').map((el) => el.getAttribute('aria-label') ?? '');
     const { rerender } = render(<MyNotificationsSheet open onClose={() => {}} role="front_desk" therapist={undefined} />);
-    expect(names()).toEqual(['New booking requests', 'Hide patient names in notifications']);
+    expect(names()).toEqual(['New booking requests', 'Clock-out reminders', 'Hide patient names in notifications']);
 
     rerender(<MyNotificationsSheet open onClose={() => {}} role="admin" therapist={undefined} />);
-    expect(names()).toEqual(['New booking requests', 'Low-rated feedback', 'Hide patient names in notifications']);
+    expect(names()).toEqual([
+      'New booking requests',
+      'Low-rated feedback',
+      'Patient exercise alerts',
+      'Payslip requests and replies',
+      'Leave requests and replies',
+      'Clock-out reminders',
+      'Hide patient names in notifications',
+    ]);
 
     // An admin who is also a therapist gets appointment alerts too.
     rerender(<MyNotificationsSheet open onClose={() => {}} role="admin" therapist={therapist} />);
-    expect(names().slice(0, 3)).toEqual(['New booking requests', 'Changes to my appointments', 'Low-rated feedback']);
+    expect(names().slice(0, 4)).toEqual([
+      'New booking requests',
+      'Changes to my appointments',
+      'Low-rated feedback',
+      'Patient exercise alerts',
+    ]);
 
+    // A therapist with a linked profile gets the exercise alerts too (pain reports go to the prescriber).
     rerender(<MyNotificationsSheet open onClose={() => {}} role="therapist" therapist={therapist} />);
-    expect(names().slice(0, 1)).toEqual(['Changes to my appointments']);
+    expect(names().slice(0, 2)).toEqual(['Changes to my appointments', 'Patient exercise alerts']);
   });
 
   it('says to link the profile when a therapist login has no therapist profile', () => {
@@ -152,5 +181,41 @@ describe('MyAccountSheet', () => {
     expect(signOut).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Sign out other devices' }));
     await waitFor(() => expect(signOut).toHaveBeenCalledWith({ scope: 'others' }));
+  });
+
+  it('saves qualification and designation, and routes signature upload/remove through therapistSignatureService', async () => {
+    render(<MyAccountSheet {...base} therapist={{ ...therapist, signaturePath: 'c1/t1-sig.png' }} />);
+    fireEvent.change(screen.getByLabelText('Qualification'), { target: { value: 'MPT (Neuro)' } });
+    fireEvent.change(screen.getByLabelText('Designation'), { target: { value: 'Lead Physiotherapist' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
+    await waitFor(() => expect(put).toHaveBeenCalled());
+    expect(put.mock.calls[0][0]).toMatchObject({
+      qualification: 'MPT (Neuro)',
+      designation: 'Lead Physiotherapist',
+    });
+
+    const sigInput = screen.getByLabelText('Upload signature image');
+    const file = new File(['png'], 'sig.png', { type: 'image/png' });
+    fireEvent.change(sigInput, { target: { files: [file] } });
+    await waitFor(() => expect(uploadSig).toHaveBeenCalledWith(expect.objectContaining({ id: 't1' }), file));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(clearSig).toHaveBeenCalledWith(expect.objectContaining({ id: 't1' })));
+  });
+
+  it('shows a Payslips section only for a therapist on a plan with team pay', () => {
+    teamPay = true;
+    const { unmount } = render(<MyAccountSheet {...base} therapist={therapist} />);
+    expect(screen.getByRole('heading', { name: 'Payslips' })).toBeInTheDocument();
+    expect(screen.getByText("Ask for a month's payslip.")).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'My payslips' })).toHaveAttribute('href', '/my-pay');
+    unmount();
+    render(<MyAccountSheet {...base} therapist={undefined} />);
+    expect(screen.queryByRole('heading', { name: 'Payslips' })).not.toBeInTheDocument();
+  });
+
+  it('hides Payslips when the plan has no team pay', () => {
+    render(<MyAccountSheet {...base} therapist={therapist} />);
+    expect(screen.queryByRole('heading', { name: 'Payslips' })).not.toBeInTheDocument();
   });
 });

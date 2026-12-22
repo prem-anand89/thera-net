@@ -1,5 +1,23 @@
 import type { Appointment } from '@/domain/types';
 
+/**
+ * The Workspace therapist filter for appointments. A walk-in checked in as "Any therapist" (no therapist yet, still
+ * waiting) belongs to whoever takes them, so it stays on every therapist's list until a visit gives it a therapist.
+ */
+export function matchesTherapistFilter(
+  appointment: Pick<Appointment, 'therapistId' | 'source' | 'status' | 'visitId'>,
+  filterTherapistId: string | undefined | null
+): boolean {
+  if (!filterTherapistId) return true;
+  if (appointment.therapistId === filterTherapistId) return true;
+  return (
+    !appointment.therapistId &&
+    appointment.source === 'walk_in' &&
+    appointment.status === 'arrived' &&
+    !appointment.visitId
+  );
+}
+
 export interface TodayAppointmentPartition {
   inProgress: Appointment[];
   upcoming: Appointment[];

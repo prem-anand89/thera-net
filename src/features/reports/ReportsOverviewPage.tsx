@@ -3,16 +3,20 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { dashboardService, reportService, repos } from '@/services';
 import { useClinic } from '@/app/clinicContext';
+import { usePermissions } from '@/app/usePermissions';
 import { useWorkspaceScope } from '@/app/useWorkspaceScope';
-import { formatINR } from '@/domain/money';
+import { formatAmount } from '@/domain/money';
+import { clinicToday } from '@/domain/clinicRegion';
 import {
   monthName,
   pacingMonthDateRange,
   projectMonthly,
+  type FyMonth,
 } from '@/domain/fiscalYear';
 import { clinicBillingConfig, clinicShareLabels, type NoReturnReasonItem } from '@/domain/types';
 import type { MonthlyReport, TherapistMonthRow } from '@/services/reportService';
-import { SectionCard, th, td, tdNum, thNum } from '@/components/ui';
+import { EnquiriesStatsCard } from './EnquiriesStatsCard';
+import { InfoTip, SectionCard, th, td, tdNum, thNum, segOption, segTrack, filterChip } from '@/components/ui';
 import { ShowMoreFooter, useShowMore } from '@/components/ShowMore';
 import { BarChart } from '@/components/BarChart';
 import { RevenueTrendPanel } from '@/components/RevenueTrendPanel';
@@ -22,18 +26,27 @@ import { useShowTherapistComparison } from '@/components/useShowTherapistCompari
 import { ClinicUtilisationCard } from '@/components/ClinicUtilisationCard';
 import { SingleVisitPatientsCard } from '@/components/SingleVisitPatientsCard';
 import { SERIES_COLORS } from '@/components/chartColors';
-import { InsightsTrendPeriodBar } from './InsightsTrendPeriodBar';
+import { clinicDepartments } from '@/domain/departments';
+import { useDepartment } from '@/app/DepartmentContext';
 import {
   buildTrendMonthsInRange,
   clampFocusMonth,
   focusMonthIndex,
   parseFocusMonth,
   parseInsightsTrendPeriodMode,
+  prevFyMonth,
   trendPeriodLabel,
   type InsightsTrendPeriodMode,
 } from './insightsTrendPeriod';
+import { formatMonthPickerLabel, useCompactMonth } from './useCompactMonth';
 
 type KpiComparisonMode = 'standard' | 'pacing' | 'projected';
+
+const TREND_WINDOWS: { key: Exclude<InsightsTrendPeriodMode, 'mom'>; label: string }[] = [
+  { key: '6m', label: '6m' },
+  { key: 'ytd', label: 'YTD' },
+  { key: 'fy', label: 'FY' },
+];
 
 /** Jump-nav sections, in the order they appear on the page — the "Full page
  *  restructure" this became: a long undifferentiated scroll of 6 cards had
@@ -42,12 +55,13 @@ type KpiComparisonMode = 'standard' | 'pacing' | 'projected';
  *  when TherapistComparisonCard itself would render something), so it's
  *  filtered per-render rather than being a fixed list. */
 const DASHBOARD_SECTIONS: { key: string; label: string }[] = [
-  { key: 'singleVisit', label: 'Single-visit patients' },
   { key: 'revenue', label: 'Revenue trend' },
-  { key: 'therapistComparison', label: 'Therapist comparison' },
-  { key: 'utilisation', label: 'Clinic utilisation' },
-  { key: 'modalityUsage', label: 'Treatment modalities' },
+  { key: 'therapistComparison', label: 'Team performance' },
+  { key: 'utilisation', label: 'Clinic capacity' },
+  { key: 'singleVisit', label: 'Single-visit patients' },
+  { key: 'enquiries', label: 'Enquiries' },
   { key: 'referralSources', label: 'Referral sources' },
+  { key: 'modalityUsage', label: 'Treatment modalities' },
 ];
 
 /** Small helper for the KPI strip's up/down badge — null (not 0%) when the
@@ -68,6 +82,7 @@ function KpiCard({
   trendPct,
   trendLabel,
   lastMonthValue,
+  priorLabel = 'Last month',
   projected = false,
 }: {
   label: string;
@@ -77,6 +92,8 @@ function KpiCard({
   /** The prior month's raw value, e.g. "₹38,200" — the ▲/▼ badge alone
    *  never showed what it was a percentage OF. */
   lastMonthValue?: ReactNode;
+  /** Label prefix for `lastMonthValue` when `trendLabel` doesn't already start with `vs …`. */
+  priorLabel?: string;
   /** Projected-mode visual safety cue — a dotted underline + tooltip, so
    *  an extrapolated figure is never mistaken for a settled one. */
   projected?: boolean;
@@ -92,13 +109,12 @@ function KpiCard({
       </div>
       <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
         <span
-          className={`font-num font-semibold text-[var(--ink)] tracking-tight whitespace-nowrap ${
-            isVeryLongValue
-              ? 'text-base sm:text-lg md:text-2xl'
+          className={`font-num font-semibold text-[var(--ink)] tracking-tight whitespace-nowrap ${isVeryLongValue
+              ? 'text-base sm:text-lg tab:text-2xl'
               : isLongValue
-                ? 'text-lg sm:text-xl md:text-2xl'
+                ? 'text-lg sm:text-xl tab:text-2xl'
                 : 'text-xl sm:text-2xl'
-          } ${projected ? 'border-b border-dotted border-[var(--muted)]' : ''}`}
+            } ${projected ? 'border-b border-dotted border-[var(--muted)]' : ''}`}
           title={projected ? 'Projected — not a settled figure' : undefined}
         >
           {value}
@@ -124,7 +140,7 @@ function KpiCard({
             <>
               {trendLabel}
               {trendLabel && lastMonthValue != null && ' · '}
-              {lastMonthValue != null && <>Last month: {lastMonthValue}</>}
+              {lastMonthValue != null && <>{priorLabel}: {lastMonthValue}</>}
             </>
           )}
         </div>
@@ -152,7 +168,11 @@ const ZERO_MONTH_ROW: Omit<TherapistMonthRow, 'therapistId' | 'therapistName'> =
 
 export function ReportsOverviewPage() {
   const clinic = useClinic();
+  const compactMonth = useCompactMonth();
   const scope = useWorkspaceScope();
+  const { canManageHr } = usePermissions();
+  const { department } = useDepartment();
+  const hasDepartmentFilter = clinicDepartments(clinic).length > 1;
   const labels = clinicShareLabels(clinic);
   const { partnerSplit } = clinicBillingConfig(clinic);
   // A 0% TDS rate leaves the revenue split itself in place, but with
@@ -162,21 +182,34 @@ export function ReportsOverviewPage() {
   // when available; for consistency with single-month report pages.
   const revenueLabel = partnerSplit ? `Post-Tax ${labels.own}` : 'Revenue';
 
-  // Revenue trend period — the KPI strip's "this/last month" figures only
-  // ever read the final two entries, which stay the same regardless of how
-  // far back the window extends, so one query serves both the KPI strip and
-  // the trend chart below.
+  // Clinic-timezone current calendar month — anchors the trend window and
+  // determines whether the focused KPI month is still in progress (allowing
+  // pacing / month-end projection) or a completed past month.
+  const todayIso = clinicToday(clinic);
+  const currentYear = Number(todayIso.slice(0, 4));
+  const currentMonthNum = Number(todayIso.slice(5, 7));
+  const currentDay = Number(todayIso.slice(8, 10));
+  const currentMonth: FyMonth = useMemo(
+    () => ({ year: currentYear, month: currentMonthNum }),
+    [currentYear, currentMonthNum]
+  );
+  const todayDate = useMemo(
+    () => new Date(currentYear, currentMonthNum - 1, currentDay),
+    [currentYear, currentMonthNum, currentDay]
+  );
+
   const navigate = useNavigate({ from: '/insights' });
   const insightsSearch = useSearch({ from: '/insights' });
   const trendPeriodMode = parseInsightsTrendPeriodMode(insightsSearch.period ?? '6m');
-  const focusMonthRaw = parseFocusMonth(insightsSearch as Record<string, unknown>);
+  const focusMonthRaw = parseFocusMonth(insightsSearch as Record<string, unknown>, todayDate);
   const monthsInRange = useMemo(
     () =>
       buildTrendMonthsInRange(trendPeriodMode, {
         fyStartMonth: clinic.fyStartMonth,
         momFocus: focusMonthRaw,
+        asOf: todayDate,
       }),
-    [trendPeriodMode, clinic.fyStartMonth, focusMonthRaw]
+    [trendPeriodMode, clinic.fyStartMonth, focusMonthRaw, todayDate]
   );
   const focusMonth = useMemo(
     () => clampFocusMonth(focusMonthRaw, monthsInRange),
@@ -186,22 +219,26 @@ export function ReportsOverviewPage() {
   const trendPeriodCaption = trendPeriodLabel(trendPeriodMode, {
     fyStartMonth: clinic.fyStartMonth,
     momFocus: focusMonth,
+    asOf: todayDate,
   });
+
+  const isCurrentMonth =
+    focusMonth.year === currentMonth.year && focusMonth.month === currentMonth.month;
+  const prevFocusMonth = useMemo(() => prevFyMonth(focusMonth), [focusMonth]);
 
   useEffect(() => {
     if (insightsSearch.period != null) return;
-    const now = new Date();
     void navigate({
       search: (prev) => ({
         ...prev,
         period: 'ytd',
-        year: now.getFullYear(),
-        month: now.getMonth() + 1,
+        year: currentYear,
+        month: currentMonthNum,
       }),
       replace: true,
       resetScroll: false,
     });
-  }, [insightsSearch.period, navigate]);
+  }, [insightsSearch.period, navigate, currentYear, currentMonthNum]);
 
   function updateTrendPeriod(
     next: Partial<{ period: InsightsTrendPeriodMode; year: number; month: number }>
@@ -214,6 +251,7 @@ export function ReportsOverviewPage() {
     const range = buildTrendMonthsInRange(mode, {
       fyStartMonth: clinic.fyStartMonth,
       momFocus,
+      asOf: todayDate,
     });
     const focus = clampFocusMonth(momFocus, range);
     void navigate({
@@ -228,68 +266,115 @@ export function ReportsOverviewPage() {
     });
   }
 
+  function stepKpiMonth(delta: -1 | 1) {
+    const total = focusMonth.year * 12 + (focusMonth.month - 1) + delta;
+    const target: FyMonth = { year: Math.floor(total / 12), month: (total % 12) + 1 };
+    if (target.year * 12 + target.month > currentMonth.year * 12 + currentMonth.month) return;
+
+    const hasMonth = (range: FyMonth[]) =>
+      range.some((m) => m.year === target.year && m.month === target.month);
+
+    if (trendPeriodMode !== 'mom' && hasMonth(monthsInRange)) {
+      updateTrendPeriod({ year: target.year, month: target.month });
+      return;
+    }
+    const opts = { fyStartMonth: clinic.fyStartMonth, momFocus: target, asOf: todayDate };
+    if (hasMonth(buildTrendMonthsInRange('6m', opts))) {
+      updateTrendPeriod({ period: '6m', year: target.year, month: target.month });
+      return;
+    }
+    if (hasMonth(buildTrendMonthsInRange('fy', opts))) {
+      updateTrendPeriod({ period: 'fy', year: target.year, month: target.month });
+      return;
+    }
+    updateTrendPeriod({ period: 'mom', year: target.year, month: target.month });
+  }
+
   const trend = useLiveQuery(
-    () => dashboardService.revenueTrend(clinic.id, monthsInRange),
-    [clinic.id, monthsInRange]
+    () => dashboardService.revenueTrend(clinic.id, monthsInRange, department),
+    [clinic.id, monthsInRange, department]
   );
   const singleVisitPatients = useLiveQuery(
-    () => dashboardService.singleVisitPatients(clinic.id),
-    [clinic.id]
+    () => dashboardService.singleVisitPatients(clinic.id, undefined, department),
+    [clinic.id, department]
   );
   const referralSources = useLiveQuery(
-    () => dashboardService.referralSourceStats(clinic.id),
-    [clinic.id]
+    () => dashboardService.referralSourceStats(clinic.id, hasDepartmentFilter ? department : undefined),
+    [clinic.id, hasDepartmentFilter, department]
   );
   const modalityUsage = useLiveQuery(
     () => (clinic.clinicalDocsEnabled ? dashboardService.modalityUsage(clinic.id) : undefined),
     [clinic.id, clinic.clinicalDocsEnabled]
   );
-  // KPI strip data — current calendar month, plus one month back for the
-  // trend badges. now/prevMonth are recomputed each render (cheap, plain
-  // Date math) rather than memoized; only their derived year/month numbers
-  // feed the query deps, so a re-render mid-month doesn't refetch.
-  const now = new Date();
-  const prevMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  // KPI strip data — follows `focusMonth` (defaulting to the current clinic
+  // calendar month, and steerable to any prior month via the KPI stepper or
+  // by clicking a month in the trend chart/table below).
+  const focusDate = useMemo(
+    () => new Date(focusMonth.year, focusMonth.month - 1, 15),
+    [focusMonth.year, focusMonth.month]
+  );
+  const prevFocusDate = useMemo(
+    () => new Date(prevFocusMonth.year, prevFocusMonth.month - 1, 15),
+    [prevFocusMonth.year, prevFocusMonth.month]
+  );
 
-  // KPI comparison mode — Standard compares to the full prior month (the
-  // figures above); Pacing compares to the same elapsed days last month
-  // (a fairer "apples to apples" trend early in the month); Projected
-  // extrapolates the current daily average across the rest of the month.
-  // Scoped to Revenue and Visits only — the other 4 cards are either
-  // ratios (Avg charge/session, Repeat-visit rate) or lumpy/event-driven
-  // counts (New patients, Packages) that a pacing/extrapolation treatment
-  // would misrepresent rather than clarify.
+  // KPI comparison mode — Standard compares to the full prior month; Pacing
+  // compares to the same elapsed days last month (a fairer "apples to apples"
+  // trend early in the month); Projected extrapolates the current daily
+  // average across the rest of the month. Pacing and Projected only apply
+  // when viewing the current in-progress month; completed past months always
+  // compare full-month vs full prior month.
   const [kpiMode, setKpiMode] = useState<KpiComparisonMode>('standard');
-  const pacingRange = pacingMonthDateRange({ year: now.getFullYear(), month: now.getMonth() + 1 }, now);
+  const effectiveKpiMode: KpiComparisonMode = isCurrentMonth ? kpiMode : 'standard';
+  const pacingRange = pacingMonthDateRange(currentMonth, todayDate);
   const pacingReport = useLiveQuery(
-    () => (kpiMode === 'pacing' ? reportService.totalsForRange(clinic.id, pacingRange.from, pacingRange.to) : undefined),
-    [clinic.id, pacingRange.from, pacingRange.to, kpiMode]
+    () =>
+      effectiveKpiMode === 'pacing'
+        ? reportService.totalsForRange(clinic.id, pacingRange.from, pacingRange.to, department)
+        : undefined,
+    [clinic.id, pacingRange.from, pacingRange.to, effectiveKpiMode, department]
   );
-  const repeatVisitsThisMonth = useLiveQuery(
+  const repeatVisitsFocus = useLiveQuery(
     () =>
       dashboardService.repeatVisits(
         clinic.id,
-        { year: now.getFullYear(), month: now.getMonth() + 1 },
-        scope.scopeTherapistId
+        focusMonth,
+        scope.scopeTherapistId,
+        department
       ),
-    [clinic.id, now.getFullYear(), now.getMonth(), scope.scopeTherapistId]
+    [clinic.id, focusMonth.year, focusMonth.month, scope.scopeTherapistId, department]
   );
-  const newPatientsThisMonth = useLiveQuery(
-    () => dashboardService.monthlyNewCounts(clinic.id, now, scope.scopeTherapistId),
-    [clinic.id, now.getFullYear(), now.getMonth(), scope.scopeTherapistId]
+  const newPatientsFocus = useLiveQuery(
+    () => dashboardService.monthlyNewCounts(clinic.id, focusDate, scope.scopeTherapistId, department),
+    [clinic.id, focusMonth.year, focusMonth.month, scope.scopeTherapistId, department]
   );
-  const newPatientsLastMonth = useLiveQuery(
-    () => dashboardService.monthlyNewCounts(clinic.id, prevMonthDate, scope.scopeTherapistId),
-    [clinic.id, prevMonthDate.getFullYear(), prevMonthDate.getMonth(), scope.scopeTherapistId]
+  const newPatientsPrev = useLiveQuery(
+    () => dashboardService.monthlyNewCounts(clinic.id, prevFocusDate, scope.scopeTherapistId, department),
+    [clinic.id, prevFocusMonth.year, prevFocusMonth.month, scope.scopeTherapistId, department]
   );
-  const repeatVisitsLastMonth = useLiveQuery(
+  const repeatVisitsPrev = useLiveQuery(
     () =>
       dashboardService.repeatVisits(
         clinic.id,
-        { year: prevMonthDate.getFullYear(), month: prevMonthDate.getMonth() + 1 },
-        scope.scopeTherapistId
+        prevFocusMonth,
+        scope.scopeTherapistId,
+        department
       ),
-    [clinic.id, prevMonthDate.getFullYear(), prevMonthDate.getMonth(), scope.scopeTherapistId]
+    [clinic.id, prevFocusMonth.year, prevFocusMonth.month, scope.scopeTherapistId, department]
+  );
+
+  // When focusing the earliest month in the trend window (e.g. January in YTD),
+  // its prior month isn't inside `trend`, so fetch it on demand for the delta badges.
+  const prevInTrend = useMemo(
+    () =>
+      trend?.find(
+        (r) => r.month.year === prevFocusMonth.year && r.month.month === prevFocusMonth.month
+      ),
+    [trend, prevFocusMonth.year, prevFocusMonth.month]
+  );
+  const prevMonthFallback = useLiveQuery(
+    () => (prevInTrend ? undefined : reportService.monthly(clinic.id, prevFocusMonth, department)),
+    [clinic.id, prevFocusMonth.year, prevFocusMonth.month, department, Boolean(prevInTrend)]
   );
 
   const categories = useMemo(
@@ -342,18 +427,28 @@ export function ReportsOverviewPage() {
   );
 
   const trendInProgressIndices = useMemo(() => {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = now.getMonth() + 1;
     return (trend ?? [])
-      .map((r, i) => (r.month.year === y && r.month.month === m ? i : -1))
+      .map((r, i) => (r.month.year === currentYear && r.month.month === currentMonthNum ? i : -1))
       .filter((i) => i >= 0);
-  }, [trend]);
+  }, [trend, currentYear, currentMonthNum]);
 
-  // Revenue and packages-this-month vs last month, from the 6-month trend
-  // and monthlyNewCounts pair already being fetched for the chart/other
-  // KPIs — their last two entries are this month and last, so no extra
-  // query for either KPI card.
+  // KPI strip reads the focused month from `trend` (falling back safely if a
+  // mock returns a single-entry array), and compares against `prevFocusMonth`
+  // from `trend` or the on-demand `prevMonthFallback`.
+  const focusReport = useMemo(() => {
+    if (!trend || trend.length === 0) return undefined;
+    const byMonth = trend.find(
+      (r) => r.month.year === focusMonth.year && r.month.month === focusMonth.month
+    );
+    return byMonth ?? trend[trendFocusIndex] ?? trend[trend.length - 1];
+  }, [trend, focusMonth.year, focusMonth.month, trendFocusIndex]);
+  const prevFocusReport = prevInTrend ?? prevMonthFallback;
+
+  const focusMonthShort = monthName(focusMonth.month).slice(0, 3);
+  const prevMonthShort = monthName(prevFocusMonth.month).slice(0, 3);
+  const priorLabel = isCurrentMonth ? 'Last month' : prevMonthShort;
+  const standardVsLabel = isCurrentMonth ? 'vs last month' : `vs ${prevMonthShort}`;
+
   // Clinic-wide (admin) keeps the actual post-tax/billed figure — the
   // financial number the clinic runs on, unaffected by attribution since a
   // total is invariant to how it's split across therapists. A single
@@ -371,49 +466,52 @@ export function ReportsOverviewPage() {
       return partnerSplit ? report.total.postTaxPaise : report.total.billPaise;
     return myMonthRow(report.rows).netPostTaxPaise;
   };
-  const revenueThisMonth = trend ? revenueRow(trend[trend.length - 1]) : null;
-  const revenueLastMonth = trend && trend.length > 1 ? revenueRow(trend[trend.length - 2]) : null;
+  const revenueFocus = revenueRow(focusReport);
+  const revenuePrev = revenueRow(prevFocusReport);
   const revenuePacing = revenueRow(pacingReport);
 
-  // Visit count vs last month — the one raw activity number ("are we
-  // busier or quieter") the KPI strip didn't carry at all before; every
-  // other card here answers a rate/quality question (repeat rate, avg
-  // charge), not "how much work happened." Same trend-array reuse as
-  // revenue above, no extra query.
   const visitsRow = (report: Pick<MonthlyReport, 'rows' | 'total'> | undefined) => {
     if (!report) return null;
     if (scope.isClinicWideView) return report.total.visitCount;
     return myMonthRow(report.rows).visitCount;
   };
-  const visitsThisMonth = trend ? visitsRow(trend[trend.length - 1]) : null;
-  const visitsLastMonth = trend && trend.length > 1 ? visitsRow(trend[trend.length - 2]) : null;
+  const visitsFocus = visitsRow(focusReport);
+  const visitsPrev = visitsRow(prevFocusReport);
   const visitsPacing = visitsRow(pacingReport);
 
   // Projected mode — linear extrapolation of the current daily average
-  // across the rest of the month. Only sound for smooth/cumulative
-  // metrics; see the scope note above `kpiMode`.
-  const daysInCurrentMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-  const revenueProjected = revenueThisMonth != null ? Math.round(projectMonthly(revenueThisMonth, now.getDate(), daysInCurrentMonth)) : null;
-  const visitsProjected = visitsThisMonth != null ? Math.round(projectMonthly(visitsThisMonth, now.getDate(), daysInCurrentMonth)) : null;
+  // across the rest of the month (current in-progress month only).
+  const daysInCurrentMonth = new Date(currentYear, currentMonthNum, 0).getDate();
+  const revenueProjected =
+    revenueFocus != null ? Math.round(projectMonthly(revenueFocus, currentDay, daysInCurrentMonth)) : null;
+  const visitsProjected =
+    visitsFocus != null ? Math.round(projectMonthly(visitsFocus, currentDay, daysInCurrentMonth)) : null;
 
   const revenueDisplay =
-    kpiMode === 'projected' ? revenueProjected : revenueThisMonth;
-  const revenueCompareValue = kpiMode === 'pacing' ? revenuePacing : revenueLastMonth;
-  const revenueCompareLabel = kpiMode === 'pacing' ? 'vs same days last month' : kpiMode === 'projected' ? 'projected · vs last month' : 'vs last month';
+    effectiveKpiMode === 'projected' ? revenueProjected : revenueFocus;
+  const revenueCompareValue = effectiveKpiMode === 'pacing' ? revenuePacing : revenuePrev;
+  const revenueCompareLabel =
+    effectiveKpiMode === 'pacing'
+      ? 'vs same days last month'
+      : effectiveKpiMode === 'projected'
+        ? 'projected · vs last month'
+        : standardVsLabel;
 
-  const visitsDisplay = kpiMode === 'projected' ? visitsProjected : visitsThisMonth;
-  const visitsCompareValue = kpiMode === 'pacing' ? visitsPacing : visitsLastMonth;
-  const visitsCompareLabel = kpiMode === 'pacing' ? 'vs same days last month' : kpiMode === 'projected' ? 'projected · vs last month' : 'vs last month';
+  const visitsDisplay = effectiveKpiMode === 'projected' ? visitsProjected : visitsFocus;
+  const visitsCompareValue = effectiveKpiMode === 'pacing' ? visitsPacing : visitsPrev;
+  const visitsCompareLabel =
+    effectiveKpiMode === 'pacing'
+      ? 'vs same days last month'
+      : effectiveKpiMode === 'projected'
+        ? 'projected · vs last month'
+        : standardVsLabel;
 
-  const notProjectable = kpiMode !== 'standard' ? ' (calendar month)' : '';
+  const notProjectable = effectiveKpiMode !== 'standard' ? ' (calendar month)' : '';
 
-  // Average charge/session — always the clinic-wide figure, not scoped to
-  // just one therapist (per request: "a clinic overall metric"), from the
-  // same latest trend entry.
-  const latestReport = trend?.[trend.length - 1];
+  // Average charge/session — always the clinic-wide figure for the focused month.
   const avgChargePerSession =
-    latestReport && latestReport.total.billedSessionCount > 0
-      ? Math.round(latestReport.total.billPaise / latestReport.total.billedSessionCount)
+    focusReport && focusReport.total.billedSessionCount > 0
+      ? Math.round(focusReport.total.billPaise / focusReport.total.billedSessionCount)
       : null;
 
   // Jump-nav: mobile chips + desktop rail, same sticky/IntersectionObserver
@@ -455,37 +553,61 @@ export function ReportsOverviewPage() {
   }
 
   const showTherapistComparison = useShowTherapistComparison();
+  // When HR is off (or plan lacks Clinic+ HR), treat Manager like Front Desk: operational trends only.
+  const treatAsFrontDesk = scope.isFrontDesk || (scope.isManager && !canManageHr);
+  const showRevenue = !treatAsFrontDesk;
+  const showUtilisation = scope.isAdmin || (scope.isManager && canManageHr);
+  const showModalities = Boolean(clinic.clinicalDocsEnabled) && (scope.isAdmin || Boolean(scope.myTherapistId));
+  // Same people who can read the requests table.
+  const showEnquiries = scope.isAdmin || scope.isFrontDesk || scope.isManager;
   const jumpTargets = DASHBOARD_SECTIONS.filter(
     (s) =>
-      (s.key !== 'therapistComparison' || showTherapistComparison) &&
-      (s.key !== 'utilisation' || scope.isAdmin) &&
-      (s.key !== 'modalityUsage' || clinic.clinicalDocsEnabled)
+      (s.key !== 'revenue' || showRevenue) &&
+      (s.key !== 'therapistComparison' || (showRevenue && showTherapistComparison)) &&
+      (s.key !== 'utilisation' || showUtilisation) &&
+      (s.key !== 'modalityUsage' || showModalities) &&
+      (s.key !== 'enquiries' || showEnquiries)
   );
 
   // Referral sources — a slice is always "active" (defaults to the top
   // source) so the detail panel never goes blank; clicking re-picks which
   // one, but never toggles off to nothing (that's what PieChart's own
   // deselect-to-null would otherwise do on a second click of the same slice).
-  const [referralSelectedIdx, setReferralSelectedIdx] = useState<number | null>(null);
-  const referralActiveIdx = referralSelectedIdx ?? 0;
-  const referralActive = referralSources?.[referralActiveIdx];
+  const [referralSelectedSource, setReferralSelectedSource] = useState<string | null>(null);
+  const referralActive =
+    (referralSelectedSource
+      ? referralSources?.find((r) => r.source === referralSelectedSource)
+      : undefined) ?? referralSources?.[0];
+  const referralPieSources = useMemo(
+    () => (referralSources ?? []).filter((r) => r.count > 0),
+    [referralSources]
+  );
+  const referralPieSelectedIdx = referralActive
+    ? referralPieSources.findIndex((r) => r.source === referralActive.source)
+    : -1;
+  const referralUnvisitedSources = useMemo(
+    () => (referralSources ?? []).filter((r) => r.count === 0 && r.registered > 0),
+    [referralSources]
+  );
   const referralNeedsDetail = referralActive?.detailLabel != null;
-  const referralDetailGroups = useMemo(() => {
-    if (!referralActive || !referralNeedsDetail) return [];
-    const byDetail = new Map<string, { patients: number; visits: number; revenuePaise: number }>();
-    for (const p of referralActive.patients) {
-      const key = p.detail?.trim() || 'Unspecified';
-      const entry = byDetail.get(key) ?? { patients: 0, visits: 0, revenuePaise: 0 };
-      entry.patients += 1;
-      entry.visits += p.visitCount;
-      entry.revenuePaise += p.revenuePaise;
-      byDetail.set(key, entry);
-    }
-    return [...byDetail.entries()].sort((a, b) => b[1].revenuePaise - a[1].revenuePaise);
-  }, [referralActive, referralNeedsDetail]);
+  // Doctor / hospital / referring-patient names already merged by the service (spellings that normalise alike are one).
+  const referralDetailGroups = useMemo(
+    () =>
+      !referralActive || !referralNeedsDetail
+        ? []
+        : referralActive.groups.map(
+            (g) =>
+              [g.name, { patients: g.patients, visits: g.visits, revenuePaise: g.revenuePaise }] as [
+                string,
+                { patients: number; visits: number; revenuePaise: number },
+              ]
+          ),
+    [referralActive, referralNeedsDetail]
+  );
   // Long lists (every patient under one source) collapse to a first page.
-  const referralPatientsList = useShowMore(referralActive?.patients ?? [], referralActiveIdx, 5);
-  const referralGroupsList = useShowMore(referralDetailGroups, referralActiveIdx, 5);
+  const referralResetKey = referralActive?.source ?? '';
+  const referralPatientsList = useShowMore(referralActive?.patients ?? [], referralResetKey, 5);
+  const referralGroupsList = useShowMore(referralDetailGroups, referralResetKey, 5);
 
   // The clinic's own "why didn't they come back" list
   const noReturnReasons = useLiveQuery(
@@ -512,7 +634,7 @@ export function ReportsOverviewPage() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3 sm:space-y-5">
       {/* "At a glance" KPI strip — the top-of-page hierarchy this page
           otherwise lacked entirely; a long scroll of section cards gave no
           sense of "how's this month going" without reading the revenue
@@ -523,47 +645,125 @@ export function ReportsOverviewPage() {
           trend badge past its own card edge (the longest value + widest
           label of the six). sm:grid-cols-3 already gives every width from
           640px up two comfortable rows of 3 in the meantime. */}
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs font-medium uppercase tracking-wide text-[var(--muted)]">Compare</span>
-        <div className="flex flex-wrap gap-1.5">
-          {([
-            { key: 'standard', label: 'Standard' },
-            { key: 'pacing', label: 'Pacing' },
-            { key: 'projected', label: 'Projected' },
-          ] as { key: KpiComparisonMode; label: string }[]).map((opt) => (
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-start">
+          <div className="inline-flex items-center gap-1" data-testid="kpi-month-stepper">
             <button
-              key={opt.key}
               type="button"
-              onClick={() => setKpiMode(opt.key)}
-              className="rounded-full border px-3 py-1 text-xs font-medium"
-              style={{
-                background: kpiMode === opt.key ? 'var(--teal-light)' : 'var(--paper)',
-                borderColor: kpiMode === opt.key ? 'transparent' : 'var(--border)',
-                color: kpiMode === opt.key ? 'var(--teal)' : 'var(--muted)',
-              }}
+              aria-label="Previous KPI month"
+              onClick={() => stepKpiMonth(-1)}
+              className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-semibold text-[var(--teal)] hover:bg-[var(--paper)] disabled:opacity-35"
             >
-              {opt.label}
+              ‹
             </button>
-          ))}
+            <span
+              data-testid="kpi-month-label"
+              className="min-w-[4.75rem] px-1 text-center text-xs font-semibold text-[var(--ink)] sm:min-w-[6.75rem] sm:px-1.5"
+            >
+              {formatMonthPickerLabel(focusMonth, compactMonth)}
+            </span>
+            <button
+              type="button"
+              aria-label="Next KPI month"
+              disabled={isCurrentMonth}
+              onClick={() => stepKpiMonth(1)}
+              className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-semibold text-[var(--teal)] hover:bg-[var(--paper)] disabled:opacity-35"
+            >
+              ›
+            </button>
+            {!isCurrentMonth && (
+              <button
+                type="button"
+                onClick={() =>
+                  updateTrendPeriod({
+                    period: trendPeriodMode === 'mom' ? 'ytd' : trendPeriodMode,
+                    year: currentMonth.year,
+                    month: currentMonth.month,
+                  })
+                }
+                className="ml-0.5 rounded-full border border-[var(--teal)]/40 bg-[var(--teal-mist)] px-2 py-0.5 text-[11px] font-medium text-[var(--teal-strong)] hover:bg-[var(--teal-light)] sm:ml-1 sm:px-2.5 sm:text-xs"
+              >
+                This month
+              </button>
+            )}
+          </div>
+
+          {!treatAsFrontDesk && (
+            <div className="flex items-center gap-1.5" data-testid="trends-window-bar">
+              <div className={segTrack} role="group" aria-label="Trend period">
+                {TREND_WINDOWS.map((opt) => {
+                  const active = (trendPeriodMode === 'mom' ? '6m' : trendPeriodMode) === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => updateTrendPeriod({ period: opt.key })}
+                      className={`${segOption(active)} px-2.5`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
+
+        {isCurrentMonth ? (
+          <div className="flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <span className="hidden text-xs font-medium uppercase tracking-wide text-[var(--muted)] sm:inline">
+              Compare
+            </span>
+            <div className={segTrack} role="group" aria-label="Compare">
+              {([
+                { key: 'standard', label: 'vs last month', shortLabel: 'vs last mo.' },
+                { key: 'pacing', label: 'Same day last month', shortLabel: 'Same day' },
+                { key: 'projected', label: 'Month-end projection', shortLabel: 'Projected' },
+              ] as { key: KpiComparisonMode; label: string; shortLabel: string }[]).map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  aria-label={opt.label}
+                  aria-pressed={kpiMode === opt.key}
+                  onClick={() => setKpiMode(opt.key)}
+                  className={`${segOption(kpiMode === opt.key)} whitespace-nowrap px-2.5 sm:px-3`}
+                >
+                  <span className="sm:hidden" aria-hidden="true">{opt.shortLabel}</span>
+                  <span className="hidden sm:inline" aria-hidden="true">{opt.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <span className="text-xs text-[var(--muted)]" data-testid="kpi-past-month-compare">
+            Comparing {monthName(focusMonth.month)} vs {monthName(prevFocusMonth.month)}
+          </span>
+        )}
       </div>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
-        <KpiCard
-          label={scope.isClinicWideView ? revenueLabel : `My ${revenueLabel}`}
-          value={revenueDisplay != null ? formatINR(revenueDisplay) : '—'}
-          projected={kpiMode === 'projected'}
-          trendPct={
-            revenueDisplay != null && revenueCompareValue != null
-              ? pctChange(revenueDisplay, revenueCompareValue)
-              : null
-          }
-          trendLabel={revenueCompareLabel}
-          lastMonthValue={revenueCompareValue != null ? formatINR(revenueCompareValue) : undefined}
-        />
+      <div
+        data-testid="kpi-strip"
+        className={`grid grid-cols-2 gap-2 sm:grid-cols-3 ${showRevenue ? 'xl:grid-cols-6' : 'xl:grid-cols-4'}`}
+      >
+        {showRevenue && (
+          <KpiCard
+            label={scope.isClinicWideView ? revenueLabel : `My ${revenueLabel}`}
+            value={revenueDisplay != null ? formatAmount(revenueDisplay) : '—'}
+            projected={effectiveKpiMode === 'projected'}
+            trendPct={
+              revenueDisplay != null && revenueCompareValue != null
+                ? pctChange(revenueDisplay, revenueCompareValue)
+                : null
+            }
+            trendLabel={revenueCompareLabel}
+            lastMonthValue={revenueCompareValue != null ? formatAmount(revenueCompareValue) : undefined}
+            priorLabel={priorLabel}
+          />
+        )}
         <KpiCard
           label={scope.isClinicWideView ? 'Visits' : 'My visits'}
           value={visitsDisplay ?? '—'}
-          projected={kpiMode === 'projected'}
+          projected={effectiveKpiMode === 'projected'}
           trendPct={
             visitsDisplay != null && visitsCompareValue != null
               ? pctChange(visitsDisplay, visitsCompareValue)
@@ -571,45 +771,59 @@ export function ReportsOverviewPage() {
           }
           trendLabel={visitsCompareLabel}
           lastMonthValue={visitsCompareValue ?? undefined}
+          priorLabel={priorLabel}
         />
-        <KpiCard
-          label="Avg. charge / session"
-          value={avgChargePerSession != null ? formatINR(avgChargePerSession) : '—'}
-          trendLabel="clinic-wide this month"
-        />
+        {showRevenue && (
+          <KpiCard
+            label="Avg. charge / session"
+            value={avgChargePerSession != null ? formatAmount(avgChargePerSession) : '—'}
+            trendLabel={isCurrentMonth ? 'clinic-wide this month' : `clinic-wide in ${focusMonthShort}`}
+          />
+        )}
         <KpiCard
           label={scope.isClinicWideView ? 'Repeat visits (30d)' : 'My repeat visits (30d)'}
-          value={repeatVisitsThisMonth?.ratePct != null ? `${repeatVisitsThisMonth.ratePct}%` : '—'}
+          value={repeatVisitsFocus?.ratePct != null ? `${repeatVisitsFocus.ratePct}%` : '—'}
           trendPct={
-            kpiMode === 'standard' && repeatVisitsThisMonth?.ratePct != null && repeatVisitsLastMonth?.ratePct != null
-              ? pctChange(repeatVisitsThisMonth.ratePct, repeatVisitsLastMonth.ratePct)
+            effectiveKpiMode === 'standard' && repeatVisitsFocus?.ratePct != null && repeatVisitsPrev?.ratePct != null
+              ? pctChange(repeatVisitsFocus.ratePct, repeatVisitsPrev.ratePct)
               : null
           }
           trendLabel={
-            repeatVisitsThisMonth
-              ? `${repeatVisitsThisMonth.repeatCount} of ${repeatVisitsThisMonth.totalVisits} visits${notProjectable}`
+            repeatVisitsFocus
+              ? `${repeatVisitsFocus.repeatCount} of ${repeatVisitsFocus.totalVisits} visits${notProjectable}`
               : undefined
           }
           lastMonthValue={
-            kpiMode === 'standard' && repeatVisitsLastMonth?.ratePct != null ? `${repeatVisitsLastMonth.ratePct}%` : undefined
+            effectiveKpiMode === 'standard' && repeatVisitsPrev?.ratePct != null ? `${repeatVisitsPrev.ratePct}%` : undefined
           }
+          priorLabel={priorLabel}
         />
         <KpiCard
           label={scope.isClinicWideView ? 'New patients' : 'My new patients'}
-          value={newPatientsThisMonth?.newPatients ?? '—'}
+          value={newPatientsFocus?.newPatients ?? '—'}
           trendPct={
-            kpiMode === 'standard' && newPatientsThisMonth && newPatientsLastMonth
-              ? pctChange(newPatientsThisMonth.newPatients, newPatientsLastMonth.newPatients)
+            effectiveKpiMode === 'standard' && newPatientsFocus && newPatientsPrev
+              ? pctChange(newPatientsFocus.newPatients, newPatientsPrev.newPatients)
               : null
           }
-          trendLabel={`vs last month${notProjectable}`}
-          lastMonthValue={kpiMode === 'standard' && newPatientsLastMonth ? newPatientsLastMonth.newPatients : undefined}
+          trendLabel={`${standardVsLabel}${notProjectable}`}
+          lastMonthValue={effectiveKpiMode === 'standard' && newPatientsPrev ? newPatientsPrev.newPatients : undefined}
+          priorLabel={priorLabel}
         />
         <KpiCard
-          label={scope.isClinicWideView ? 'Packages this month' : 'My packages this month'}
-          value={newPatientsThisMonth?.newPackages ?? '—'}
+          label={
+            isCurrentMonth
+              ? scope.isClinicWideView
+                ? 'Packages this month'
+                : 'My packages this month'
+              : scope.isClinicWideView
+                ? 'Packages'
+                : 'My packages'
+          }
+          value={newPatientsFocus?.newPackages ?? '—'}
           trendLabel={notProjectable ? notProjectable.trim() : undefined}
-          lastMonthValue={kpiMode === 'standard' && newPatientsLastMonth ? newPatientsLastMonth.newPackages : undefined}
+          lastMonthValue={effectiveKpiMode === 'standard' && newPatientsPrev ? newPatientsPrev.newPackages : undefined}
+          priorLabel={priorLabel}
         />
       </div>
 
@@ -619,20 +833,16 @@ export function ReportsOverviewPage() {
           space on desktop) — the rail cost more room than a page of
           reference cards, glanced at rather than edited, actually needed. */}
       {/* Jump-nav row with fixed Print button */}
-      <div className="sticky top-14 z-20 -mx-4 flex items-center border-b border-[var(--border)] bg-[var(--paper)]">
+      <div className="sticky top-[var(--app-header-h,3.5rem)] z-20 -mx-4 flex items-center border-b border-[var(--border)] bg-[var(--paper)]">
         {/* Scrollable Jump Targets */}
         <nav className="flex flex-1 gap-1.5 overflow-x-auto px-4 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {jumpTargets.map(({ key, label }) => (
             <button
               key={key}
               type="button"
+              aria-current={activeSection === key ? 'true' : undefined}
               onClick={() => jumpToSection(key)}
-              className="flex shrink-0 items-center rounded-full border px-3 py-1.5 text-xs font-medium"
-              style={{
-                background: activeSection === key ? 'var(--teal-light)' : 'var(--surface)',
-                borderColor: activeSection === key ? 'transparent' : 'var(--border)',
-                color: activeSection === key ? 'var(--teal)' : 'var(--muted)',
-              }}
+              className={`shrink-0 ${filterChip(activeSection === key)}`}
             >
               {label}
             </button>
@@ -653,6 +863,85 @@ export function ReportsOverviewPage() {
       </div>
 
       <div className="space-y-6">
+        {showRevenue && (
+          <div
+            ref={(el) => {
+              if (el) sectionRefs.current.set('revenue', el);
+              else sectionRefs.current.delete('revenue');
+            }}
+            className="scroll-mt-[calc(var(--app-header-h,3.5rem)+3.5rem)]"
+          >
+            <SectionCard
+              title={
+                scope.isClinicWideView
+                  ? revenueLabel === 'Revenue'
+                    ? 'Revenue trend'
+                    : `Revenue trend (${revenueLabel})`
+                  : `My revenue trend (${revenueLabel})`
+              }
+              action={<span className="text-xs font-medium text-[var(--muted)]">{trendPeriodCaption}</span>}
+            >
+              {trend && !hasEnoughTrendHistory && (
+                <p className="py-8 text-center text-sm text-[var(--muted)]">
+                  Not enough data yet — a trend needs at least two months of visits to be meaningful.
+                </p>
+              )}
+              {trend && hasEnoughTrendHistory && (
+                <RevenueTrendPanel
+                  categories={categories}
+                  months={monthsInRange}
+                  revenuePaise={trendRevenuePaise}
+                  visitCounts={trendVisitCounts}
+                  revenueColumnLabel={revenueLabel}
+                  currentMonthIndices={trendInProgressIndices}
+                  selectedIndex={trendFocusIndex}
+                  onSelectIndex={(i) => {
+                    if (i == null) return;
+                    const m = monthsInRange[i];
+                    if (m) updateTrendPeriod({ year: m.year, month: m.month });
+                  }}
+                />
+              )}
+            </SectionCard>
+          </div>
+        )}
+
+        {showRevenue && showTherapistComparison && (
+          <div
+            ref={(el) => {
+              if (el) sectionRefs.current.set('therapistComparison', el);
+              else sectionRefs.current.delete('therapistComparison');
+            }}
+            className="scroll-mt-[calc(var(--app-header-h,3.5rem)+3.5rem)]"
+          >
+            <TherapistComparisonCard
+              controlledTrend
+              trendData={trend}
+              chartMonthIndex={trendFocusIndex}
+              onChartMonthIndexChange={(i) => {
+                const m = monthsInRange[i];
+                if (m) updateTrendPeriod({ year: m.year, month: m.month });
+              }}
+            />
+          </div>
+        )}
+
+        {showUtilisation && (
+          <div
+            ref={(el) => {
+              if (el) sectionRefs.current.set('utilisation', el);
+              else sectionRefs.current.delete('utilisation');
+            }}
+            className="scroll-mt-[calc(var(--app-header-h,3.5rem)+3.5rem)]"
+          >
+            <ClinicUtilisationCard
+              controlledGranularity={trendPeriodMode === 'mom' ? '6m' : trendPeriodMode}
+              focusMonth={focusMonth}
+              onSelectMonth={(m) => updateTrendPeriod({ year: m.year, month: m.month })}
+            />
+          </div>
+        )}
+
         <SingleVisitPatientsCard
           patients={singleVisitPatients}
           noReturnReasons={noReturnReasons}
@@ -668,7 +957,6 @@ export function ReportsOverviewPage() {
               updatedAt: new Date().toISOString(),
             });
           }}
-          enablePatientComms={clinic.enablePatientComms}
           clinicId={clinic.id}
           clinicName={clinic.name}
           expanded={singleVisitExpanded}
@@ -680,99 +968,15 @@ export function ReportsOverviewPage() {
           }}
         />
 
-        <div
-          ref={(el) => {
-            if (el) sectionRefs.current.set('revenue', el);
-            else sectionRefs.current.delete('revenue');
-          }}
-          className="scroll-mt-28 md:scroll-mt-20"
-        >
-          <SectionCard
-            title={
-              scope.isClinicWideView
-                ? revenueLabel === 'Revenue'
-                  ? 'Revenue trend'
-                  : `Revenue trend (${revenueLabel})`
-                : `My revenue trend (${revenueLabel})`
-            }
-          >
-            <InsightsTrendPeriodBar
-              clinic={clinic}
-              mode={trendPeriodMode}
-              onModeChange={(mode) => {
-                const range = buildTrendMonthsInRange(mode, {
-                  fyStartMonth: clinic.fyStartMonth,
-                  momFocus: focusMonth,
-                });
-                const last = range[range.length - 1];
-                updateTrendPeriod({ period: mode, year: last.year, month: last.month });
-              }}
-              momFocus={focusMonth}
-              onMomFocusChange={(m) => updateTrendPeriod({ period: 'mom', year: m.year, month: m.month })}
-              periodCaption={trendPeriodCaption}
-            />
-
-            {trend && !hasEnoughTrendHistory && (
-              <p className="py-8 text-center text-sm text-[var(--muted)]">
-                Not enough data yet — a trend needs at least two months of visits to be meaningful.
-              </p>
-            )}
-            {trend && hasEnoughTrendHistory && (
-              <RevenueTrendPanel
-                categories={categories}
-                revenuePaise={trendRevenuePaise}
-                visitCounts={trendVisitCounts}
-                revenueColumnLabel={revenueLabel}
-                currentMonthIndices={trendInProgressIndices}
-              />
-            )}
-          </SectionCard>
-        </div>
-
-        {showTherapistComparison && (
-          <div
-            ref={(el) => {
-              if (el) sectionRefs.current.set('therapistComparison', el);
-              else sectionRefs.current.delete('therapistComparison');
-            }}
-            className="scroll-mt-28 md:scroll-mt-20"
-          >
-            <TherapistComparisonCard
-              controlledTrend
-              trendData={trend}
-              chartMonthIndex={trendFocusIndex}
-              onChartMonthIndexChange={(i) => {
-                const m = monthsInRange[i];
-                if (m) updateTrendPeriod({ year: m.year, month: m.month });
-              }}
-            />
-          </div>
-        )}
-
-        {scope.isAdmin && (
-          <div
-            ref={(el) => {
-              if (el) sectionRefs.current.set('utilisation', el);
-              else sectionRefs.current.delete('utilisation');
-            }}
-            className="scroll-mt-28 md:scroll-mt-20"
-          >
-            <ClinicUtilisationCard />
-          </div>
-        )}
-
-        {clinic.clinicalDocsEnabled && (
+        {showModalities && (
           <div
             ref={(el) => {
               if (el) sectionRefs.current.set('modalityUsage', el);
               else sectionRefs.current.delete('modalityUsage');
             }}
-            className="scroll-mt-28 md:scroll-mt-20"
+            className="scroll-mt-[calc(var(--app-header-h,3.5rem)+3.5rem)]"
           >
-            <SectionCard title="Treatment modalities">
-              <p className="mb-3 text-xs text-[var(--muted)]">
-                From clinical notes, across all visits.
-              </p>
+            <SectionCard title="Treatment modalities" subtitle="From clinical notes">
               {modalityUsage === undefined ? null : modalityUsage.length === 0 ? (
                 <p className="py-6 text-center text-sm text-[var(--muted)]">
                   No modalities recorded in any clinical note yet.
@@ -793,68 +997,132 @@ export function ReportsOverviewPage() {
           </div>
         )}
 
+        {showEnquiries && (
+          <div
+            ref={(el) => {
+              if (el) sectionRefs.current.set('enquiries', el);
+              else sectionRefs.current.delete('enquiries');
+            }}
+            className="scroll-mt-[calc(var(--app-header-h,3.5rem)+3.5rem)]"
+          >
+            <EnquiriesStatsCard clinicId={clinic.id} today={todayIso} />
+          </div>
+        )}
+
         <div
           ref={(el) => {
             if (el) sectionRefs.current.set('referralSources', el);
             else sectionRefs.current.delete('referralSources');
           }}
-          className="scroll-mt-28 md:scroll-mt-20"
+          className="scroll-mt-[calc(var(--app-header-h,3.5rem)+3.5rem)]"
         >
-          <SectionCard title="Referral sources">
-            <p className="mb-4 text-xs text-[var(--muted)]">
-              Click a slice to view patient breakdown. Doctor and hospital referrals break down by partner name.
-            </p>
+          <SectionCard
+            title="Referral sources"
+            badge={
+              <InfoTip
+                align="left"
+                text="Tap a slice to inspect its patients. Doctor and hospital referrals break down by partner name."
+              />
+            }
+          >
             {referralSources && referralSources.length > 0 && referralActive ? (
-              <div className="grid gap-4 sm:grid-cols-2">
-                <PieChart
-                  data={referralSources.map((r) => ({ label: r.source, value: r.count }))}
-                  showPercent
-                  selectedIndex={referralActiveIdx}
-                  onSelect={(i) => {
-                    if (i != null) setReferralSelectedIdx(i);
-                  }}
-                />
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-3">
+                  {referralPieSources.length > 0 && (
+                    <PieChart
+                      data={referralPieSources.map((r) => ({ label: r.source, value: r.count }))}
+                      showPercent
+                      selectedIndex={referralPieSelectedIdx >= 0 ? referralPieSelectedIdx : null}
+                      onSelect={(i) => {
+                        if (i != null && referralPieSources[i]) {
+                          setReferralSelectedSource(referralPieSources[i].source);
+                        }
+                      }}
+                    />
+                  )}
+                  {referralUnvisitedSources.length > 0 && (
+                    <div className="space-y-1.5" data-testid="referral-unvisited-sources">
+                      <p className="text-xs font-medium text-[var(--muted)]">
+                        Registered, no visits yet
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {referralUnvisitedSources.map((r) => {
+                          const selected = referralActive.source === r.source;
+                          return (
+                            <button
+                              key={r.source}
+                              type="button"
+                              aria-pressed={selected}
+                              onClick={() => setReferralSelectedSource(r.source)}
+                              className={`min-h-8 rounded-full border px-2.5 text-xs font-medium transition-colors ${
+                                selected
+                                  ? 'border-[var(--teal)] bg-[var(--teal-mist)] text-[var(--teal-strong)]'
+                                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
+                              }`}
+                            >
+                              {r.source} · {r.registered} registered
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
                 <div>
                   <div className="mb-2 flex items-baseline justify-between gap-2">
                     <h3 className="text-sm font-medium text-[var(--ink)]">
                       {referralActive.source}
                     </h3>
-                    <span className="text-xs text-[var(--muted)]">
-                      {referralActive.patients.length} patient
-                      {referralActive.patients.length === 1 ? '' : 's'}
+                    <span data-testid="referral-active-count" className="text-xs text-[var(--muted)]">
+                      {referralActive.patients.length === 0 && referralActive.registered > 0
+                        ? `${referralActive.registered} registered`
+                        : `${referralActive.patients.length} patient${referralActive.patients.length === 1 ? '' : 's'}`}
                     </span>
                   </div>
+                  {!hasDepartmentFilter && referralActive.registered > 0 && (
+                    <p data-testid="referral-conversion" className="mb-2 text-xs text-[var(--muted)]">
+                      {referralActive.registered} registered · {referralActive.visited} visited (
+                      {Math.round((referralActive.visited / referralActive.registered) * 100)}%) ·{' '}
+                      {referralActive.returned} returned
+                    </p>
+                  )}
+                  {referralActive.patients.length === 0 && referralActive.registered > 0 ? (
+                    <p className="rounded-lg border border-[var(--border)] bg-[var(--paper)]/50 px-3 py-2.5 text-xs text-[var(--muted)]">
+                      No visits recorded yet.
+                    </p>
+                  ) : (
+                    <>
                   {/* Below tab: — boxed rows instead of a 3-4 column
                         table too tight on a phone. */}
                   <div className="tab:hidden space-y-1.5">
                     {referralNeedsDetail
                       ? referralGroupsList.visible.map(([name, g]) => (
-                          <div
-                            key={name}
-                            className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-                          >
-                            <span className="min-w-0 truncate">{name}</span>
-                            <span className="font-num shrink-0 text-xs text-[var(--muted)]">
-                              {g.patients} patient{g.patients === 1 ? '' : 's'} · {g.visits} visit
-                              {g.visits === 1 ? '' : 's'} · {formatINR(g.revenuePaise)}
-                            </span>
-                          </div>
-                        ))
+                        <div
+                          key={name}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
+                        >
+                          <span className="min-w-0 truncate">{name}</span>
+                          <span className="font-num shrink-0 text-xs text-[var(--muted)]">
+                            {g.patients} patient{g.patients === 1 ? '' : 's'} · {g.visits} visit
+                            {g.visits === 1 ? '' : 's'} · {formatAmount(g.revenuePaise)}
+                          </span>
+                        </div>
+                      ))
                       : referralPatientsList.visible.map((p) => (
-                          <div
-                            key={p.patientId}
-                            className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-                          >
-                            <span className="min-w-0">
-                              <span className="block truncate">{p.patientName}</span>
-                              <span className="block text-xs text-[var(--muted)]">{p.mrno}</span>
-                            </span>
-                            <span className="font-num shrink-0 text-xs text-[var(--muted)]">
-                              {p.visitCount} visit{p.visitCount === 1 ? '' : 's'} ·{' '}
-                              {formatINR(p.revenuePaise)}
-                            </span>
-                          </div>
-                        ))}
+                        <div
+                          key={p.patientId}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
+                        >
+                          <span className="min-w-0">
+                            <span className="block truncate">{p.patientName}</span>
+                            <span className="block text-xs text-[var(--muted)]">{p.mrno}</span>
+                          </span>
+                          <span className="font-num shrink-0 text-xs text-[var(--muted)]">
+                            {p.visitCount} visit{p.visitCount === 1 ? '' : 's'} ·{' '}
+                            {formatAmount(p.revenuePaise)}
+                          </span>
+                        </div>
+                      ))}
                   </div>
 
                   <div className="hidden tab:block overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-xs">
@@ -876,7 +1144,7 @@ export function ReportsOverviewPage() {
                                   <td className={`${td} font-medium`}>{name}</td>
                                   <td className={tdNum}>{g.patients}</td>
                                   <td className={tdNum}>{g.visits}</td>
-                                  <td className={tdNum}>{formatINR(g.revenuePaise)}</td>
+                                  <td className={tdNum}>{formatAmount(g.revenuePaise)}</td>
                                 </tr>
                               ))}
                             </tbody>
@@ -892,7 +1160,7 @@ export function ReportsOverviewPage() {
                                   {referralDetailGroups.reduce((s, [, g]) => s + g.visits, 0)}
                                 </td>
                                 <td className={`${tdNum} font-bold text-[var(--ink)]`}>
-                                  {formatINR(referralDetailGroups.reduce((s, [, g]) => s + g.revenuePaise, 0))}
+                                  {formatAmount(referralDetailGroups.reduce((s, [, g]) => s + g.revenuePaise, 0))}
                                 </td>
                               </tr>
                             </tfoot>
@@ -914,7 +1182,7 @@ export function ReportsOverviewPage() {
                                     <span className="text-[var(--muted)]">{p.mrno}</span>
                                   </td>
                                   <td className={tdNum}>{p.visitCount}</td>
-                                  <td className={tdNum}>{formatINR(p.revenuePaise)}</td>
+                                  <td className={tdNum}>{formatAmount(p.revenuePaise)}</td>
                                 </tr>
                               ))}
                             </tbody>
@@ -927,7 +1195,7 @@ export function ReportsOverviewPage() {
                                   {referralActive.patients.reduce((s, p) => s + p.visitCount, 0)}
                                 </td>
                                 <td className={`${tdNum} font-bold text-[var(--ink)]`}>
-                                  {formatINR(referralActive.patients.reduce((s, p) => s + p.revenuePaise, 0))}
+                                  {formatAmount(referralActive.patients.reduce((s, p) => s + p.revenuePaise, 0))}
                                 </td>
                               </tr>
                             </tfoot>
@@ -940,6 +1208,8 @@ export function ReportsOverviewPage() {
                     list={referralNeedsDetail ? referralGroupsList : referralPatientsList}
                     noun={referralNeedsDetail ? 'entries' : 'patients'}
                   />
+                    </>
+                  )}
                 </div>
               </div>
             ) : (
