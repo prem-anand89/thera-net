@@ -55,7 +55,7 @@ describe('attendanceRows', () => {
   });
 
   it('an untracked person is never late or not in yet, and is not counted', () => {
-    const tracking: TrackingEntry[] = [{ kind: 'therapist', personId: 'a', tracked: false, explicit: true }, { kind: 'therapist', personId: 'b', tracked: false, explicit: true }];
+    const tracking: TrackingEntry[] = [{ kind: 'therapist', personId: 'a', tracked: false, explicit: true, firstSessionDay: null }, { kind: 'therapist', personId: 'b', tracked: false, explicit: true, firstSessionDay: null }];
     const rows = run([person('a', 'A'), person('b', 'B')], [session({ personId: 'b', startedAt: '2026-12-21T04:30:00Z' })], { tracking });
     expect(rows.find((r) => r.name === 'A')).toMatchObject({ status: 'off', tracked: false });
     expect(rows.find((r) => r.name === 'B')).toMatchObject({ status: 'in', tracked: false });

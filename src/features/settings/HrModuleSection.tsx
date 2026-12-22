@@ -41,6 +41,17 @@ function parseExpiryDays(text: string): number | null {
   return n >= 1 && n <= COMP_OFF_MAX ? n : null;
 }
 
+const MIN_THERAPISTS_MAX = 50;
+
+/** Blank is null (no warning); whole numbers from 1 to 50; anything else is 'bad'. */
+function parseMinTherapists(text: string): number | null | 'bad' {
+  const t = text.trim();
+  if (t === '') return null;
+  if (!/^\d+$/.test(t)) return 'bad';
+  const n = Number(t);
+  return n >= 1 && n <= MIN_THERAPISTS_MAX ? n : 'bad';
+}
+
 const ORDER_MESSAGE = 'Must be later than "Ask about clocking out", or the question never comes first';
 
 /** True when the clock-out question would come at or after the automatic close (both fields valid). */
@@ -84,6 +95,7 @@ export function HrModuleSection() {
     attendanceLastChanceMin: String(clinic.attendanceLastChanceMin ?? 120),
   }));
   const [expiryDays, setExpiryDays] = useState(() => String(clinic.compOffExpiryDays ?? COMP_OFF_DEFAULT));
+  const [minTherapists, setMinTherapists] = useState(() => (clinic.minTherapistsIn ? String(clinic.minTherapistsIn) : ''));
   const [rangeShown, setRangeShown] = useState(false);
 
   useEffect(() => {
@@ -123,7 +135,8 @@ export function HrModuleSection() {
       values[f.key] = n;
     }
     const days = parseExpiryDays(expiryDays);
-    if (days === null || questionAfterClose(minutes)) {
+    const minIn = parseMinTherapists(minTherapists);
+    if (days === null || minIn === 'bad' || questionAfterClose(minutes)) {
       setRangeShown(true);
       return;
     }
@@ -134,7 +147,7 @@ export function HrModuleSection() {
     try {
       const current = await repos.clinics.get(clinic.id);
       if (!current) throw new Error('Clinic not found');
-      await repos.clinics.put({ ...current, ...values, compOffExpiryDays: days, updatedAt: new Date().toISOString() });
+      await repos.clinics.put({ ...current, ...values, compOffExpiryDays: days, minTherapistsIn: minIn, updatedAt: new Date().toISOString() });
       setJustSaved(true);
     } catch (e) {
       setError(toFriendlyMessage(e));
@@ -205,6 +218,21 @@ export function HrModuleSection() {
               />
             </Field>
             {rangeShown && parseExpiryDays(expiryDays) === null && <p className="mt-1 text-hint text-[var(--rust)]">Between 1 and 365 days</p>}
+          </div>
+          <div>
+            <Field
+              label="Minimum therapists in (per day)"
+              hint="The leave calendar warns when approving leave would leave fewer therapists than this. Leave blank for no warning."
+            >
+              <input
+                type="text"
+                inputMode="numeric"
+                className={`font-num ${inputCls} max-w-[8rem]`}
+                value={minTherapists}
+                onChange={(e) => setMinTherapists(e.target.value)}
+              />
+            </Field>
+            {rangeShown && parseMinTherapists(minTherapists) === 'bad' && <p className="mt-1 text-hint text-[var(--rust)]">Between 1 and 50, or blank</p>}
           </div>
           <button type="button" className={pillSmPrimary} disabled={busy} onClick={() => void saveAttendance()}>
             Save attendance settings

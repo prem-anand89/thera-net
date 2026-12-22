@@ -30,7 +30,7 @@ describe('csvField', () => {
 describe('registerCsv', () => {
   const reg = buildRegister({
     year: 2026, month: 12, zone: 'Asia/Kolkata', today: '2026-12-19', now: new Date('2026-12-19T10:00:00Z'), leaveDaysByPerson: new Map(),
-    people: [{ key: 't:a', name: '=Sama, Dr', kind: 'therapist', personId: 'a', tracked: true, workingOn: () => [{ start: 540, end: 1020 }], closedOn: () => false }],
+    people: [{ key: 't:a', name: '=Sama, Dr', kind: 'therapist', personId: 'a', tracked: true, firstSessionDay: '2026-01-01', workingOn: () => [{ start: 540, end: 1020 }], closedOn: () => false }],
     sessions: [sess(), sess({ sessionId: 's2', startedAt: '2026-12-16T03:30:00Z', endedAt: '2026-12-16T11:30:00Z', needsCheck: true })],
   });
   const text = registerCsv(reg);

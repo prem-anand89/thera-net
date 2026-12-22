@@ -32,6 +32,8 @@ export interface TrackingEntry {
   tracked: boolean;
   /** True when an admin chose it; false means the default (tracked, except for a clinic admin). */
   explicit: boolean;
+  /** The clinic day of their first clock-in ever (YYYY-MM-DD); null = never clocked in, so never shown absent. */
+  firstSessionDay: string | null;
 }
 
 export interface FixRequest {
@@ -131,7 +133,7 @@ export const attendanceService = {
     needOnline('Attendance needs a connection.');
     return rows(await call('attendance_tracking', { p_clinic: clinicId })).flatMap((r) => {
       const kind = kindOf(r.kind);
-      return kind ? [{ kind, personId: r.person_id as UUID, tracked: Boolean(r.tracked), explicit: Boolean(r.explicit) }] : [];
+      return kind ? [{ kind, personId: r.person_id as UUID, tracked: Boolean(r.tracked), explicit: Boolean(r.explicit), firstSessionDay: str(r.first_session_day) }] : [];
     });
   },
 

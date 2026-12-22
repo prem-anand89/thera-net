@@ -141,6 +141,41 @@ describe('Attendance settings', () => {
     });
   });
 
+  describe('Minimum therapists in', () => {
+    const minBox = () => screen.getByLabelText(/Minimum therapists in \(per day\)/);
+
+    it('saves the minimum therapists in, and a blank box saves null', async () => {
+      clinicRef.current = { id: 'c1', name: 'Beyond Mechanics', hrEnabled: true };
+      getClinic.mockResolvedValue({ ...clinicRef.current });
+      render(<HrModuleSection />);
+      expect(minBox()).toHaveValue('');
+      fireEvent.change(minBox(), { target: { value: '3' } });
+      fireEvent.click(save());
+      await waitFor(() => expect(putClinic).toHaveBeenCalledTimes(1));
+      expect(putClinic.mock.calls[0][0]).toMatchObject({ minTherapistsIn: 3 });
+      fireEvent.change(minBox(), { target: { value: '' } });
+      fireEvent.click(save());
+      await waitFor(() => expect(putClinic).toHaveBeenCalledTimes(2));
+      expect(putClinic.mock.calls[1][0]).toMatchObject({ minTherapistsIn: null });
+    });
+
+    it('shows the clinic\'s saved value', () => {
+      clinicRef.current = { id: 'c1', name: 'Beyond Mechanics', hrEnabled: true, minTherapistsIn: 4 } as typeof clinicRef.current;
+      render(<HrModuleSection />);
+      expect(minBox()).toHaveValue('4');
+    });
+
+    it.each(['0', '51', 'abc', '2.5'])('%s shows "Between 1 and 50, or blank" and does not save', async (v) => {
+      clinicRef.current = { id: 'c1', name: 'Beyond Mechanics', hrEnabled: true };
+      getClinic.mockResolvedValue({ ...clinicRef.current });
+      render(<HrModuleSection />);
+      fireEvent.change(minBox(), { target: { value: v } });
+      fireEvent.click(save());
+      expect(await screen.findByText('Between 1 and 50, or blank')).toBeInTheDocument();
+      expect(putClinic).not.toHaveBeenCalled();
+    });
+  });
+
   it('is hidden when HR is off or the viewer is not an admin', () => {
     clinicRef.current = { id: 'c1', name: 'Beyond Mechanics', hrEnabled: false };
     const { unmount } = render(<HrModuleSection />);

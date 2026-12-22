@@ -8,7 +8,11 @@ import type { AttendanceSession } from '@/services/attendanceService';
  *
  * Codes: P clocked in; ½ worked under half the scheduled shift; A scheduled workday, past, no session, no approved
  * leave; L approved leave; ½L half-day leave with a session; WO no scheduled shift and no session; H clinic closed and
- * no session; blank for a future day (or today before it has ended).
+ * no session; blank for a future day (or today before it has ended), and for a missed workday before the person's first
+ * clock-in ever (nobody is absent before they started clocking in).
+ *
+ * Half-day leave with no session stays L but counts half leave and half absent (the other half was a working half
+ * not worked), except before the first clock-in, where it is half leave only.
  */
 export type CellCode = 'P' | '½' | 'A' | 'L' | '½L' | 'WO' | 'H' | '';
 
@@ -18,6 +22,8 @@ export interface RegisterPerson {
   kind: 'therapist' | 'staff';
   personId: string;
   tracked: boolean;
+  /** Clinic day of their first clock-in ever; null = never clocked in (never absent). */
+  firstSessionDay: string | null;
   workingOn: (date: string) => Interval[];
   closedOn: (date: string) => boolean;
 }
@@ -160,12 +166,22 @@ export function buildRegister(input: {
         return { date, code, extra, check, hours, sessions: onDay };
       }
       const tail = { ...blank, hours: hoursToday, sessions: onDay, check };
+      const started = p.firstSessionDay !== null && date >= p.firstSessionDay;
       if (part) {
-        totals.leaveDays += 1;
+        if (part === 'full') {
+          totals.leaveDays += 1;
+        } else {
+          totals.leaveDays += 0.5;
+          // The other half was a working half that was not worked, once that day's shift has ended.
+          const ended = sched > 0 && nowMs >= zonedInstant(date, Math.max(...intervals.map((i) => i.end)), zone).getTime();
+          if (started && ended) totals.absentDays += 0.5;
+        }
         return { ...tail, code: 'L' };
       }
       if (closedDates.has(date) || p.closedOn(date)) return { ...tail, code: 'H' };
       if (sched === 0) return { ...tail, code: 'WO' };
+      // Nobody is absent before their first clock-in ever (tracking may have been switched on long after they joined).
+      if (!started) return tail;
       // Today is only an absence once the last scheduled interval has ended.
       if (date === today) {
         const lastEnd = Math.max(...intervals.map((i) => i.end));

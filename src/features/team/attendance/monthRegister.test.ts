@@ -7,7 +7,7 @@ const NOW = new Date('2026-12-19T10:00:00Z'); // 15:30 on the 19th in the clinic
 const TODAY = '2026-12-19';
 
 const person = (o: Partial<RegisterPerson> = {}): RegisterPerson => ({
-  key: 't:a', name: 'Sama', kind: 'therapist', personId: 'a', tracked: true,
+  key: 't:a', name: 'Sama', kind: 'therapist', personId: 'a', tracked: true, firstSessionDay: '2026-01-05',
   // 9:00 to 17:00 on Monday to Saturday
   workingOn: (d) => (new Date(`${d}T00:00:00Z`).getUTCDay() === 0 ? [] : [{ start: 9 * 60, end: 17 * 60 }]),
   closedOn: () => false, ...o,
@@ -67,7 +67,19 @@ describe('buildRegister codes', () => {
     const r = build({ leaveDaysByPerson: leave, sessions: [sess('2026-12-15T03:30:00Z', '2026-12-15T07:30:00Z')] });
     expect(cell(r, '2026-12-15').code).toBe('½L');
     expect(cell(r, '2026-12-16').code).toBe('L');
-    expect(r.rows[0].totals.leaveDays).toBe(1.5);
+    // 15th: half leave + half present. 16th: half leave, and the other half was a working half not worked.
+    expect(r.rows[0].totals.leaveDays).toBe(1);
+  });
+  it('half-day leave with no session counts half leave and half absent', () => {
+    const leave = new Map([['t:a', new Map([['2026-12-16', 'am' as const]])]]);
+    const r = build({ leaveDaysByPerson: leave, people: [person({ workingOn: (d) => (d === '2026-12-16' ? [{ start: 540, end: 1020 }] : []) })] });
+    expect(cell(r, '2026-12-16').code).toBe('L');
+    expect(r.rows[0].totals).toMatchObject({ leaveDays: 0.5, absentDays: 0.5 });
+  });
+  it('half-day leave before the first clock-in counts half leave and no absence', () => {
+    const leave = new Map([['t:a', new Map([['2026-12-16', 'am' as const]])]]);
+    const r = build({ leaveDaysByPerson: leave, people: [person({ firstSessionDay: '2026-12-17', workingOn: (d) => (d === '2026-12-16' ? [{ start: 540, end: 1020 }] : []) })] });
+    expect(r.rows[0].totals).toMatchObject({ leaveDays: 0.5, absentDays: 0 });
   });
   it('future days are blank', () => {
     const r = build();
@@ -77,6 +89,26 @@ describe('buildRegister codes', () => {
   it('today is blank until the shift has ended, then A', () => {
     expect(cell(build(), TODAY).code).toBe(''); // 15:30, shift ends 17:00
     expect(cell(build({ now: new Date('2026-12-19T12:00:00Z') }), TODAY).code).toBe('A'); // 17:30
+  });
+});
+
+describe('buildRegister before the first clock-in', () => {
+  it('a tracked person is never absent before their first clock-in', () => {
+    const r = build({ people: [person({ firstSessionDay: '2026-12-14' })] });
+    expect(cell(r, '2026-12-10').code).toBe('');
+    expect(cell(r, '2026-12-15').code).toBe('A');
+    // 14th to 18th are Monday to Friday, all missed (the 19th's shift has not ended at NOW).
+    expect(r.rows[0].totals.absentDays).toBe(5);
+  });
+  it('a tracked person who never clocked in has no absences', () => {
+    const r = build({ people: [person({ firstSessionDay: null })] });
+    expect(r.rows[0].cells.some((c) => c.code === 'A')).toBe(false);
+    expect(r.rows[0].totals.absentDays).toBe(0);
+  });
+  it('leave and weekly offs still show before the first clock-in', () => {
+    const r = build({ people: [person({ firstSessionDay: null })], leaveDaysByPerson: new Map([['t:a', new Map([['2026-12-10', 'full' as const]])]]) });
+    expect(cell(r, '2026-12-10').code).toBe('L');
+    expect(cell(r, '2026-12-13').code).toBe('WO');
   });
 });
 

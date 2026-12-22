@@ -52,6 +52,15 @@ describe('rowMapping (attendance settings on clinics)', () => {
     expect(c.compOffExpiryDays).toBe(60);
     expect(domainToRow({ ...c }).comp_off_expiry_days).toBe(60);
   });
+
+  it('round-trips the minimum therapists in, null included', () => {
+    const c = rowToDomain<Clinic>({ id: 'c-1', min_therapists_in: 3, updated_at: '2026-12-22T00:00:00Z' });
+    expect(c.minTherapistsIn).toBe(3);
+    expect(domainToRow({ ...c }).min_therapists_in).toBe(3);
+    const off = rowToDomain<Clinic>({ id: 'c-1', min_therapists_in: null, updated_at: '2026-12-22T00:00:00Z' });
+    expect(off.minTherapistsIn).toBeNull();
+    expect(domainToRow({ ...off }).min_therapists_in).toBeNull();
+  });
 });
 
 describe('rowMapping (enquiry columns on appointment_requests)', () => {

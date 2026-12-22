@@ -111,10 +111,12 @@ export function MonthRegister({
   const register = useMemo(() => {
     if (!sessions) return null;
     const trackedBy = new Map(tracking.map((t) => [`${t.kind}:${t.personId}`, t.tracked]));
+    // No tracking entry (not loaded, or it failed) means no first clock-in day, so nobody is wrongly shown absent.
+    const firstDayBy = new Map(tracking.map((t) => [`${t.kind}:${t.personId}`, t.firstSessionDay]));
     const regPeople: RegisterPerson[] = people.map((p) => {
       const kind: 'therapist' | 'staff' = p.therapistId ? 'therapist' : 'staff';
       const personId = (p.therapistId ?? p.staffId) as string;
-      return { key: p.key, name: p.label, kind, personId, tracked: trackedBy.get(`${kind}:${personId}`) ?? true, workingOn: p.workingOn, closedOn: p.closedOn };
+      return { key: p.key, name: p.label, kind, personId, tracked: trackedBy.get(`${kind}:${personId}`) ?? true, firstSessionDay: firstDayBy.get(`${kind}:${personId}`) ?? null, workingOn: p.workingOn, closedOn: p.closedOn };
     });
     // Someone no longer on the roster (made inactive) who clocked in this month keeps their row, with no schedule, so their
     // days stay P and the totals do not lose them. Their name is the one kept on the session.
@@ -127,7 +129,7 @@ export function MonthRegister({
       onRoster.add(key);
       // Their schedule is gone, so a day they clocked in counts as a scheduled one (plain P, never "worked on a day off").
       const mine = new Set(sessions.filter((x) => x.kind === s.kind && x.personId === s.personId).map((x) => wallDate(x.startedAt, zone)));
-      regPeople.push({ key, name: s.name, kind: s.kind, personId: s.personId, tracked: true, workingOn: (date) => (mine.has(date) ? [{ start: 0, end: 1 }] : []), closedOn: () => false });
+      regPeople.push({ key, name: s.name, kind: s.kind, personId: s.personId, tracked: true, firstSessionDay: [...mine].sort()[0] ?? null, workingOn: (date) => (mine.has(date) ? [{ start: 0, end: 1 }] : []), closedOn: () => false });
     }
     const [y, m] = ym.split('-').map(Number);
     // A day is closed for the whole clinic when it is closed for everyone tracked.

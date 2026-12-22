@@ -259,7 +259,7 @@ describe('TrackAttendanceCard', () => {
   });
 
   it('reads On for a tracked person and says what Off does', async () => {
-    tracking.mockResolvedValue([{ kind: 'staff', personId: 's1', tracked: true, explicit: false }]);
+    tracking.mockResolvedValue([{ kind: 'staff', personId: 's1', tracked: true, explicit: false, firstSessionDay: null }]);
     card();
     await waitFor(() => expect(screen.getByRole('button', { name: 'On' })).toHaveAttribute('aria-pressed', 'true'));
     expect(screen.getByText('Off: no clock pill, never marked late. You can still clock them in.')).toBeInTheDocument();
@@ -267,7 +267,7 @@ describe('TrackAttendanceCard', () => {
   });
 
   it('shows the default hint while an admin has not chosen, and none once they have', async () => {
-    tracking.mockResolvedValue([{ kind: 'staff', personId: 's1', tracked: false, explicit: false }]);
+    tracking.mockResolvedValue([{ kind: 'staff', personId: 's1', tracked: false, explicit: false, firstSessionDay: null }]);
     card();
     expect(await screen.findByText('Off by default for admins')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
@@ -277,7 +277,7 @@ describe('TrackAttendanceCard', () => {
   });
 
   it('puts the switch back and shows the message when the server refuses', async () => {
-    tracking.mockResolvedValue([{ kind: 'staff', personId: 's1', tracked: true, explicit: true }]);
+    tracking.mockResolvedValue([{ kind: 'staff', personId: 's1', tracked: true, explicit: true, firstSessionDay: null }]);
     setTrack.mockRejectedValue(new Error('Not authorized.'));
     card();
     await waitFor(() => expect(screen.getByRole('button', { name: 'On' })).toHaveAttribute('aria-pressed', 'true'));

@@ -51,7 +51,7 @@ beforeEach(() => {
   day.mockReset();
   day.mockResolvedValue([sess({})]);
   tracking.mockReset();
-  tracking.mockResolvedValue([]);
+  tracking.mockResolvedValue([{ kind: 'therapist', personId: 'a', tracked: true, explicit: false, firstSessionDay: '2026-12-01' }]);
   requestsOpen.mockReset();
   requestsOpen.mockResolvedValue([]);
   leaveList.mockReset();
@@ -90,6 +90,14 @@ describe('Month register', () => {
     expect(screen.getByLabelText(/Sama, 16 Dec, A/).textContent).toBe('A');
     expect(screen.getByLabelText(/Sama, 20 Dec, no entry/)).toBeTruthy();
     expect(screen.getByText('8h')).toBeTruthy();
+  });
+
+  it('shows no absence before the first clock-in day', async () => {
+    tracking.mockResolvedValue([{ kind: 'therapist', personId: 'a', tracked: true, explicit: false, firstSessionDay: '2026-12-15' }]);
+    await openMonth();
+    await screen.findByRole('button', { name: /Sama, 15 Dec, P/ });
+    expect(screen.getByLabelText(/Sama, 14 Dec, no entry/)).toBeTruthy();
+    expect(screen.getByLabelText(/Sama, 16 Dec, A/).textContent).toBe('A');
   });
 
   it('keeps someone no longer on the roster who clocked in this month, with their P days', async () => {

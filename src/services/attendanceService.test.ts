@@ -33,8 +33,11 @@ describe('attendanceService', () => {
   });
 
   it('reads tracking and sets it for one person', async () => {
-    rpc.mockResolvedValueOnce({ data: [{ kind: 'therapist', person_id: 't1', tracked: false, explicit: false }, { kind: 'x', person_id: 'z' }], error: null });
-    expect(await attendanceService.tracking('c1')).toEqual([{ kind: 'therapist', personId: 't1', tracked: false, explicit: false }]);
+    rpc.mockResolvedValueOnce({ data: [{ kind: 'therapist', person_id: 't1', tracked: false, explicit: false, firstSessionDay: null }, { kind: 'staff', person_id: 's2', tracked: true, explicit: false, first_session_day: '2026-12-14' }, { kind: 'x', person_id: 'z' }], error: null });
+    expect(await attendanceService.tracking('c1')).toEqual([
+      { kind: 'therapist', personId: 't1', tracked: false, explicit: false, firstSessionDay: null },
+      { kind: 'staff', personId: 's2', tracked: true, explicit: false, firstSessionDay: '2026-12-14' },
+    ]);
     rpc.mockResolvedValueOnce({ data: null, error: null });
     await attendanceService.setTrack('c1', { staffId: 's1' }, true);
     expect(rpc).toHaveBeenLastCalledWith('set_track_attendance', { p_clinic: 'c1', p_therapist: null, p_staff: 's1', p_on: true });

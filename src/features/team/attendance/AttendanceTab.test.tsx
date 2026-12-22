@@ -131,7 +131,7 @@ describe('AttendanceTab', () => {
   });
 
   it('lists untracked people in a collapsed row, never as not in yet', async () => {
-    tracking.mockResolvedValue([{ kind: 'therapist', personId: 'z', tracked: false, explicit: true }]);
+    tracking.mockResolvedValue([{ kind: 'therapist', personId: 'z', tracked: false, explicit: true, firstSessionDay: null }]);
     render(<AttendanceTab />);
     const toggle = await screen.findByRole('button', { name: 'Not tracked (1)' });
     expect(screen.queryAllByText('Zed')).toHaveLength(0);
@@ -209,7 +209,7 @@ describe('AttendanceTab', () => {
 
   it('says so when nobody is scheduled today', async () => {
     day.mockResolvedValue([]);
-    tracking.mockResolvedValue(['a', 'b', 'm', 'z'].map((id) => ({ kind: 'therapist', personId: id, tracked: false, explicit: true })));
+    tracking.mockResolvedValue(['a', 'b', 'm', 'z'].map((id) => ({ kind: 'therapist', personId: id, tracked: false, explicit: true, firstSessionDay: null })));
     render(<AttendanceTab />);
     expect(await screen.findByText('Nobody is scheduled today.')).toBeTruthy();
   });
