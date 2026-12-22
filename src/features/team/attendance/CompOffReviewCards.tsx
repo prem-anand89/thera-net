@@ -48,7 +48,7 @@ export function CompOffReviewCards({
 
   return (
     <section aria-label="Comp-off to review" className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
-      <h2 className="font-display text-sm font-semibold text-[var(--ink)]">Comp-off to review ({items.length})</h2>
+      <h2 className="font-display text-base font-semibold text-[var(--ink)]">Comp-off to review ({items.length})</h2>
       <ul className="space-y-2">
         {items.map((c) => {
           const own = isOwn(c);

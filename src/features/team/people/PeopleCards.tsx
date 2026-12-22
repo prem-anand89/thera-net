@@ -170,7 +170,7 @@ export function PeopleSections(props: PeopleCardsProps) {
         const label = PEOPLE_SECTION_LABELS[section];
         return (
           <section key={section} aria-label={label} className="space-y-3">
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
+            <h2 className="font-display text-sm font-semibold text-[var(--ink)]">
               {label} <span className="font-medium">({rows.length})</span>
             </h2>
             <PeopleCards {...props} rows={rows} />

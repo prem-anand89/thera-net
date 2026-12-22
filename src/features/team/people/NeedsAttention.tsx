@@ -22,7 +22,7 @@ export function NeedsAttention({
   if (items.length === 0) return null;
   return (
     <div className="mb-3 rounded-2xl border border-[var(--amber)] bg-[var(--amber-light)] px-4 py-3 text-sm text-[var(--ink)]" data-testid="needs-attention">
-      <p className="mb-1.5 font-display text-sm font-semibold">Needs attention</p>
+      <p className="mb-1.5 font-display text-base font-semibold">Needs attention</p>
       <ul className="space-y-1.5">
         {items.map((item) => (
           <li key={item.key} className="flex flex-wrap items-center gap-x-3 gap-y-1.5" data-testid={`attention-${item.key}`}>

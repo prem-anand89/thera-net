@@ -15,7 +15,7 @@ import { askConfirm, notify } from '@/lib/notify';
 import { openPatientWhatsAppChat } from '@/lib/pdfShare';
 import { repos } from '@/services';
 import { leaveService } from '@/services/leaveService';
-import { btnPrimary, ErrorNote, Pill, pillSmAccent, pillSmDanger, pillSmNeutral, pillSmPrimary } from '@/components/ui';
+import { btnPrimary, ErrorNote, Pill, pillSmAccent, pillSmDanger, pillSmNeutral, pillSmPrimary, th as thBase } from '@/components/ui';
 import { downloadCsv } from '@/features/team/attendance/csv';
 import { leaveCsv, leaveFilename } from './leaveCsv';
 import { LeaveBalancesSheet } from './LeaveBalancesSheet';
@@ -294,7 +294,7 @@ export function TeamLeavePage() {
     return null;
   };
 
-  const th = 'px-3 py-2 text-left text-xs font-semibold text-[var(--muted)] desktop:px-4';
+  const th = `${thBase} desktop:px-4`;
   const td = 'px-3 py-3 align-top text-sm text-[var(--ink)] desktop:px-4';
 
   const viewSwitch = (
@@ -365,8 +365,8 @@ export function TeamLeavePage() {
           {/* Tablet and desktop: one table. */}
           <div className="hidden overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] tab:block">
             <table className="w-full">
-              <thead className="bg-[var(--paper)]">
-                <tr>
+              <thead>
+                <tr className="border-b border-[var(--border)]">
                   <th className={th}>Person</th>
                   <th className={th}>Dates</th>
                   <th className={th}>Days</th>

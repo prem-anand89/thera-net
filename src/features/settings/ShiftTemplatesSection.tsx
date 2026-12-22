@@ -6,7 +6,7 @@ import { repos, bookingService, clinicStaffService } from '@/services';
 import { useClinic } from '@/app/clinicContext';
 import { useEntitlements } from '@/app/useEntitlements';
 import { staffTemplateUsageNames, type ClinicStaff } from '@/domain/clinicStaff';
-import { Field, SectionCard, SheetDialog, btnPrimary, btnSecondary, inputCls } from '@/components/ui';
+import { Field, SectionCard, SheetDialog, btnPrimary, btnSecondary, inputCls, pillSmDanger, pillSmNeutral } from '@/components/ui';
 import { nameCheck, nameCheckBlocks } from '@/domain/nameCheck';
 import { toFriendlyMessage } from '@/lib/errors';
 import { formatRange12h, formatShiftSummary, getTemplatePalette, templateUsage } from './shiftUtils';
@@ -288,7 +288,7 @@ function TypeSheet({
           {editing ? (
             <button
               type="button"
-              className="min-h-10 text-sm font-medium text-[var(--muted)] hover:underline disabled:opacity-50"
+              className={pillSmNeutral}
               disabled={saving}
               onClick={() => void setShown(!editing.active)}
             >
@@ -355,7 +355,7 @@ function TypeSheet({
           <div className="border-t border-[var(--border)] pt-3">
             <button
               type="button"
-              className="min-h-10 text-sm font-medium text-[var(--rust)] hover:underline disabled:opacity-50"
+              className={pillSmDanger}
               disabled={saving}
               onClick={() => void remove()}
             >

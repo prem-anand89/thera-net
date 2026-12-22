@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { useSession } from '@/app/useSession';
-import { ErrorNote, Field, LoadingRows, SheetDialog, btnPrimary, btnSecondary, cellSub, inputCls, pillSmAccent, pillSmDanger, pillSmNeutral, pillSmPrimary, td, th } from '@/components/ui';
+import { ErrorNote, Field, LoadingRows, SheetDialog, btnPrimary, btnSecondary, cellSub, inputCls, pillSmAccent, pillSmDanger, pillSmNeutral, pillSmPrimary, segBtn, segGroup, td, th } from '@/components/ui';
 import { clinicCountryCode, clinicTimezone, clinicToday } from '@/domain/clinicRegion';
 import { leaveTypeShortLabel } from '@/domain/leave';
 import { zonedInstant } from '@/domain/shiftTimes';
@@ -274,9 +274,9 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
     );
 
   const switcher = (
-    <div className="flex flex-wrap gap-2" role="group" aria-label="Attendance view">
+    <div className={segGroup} role="group" aria-label="Attendance view">
       {(['today', 'month'] as const).map((v) => (
-        <button key={v} type="button" aria-pressed={view === v} className={view === v ? pillSmPrimary : pillSmNeutral} onClick={() => setView(v)}>
+        <button key={v} type="button" aria-pressed={view === v} className={segBtn(view === v)} onClick={() => setView(v)}>
           {v === 'today' ? 'Today' : 'Month'}
         </button>
       ))}
@@ -300,7 +300,7 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
 
       {checks.length > 0 && (
         <section aria-label="Needs a check" className="space-y-2 rounded-2xl border border-[var(--amber)] bg-[var(--amber-light)]/40 p-3">
-          <h2 className="font-display text-sm font-semibold text-[var(--ink)]">Needs a check ({checks.length})</h2>
+          <h2 className="font-display text-base font-semibold text-[var(--ink)]">Needs a check ({checks.length})</h2>
           <ul className="space-y-2">
             {checks.map((s) => {
               const own = isOwn(personKey(s.kind, s.personId));
@@ -413,7 +413,7 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
 
       {requests.length > 0 && (
         <section aria-label="Requests waiting" className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
-          <h2 className="font-display text-sm font-semibold text-[var(--ink)]">Requests waiting ({requests.length})</h2>
+          <h2 className="font-display text-base font-semibold text-[var(--ink)]">Requests waiting ({requests.length})</h2>
           <ul className="space-y-2">
             {requests.map((q) => {
               const own = isOwn(personKey(q.kind, q.personId));

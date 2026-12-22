@@ -909,6 +909,11 @@ export function LoadingRows({ rows = 3, label = 'Loading' }: { rows?: number; la
   );
 }
 
+/** A joined switch (two to four choices of one view, e.g. Today | Month, Calendar | List): 32px, text-xs semibold. */
+export const segGroup = 'inline-flex overflow-hidden rounded-full border border-[var(--border)] bg-[var(--surface)]';
+export const segBtn = (on: boolean) =>
+  `inline-flex min-h-8 items-center px-3 text-xs font-semibold ${on ? 'bg-[var(--teal)] text-white' : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'}`;
+
 export const th =
   'px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]';
 export const td = 'px-3 py-3 text-sm text-[var(--ink)]';

@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { repos } from '@/services';
+import { linkChip } from '@/components/ui';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { PendingShiftRequestsStrip } from './PendingShiftRequestsStrip';
@@ -72,7 +73,7 @@ export function ShiftAssignmentsSection({ onOpenClinicHours }: { onOpenClinicHou
           <button
             type="button"
             onClick={onOpenClinicHours}
-            className="font-medium text-[var(--teal)] hover:underline"
+            className={linkChip}
           >
             Hours &amp; booking → Hours &amp; closures
           </button>

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { bookingService, repos } from '@/services';
 import { useClinic } from '@/app/clinicContext';
-import { ConfirmDialog, Segmented, SheetDialog, btnPrimary, btnSecondary } from '@/components/ui';
+import { ConfirmDialog, Segmented, SheetDialog, btnPrimary, btnSecondary, linkChip } from '@/components/ui';
 import { WorkingHoursEditor, defaultWorkingHours } from '@/components/schedule/WorkingHoursEditor';
 import { appointmentsOutsideHours } from '@/features/schedule/hoursConflicts';
 import { toLocalDateStr, workingHoursProblem } from '@/domain/schedule';
@@ -419,7 +419,7 @@ function ShiftSheetForm({
                   {!breakOpen ? (
                     <button
                       type="button"
-                      className="text-sm font-medium text-[var(--teal-strong)] hover:underline"
+                      className={linkChip}
                       onClick={() => {
                         setBreakOpen(true);
                         if (template.defaultBreakStartMinute !== null) setBreakTime(minutesToTimeInput(template.defaultBreakStartMinute));

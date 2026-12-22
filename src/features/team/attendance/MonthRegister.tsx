@@ -156,7 +156,7 @@ export function MonthRegister({
       <button type="button" className={pillSmNeutral} onClick={() => setYm((v) => shiftMonth(v, -1))}>
         Previous month
       </button>
-      <h2 className="font-display text-sm font-semibold text-[var(--ink)]" aria-live="polite">
+      <h2 className="font-display text-base font-semibold text-[var(--ink)]" aria-live="polite">
         {monthLabel(ym)}
       </h2>
       <button type="button" className={pillSmNeutral} disabled={ym >= thisMonth} onClick={() => setYm((v) => (v >= thisMonth ? v : shiftMonth(v, 1)))}>
