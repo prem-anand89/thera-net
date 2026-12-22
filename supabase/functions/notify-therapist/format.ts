@@ -13,3 +13,10 @@ export function formatWhen(iso: string, timeZone: string = DEFAULT_CLINIC_TIMEZO
     timeZone,
   });
 }
+
+/** Subject and heading of the email, from the `notice` the database trigger sends (`appointment_notice`). */
+export function emailWording(notice: string | undefined): { subject: string; heading: string } {
+  return notice === 'moved'
+    ? { subject: 'Appointment moved', heading: 'Appointment moved to a new time' }
+    : { subject: 'New appointment', heading: 'New appointment confirmed' };
+}
