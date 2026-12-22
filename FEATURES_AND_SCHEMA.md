@@ -665,7 +665,7 @@ nothing when unmarked), the sections (the exam table drops its Notes column when
 therapist's signature block. Page breaks keep table rows whole, keep a region bar with its first row, and never leave
 the signature alone at the top of a page (the last rows move with it). `NotePrintPage` routes every v1.4
 note here and always prints it on A4 (the A4 / A5 picker is hidden); `@page` rules add a running header from page 2
-and "Page N of M" with the clinic contact in the footer (Chrome; Safari prints without them). Inside the insurer packet
+and "Page N of M" with the clinic contact in the footer (Chrome; Safari prints without them). Safari on iPad and iPhone also lays the sheet out narrower than A4, so the printed sheet keeps a 180 mm minimum width (with the page rules) and Safari scales it down to fit. Inside the insurer packet
 the same document prints without its own `@page` rules. The interim `AssessmentPrintBody` is removed.
 
 Print review fixes (2026-11-27): the pain-modifier row is labelled by what was filled — "Aggravating", "Easing", or
