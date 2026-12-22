@@ -272,14 +272,17 @@ export function ScheduleBookingsView({
     [department, therapists]
   );
   const allAppointments = useLiveQuery(() => repos.appointments.listByClinic(clinic.id), [clinic.id]);
-  const scopedAppointments = useMemo(
-    () =>
-      (allAppointments ?? []).filter((a) => {
-        if (department === 'ward') return inDepartment('ward', a);
-        return inDepartment('clinic', a) || inDepartment('home', a);
-      }),
-    [allAppointments, department]
-  );
+  // OP and Home care share one calendar, except for people who only work in the other one: their appointments
+  // stay over there (otherwise they read as "Unassigned"). A link straight to an appointment still opens it.
+  const scopedAppointments = useMemo(() => {
+    const inDept = new Set(deptTherapists.map((t) => t.id));
+    const elsewhere = new Set((therapists ?? []).filter((t) => !inDept.has(t.id)).map((t) => t.id));
+    return (allAppointments ?? []).filter((a) => {
+      if (department === 'ward') return inDepartment('ward', a);
+      if (inDepartment('ward', a)) return false;
+      return inDepartment(department, a) || !a.therapistId || !elsewhere.has(a.therapistId) || a.id === search.appointment;
+    });
+  }, [allAppointments, department, deptTherapists, therapists, search.appointment]);
   const flagContext = usePatientFlagContext(clinic.id, allAppointments ?? EMPTY_APPOINTMENTS);
   const { mrnoFor, patients: directoryPatients } = usePatientDirectory(clinic.id);
   const doNotMessagePhones = useMemo(
@@ -308,14 +311,32 @@ export function ScheduleBookingsView({
     [shiftAssignments]
   );
 
+  // Someone can still be booked here without normally working in this department (a home visit given to an OP
+  // therapist). Anyone so booked within a week of the shown date gets their own named column, instead of
+  // reading as "Unassigned". Booking pickers still offer `deptTherapists` only.
+  const boardTherapists = useMemo(() => {
+    const inDept = new Set(deptTherapists.map((t) => t.id));
+    const near = new Set(
+      scopedAppointments
+        .filter((a) => a.status !== 'cancelled' && a.therapistId && Math.abs(Date.parse(dateForAppointment(a)) - Date.parse(date)) <= 7 * 86_400_000)
+        .map((a) => a.therapistId as string)
+    );
+    return [...deptTherapists, ...(therapists ?? []).filter((t) => !inDept.has(t.id) && near.has(t.id))];
+  }, [deptTherapists, therapists, scopedAppointments, date]);
+  const guestIds = useMemo(() => {
+    const inDept = new Set(deptTherapists.map((t) => t.id));
+    return new Set(boardTherapists.filter((t) => !inDept.has(t.id)).map((t) => t.id));
+  }, [deptTherapists, boardTherapists]);
   const roster = useMemo(
     () =>
-      [...deptTherapists]
+      [...boardTherapists]
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((therapist) => ({ id: therapist.id, name: therapist.name, active: therapist.active, phone: therapist.phone ?? null, workingHours: therapist.workingHours ?? null, color: therapistColor(therapist.id, therapist.color) })),
-    [deptTherapists]
+    [boardTherapists]
   );
   const rosterById = useMemo(() => new Map(roster.map((t) => [t.id, t])), [roster]);
+  /** Who can be booked or managed here: the department's own people, without guest columns. */
+  const bookableRoster = useMemo(() => roster.filter((t) => !guestIds.has(t.id)), [roster, guestIds]);
   const workingFor = useCallback(
     (therapistId: string, day: string) => workingIntervals(rosterById.get(therapistId)?.workingHours, day, hours, leaveFor(therapistId, day)),
     [rosterById, hours, leaveFor]
@@ -422,12 +443,16 @@ export function ScheduleBookingsView({
   }, [visibleAppointments]);
   const dayAppointments = useMemo(() => byDate.get(date) ?? [], [byDate, date]);
 
+  // A guest (see `boardTherapists`) has a Day column only on a day they are booked.
   const visibleRoster = useMemo(
     () =>
-      selectedIds.length
-        ? roster.filter((t) => selectedIds.includes(t.id) && (t.active !== false || dayAppointments.some((a) => a.therapistId === t.id)))
-        : roster.filter((t) => t.active !== false || dayAppointments.some((a) => a.therapistId === t.id)),
-    [selectedIds, roster, dayAppointments]
+      roster.filter((t) => {
+        if (selectedIds.length && !selectedIds.includes(t.id)) return false;
+        const booked = dayAppointments.some((a) => a.therapistId === t.id);
+        if (guestIds.has(t.id)) return booked || search.mode === 'week';
+        return t.active !== false || booked;
+      }),
+    [selectedIds, roster, dayAppointments, guestIds, search.mode]
   );
   const singleTherapist = visibleRoster.length === 1 ? visibleRoster[0] : null;
   // Week view is available for both single-therapist and multi-therapist (matrix) modes.
@@ -597,7 +622,7 @@ export function ScheduleBookingsView({
     else setHoursTherapistId(id);
   }
   function chooseTherapist(kind: 'shift' | 'hours') {
-    const active = roster.filter((t) => t.active !== false);
+    const active = bookableRoster.filter((t) => t.active !== false);
     if (active.length === 1) openFor(kind, active[0].id);
     else if (singleTherapist) openFor(kind, singleTherapist.id);
     else setPickingFor(kind);
@@ -650,7 +675,7 @@ export function ScheduleBookingsView({
   const [declined, setDeclined] = useState<DeclinedRequest | null>(null);
   const enquiryActions = useEnquiryActions({
     today: clinicToday(clinic),
-    therapists: roster.filter((t) => t.active !== false),
+    therapists: bookableRoster.filter((t) => t.active !== false),
     onBook: (request) => {
       setSchedule({ view: 'schedule' });
       confirmRequest(request);
@@ -780,7 +805,7 @@ export function ScheduleBookingsView({
     if (!time) {
       const candidates = request.preferredTherapistId
         ? [request.preferredTherapistId]
-        : roster.filter((t) => t.active !== false && canBookFor(t.id)).map((t) => t.id);
+        : bookableRoster.filter((t) => t.active !== false && canBookFor(t.id)).map((t) => t.id);
       const found = firstAvailableSlot({
         appointments: allAppointments ?? [],
         therapistIds: candidates,
@@ -817,7 +842,7 @@ export function ScheduleBookingsView({
   // A pending request drawn on the grid at the time the patient asked for, in the requested therapist's column (or the
   // clinic's only therapist when none was named). Requests with no readable time, day or column stay in the sidebar only.
   const [highlightRequestId, setHighlightRequestId] = useState<UUID | null>(null);
-  const soleTherapistId = roster.filter((t) => t.active !== false).length === 1 ? roster.find((t) => t.active !== false)!.id : null;
+  const soleTherapistId = bookableRoster.filter((t) => t.active !== false).length === 1 ? bookableRoster.find((t) => t.active !== false)!.id : null;
   const requestGhosts: RequestGhost[] = useMemo(() => {
     if (!canManageAll) return [];
     return appointmentRequestsPending.flatMap((request) => {
@@ -1430,7 +1455,7 @@ export function ScheduleBookingsView({
             {findTime && (isPhone || mode === 'day') && (
               <FindTimePanel
                 date={date}
-                therapists={visibleRoster.filter((t) => canBookFor(t.id))}
+                therapists={visibleRoster.filter((t) => !guestIds.has(t.id) && canBookFor(t.id))}
                 appointments={dayAppointments}
                 hours={hours}
                 slotMinutes={slotMinutes}
@@ -1650,7 +1675,7 @@ export function ScheduleBookingsView({
 
       <Panel open={pickingFor !== null} onClose={() => setPickingFor(null)} title={pickingFor === 'shift' ? 'Choose therapist' : 'Choose therapist'}>
         <ul className="divide-y divide-[var(--border)]">
-          {roster.filter((t) => t.active !== false).map((t) => (
+          {bookableRoster.filter((t) => t.active !== false).map((t) => (
             <li key={t.id}>
               <button
                 type="button"
@@ -1674,7 +1699,7 @@ export function ScheduleBookingsView({
         today={clinicToday(clinic)}
         zone={clinicTimezone(clinic)}
         countryCode={clinicCountryCode(clinic)}
-        therapists={roster.filter((t) => t.active !== false)}
+        therapists={bookableRoster.filter((t) => t.active !== false)}
         pending={pendingRequests}
         appointments={allAppointments ?? []}
         sources={referralSources.active}

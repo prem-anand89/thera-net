@@ -161,6 +161,7 @@ export function ObjectiveRomCard({
   activeRegion,
   secondaryRegions,
   complaintSide,
+  sideFor,
   rows,
   previousRom,
   retest,
@@ -177,6 +178,8 @@ export function ObjectiveRomCard({
   /** Secondary regions currently examined; when provided, removing one prunes its entries from local state. */
   secondaryRegions?: readonly RegionKey[];
   complaintSide?: Side;
+  /** The involved side for a row's region (each complaint has its own); falls back to `complaintSide`. */
+  sideFor?: (region: string | undefined) => Side | undefined;
   rows: readonly RomRowV14[];
   /** Read-only ROM rows from the latest earlier completed assessment. */
   previousRom?: readonly RomRowV14[];
@@ -625,7 +628,7 @@ export function ObjectiveRomCard({
                       );
                       const isPassiveOpen =
                         !cmRow && Boolean(passiveOpen[sideKey] || hasPassiveData);
-                      const affected = isAffectedSide(complaintSide, side);
+                      const affected = isAffectedSide(sideFor ? sideFor(effectiveEntryRegion) : complaintSide, side);
                       const sideLabel =
                         side === 'Value' ? display || 'ROM' : `${display || 'ROM'} ${side}`;
 

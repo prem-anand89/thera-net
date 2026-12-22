@@ -22,6 +22,7 @@ import { ExamAreaSelect } from './ExamAreaSelect';
 import { ObjectiveRetestStrip } from './ObjectiveRetestStrip';
 import { cleanAreas, neighbourRegions, regionsForAreas } from '@/domain/assessment/complaintAreas';
 import type { ComplaintAreaKey } from '@/domain/assessment/payload';
+import { complaintSideFor } from '@/domain/assessment/complaintSide';
 import { alsoAssessChips } from '@/domain/assessment/regionNeighbours';
 import { regionPrefix, splitRegionPrefix } from '@/domain/assessment/regionPrefix';
 import { regionLabel } from '@/domain/assessment/regions';
@@ -181,6 +182,7 @@ export function ObjectiveSection({
 }) {
   const primaryRegion = payload.chiefComplaint.anatomicalRegion || '';
   const complaintSide = payload.chiefComplaint.side;
+  const sideFor = (reg: string | undefined) => complaintSideFor(payload.chiefComplaint, reg);
   const obj = payload.objective;
   // Body weight for per-kg figures on the Strength card: typed in this note (Vitals & body), else the latest episode weight within
   // 30 days (same rule as the battery block); the shank length comes from the athlete profile.
@@ -492,7 +494,7 @@ export function ObjectiveSection({
             patch={patchObjective}
             regions={examinedRegions(effectiveRegionKey, secondaryRegions)}
             defaultRegion={resolvedActiveRegion}
-            defaultSide={sideFromComplaint(complaintSide)}
+            defaultSide={sideFromComplaint(sideFor(resolvedActiveRegion))}
             complaintAreas={complaintAreas}
             headFaceProblems={headFaceProblems}
             onMeasureGirth={() => {
@@ -555,7 +557,7 @@ export function ObjectiveSection({
             patch={patchObjective}
             regions={examinedRegions(effectiveRegionKey, secondaryRegions)}
             defaultRegion={resolvedActiveRegion}
-            defaultSide={sideFromComplaint(complaintSide)}
+            defaultSide={sideFromComplaint(sideFor(resolvedActiveRegion))}
             complaintAreas={complaintAreas}
             headFaceProblems={headFaceProblems}
           />
@@ -567,7 +569,7 @@ export function ObjectiveSection({
             readOnly={readOnly}
             patch={patchObjective}
             region={effectiveRegion ?? ''}
-            defaultSide={sideFromComplaint(complaintSide)}
+            defaultSide={sideFromComplaint(sideFor(resolvedActiveRegion))}
           />
         </FieldRow>
       </Block>
@@ -618,6 +620,7 @@ export function ObjectiveSection({
         activeRegion={resolvedActiveRegion}
         secondaryRegions={secondaryRegions}
         complaintSide={complaintSide}
+        sideFor={sideFor}
         rows={obj.rom ?? []}
         previousRom={previous?.objective.rom}
         retest={retestFor('rom')}
@@ -635,6 +638,7 @@ export function ObjectiveSection({
         activeRegion={resolvedActiveRegion}
         secondaryRegions={secondaryRegions}
         complaintSide={complaintSide}
+        sideFor={sideFor}
         rows={obj.strength ?? []}
         previousStrength={previous?.objective.strength}
         retest={retestFor('strength')}
@@ -656,6 +660,7 @@ export function ObjectiveSection({
         activeRegion={resolvedActiveRegion}
         secondaryRegions={secondaryRegions}
         complaintSide={complaintSide}
+        sideFor={sideFor}
         rows={obj.specialTests ?? []}
         retest={retestFor('test')}
         problems={headFaceProblems}
@@ -672,6 +677,7 @@ export function ObjectiveSection({
           addLabel="Add a joint"
           region={effectiveRegion}
           complaintSide={complaintSide}
+          sideFor={sideFor}
           suggestions={
             effectiveRegion
               ? orderByArea(
@@ -704,6 +710,7 @@ export function ObjectiveSection({
           addLabel="Add a muscle"
           region={effectiveRegion}
           complaintSide={complaintSide}
+          sideFor={sideFor}
           suggestions={
             effectiveRegion
               ? orderByArea(
