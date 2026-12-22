@@ -59,3 +59,16 @@ describe('leaveService.listRange', () => {
     expect(calls.gte).toEqual(['end_date', '2026-12-01']);
   });
 });
+
+describe('leaveService.recount', () => {
+  it('calls leave_recount with the days and the time the row was read', async () => {
+    rpc.mockResolvedValue({ data: null, error: null });
+    await leaveService.recount('l1', input.days, 'u1');
+    expect(rpc).toHaveBeenCalledWith('leave_recount', { p_request: 'l1', p_days: input.days, p_expected_updated_at: 'u1' });
+  });
+
+  it('throws the server message', async () => {
+    rpc.mockResolvedValue({ data: null, error: { message: "Days already taken can't change." } });
+    await expect(leaveService.recount('l1', input.days)).rejects.toThrow("Days already taken can't change.");
+  });
+});

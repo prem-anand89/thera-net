@@ -10,7 +10,8 @@ import type { LeavePerson } from '../useLeavePeople';
 import type { LeaveCalendarData } from './useLeaveCalendarData';
 
 const decide = vi.fn();
-vi.mock('@/services/leaveService', () => ({ leaveService: { decide: (...a: unknown[]) => decide(...a) } }));
+const recount = vi.fn();
+vi.mock('@/services/leaveService', () => ({ leaveService: { decide: (...a: unknown[]) => decide(...a), recount: (...a: unknown[]) => recount(...a) } }));
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ to, search, children, className }: { to: string; search?: Record<string, string>; children: ReactNode; className?: string }) => (
     <a href={`${to}?${new URLSearchParams(search ?? {}).toString()}`} className={className}>{children}</a>
@@ -34,7 +35,7 @@ const reload = vi.fn(async () => {});
 const data = (o: Partial<LeaveCalendarData> = {}): LeaveCalendarData => ({
   status: 'ready', error: null, people: [naveen, sama, ravi], rows: [pending, samaOff], items: [item], absences: [],
   cover: [{ date: '2026-12-23', inNow: 3, ifApproved: 2 }, { date: '2026-12-24', inNow: 4, ifApproved: 3 }], short: ['2026-12-23'],
-  balances: [{ therapistId: 'n', staffId: null, leaveType: 'casual', entitled: 12, used: 2, pending: 2 }], reload, ...o,
+  balances: [{ therapistId: 'n', staffId: null, leaveType: 'casual', entitled: 12, used: 2, pending: 2 }], stale: [], reload, ...o,
 });
 const appts = [
   { id: 'a', therapistId: 'n', status: 'confirmed', scheduledAt: '2026-12-23T05:00:00Z', patientName: 'A' },
@@ -45,6 +46,7 @@ const props = { clinic, india: true, onClose: vi.fn(), onRecordLeave: vi.fn(), o
 
 beforeEach(() => {
   decide.mockReset().mockResolvedValue(undefined);
+  recount.mockReset().mockResolvedValue(undefined);
   reload.mockClear();
   props.onClose.mockReset();
   props.onRecordLeave.mockReset();
@@ -112,5 +114,28 @@ describe('LeavePopover', () => {
     render(<LeavePopover {...props} item={item} anchor={anchor()} person={naveen} data={data()} appointments={appts} min={3} canDecide />);
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(props.onClose).toHaveBeenCalled();
+  });
+  it('a leave that no longer matches the shift offers Recount, which saves the new days and tells the page', async () => {
+    const days = [{ date: '2026-12-23', part: 'full' as const }];
+    const changed = vi.fn();
+    window.addEventListener('thera:leave-changed', changed);
+    render(
+      <LeavePopover {...props} item={item} anchor={anchor()} person={naveen} data={data({ stale: [{ request: pending, days, before: 2, after: 1 }] })}
+        appointments={appts} min={null} canDecide />
+    );
+    expect(screen.getByText('Counted 2 days; with the current shift it is 1 day.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Recount' }));
+    await waitFor(() => expect(recount).toHaveBeenCalledWith('p1', days, '2026-12-20T10:00:00Z'));
+    await waitFor(() => expect(changed).toHaveBeenCalled());
+    window.removeEventListener('thera:leave-changed', changed);
+  });
+  it('Leave as is closes; no recount without the right to decide', () => {
+    const stale = [{ request: pending, days: [{ date: '2026-12-23', part: 'full' as const }], before: 2, after: 1 }];
+    render(<LeavePopover {...props} item={item} anchor={anchor()} person={naveen} data={data({ stale })} appointments={appts} min={null} canDecide />);
+    fireEvent.click(screen.getByRole('button', { name: 'Leave as is' }));
+    expect(props.onClose).toHaveBeenCalled();
+    cleanup();
+    render(<LeavePopover {...props} item={item} anchor={anchor()} person={naveen} data={data({ stale })} appointments={appts} min={null} canDecide={false} />);
+    expect(screen.queryByRole('button', { name: 'Recount' })).toBeNull();
   });
 });

@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import type { LeaveRequest } from '@/domain/leave';
 
 const list = vi.fn();
+const recount = vi.fn();
 const decide = vi.fn();
 const shorten = vi.fn();
 const appointments = vi.fn();
@@ -16,12 +17,12 @@ vi.mock('@/app/usePermissions', () => ({ usePermissions: () => ({ canManageHr: t
 vi.mock('@/domain/clinicRegion', () => ({ clinicCountryCode: () => '+91', clinicToday: () => '2026-12-17', clinicTimezone: () => 'Asia/Kolkata' }));
 vi.mock('./useLeavePeople', () => ({
   useLeavePeople: () => [
-    { key: 't:t1', label: 'Asha', therapistId: 't1', userId: 'u1', workingOn: () => [], closedOn: () => false },
-    { key: 't:t2', label: 'Ben', therapistId: 't2', userId: 'u2', workingOn: () => [], closedOn: () => false },
+    { key: 't:t1', label: 'Asha', therapistId: 't1', userId: 'u1', workingOn: () => [{ start: 540, end: 1020 }], closedOn: () => false },
+    { key: 't:t2', label: 'Ben', therapistId: 't2', userId: 'u2', workingOn: () => [{ start: 540, end: 1020 }], closedOn: () => false },
   ],
 }));
 vi.mock('@/services', () => ({ repos: { appointments: { listByClinic: vi.fn() } } }));
-vi.mock('@/services/leaveService', () => ({ leaveService: { list: (...a: unknown[]) => list(...a), decide: (...a: unknown[]) => decide(...a), cancel: vi.fn(), balances: vi.fn().mockResolvedValue([]), limits: vi.fn().mockResolvedValue({ casual: 12, sick: 6, earned: 0 }), shorten: (...a: unknown[]) => shorten(...a) } }));
+vi.mock('@/services/leaveService', () => ({ leaveService: { list: (...a: unknown[]) => list(...a), decide: (...a: unknown[]) => decide(...a), cancel: vi.fn(), balances: vi.fn().mockResolvedValue([]), limits: vi.fn().mockResolvedValue({ casual: 12, sick: 6, earned: 0 }), shorten: (...a: unknown[]) => shorten(...a), recount: (...a: unknown[]) => recount(...a) } }));
 vi.mock('./LeaveSheet', () => ({ LeaveSheet: () => null }));
 vi.mock('./calendar/LeaveCalendar', () => ({ LeaveCalendar: () => <p>CALENDAR VIEW</p> }));
 
@@ -36,6 +37,8 @@ beforeEach(() => {
   list.mockReset();
   decide.mockReset();
   decide.mockResolvedValue(undefined);
+  recount.mockReset();
+  recount.mockResolvedValue(undefined);
   shorten.mockReset();
   shorten.mockResolvedValue(undefined);
   appointments.mockReset();
@@ -186,5 +189,21 @@ describe('List and Calendar', () => {
     render(<TeamLeavePage />);
     expect(await screen.findByText('CALENDAR VIEW')).toBeTruthy();
     window.localStorage.removeItem('thera.leave.view');
+  });
+  it('leave that no longer matches the shift says so, and Recount saves the days the current hours give', async () => {
+    // Asked for Mon 21 – Wed 23 Dec when Tuesday was a day off; Asha now works every day.
+    list.mockResolvedValue([{ ...base, status: 'approved', endDate: '2026-12-23', days: 2, dayList: [{ date: '2026-12-21', part: 'full' }, { date: '2026-12-23', part: 'full' }] }]);
+    render(<TeamLeavePage />);
+    expect((await screen.findAllByText('No longer matches the shift')).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Recount' })[0]);
+    await waitFor(() =>
+      expect(recount).toHaveBeenCalledWith('r1', [{ date: '2026-12-21', part: 'full' }, { date: '2026-12-22', part: 'full' }, { date: '2026-12-23', part: 'full' }], base.updatedAt)
+    );
+  });
+  it('a leave that matches the shift has no note', async () => {
+    list.mockResolvedValue([{ ...base, status: 'approved' }]);
+    render(<TeamLeavePage />);
+    await screen.findAllByText('Asha');
+    expect(screen.queryByText('No longer matches the shift')).toBeNull();
   });
 });

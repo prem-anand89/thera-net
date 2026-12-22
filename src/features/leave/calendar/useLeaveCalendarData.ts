@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { clinicTimezone, clinicToday } from '@/domain/clinicRegion';
-import { absenceItems, coverFor, shortDays, type Absence, type CalendarItem, type DayCover, itemsFromRequests } from '@/domain/leaveCalendar';
+import { absenceItems, coverFor, shortDays, staleLeave, type Absence, type CalendarItem, type DayCover, type StaleLeave, itemsFromRequests } from '@/domain/leaveCalendar';
 import type { LeaveBalance, LeaveRequest } from '@/domain/leave';
 import type { LeavePart } from '@/domain/schedule';
 import { zonedInstant } from '@/domain/shiftTimes';
@@ -22,6 +22,8 @@ export interface LeaveCalendarData {
   short: string[];
   absences: Absence[];
   balances: LeaveBalance[];
+  /** Leave whose stored days no longer match the person's current hours (recount offered). */
+  stale: StaleLeave[];
   reload: () => Promise<void>;
 }
 
@@ -139,5 +141,7 @@ export function useLeaveCalendarData(clinic: Clinic, days: readonly string[]): L
   );
   const short = useMemo(() => shortDays(cover, clinic.minTherapistsIn ?? null), [cover, clinic.minTherapistsIn]);
 
-  return { status, error, people: roster, rows, items, cover, short, absences, balances, reload: load };
+  const today = clinicToday(clinic);
+  const stale = useMemo(() => staleLeave(rows, roster, today), [rows, roster, today]);
+  return { status, error, people: roster, rows, items, cover, short, absences, balances, stale, reload: load };
 }

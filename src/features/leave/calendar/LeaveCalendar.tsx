@@ -98,7 +98,11 @@ export function LeaveCalendar({
   const shortChips = data.short
     .map((date) => ({ date, item: waiting.find((w) => w.start <= date && w.end >= date && w.request?.therapistId) }))
     .filter((s): s is { date: string; item: CalendarItem } => Boolean(s.item));
-  const hasChips = waiting.length > 0 || shortChips.length > 0 || absentItems.length > 0;
+  const staleChips = data.stale
+    .filter((s) => !ownBlocked(s.request))
+    .map((s) => ({ s, item: data.items.find((i) => i.kind === 'leave' && i.request?.id === s.request.id) }))
+    .filter((x): x is { s: (typeof data.stale)[number]; item: CalendarItem } => Boolean(x.item));
+  const hasChips = waiting.length > 0 || shortChips.length > 0 || absentItems.length > 0 || staleChips.length > 0;
   const awayToday = data.items
     .filter((i) => i.kind === 'leave' && !i.waiting && i.request?.dayList.some((d) => d.date === today))
     .map((i) => {
@@ -193,6 +197,11 @@ export function LeaveCalendar({
               {absentItems.map((a) => (
                 <button key={a.id} type="button" className="rounded-full bg-[var(--rust-light)] px-3 py-1 text-xs font-semibold text-[var(--rust)]" onClick={(e) => open(a, e.currentTarget)}>
                   {nameOf(a.personKey)} absent {dayName(a.start)}, no leave
+                </button>
+              ))}
+              {staleChips.map(({ s, item }) => (
+                <button key={`stale-${s.request.id}`} type="button" className="rounded-full bg-[var(--amber-light)] px-3 py-1 text-xs font-semibold text-[var(--amber-strong)]" onClick={(e) => open(item, e.currentTarget)}>
+                  {nameOf(item.personKey)}&apos;s leave {leaveRangeLabel(s.request.startDate, s.request.endDate)} no longer matches their shift
                 </button>
               ))}
             </div>

@@ -33,7 +33,7 @@ const monthDays = Array.from({ length: 31 }, (_, i) => `2026-12-${String(i + 1).
 const data = (o: Partial<LeaveCalendarData> = {}): LeaveCalendarData => {
   const items = itemsFromRequests(rows, (r) => `t:${r.therapistId}`);
   return {
-    status: 'ready', error: null, people, rows, items, absences: [], balances: [], reload: async () => {},
+    status: 'ready', error: null, people, rows, items, absences: [], balances: [], stale: [], reload: async () => {},
     cover: coverFor(monthDays, people.map((p) => ({ key: p.key, worksOn: (d: string) => works(d).length > 0 })), items),
     short: [], ...o,
   };

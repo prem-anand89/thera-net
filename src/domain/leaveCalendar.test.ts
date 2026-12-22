@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LeaveDay, LeaveRequest, LeaveType } from './leave';
 import {
-  absenceItems, clipToRange, coverFor, itemsFromRequests, layoutPersonBars, layoutWeekBars, leaveTypeCode, leaveTypeWord, monthSummary, monthWeeks, shortDays, summaryText,
+  absenceItems, clipToRange, coverFor, itemsFromRequests, layoutPersonBars, layoutWeekBars, leaveTypeCode, leaveTypeWord, monthSummary, monthWeeks, shortDays, staleLeave, summaryText,
   type CalendarItem,
 } from './leaveCalendar';
 
@@ -130,5 +130,45 @@ describe('month summary', () => {
     expect(summaryText({ byType: [{ code: 'CL', days: 2 }, { code: 'SL', days: 0.5 }], waitingDays: 1, absentDays: 0 })).toEqual({ main: 'CL 2 · SL ½', waiting: '+1 waiting', absent: null });
     expect(summaryText({ byType: [], waitingDays: 0, absentDays: 1 })).toEqual({ main: 'No leave', waiting: null, absent: '1 absent' });
     expect(summaryText({ byType: [{ code: 'CL', days: 2.5 }], waitingDays: 0, absentDays: 0 }).main).toBe('CL 2½');
+  });
+});
+
+describe('staleLeave', () => {
+  // Kiran works Mon–Sat 9 to 5; the off day moved from Wednesday to Thursday after the leave was asked for.
+  const offThu = { key: 't:t1', workingOn: (d: string) => (new Date(`${d}T00:00:00`).getDay() === 4 || new Date(`${d}T00:00:00`).getDay() === 0 ? [] : [{ start: 540, end: 1020 }]), closedOn: () => false };
+  const asked = req({ dayList: full('2027-01-05', '2027-01-07', '2027-01-08', '2027-01-09'), startDate: '2027-01-05', endDate: '2027-01-09', updatedAt: 'u1' });
+
+  it('recounts a leave whose days no longer match the shift', () => {
+    const out = staleLeave([asked], [offThu], '2027-01-01');
+    expect(out).toHaveLength(1);
+    expect(out[0].days.map((d) => d.date)).toEqual(['2027-01-05', '2027-01-06', '2027-01-08', '2027-01-09']);
+    expect(out[0].before).toBe(4);
+    expect(out[0].after).toBe(4);
+  });
+
+  it('leaves out a leave whose days all match', () => {
+    const ok = req({ dayList: full('2027-01-05', '2027-01-06', '2027-01-08', '2027-01-09'), startDate: '2027-01-05', endDate: '2027-01-09' });
+    expect(staleLeave([ok], [offThu], '2027-01-01')).toEqual([]);
+  });
+
+  it('never changes days before today', () => {
+    const out = staleLeave([asked], [offThu], '2027-01-07');
+    expect(out[0].days.map((d) => d.date)).toEqual(['2027-01-05', '2027-01-08', '2027-01-09']);
+    expect(out[0].after).toBe(3);
+  });
+
+  it('skips leave that has ended, closed requests and people not on the roster', () => {
+    expect(staleLeave([asked], [offThu], '2027-01-10')).toEqual([]);
+    expect(staleLeave([{ ...asked, status: 'rejected' }], [offThu], '2027-01-01')).toEqual([]);
+    expect(staleLeave([asked], [], '2027-01-01')).toEqual([]);
+  });
+
+  it('keeps the half of a single-day half-day leave', () => {
+    const half = req({ dayList: [{ date: '2027-01-07', part: 'am' }], startDate: '2027-01-07', endDate: '2027-01-07' });
+    const out = staleLeave([half], [offThu], '2027-01-01');
+    expect(out[0].days).toEqual([]);
+    expect(out[0].after).toBe(0);
+    const onWed = req({ dayList: [{ date: '2027-01-06', part: 'pm' }], startDate: '2027-01-06', endDate: '2027-01-06' });
+    expect(staleLeave([onWed], [offThu], '2027-01-01')).toEqual([]);
   });
 });

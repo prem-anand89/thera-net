@@ -45,7 +45,7 @@ const rows = [
 ];
 const keyOf = (r: LeaveRequest) => (r.therapistId ? `t:${r.therapistId}` : `s:${r.staffId}`);
 const make = (o: Partial<LeaveCalendarData> = {}): LeaveCalendarData => ({
-  status: 'ready', error: null, people, rows, balances: [], cover: [], short: ['2026-12-23'], reload: async () => {},
+  status: 'ready', error: null, people, rows, balances: [], cover: [], short: ['2026-12-23'], stale: [], reload: async () => {},
   absences: [{ personKey: 's:rec', date: '2026-12-17' }],
   items: [...itemsFromRequests(rows, keyOf), ...absenceItems([{ personKey: 's:rec', date: '2026-12-17' }])],
   ...o,
@@ -74,6 +74,15 @@ describe('LeaveCalendar', () => {
     expect(screen.getByText('Sama, Kiran (morning)')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '3 waiting for you' }));
     expect(screen.getByRole('dialog', { name: 'Dr Naveen, leave details' })).toBeInTheDocument();
+  });
+  it('a leave that no longer matches the shift gets a chip, unless it is one you cannot change', () => {
+    const a1 = rows.find((r) => r.id === 'a1')!;
+    current = make({ stale: [{ request: a1, days: dl('2026-12-21', '2026-12-23'), before: 3, after: 2 }] });
+    render(<LeaveCalendar {...props} />);
+    expect(screen.getByRole('button', { name: /^Sama's leave .* no longer matches their shift$/ })).toBeInTheDocument();
+    cleanup();
+    render(<LeaveCalendar {...props} ownBlocked={(r) => r.id === 'a1'} />);
+    expect(screen.queryByRole('button', { name: /no longer matches their shift/ })).toBeNull();
   });
   it('a request you cannot decide is not counted as waiting for you', () => {
     render(<LeaveCalendar {...props} ownBlocked={(r) => r.id === 'w1'} />);

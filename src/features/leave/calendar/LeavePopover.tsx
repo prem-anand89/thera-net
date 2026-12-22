@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { Link } from '@tanstack/react-router';
 import { clinicTimezone } from '@/domain/clinicRegion';
 import { findLeaveBalance, leaveBalanceText, leaveDaysLabel, leaveRangeLabel, leaveTypeLabel, type LeaveRequest } from '@/domain/leave';
-import type { CalendarItem } from '@/domain/leaveCalendar';
+import type { CalendarItem, StaleLeave } from '@/domain/leaveCalendar';
 import type { Appointment, Clinic } from '@/domain/types';
 import { toFriendlyMessage } from '@/lib/errors';
 import { leaveService } from '@/services/leaveService';
@@ -12,6 +12,7 @@ import { alsoAwayNames, bookedOnLeave } from '../leaveImpact';
 import { LEAVE_CHANGED_EVENT } from '../useTeamLeaveNav';
 import type { LeaveCalendarData } from './useLeaveCalendarData';
 
+const dayCount = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`;
 const dayName = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 /**
@@ -58,6 +59,21 @@ export function LeavePopover({
     setError(null);
     try {
       await leaveService.decide(req.id, approve, approve ? undefined : note, req.updatedAt);
+      window.dispatchEvent(new Event(LEAVE_CHANGED_EVENT));
+      onClose();
+    } catch (e) {
+      setError(toFriendlyMessage(e));
+      void data.reload();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function recount(s: StaleLeave) {
+    setBusy(true);
+    setError(null);
+    try {
+      await leaveService.recount(s.request.id, s.days, s.request.updatedAt);
       window.dispatchEvent(new Event(LEAVE_CHANGED_EVENT));
       onClose();
     } catch (e) {
@@ -145,6 +161,26 @@ export function LeavePopover({
     }
   }
 
+  const stale = r ? data.stale.find((s) => s.request.id === r.id) : undefined;
+  const recountBox = stale ? (
+    <div className="rounded-xl border border-[var(--amber-strong)] bg-[var(--paper)] p-3">
+      <p className="text-xs font-medium text-[var(--ink)]">No longer matches the shift</p>
+      <p className="mt-0.5 text-xs text-[var(--muted)]">
+        Counted {dayCount(stale.before)}; with the current shift it is {dayCount(stale.after)}.
+      </p>
+      {canDecide && (
+        <div className="mt-2 flex gap-2">
+          <button type="button" className={pillSmPrimary} disabled={busy} onClick={() => void recount(stale)}>
+            Recount
+          </button>
+          <button type="button" className={pillSmNeutral} onClick={onClose}>
+            Leave as is
+          </button>
+        </div>
+      )}
+    </div>
+  ) : null;
+
   const declineBox =
     declining && r ? (
       <div className="rounded-xl border border-[var(--border)] bg-[var(--paper)] p-3">
@@ -173,6 +209,7 @@ export function LeavePopover({
   const body = (
     <div className="space-y-1.5">
       {lines}
+      {recountBox}
       {declineBox}
     </div>
   );

@@ -1,4 +1,5 @@
-import { LEAVE_TYPES, type LeavePart, type LeaveRequest, type LeaveType } from './leave';
+import { LEAVE_TYPES, leaveDayTotal, leaveDaysFor, type LeaveDay, type LeavePart, type LeaveRequest, type LeaveType } from './leave';
+import type { Interval } from './schedule';
 
 /** Pure maths for the leave calendar: codes, week and person layouts, cover counts, month totals. No clock, no network. */
 
@@ -213,4 +214,38 @@ export function summaryText(s: MonthSummary): { main: string; waiting: string | 
     waiting: s.waitingDays > 0 ? `+${dayText(s.waitingDays)} waiting` : null,
     absent: s.absentDays > 0 ? `${s.absentDays} absent` : null,
   };
+}
+
+/** A leave whose stored days no longer match the person's current hours, with the days it would count now. */
+export interface StaleLeave { request: LeaveRequest; days: LeaveDay[]; before: number; after: number }
+
+/** What staleLeave needs to know about a person: their key (`t:<id>` / `s:<id>`) and their hours and closed days. */
+export interface StaleLeavePerson {
+  key: string;
+  workingOn: (date: string) => Interval[];
+  closedOn: (date: string) => boolean;
+}
+
+/**
+ * Waiting or approved leave, not yet over, whose days differ from what the person's current hours give. Days before
+ * today stay exactly as stored (they were already taken); only today onwards is recounted.
+ */
+export function staleLeave(rows: readonly LeaveRequest[], people: readonly StaleLeavePerson[], today: string): StaleLeave[] {
+  const byKey = new Map(people.map((p) => [p.key, p]));
+  const out: StaleLeave[] = [];
+  for (const r of rows) {
+    if ((r.status !== 'approved' && r.status !== 'pending') || r.endDate < today) continue;
+    const person = byKey.get(r.therapistId ? `t:${r.therapistId}` : `s:${r.staffId}`);
+    if (!person) continue;
+    const stored = [...r.dayList].sort((a, b) => a.date.localeCompare(b.date));
+    const kept = stored.filter((d) => d.date < today);
+    const from = r.startDate > today ? r.startDate : today;
+    const part = r.startDate === r.endDate ? r.dayList[0]?.part : undefined;
+    const fresh = leaveDaysFor({ start: from, end: r.endDate, part, workingOn: person.workingOn, closedOn: person.closedOn });
+    const days = [...kept, ...fresh];
+    const same = days.length === stored.length && days.every((d, i) => d.date === stored[i].date && d.part === stored[i].part);
+    if (same) continue;
+    out.push({ request: r, days, before: leaveDayTotal(stored), after: leaveDayTotal(days) });
+  }
+  return out;
 }

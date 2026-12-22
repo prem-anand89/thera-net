@@ -200,6 +200,13 @@ export const leaveService = {
     if (error) throw new Error(error.message);
   },
 
+  /** Recount a leave after the person's hours changed (days before today stay as stored; the server checks that). */
+  async recount(requestId: UUID, days: LeaveDay[], expectedUpdatedAt?: string | null): Promise<void> {
+    const supabase = supabaseOrThrow();
+    const { error } = await supabase.rpc('leave_recount', { p_request: requestId, p_days: days, p_expected_updated_at: expectedUpdatedAt ?? null });
+    if (error) throw new Error(error.message);
+  },
+
   async withdraw(requestId: UUID): Promise<void> {
     await endLeave(requestId, 'withdraw');
   },

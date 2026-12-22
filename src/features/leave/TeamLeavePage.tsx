@@ -25,6 +25,7 @@ import { PersonLink } from '@/features/team/people/PersonLink';
 import { LeaveStatusPill } from './LeaveStatusPill';
 import { LeaveCalendar } from './calendar/LeaveCalendar';
 import { useLeavePeople } from './useLeavePeople';
+import { staleLeave } from '@/domain/leaveCalendar';
 import { LEAVE_CHANGED_EVENT } from './useTeamLeaveNav';
 
 /**
@@ -93,6 +94,8 @@ export function TeamLeavePage() {
     for (const p of people ?? []) map.set(p.key, p.label);
     return (r: LeaveRequest) => map.get(r.therapistId ? `t:${r.therapistId}` : `s:${r.staffId}`) ?? 'Someone';
   }, [people]);
+  // Leave whose days no longer match the person's current hours (a shift changed after it was asked for).
+  const staleById = useMemo(() => new Map(staleLeave(rows ?? [], people ?? [], today).map((s) => [s.request.id, s])), [rows, people, today]);
   // Nobody decides or changes their own leave except an admin (the server enforces the same rule).
   const ownBlocked = (r: LeaveRequest) => {
     const p = (people ?? []).find((x) => x.key === (r.therapistId ? `t:${r.therapistId}` : `s:${r.staffId}`));
@@ -177,6 +180,21 @@ export function TeamLeavePage() {
   const clashNote = (r: LeaveRequest) => {
     const clash = alsoAway(r);
     return clash.length > 0 ? <p className="mt-0.5 whitespace-normal text-xs text-[var(--amber-strong)]">Also away: {clash.join(', ')}</p> : null;
+  };
+
+  const staleNote = (r: LeaveRequest) => {
+    const s = staleById.get(r.id);
+    if (!s) return null;
+    return (
+      <div className="mt-1 flex flex-wrap items-center gap-2 whitespace-normal">
+        <span className="text-xs font-medium text-[var(--amber-strong)]">No longer matches the shift</span>
+        {!ownBlocked(r) && (
+          <button type="button" className={pillSmNeutral} disabled={busy === r.id} onClick={() => void run(r.id, () => leaveService.recount(r.id, s.days, r.updatedAt))}>
+            Recount
+          </button>
+        )}
+      </div>
+    );
   };
 
   const actions = (r: LeaveRequest) => {
@@ -362,6 +380,7 @@ export function TeamLeavePage() {
                         <td className={`${td} whitespace-nowrap`}>
                           {leaveRangeLabel(r.startDate, r.endDate)}
                           {clashNote(r)}
+                          {staleNote(r)}
                         </td>
                         <td className={`${td} whitespace-nowrap`}>{daysText(r)}</td>
                         <td className={td}>
@@ -405,6 +424,7 @@ export function TeamLeavePage() {
                     {leaveRangeLabel(r.startDate, r.endDate)} · {daysText(r)}
                   </p>
                   {clashNote(r)}
+                  {staleNote(r)}
                   {r.askedAtDesk && <p className="text-xs text-[var(--muted)]">Asked at the desk</p>}
                   <p className="text-xs text-[var(--muted)]">
                     {leaveTypeShortLabel(r.leaveType, india)}
