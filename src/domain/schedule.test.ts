@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addWeeks, bookableWindow, dayLoad, lengthLabel, dragTarget, dropAllowed, edgeScrollSpeed, resizeTarget, snapMinutes, seriesDates, seriesProblem, slotHoursStatus, displayHoursFor, withinWorking, workingHoursProblem, workingIntervals, firstAvailableSlot, nextAppointmentFor, patientAttendance, appointmentsOverlap, assignLanes, belongsToColumn, blockGeometry, clinicGaps, clinicIntervals, closureOverlapping, clockTextMinutes, requestedSlotTime, countByDate, filterHistory, formatMinutes, freeGaps, generateScheduleSlots, startStepMinutes, visitPrefillFromAppointment, appointmentSetsTherapist, getWeekStart, groupClosedRanges, isClosedDay, isPublicSlotTaken, isTherapistSlotOccupied, localDateTime, monthDayState, toLocalDateStr, weekDays } from './schedule';
+import { addWeeks, bookableWindow, dayLoad, lengthLabel, dragTarget, dropAllowed, edgeScrollSpeed, resizeTarget, snapMinutes, seriesDates, seriesProblem, slotHoursStatus, displayHoursFor, withinWorking, workingHoursProblem, workingIntervals, firstAvailableSlot, nextAppointmentFor, patientAttendance, attendanceLevel, summariseAttendance, appointmentsOverlap, assignLanes, belongsToColumn, blockGeometry, clinicGaps, clinicIntervals, closureOverlapping, clockTextMinutes, requestedSlotTime, countByDate, filterHistory, formatMinutes, freeGaps, generateScheduleSlots, startStepMinutes, visitPrefillFromAppointment, appointmentSetsTherapist, getWeekStart, groupClosedRanges, isClosedDay, isPublicSlotTaken, isTherapistSlotOccupied, localDateTime, monthDayState, toLocalDateStr, weekDays } from './schedule';
 import { loadDots } from '@/components/schedule/loadDots';
 import type { Appointment, UUID } from './types';
 
@@ -990,5 +990,35 @@ describe('nextAppointmentFor with a clinic country code', () => {
     const a = { id: 'a', status: 'confirmed', scheduledAt: '2099-01-01T10:00:00Z', patientPhone: '+971 50 123 4567' } as never;
     expect(nextAppointmentFor([a], { phone: '0501234567' }, new Date('2026-01-01'), '+971')?.id).toBe('a');
     expect(nextAppointmentFor([a], { phone: '0501234568' }, new Date('2026-01-01'), '+971')).toBeNull();
+  });
+});
+
+describe('attendance warnings', () => {
+  const now = new Date('2026-12-01T00:00:00Z');
+  const on = (day: number, status: Appointment['status'], over: Partial<Appointment> = {}) =>
+    ({ id: `d${day}`, status, scheduledAt: `2026-11-${String(day).padStart(2, '0')}T10:00:00Z`, visitId: null, ...over }) as Appointment;
+  const level = (rows: Appointment[]) => attendanceLevel(summariseAttendance(rows, now));
+
+  it('stays quiet about one cancellation and warns by no-shows first', () => {
+    expect(level([on(1, 'arrived'), on(2, 'cancelled')])).toBeNull();
+    expect(level([on(1, 'no_show')])).toBe('medium');
+    expect(level([on(1, 'no_show'), on(2, 'no_show')])).toBe('high');
+  });
+
+  it('needs three cancellations that outnumber the visits attended', () => {
+    expect(level([on(1, 'cancelled'), on(2, 'cancelled'), on(3, 'cancelled')])).toBe('low');
+    const mostlyComes = [1, 4, 7].map((d) => on(d, 'cancelled')).concat([2, 3, 5, 6].map((d) => on(d, 'arrived')));
+    expect(level(mostlyComes)).toBeNull();
+  });
+
+  it('counts a cancelled repeat booking once', () => {
+    const series = [1, 2, 3].map((d) => on(d, 'cancelled', { seriesId: 's1' }));
+    expect(summariseAttendance(series, now).cancelled).toBe(1);
+  });
+
+  it('forgets lapses after three attended visits in a row', () => {
+    const rows = [on(1, 'no_show'), on(2, 'no_show'), on(3, 'arrived'), on(4, 'arrived'), on(5, 'arrived')];
+    expect(level(rows)).toBeNull();
+    expect(level([...rows, on(6, 'no_show')])).toBe('medium');
   });
 });

@@ -19,7 +19,7 @@ import {
   lengthLabel,
   minutesLabel,
   minutesOfDay,
-  type Attendance,
+  attendanceLevel, type Attendance,
 } from '@/domain/schedule';
 import type { Appointment } from '@/domain/types';
 import { PatientFlagPills } from './PatientFlagPills';
@@ -36,17 +36,22 @@ const quickCls =
   'flex min-h-14 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[11px] font-medium text-[var(--teal)] hover:bg-[var(--teal-light)] disabled:opacity-50 [&>svg]:h-5 [&>svg]:w-5';
 
 export function AttendanceNote({ attendance }: { attendance: Attendance | null }) {
-  if (!attendance || (attendance.noShows === 0 && attendance.cancelled === 0)) return null;
-  const parts = [
-    attendance.noShows ? `${attendance.noShows} no-show${attendance.noShows === 1 ? '' : 's'}` : '',
-    attendance.cancelled ? `${attendance.cancelled} cancelled` : '',
-  ].filter(Boolean);
+  const level = attendance ? attendanceLevel(attendance) : null;
+  if (!attendance || !level) return null;
+  const what =
+    level === 'low'
+      ? `${attendance.cancelled} cancelled`
+      : `${attendance.noShows} no-show${attendance.noShows === 1 ? '' : 's'}`;
+  const advice = level === 'high' ? ' Call to confirm.' : level === 'low' ? ' Consider calling to confirm.' : '';
   return (
-    <p className={`rounded-lg px-3 py-2 text-xs ${attendance.noShows >= 2 ? 'bg-[var(--rust-light)] text-[var(--rust)]' : 'bg-[var(--amber-light)] text-[var(--amber-strong)]'}`}>
-      ! {parts.join(', ')} in the last 6 months{attendance.attended ? ` · attended ${attendance.attended}` : ''}. Consider calling to confirm.
+    <p className={`rounded-lg px-3 py-2 text-xs ${level === 'high' ? 'bg-[var(--rust-light)] text-[var(--rust)]' : 'bg-[var(--amber-light)] text-[var(--amber-strong)]'}`}>
+      ! {what} in the last 6 months{attendance.attended ? ` · attended ${attendance.attended}` : ''}.{advice}
     </p>
   );
 }
+
+/** A booking that keeps moving is worth a word before it moves again. */
+export const MOVED_NOTE_AT = 3;
 
 /**
  * Google-Calendar-style details for one appointment: a right-hand panel from
@@ -282,6 +287,9 @@ export function AppointmentDetailsPanel({
         {canManage && (
           <div className="mt-3">
             <AttendanceNote attendance={attendance ?? null} />
+            {appointment.rescheduleCount >= MOVED_NOTE_AT && (
+              <p className="mt-1.5 text-xs text-[var(--muted)]">This booking has been moved {appointment.rescheduleCount} times.</p>
+            )}
           </div>
         )}
 

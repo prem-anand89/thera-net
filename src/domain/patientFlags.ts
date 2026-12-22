@@ -1,5 +1,6 @@
 import type { Appointment } from './types';
 import { phoneKey } from './phoneDigits';
+import { attendanceLevel, summariseAttendance, type Attendance } from './schedule';
 
 /**
  * Small at-a-glance facts about the patient behind an appointment — shown as
@@ -20,9 +21,8 @@ export interface PatientFlagContext {
   packages: Map<string, { logged: number; total: number }>;
   /** Patients with an outstanding invoice. */
   balanceDue: Set<string>;
-  /** No-shows and cancellations per patient key (`patientKey`), combined —
-   *  both predict the same risk: this slot may not happen. */
-  noShows: Map<string, number>;
+  /** Recent attendance per patient key (`patientKey`). */
+  attendance: Map<string, Attendance>;
   /** Short clinical reason per patient: primary condition, else the latest visit's condition. */
   conditionByPatient: Map<string, string>;
   /** Patient-written notes from public booking requests, by request id. */
@@ -33,8 +33,6 @@ export interface PatientFlagContext {
 export function patientKey(appointment: Pick<Appointment, 'patientId' | 'patientPhone'>): string {
   return appointment.patientId ?? `phone:${phoneKey(appointment.patientPhone)}`;
 }
-
-export const NO_SHOW_FLAG_AT = 2;
 
 export function patientFlags(appointment: Appointment, ctx: PatientFlagContext | undefined): PatientFlag[] {
   if (!ctx) return [];
@@ -48,8 +46,11 @@ export function patientFlags(appointment: Appointment, ctx: PatientFlagContext |
     flags.push({ key: 'package', label: `Package ${session}/${pkg.total}` });
   }
   if (id && ctx.balanceDue.has(id)) flags.push({ key: 'balance', label: 'Balance due' });
-  const noShows = ctx.noShows.get(patientKey(appointment)) ?? 0;
-  if (noShows >= NO_SHOW_FLAG_AT) flags.push({ key: 'noshow', label: `${noShows} missed/cancelled`, count: noShows });
+  // Lists and the calendar badge only the cases worth acting on; a single no-show shows on the booking itself.
+  const record = ctx.attendance.get(patientKey(appointment));
+  const level = record ? attendanceLevel(record) : null;
+  if (record && level === 'high') flags.push({ key: 'noshow', label: `${record.noShows} no-shows`, count: record.noShows });
+  if (record && level === 'low') flags.push({ key: 'noshow', label: `${record.cancelled} cancelled`, count: record.cancelled });
   return flags;
 }
 
@@ -70,15 +71,14 @@ export function appointmentReason(
   return null;
 }
 
-/** Counts no-shows and cancellations per patient key across a list of
- *  appointments — both feed the same `noshow` flag, since either predicts
- *  the same risk: this slot may not happen. */
-export function countNoShows(appointments: Appointment[]): Map<string, number> {
-  const counts = new Map<string, number>();
+/** Recent attendance for every patient that appears in a list of appointments. */
+export function attendanceByPatient(appointments: Appointment[], now: Date): Map<string, Attendance> {
+  const grouped = new Map<string, Appointment[]>();
   for (const a of appointments) {
-    if (a.status !== 'no_show' && a.status !== 'cancelled') continue;
     const key = patientKey(a);
-    counts.set(key, (counts.get(key) ?? 0) + 1);
+    const list = grouped.get(key);
+    if (list) list.push(a);
+    else grouped.set(key, [a]);
   }
-  return counts;
+  return new Map([...grouped].map(([key, list]) => [key, summariseAttendance(list, now)]));
 }

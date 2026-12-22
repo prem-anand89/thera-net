@@ -293,7 +293,7 @@ describe('TodayAppointments all-done wording', () => {
       patientIdsWithVisits: new Set(['p1']),
       packages: new Map([['p1', { logged: 5, total: 7 }]]),
       balanceDue: new Set(),
-      noShows: new Map(),
+      attendance: new Map(),
       conditionByPatient: new Map([['p1', 'Back pain']]),
       requestNotes: new Map(),
     };

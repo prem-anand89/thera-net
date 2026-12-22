@@ -51,7 +51,7 @@ describe('DayColumn flag badges', () => {
     patientIdsWithVisits: new Set(['p1']),
     packages: new Map(),
     balanceDue: new Set(['p1']),
-    noShows: new Map(),
+    attendance: new Map(),
     conditionByPatient: new Map(),
     requestNotes: new Map(),
   };

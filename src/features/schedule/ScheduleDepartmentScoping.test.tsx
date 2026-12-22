@@ -128,7 +128,7 @@ vi.mock('@/components/schedule/usePatientFlagContext', () => ({
     patientIdsWithVisits: new Set(),
     packages: new Map(),
     balanceDue: new Set(),
-    noShows: new Map(),
+    attendance: new Map(),
     conditionByPatient: new Map(),
     requestNotes: new Map(),
   }),
