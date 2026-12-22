@@ -3454,8 +3454,11 @@ days, live (`removed_at is null`) closed dates, and non-cancelled
 appointments with their `duration_minutes`, plus `therapistHours` (id → working_hours
 for active therapists with custom hours). `reschedule_appointment(id, at, duration?, therapist?)`
 (drop-and-recreate, pattern 3c): reassigning needs `can_manage_appointment` for both the
-current and the new therapist; a pure resize (same start and therapist) doesn't bump
-`reschedule_count` or the status.
+current and the new therapist. Only a new start time or date is a move (`20261231130000_reschedule_counts_time_changes_only.sql`):
+a pure resize, or handing the same slot to another therapist, leaves `reschedule_count`, `previous_scheduled_at` and
+the status alone.
+**Transferring a booking to another therapist** is admin / front desk only, by dragging the block into the other
+therapist's column (mouse, or press and hold on touch) and confirming; the reschedule sheet keeps the therapist fixed.
 **Review fixes** (`20261004100000_schedule_review_fixes.sql`):
 - **No double booking under concurrency**: trigger `appointments_overlap_guard`
   (BEFORE INSERT OR UPDATE on `appointments`) takes a per-therapist
