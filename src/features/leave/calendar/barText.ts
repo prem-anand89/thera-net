@@ -11,6 +11,8 @@ export function monthBarDetail(item: CalendarItem, india: boolean, spanDays: num
   const r = item.request;
   const name = spanDays >= 2 ? leaveTypeWord(r.leaveType, india) : leaveTypeCode(r.leaveType, india);
   if (item.part === 'am' || item.part === 'pm') return `${leaveTypeCode(r.leaveType, india)} · ${item.part.toUpperCase()}`;
+  // A one-day bar keeps room for the name: just the code (a waiting bar is still white with amber text).
+  if (spanDays < 2 && r.dayList.length === 1) return name;
   if (item.waiting) return `${name} · Waiting`;
   return `${name} · ${plainDays(r.days)}d`;
 }
@@ -24,7 +26,7 @@ export function personBarText(item: CalendarItem, india: boolean, range: '2w' | 
   const word = leaveTypeWord(r.leaveType, india);
   if (range === '2w') {
     if (half) return { main: code, sub: item.part.toUpperCase() };
-    return { main: halfCols <= 1 ? code : word, sub: item.waiting ? 'Waiting' : `${plainDays(r.days)} ${r.days === 1 ? 'day' : 'days'}` };
+    return { main: halfCols <= 1 || (halfCols <= 2 && word.length > 6) ? code : word, sub: item.waiting ? 'Waiting' : `${plainDays(r.days)} ${r.days === 1 ? 'day' : 'days'}` };
   }
   if (half) return { main: '½', sub: null };
   if (halfCols >= 6) return { main: word, sub: item.waiting ? 'Waiting' : `${plainDays(r.days)} ${r.days === 1 ? 'day' : 'days'}` };

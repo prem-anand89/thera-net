@@ -31,7 +31,7 @@ export function LeaveByPerson({
   const month = days[0]?.slice(0, 7) ?? '';
   const half = range === '2w' ? 'minmax(30px,1fr)' : 'minmax(12px,1fr)';
   const cols = `150px repeat(${days.length * 2}, ${half}) 112px`;
-  const lastCol = days.length * 2 + 3;
+  const lastCol = days.length * 2 + 2;
   const cover = new Map(data.cover.map((c) => [c.date, c]));
   const withLeave = new Set(data.items.filter((i) => days.some((d) => d >= i.start && d <= i.end)).map((i) => i.personKey));
   const shown = (p: LeavePerson) => (group === 'all' || p.kind === group) && (!onlyWithLeave || withLeave.has(p.key));
@@ -40,7 +40,7 @@ export function LeaveByPerson({
     { kind: 'staff' as const, title: 'Support staff', people: data.people.filter((p) => p.kind === 'staff' && shown(p)) },
   ].filter((g) => g.people.length > 0);
   const closedAll = (date: string) => data.people.length > 0 && data.people.every((p) => p.closedOn(date));
-  const weekEdge = (i: number) => (i > 0 && weekday(days[i]) === 1 ? 'border-l border-[var(--slate)]' : '');
+  const weekEdge = (i: number) => (i > 0 && weekday(days[i]) === 1 ? 'border-l border-l-[var(--slate)]' : '');
   let row = 1;
 
   return (
@@ -107,6 +107,7 @@ export function LeaveByPerson({
                       const t = personBarText(b.item, india, range, width);
                       const { className, style } = barStyle(b.item, p.color);
                       const tight = width <= 2;
+                      const half = width === 1;
                       return (
                         <button
                           key={b.item.id}
@@ -114,10 +115,10 @@ export function LeaveByPerson({
                           aria-label={barAriaLabel(b.item, p.label, india)}
                           aria-pressed={selectedId === b.item.id}
                           onClick={(e) => onSelect(b.item, e.currentTarget)}
-                          className={`relative z-10 my-1 flex min-w-0 flex-col justify-center overflow-hidden rounded-md border-l-4 text-left leading-tight ${tight ? 'px-1' : 'px-2'} ${className} ${dim ? 'opacity-25' : ''} ${selectedId === b.item.id ? 'ring-2 ring-[var(--teal)]' : ''}`}
+                          className={`relative z-10 my-1 flex min-w-0 flex-col justify-center overflow-hidden rounded-md leading-tight ${half && range === 'm' ? 'border-l-2 px-0 text-center' : tight ? 'border-l-4 px-0.5 text-center' : 'border-l-4 px-2 text-left'} ${className} ${dim ? 'opacity-25' : ''} ${selectedId === b.item.id ? 'ring-2 ring-[var(--teal)]' : ''}`}
                           style={{ gridRow: r, gridColumn: `${b.col0 + 2} / ${b.col1 + 2}`, ...style } as CSSProperties}
                         >
-                          <span className="truncate text-xs font-semibold">{t.main}</span>
+                          <span className={`font-semibold ${tight ? 'overflow-hidden text-clip whitespace-nowrap text-hint' : 'truncate text-xs'}`}>{t.main}</span>
                           {t.sub && <span className={`truncate text-hint ${b.item.waiting ? 'font-semibold text-[var(--amber-strong)]' : 'text-[var(--muted)]'}`}>{t.sub}</span>}
                         </button>
                       );
@@ -152,10 +153,17 @@ export function LeaveByPerson({
                   <div
                     key={d}
                     data-testid={`cover-${d}`}
-                    className={`m-0.5 mt-2 grid place-items-center rounded-md py-1 text-xs font-semibold ${below ? 'bg-[var(--amber-light)] text-[var(--amber-strong)]' : 'bg-[var(--paper)] text-[var(--ink)]'}`}
+                    className={`m-0.5 mt-2 flex flex-col items-center justify-center rounded-md py-1 text-xs font-semibold leading-tight ${below ? 'bg-[var(--amber-light)] text-[var(--amber-strong)]' : 'bg-[var(--paper)] text-[var(--ink)]'}`}
                     style={{ gridRow: r, gridColumn: `${i * 2 + 2} / span 2` }}
                   >
-                    {coverText(c.inNow, c.ifApproved)}
+                    {range === 'm' && c.inNow !== c.ifApproved ? (
+                      <>
+                        <span>{coverText(c.inNow, c.inNow)}</span>
+                        <span className="text-hint font-normal">→{coverText(c.ifApproved, c.ifApproved)}</span>
+                      </>
+                    ) : (
+                      coverText(c.inNow, c.ifApproved)
+                    )}
                   </div>
                 );
               })}

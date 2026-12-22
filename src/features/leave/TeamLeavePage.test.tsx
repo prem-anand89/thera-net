@@ -23,6 +23,7 @@ vi.mock('./useLeavePeople', () => ({
 vi.mock('@/services', () => ({ repos: { appointments: { listByClinic: vi.fn() } } }));
 vi.mock('@/services/leaveService', () => ({ leaveService: { list: (...a: unknown[]) => list(...a), decide: (...a: unknown[]) => decide(...a), cancel: vi.fn(), balances: vi.fn().mockResolvedValue([]), limits: vi.fn().mockResolvedValue({ casual: 12, sick: 6, earned: 0 }), shorten: (...a: unknown[]) => shorten(...a) } }));
 vi.mock('./LeaveSheet', () => ({ LeaveSheet: () => null }));
+vi.mock('./calendar/LeaveCalendar', () => ({ LeaveCalendar: () => <p>CALENDAR VIEW</p> }));
 
 import { TeamLeavePage } from './TeamLeavePage';
 
@@ -169,5 +170,21 @@ describe('TeamLeavePage', () => {
     fireEvent.click((await screen.findAllByRole('button', { name: 'More actions' }))[0]);
     expect(screen.getByRole('menuitem', { name: 'Cancel leave' })).toBeTruthy();
     expect(screen.queryByRole('menuitem', { name: 'End leave early' })).toBeNull();
+  });
+});
+
+describe('List and Calendar', () => {
+  it('starts on List, switches to Calendar, and remembers it on this device', async () => {
+    window.localStorage.removeItem('thera.leave.view');
+    list.mockResolvedValue([]);
+    const { unmount } = render(<TeamLeavePage />);
+    expect(screen.getByRole('button', { name: 'List', pressed: true })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Calendar' }));
+    expect(await screen.findByText('CALENDAR VIEW')).toBeTruthy();
+    expect(window.localStorage.getItem('thera.leave.view')).toBe('calendar');
+    unmount();
+    render(<TeamLeavePage />);
+    expect(await screen.findByText('CALENDAR VIEW')).toBeTruthy();
+    window.localStorage.removeItem('thera.leave.view');
   });
 });

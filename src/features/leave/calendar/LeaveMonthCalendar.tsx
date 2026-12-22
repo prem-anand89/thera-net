@@ -45,39 +45,43 @@ export function LeaveMonthCalendar({ data, india, today, min, focus, selectedId,
         const bars = layoutWeekBars(week, items);
         const lanes = bars.reduce((n, b) => Math.max(n, b.lane + 1), 0);
         return (
-          <div key={wi} className="relative grid grid-cols-7 border-b border-[var(--border)] last:border-b-0" style={{ gridTemplateRows: `auto repeat(${lanes}, 26px) 8px` }}>
+          <div key={wi} className="relative grid grid-cols-7 border-b border-[var(--border)] last:border-b-0" style={{ gridTemplateRows: `auto repeat(${lanes}, 26px) minmax(8px, 1fr)` }}>
             {week.map((date, di) => {
-              const span = { gridColumn: `${di + 1}`, gridRow: `1 / span ${lanes + 2}` };
               const edge = di < 6 ? 'border-r border-[var(--border)]' : '';
-              if (!date) return <div key={`x${di}`} className={`${edge} bg-[var(--paper)]`} style={span} />;
+              const back = { gridColumn: `${di + 1}`, gridRow: `1 / span ${lanes + 2}` };
+              if (!date) return <div key={`x${di}`} className={`${edge} bg-[var(--paper)]`} style={back} />;
+              const closed = closedAll(date);
+              return (
+                <div
+                  key={`bg-${date}`}
+                  className={`min-h-24 ${edge} ${date === today ? 'bg-[var(--teal-mist)]' : ''}`}
+                  style={{ ...back, ...(closed ? CLOSED_HATCH_STYLE : {}) }}
+                />
+              );
+            })}
+            {week.map((date, di) => {
+              if (!date) return null;
               const closed = closedAll(date);
               const c = cover.get(date);
               const below = c && min !== null && c.ifApproved < min;
               return (
-                <div
-                  key={date}
-                  data-testid={`day-${date}`}
-                  className={`min-h-24 ${edge} ${date === today ? 'bg-[var(--teal-mist)]' : ''}`}
-                  style={{ ...span, ...(closed ? CLOSED_HATCH_STYLE : {}) }}
-                >
-                  <div className="flex items-center justify-between gap-1 px-2 pt-1.5">
+                <div key={`hd-${date}`} data-testid={`day-${date}`} className="relative z-10 flex items-center justify-between gap-1 px-2 pb-1 pt-1.5" style={{ gridColumn: `${di + 1}`, gridRow: '1' }}>
+                  <span
+                    className={`font-display text-sm font-semibold ${date === today ? 'grid h-6 w-6 place-items-center rounded-full bg-[var(--teal)] text-white' : closed ? 'text-[var(--muted)]' : 'text-[var(--ink)]'}`}
+                  >
+                    {Number(date.slice(8))}
+                  </span>
+                  {closed ? (
+                    <span className="truncate text-hint font-semibold text-[var(--muted)]">{holidays?.get(date) ?? 'Closed'}</span>
+                  ) : c ? (
                     <span
-                      className={`font-display text-sm font-semibold ${date === today ? 'grid h-6 w-6 place-items-center rounded-full bg-[var(--teal)] text-white' : closed ? 'text-[var(--muted)]' : 'text-[var(--ink)]'}`}
+                      data-testid={`cover-${date}`}
+                      title="Therapists in (now → if waiting leave is approved)"
+                      className={`rounded-full px-1.5 text-hint font-semibold ${below ? 'bg-[var(--amber-light)] text-[var(--amber-strong)]' : 'text-[var(--muted)]'}`}
                     >
-                      {Number(date.slice(8))}
+                      {coverText(c.inNow, c.ifApproved)} in
                     </span>
-                    {closed ? (
-                      <span className="truncate text-hint font-semibold text-[var(--muted)]">{holidays?.get(date) ?? 'Closed'}</span>
-                    ) : c ? (
-                      <span
-                        data-testid={`cover-${date}`}
-                        title="Therapists in (now → if waiting leave is approved)"
-                        className={`rounded-full px-1.5 text-hint font-semibold ${below ? 'bg-[var(--amber-light)] text-[var(--amber-strong)]' : 'text-[var(--muted)]'}`}
-                      >
-                        {coverText(c.inNow, c.ifApproved)} in
-                      </span>
-                    ) : null}
-                  </div>
+                  ) : null}
                 </div>
               );
             })}
@@ -99,8 +103,8 @@ export function LeaveMonthCalendar({ data, india, today, min, focus, selectedId,
                   style={{ gridColumn: `${b.col0 + 1} / ${b.col1 + 2}`, gridRow: `${b.lane + 2}`, ...style } as CSSProperties}
                 >
                   {b.contLeft && <span aria-hidden="true">←</span>}
-                  <span className="min-w-0 flex-1 truncate font-semibold">{name}</span>
-                  <span className={`shrink-0 font-semibold ${b.item.waiting ? 'text-[var(--amber-strong)]' : ''}`}>{monthBarDetail(b.item, india, spanDays)}</span>
+                  <span className="max-w-[70%] shrink-0 truncate font-semibold">{name}</span>
+                  <span className={`ml-auto min-w-0 truncate text-right font-semibold ${b.item.waiting ? 'text-[var(--amber-strong)]' : ''}`}>{monthBarDetail(b.item, india, spanDays)}</span>
                   {b.contRight && <span aria-hidden="true">→</span>}
                 </button>
               );

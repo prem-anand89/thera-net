@@ -21,6 +21,7 @@ export function LeaveSheet({
   /** 'self': one person, a request. 'log': pick anyone, recorded as approved. */
   mode,
   editing,
+  initial,
   onClose,
   onSaved,
 }: {
@@ -29,6 +30,8 @@ export function LeaveSheet({
   people: LeavePerson[];
   mode: 'self' | 'log';
   editing?: LeaveRequest | null;
+  /** Start on this person and day (from the leave calendar's "Record leave" on an absence). */
+  initial?: { personKey: string; date: string } | null;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -57,10 +60,10 @@ export function LeaveSheet({
       setPart(editing.dayList.length === 1 && editing.dayList[0].part !== 'full' ? editing.dayList[0].part : 'full');
       setReason(editing.reason ?? '');
     } else {
-      setPersonKey(people[0]?.key ?? '');
+      setPersonKey(initial?.personKey && people.some((p) => p.key === initial.personKey) ? initial.personKey : people[0]?.key ?? '');
       setType('casual');
-      setStart(today);
-      setEnd(today);
+      setStart(initial?.date ?? today);
+      setEnd(initial?.date ?? today);
       setPart('full');
       setReason('');
     }
