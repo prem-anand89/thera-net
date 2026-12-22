@@ -1,0 +1,116 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import type { LeaveRequest } from '@/domain/leave';
+import type { CalendarItem } from '@/domain/leaveCalendar';
+import type { Appointment, Clinic } from '@/domain/types';
+import type { LeavePerson } from '../useLeavePeople';
+import type { LeaveCalendarData } from './useLeaveCalendarData';
+
+const decide = vi.fn();
+vi.mock('@/services/leaveService', () => ({ leaveService: { decide: (...a: unknown[]) => decide(...a) } }));
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ to, search, children, className }: { to: string; search?: Record<string, string>; children: ReactNode; className?: string }) => (
+    <a href={`${to}?${new URLSearchParams(search ?? {}).toString()}`} className={className}>{children}</a>
+  ),
+}));
+
+import { LeavePopover } from './LeavePopover';
+
+const clinic = { id: 'c1', name: 'C', timezone: 'Asia/Kolkata' } as unknown as Clinic;
+const naveen: LeavePerson = { key: 't:n', label: 'Dr Naveen', therapistId: 'n', kind: 'therapist', color: '#eda100', userId: null, workingOn: () => [{ start: 540, end: 1020 }], closedOn: () => false };
+const sama: LeavePerson = { ...naveen, key: 't:s', label: 'Sama', therapistId: 's' };
+const ravi: LeavePerson = { key: 's:9', label: 'Ravi', staffId: '9', kind: 'staff', color: 'var(--slate)', userId: null, workingOn: () => [{ start: 540, end: 1020 }], closedOn: () => false };
+const pending = {
+  id: 'p1', clinicId: 'c1', therapistId: 'n', staffId: null, leaveType: 'casual', startDate: '2026-12-23', endDate: '2026-12-24', days: 2,
+  dayList: [{ date: '2026-12-23', part: 'full' }, { date: '2026-12-24', part: 'full' }], reason: null, status: 'pending', requestedBy: null, decidedBy: null,
+  decidedAt: null, createdAt: '', updatedAt: '2026-12-20T10:00:00Z',
+} as LeaveRequest;
+const samaOff = { ...pending, id: 'a1', therapistId: 's', status: 'approved', dayList: [{ date: '2026-12-23', part: 'full' }] } as LeaveRequest;
+const item: CalendarItem = { id: 'p1', personKey: 't:n', kind: 'leave', request: pending, start: '2026-12-23', end: '2026-12-24', part: 'full', waiting: true };
+const reload = vi.fn(async () => {});
+const data = (o: Partial<LeaveCalendarData> = {}): LeaveCalendarData => ({
+  status: 'ready', error: null, people: [naveen, sama, ravi], rows: [pending, samaOff], items: [item], absences: [],
+  cover: [{ date: '2026-12-23', inNow: 3, ifApproved: 2 }, { date: '2026-12-24', inNow: 4, ifApproved: 3 }], short: ['2026-12-23'],
+  balances: [{ therapistId: 'n', staffId: null, leaveType: 'casual', entitled: 12, used: 2, pending: 2 }], reload, ...o,
+});
+const appts = [
+  { id: 'a', therapistId: 'n', status: 'confirmed', scheduledAt: '2026-12-23T05:00:00Z', patientName: 'A' },
+  { id: 'b', therapistId: 'n', status: 'confirmed', scheduledAt: '2026-12-24T05:00:00Z', patientName: 'B' },
+] as unknown as Appointment[];
+const anchor = () => document.body.appendChild(document.createElement('button'));
+const props = { clinic, india: true, onClose: vi.fn(), onRecordLeave: vi.fn(), onOpenInList: vi.fn() };
+
+beforeEach(() => {
+  decide.mockReset().mockResolvedValue(undefined);
+  reload.mockClear();
+  props.onClose.mockReset();
+  props.onRecordLeave.mockReset();
+});
+afterEach(cleanup);
+
+describe('LeavePopover', () => {
+  it('a waiting request shows its cost: balance, appointments, clashes and the minimum', () => {
+    render(<LeavePopover {...props} item={item} anchor={anchor()} person={naveen} data={data()} appointments={appts} min={3} canDecide />);
+    expect(screen.getByText('Waiting')).toBeInTheDocument();
+    expect(screen.getByText('8 of 12 days left this year')).toBeInTheDocument();
+    expect(screen.getByText('2 appointments to move')).toBeInTheDocument();
+    expect(screen.getByText('Also away: Sama')).toBeInTheDocument();
+    expect(screen.getByText(/Leaves 2 therapists in on Wed 23 Dec/)).toHaveTextContent('Leaves 2 therapists in on Wed 23 Dec (minimum 3)');
+  });
+  it('no minimum, no minimum line', () => {
+    render(<LeavePopover {...props} item={item} anchor={anchor()} person={naveen} data={data()} appointments={appts} min={null} canDecide />);
+    expect(screen.queryByText(/Leaves .* therapists in/)).toBeNull();
+  });
+  it('Approve decides with the version loaded and tells the page', async () => {
+    const changed = vi.fn();
+    window.addEventListener('thera:leave-changed', changed);
+    render(<LeavePopover {...props} item={item} anchor={anchor()} person={naveen} data={data()} appointments={appts} min={3} canDecide />);
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(decide).toHaveBeenCalledWith('p1', true, undefined, '2026-12-20T10:00:00Z'));
+    await waitFor(() => expect(changed).toHaveBeenCalled());
+    expect(props.onClose).toHaveBeenCalled();
+    window.removeEventListener('thera:leave-changed', changed);
+  });
+  it('Decline takes an optional note', async () => {
+    render(<LeavePopover {...props} item={item} anchor={anchor()} person={naveen} data={data()} appointments={appts} min={3} canDecide />);
+    fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
+    fireEvent.change(screen.getByLabelText('A note for Dr Naveen (optional)'), { target: { value: 'Busy week' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Decline leave' }));
+    await waitFor(() => expect(decide).toHaveBeenCalledWith('p1', false, 'Busy week', '2026-12-20T10:00:00Z'));
+  });
+  it('a refused decision stays open, shows why, and reloads', async () => {
+    decide.mockRejectedValue(new Error('This request changed since you opened it.'));
+    render(<LeavePopover {...props} item={item} anchor={anchor()} person={naveen} data={data()} appointments={appts} min={3} canDecide />);
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(await screen.findByText('This request changed since you opened it.')).toBeInTheDocument();
+    expect(props.onClose).not.toHaveBeenCalled();
+    expect(reload).toHaveBeenCalled();
+  });
+  it('your own request: someone else decides', () => {
+    render(<LeavePopover {...props} item={item} anchor={anchor()} person={naveen} data={data()} appointments={appts} min={3} canDecide={false} />);
+    expect(screen.getByText('Another admin or manager decides this')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+  });
+  it('an absence offers Record leave and Add the time', () => {
+    const absent: CalendarItem = { id: 'absent:s:9:2026-12-17', personKey: 's:9', kind: 'absent', start: '2026-12-17', end: '2026-12-17', part: 'full', waiting: false };
+    render(<LeavePopover {...props} item={absent} anchor={anchor()} person={ravi} data={data()} appointments={appts} min={3} canDecide />);
+    expect(screen.getByText('Absent, no leave')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Record leave' }));
+    expect(props.onRecordLeave).toHaveBeenCalledWith('s:9', '2026-12-17');
+    expect(screen.getByRole('link', { name: 'Add the time' })).toHaveAttribute('href', '/team?tab=attendance');
+  });
+  it('approved leave offers Open in list', () => {
+    const approvedItem: CalendarItem = { id: 'a1', personKey: 't:s', kind: 'leave', request: samaOff, start: '2026-12-23', end: '2026-12-23', part: 'full', waiting: false };
+    render(<LeavePopover {...props} item={approvedItem} anchor={anchor()} person={sama} data={data()} appointments={appts} min={3} canDecide />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open in list' }));
+    expect(props.onOpenInList).toHaveBeenCalledWith('a1');
+  });
+  it('Escape closes it', () => {
+    render(<LeavePopover {...props} item={item} anchor={anchor()} person={naveen} data={data()} appointments={appts} min={3} canDecide />);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(props.onClose).toHaveBeenCalled();
+  });
+});
