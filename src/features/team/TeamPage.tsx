@@ -99,8 +99,8 @@ export function TeamPage({
     setApprovalsOpen(false);
     if (openApprovals) onApprovalsClosed?.();
   };
-  const page = (
-    <div className="min-w-0 space-y-4">
+  return (
+    <div className="space-y-4">
       {/* The header's Team item is the visible title, as on Ledger; the heading stays for screen readers. */}
       <h1 className="sr-only">Team</h1>
       {fromSetup && (
@@ -142,34 +142,34 @@ export function TeamPage({
         </div>
       )}
       {approvalsOpen && !beside && <ApprovalsPanel clinic={clinic} hr={canManageHr} onClose={closeApprovals} />}
-      {active === 'attendance' && <AttendanceTab onOpenStaff={() => onTabChange('people')} />}
-      {active === 'leave' && <TeamLeavePage />}
-      {active === 'people' && <Therapists canAdmin={isAdmin} canManageHr={canManageHr} filter={filter} onFilterChange={onFilterChange} />}
-      {active === 'hours' && (
-        <>
-          {/* Settings is admin-only, so a manager gets the clinic-hours line as plain text. */}
-          <ShiftAssignmentsSection onOpenClinicHours={isAdmin ? () => void navigate({ to: '/settings', search: { tab: 'booking' } }) : undefined} />
-          <ShiftTemplatesSection />
-        </>
-      )}
-    </div>
-  );
-  // One tree either way, so the open tab keeps its place when the list comes and goes.
-  return (
-    <div className={beside ? 'grid grid-cols-[minmax(0,1fr)_21rem] items-start gap-6' : ''}>
-      {page}
-      {beside && (
-        <ApprovalsSide
-          clinic={clinic}
-          hr={canManageHr}
-          count={waitingTotal}
-          onEmpty={onListEmpty}
-          onHide={() => {
-            remember(true);
-            closeApprovals();
-          }}
-        />
-      )}
+      {/* The tab keeps its place in the tree either way, so nothing in it resets when the list comes and goes. */}
+      <div className={beside ? 'grid grid-cols-[minmax(0,1fr)_21rem] items-start gap-6' : ''}>
+        <div className="min-w-0 space-y-4">
+          {active === 'attendance' && <AttendanceTab onOpenStaff={() => onTabChange('people')} />}
+          {active === 'leave' && <TeamLeavePage approvalsBeside={beside} />}
+          {active === 'people' && <Therapists canAdmin={isAdmin} canManageHr={canManageHr} filter={filter} onFilterChange={onFilterChange} />}
+          {active === 'hours' && (
+            <>
+              {/* Settings is admin-only, so a manager gets the clinic-hours line as plain text. */}
+              <ShiftAssignmentsSection onOpenClinicHours={isAdmin ? () => void navigate({ to: '/settings', search: { tab: 'booking' } }) : undefined} />
+              <ShiftTemplatesSection />
+            </>
+          )}
+        </div>
+        {beside && (
+          <ApprovalsSide
+            clinic={clinic}
+            hr={canManageHr}
+            count={waitingTotal}
+            boxed={active === 'hours'}
+            onEmpty={onListEmpty}
+            onHide={() => {
+              remember(true);
+              closeApprovals();
+            }}
+          />
+        )}
+      </div>
     </div>
   );
 }

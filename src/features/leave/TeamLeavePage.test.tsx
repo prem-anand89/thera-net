@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { LeaveRequest } from '@/domain/leave';
 
 const list = vi.fn();
@@ -59,10 +59,17 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('TeamLeavePage', () => {
-  it('says so when nothing waits and no leave is coming up', async () => {
-    list.mockResolvedValue([]);
+  it('says so when there is no leave at all, and when none is coming up', async () => {
+    list.mockResolvedValueOnce([]);
+    const first = render(<TeamLeavePage />);
+    await screen.findByText(/^No leave yet\./);
+    first.unmount();
+    list.mockResolvedValue([{ ...base, status: 'approved', startDate: '2026-12-01', endDate: '2026-12-01', dayList: [{ date: '2026-12-01', part: 'full' }] }]);
     render(<TeamLeavePage />);
-    await screen.findByText('Nothing waiting and no leave coming up.');
+    expect((await screen.findAllByText('No leave coming up.')).length).toBeGreaterThan(0);
+    // Earlier leave is a group of the same table, in view without opening anything.
+    expect(within(screen.getByRole('table')).getByText('Earlier')).toBeTruthy();
+    expect(within(screen.getByRole('table')).getByText('Approved')).toBeTruthy();
     expect(screen.queryByText('To approve')).toBeNull();
   });
 
@@ -96,10 +103,25 @@ describe('TeamLeavePage', () => {
     render(<TeamLeavePage />);
     await screen.findAllByText('Away today');
     const table = screen.getByRole('table');
-    const statuses = [...table.querySelectorAll('tbody tr')].map((tr) => tr.textContent ?? '');
-    expect(statuses[0]).toContain('To approve');
-    expect(statuses[1]).toContain('Away today');
-    expect(statuses[2]).toContain('Coming up');
+    const groups = [...table.querySelectorAll('tbody')].map((g) => [g.querySelector('th')?.textContent, g.querySelectorAll('tr[id]').length]);
+    expect(groups).toEqual([['To approve', 1], ['Away today', 1], ['Coming up', 1]]);
+  });
+
+  it('with Approvals open beside, a waiting request is answered there: its row only says so', async () => {
+    list.mockResolvedValue([base]);
+    render(<TeamLeavePage approvalsBeside />);
+    await screen.findAllByText('Casual (CL)');
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(screen.getAllByText('To approve').length).toBeGreaterThan(2);
+  });
+
+  it('earlier leave shows eight, then all', async () => {
+    list.mockResolvedValue(Array.from({ length: 10 }, (_, i) => ({ ...base, id: `p${i}`, status: 'approved', startDate: `2026-11-${10 + i}`, endDate: `2026-11-${10 + i}`, dayList: [{ date: `2026-11-${10 + i}`, part: 'full' }] })));
+    render(<TeamLeavePage />);
+    const table = await screen.findByRole('table');
+    expect(table.querySelectorAll('tr[id]')).toHaveLength(8);
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 10' }));
+    expect(table.querySelectorAll('tr[id]')).toHaveLength(10);
   });
 
   it('declines with an optional note', async () => {
@@ -203,7 +225,7 @@ describe('Month, People and List', () => {
     unmount();
     render(<TeamLeavePage />);
     expect(screen.getByRole('button', { name: 'List', pressed: true })).toBeTruthy();
-    await screen.findByText('Nothing waiting and no leave coming up.');
+    await screen.findByText(/^No leave yet\./);
   });
   it('the older saved choice "calendar" opens Month', () => {
     window.localStorage.setItem('thera.leave.view', 'calendar');

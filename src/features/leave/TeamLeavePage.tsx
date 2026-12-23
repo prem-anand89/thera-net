@@ -15,7 +15,7 @@ import { askConfirm, notify } from '@/lib/notify';
 import { openPatientWhatsAppChat } from '@/lib/pdfShare';
 import { repos } from '@/services';
 import { leaveService } from '@/services/leaveService';
-import { ErrorNote, Pill, pillPrimary, pillSmAccent, pillSmDanger, pillSmNeutral, pillSmPrimary, th as thBase } from '@/components/ui';
+import { ErrorNote, LoadingRows, Pill, pillPrimary, pillSmAccent, pillSmDanger, pillSmNeutral, pillSmPrimary } from '@/components/ui';
 import { downloadCsv } from '@/features/team/attendance/csv';
 import { leaveCsv, leaveFilename } from './leaveCsv';
 import { LeaveBalancesSheet } from './LeaveBalancesSheet';
@@ -37,8 +37,9 @@ import { LEAVE_CHANGED_EVENT } from './useTeamLeaveNav';
  * attention: requests waiting for a decision, who is away today, then later leave; Record leave for anyone, including
  * support staff. Nobody decides their own leave (the server refuses it too). After approving a
  * therapist's leave, any booked appointments that fall on those days are listed to move; nothing is cancelled for you.
+ * With Approvals open beside the page (`approvalsBeside`) a waiting request is answered there, so its row only says so.
  */
-export function TeamLeavePage() {
+export function TeamLeavePage({ approvalsBeside = false }: { approvalsBeside?: boolean }) {
   const clinic = useClinic();
   const { session } = useSession();
   const { canManageHr, isAdmin } = usePermissions();
@@ -61,6 +62,7 @@ export function TeamLeavePage() {
       // Private mode: the choice just isn't remembered.
     }
   };
+  const [allPast, setAllPast] = useState(false);
   const [balancesOpen, setBalancesOpen] = useState(false);
   const [balances, setBalances] = useState<LeaveBalance[]>([]);
   // The leave whose booked appointments are open under its row (opened by the count button, and after approving).
@@ -173,9 +175,15 @@ export function TeamLeavePage() {
   const byStart = (a: LeaveRequest, b: LeaveRequest) => a.startDate.localeCompare(b.startDate);
   const pending = (rows ?? []).filter((r) => r.status === 'pending').sort(byStart);
   const upcoming = (rows ?? []).filter((r) => r.status === 'approved' && r.endDate >= today).sort(byStart);
-  // Waiting on you first (it needs a decision), then who is away today, then later dates.
-  const ordered = [...pending, ...upcoming.filter(isAwayToday), ...upcoming.filter((r) => !isAwayToday(r))];
   const past = (rows ?? []).filter((r) => (r.status === 'approved' && r.endDate < today) || r.status === 'rejected' || r.status === 'withdrawn' || r.status === 'cancelled').slice(0, 30);
+  // Waiting on you first (it needs a decision), then who is away today, then later dates, then what is over. A group with
+  // nothing in it is left out, except Coming up, which says so.
+  const groups: { title: string; rows: LeaveRequest[]; none?: string; past?: boolean }[] = [
+    { title: 'To approve', rows: pending },
+    { title: 'Away today', rows: upcoming.filter(isAwayToday) },
+    { title: 'Coming up', rows: upcoming.filter((r) => !isAwayToday(r)), none: 'No leave coming up.' },
+    { title: 'Earlier', rows: allPast ? past : past.slice(0, PAST_SHOWN), past: true },
+  ].filter((g) => g.rows.length > 0 || g.none);
 
   /** Booked appointments of that therapist on the leave's days (nothing is cancelled for you). */
   const hitsFor = (r: LeaveRequest): Appointment[] => {
@@ -186,8 +194,14 @@ export function TeamLeavePage() {
   const alsoAway = (r: LeaveRequest): string[] => (r.status === 'pending' ? alsoAwayNames(r, rows ?? [], nameOf) : []);
 
   const daysText = (r: LeaveRequest) => leaveDaysLabel(r.days, r.dayList.length === 1 ? r.dayList[0].part : undefined);
-  const statusPill = (r: LeaveRequest) =>
-    r.status === 'pending' ? <Pill tone="amber">To approve</Pill> : isAwayToday(r) ? <Pill tone="amber">Away today</Pill> : <Pill tone="slate">Coming up</Pill>;
+  const datesText = (r: LeaveRequest) => `${leaveRangeLabel(r.startDate, r.endDate)}${r.endDate.slice(0, 4) < today.slice(0, 4) ? ` ${r.endDate.slice(0, 4)}` : ''}`;
+  /** Why they asked, and the approver's note when it was not approved. */
+  const reasonOf = (r: LeaveRequest) => (
+    <>
+      {r.reason && <p className="break-words text-label text-[var(--muted)]">{r.reason}</p>}
+      {r.status === 'rejected' && r.decisionNote && <p className="break-words text-label text-[var(--muted)]">Note: {r.decisionNote}</p>}
+    </>
+  );
   const clashNote = (r: LeaveRequest) => {
     const clash = alsoAway(r);
     return clash.length > 0 ? <p className="mt-0.5 whitespace-normal text-xs text-[var(--amber-strong)]">Also away: {clash.join(', ')}</p> : null;
@@ -210,6 +224,7 @@ export function TeamLeavePage() {
 
   const actions = (r: LeaveRequest) => {
     if (r.status === 'pending') {
+      if (approvalsBeside) return <Pill tone="amber">To approve</Pill>;
       if (ownBlocked(r)) return <span className="text-xs text-[var(--muted)]">Another admin or manager decides this</span>;
       return (
         <>
@@ -303,8 +318,8 @@ export function TeamLeavePage() {
     return null;
   };
 
-  const th = `${thBase} desktop:px-4`;
-  const td = 'px-3 py-3 align-middle text-sm text-[var(--ink)] desktop:px-4';
+  const th = 'px-4 pb-2 pt-3 text-left text-xs font-normal text-[var(--muted)]';
+  const td = 'px-4 py-2.5 align-middle text-sm text-[var(--ink)]';
 
   // One row: the view, Record leave, and the rarer actions in a menu (a calendar view adds its own choices to it).
   const pageActions = (extra: MenuEntry[]) => (
@@ -338,7 +353,7 @@ export function TeamLeavePage() {
     <div className="space-y-4">
       {view === 'list' && (
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-          <h2 className="font-display text-xl font-semibold text-[var(--ink)]">Away and coming up</h2>
+          <h2 className="font-display text-xl font-semibold text-[var(--ink)]">All leave</h2>
           <div className="flex flex-wrap items-center gap-2">{pageActions([])}</div>
         </div>
       )}
@@ -365,34 +380,45 @@ export function TeamLeavePage() {
           }}
         />
       )}
-      {view === 'list' && rows === undefined && <p className="text-sm text-[var(--muted)]">Loading…</p>}
-      {view === 'list' && rows && ordered.length === 0 && (
-        <p className="rounded-2xl bg-[var(--surface)] px-4 py-6 text-sm text-[var(--muted)]">Nothing waiting and no leave coming up.</p>
+      {view === 'list' && rows === undefined && <LoadingRows rows={4} label="Loading leave" />}
+      {view === 'list' && rows && rows.length === 0 && !error && (
+        <p className="rounded-2xl bg-[var(--surface)] px-4 py-6 text-sm text-[var(--muted)]">No leave yet. It shows here once someone asks, or you record it.</p>
       )}
-      {view === 'list' && ordered.length > 0 && (
-        <>
-          {/* Tablet and desktop: one table. */}
-          <div className="hidden overflow-hidden rounded-2xl bg-[var(--surface)] tab:block">
-            <table className="w-full">
-              <thead>
-                <tr className="border-b border-[var(--border)]">
-                  <th className={th}>Person</th>
-                  <th className={th}>Dates</th>
-                  <th className={th}>Days</th>
-                  <th className={th}>Type</th>
-                  <th className={`${th} hidden desktop:table-cell`}>Reason</th>
-                  <th className={th}>Status</th>
-                  <th className={`${th} text-right`}>Actions</th>
+      {view === 'list' && rows && rows.length > 0 && (
+        <div className="rounded-2xl bg-[var(--surface)] pb-2">
+          {/* Tablet and desktop: one table, the same columns in every group. */}
+          <table className="hidden w-full table-fixed tab:table">
+            <thead>
+              <tr>
+                <th className={`${th} w-[28%]`}>Person</th>
+                <th className={`${th} w-[22%]`}>Dates</th>
+                <th className={th}>Type and reason</th>
+                <th className={`${th} w-44`}>
+                  <span className="sr-only">Status and actions</span>
+                </th>
+              </tr>
+            </thead>
+            {groups.map((g) => (
+              <tbody key={g.title} className="[&>tr+tr]:border-t [&>tr+tr]:border-[var(--border)]">
+                <tr className="border-t border-[var(--border)]">
+                  <th scope="rowgroup" colSpan={4} className="px-4 pb-1 pt-4 text-left text-label font-medium text-[var(--ink)]">
+                    {g.title}
+                  </th>
                 </tr>
-              </thead>
-              <tbody>
-                {ordered.map((r) => {
+                {g.rows.length === 0 && (
+                  <tr className="!border-t-0">
+                    <td colSpan={4} className="px-4 pb-4 pt-1 text-sm text-[var(--muted)]">
+                      {g.none}
+                    </td>
+                  </tr>
+                )}
+                {g.rows.map((r, n) => {
                   const extra = panel(r);
                   return (
                     <Fragment key={r.id}>
-                      <tr id={`leave-row-${r.id}`} className="border-t border-[var(--border)]">
+                      <tr id={`leave-row-${r.id}`} className={n === 0 ? '!border-t-0' : ''}>
                         <td className={`${td} font-medium`}>
-                          <span className="flex items-center gap-2.5">
+                          <span className="flex items-center gap-3">
                             <PersonAvatar name={nameOf(r)} color={colorOf(r)} />
                             <span className="min-w-0">
                               <PersonLink therapistId={r.therapistId} staffId={r.staffId}>{nameOf(r)}</PersonLink>
@@ -400,27 +426,24 @@ export function TeamLeavePage() {
                             </span>
                           </span>
                         </td>
-                        <td className={`${td} whitespace-nowrap`}>
-                          {leaveRangeLabel(r.startDate, r.endDate)}
+                        <td className={td}>
+                          {datesText(r)}
+                          <p className="text-xs text-[var(--muted)]">{daysText(r)}</p>
                           {clashNote(r)}
                           {staleNote(r)}
                         </td>
-                        <td className={`${td} whitespace-nowrap`}>{daysText(r)}</td>
                         <td className={td}>
                           {leaveTypeShortLabel(r.leaveType, india)}
-                          {balanceNote(r) && <p className="mt-0.5 text-xs text-[var(--muted)]">{balanceNote(r)}</p>}
-                          {/* Tablet: no Reason column, so the reason sits under the type. */}
-                          {r.reason && <p className="mt-0.5 break-words text-xs text-[var(--muted)] desktop:hidden">{r.reason}</p>}
+                          {balanceNote(r) && <p className="text-xs text-[var(--muted)]">{balanceNote(r)}</p>}
+                          {reasonOf(r)}
                         </td>
-                        <td className={`${td} hidden max-w-[16rem] break-words text-[var(--muted)] desktop:table-cell`}>{r.reason || '—'}</td>
-                        <td className={td}>{statusPill(r)}</td>
                         <td className={td}>
-                          <div className="flex flex-nowrap items-center justify-end gap-2">{actions(r)}</div>
+                          <div className="flex items-center justify-end gap-2">{g.past ? <LeaveStatusPill status={r.status} /> : actions(r)}</div>
                         </td>
                       </tr>
                       {extra && (
-                        <tr>
-                          <td colSpan={7} className="px-4 pb-3">
+                        <tr className="!border-t-0">
+                          <td colSpan={4} className="px-4 pb-3">
                             {extra}
                           </td>
                         </tr>
@@ -429,65 +452,58 @@ export function TeamLeavePage() {
                   );
                 })}
               </tbody>
-            </table>
-          </div>
-
-          {/* Phones: compact cards. */}
-          <ul className="divide-y divide-[var(--border)] rounded-2xl bg-[var(--surface)] tab:hidden">
-            {ordered.map((r) => {
-              const extra = panel(r);
-              const rowActions = actions(r);
-              return (
-                <li key={r.id} id={`leave-card-${r.id}`} className="p-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="flex min-w-0 items-center gap-2.5 text-sm font-medium text-[var(--ink)]"><PersonAvatar name={nameOf(r)} color={colorOf(r)} /><PersonLink therapistId={r.therapistId} staffId={r.staffId}>{nameOf(r)}</PersonLink></p>
-                    {statusPill(r)}
-                  </div>
-                  <div className={r.status === 'pending' ? '' : 'flex items-end justify-between gap-3'}>
-                    <div className="min-w-0">
-                      <p className="mt-1 text-sm text-[var(--ink)]">
-                        {leaveRangeLabel(r.startDate, r.endDate)} · {daysText(r)}
-                      </p>
-                      {clashNote(r)}
-                      {staleNote(r)}
-                      {r.askedAtDesk && <p className="text-xs text-[var(--muted)]">Asked at the desk</p>}
-                      <p className="text-xs text-[var(--muted)]">
-                        {leaveTypeShortLabel(r.leaveType, india)}
-                        {balanceNote(r) ? ` · ${balanceNote(r)}` : ''}
-                        {r.reason ? ` · ${r.reason}` : ''}
-                      </p>
-                    </div>
-                    {/* Approve and Decline get their own line; a lone ⋯ sits beside the dates. */}
-                    {rowActions && <div className={`flex shrink-0 items-center gap-2 ${r.status === 'pending' ? 'mt-3' : ''}`}>{rowActions}</div>}
-                  </div>
-                  {extra && <div className="mt-3">{extra}</div>}
-                </li>
-              );
-            })}
-          </ul>
-        </>
-      )}
-      {view === 'list' && past.length > 0 && (
-        <details className="rounded-2xl bg-[var(--surface)] px-4 py-3">
-          <summary className="cursor-pointer text-sm font-medium text-[var(--ink)]">Earlier ({past.length})</summary>
-          <ul className="mt-2 divide-y divide-[var(--border)]">
-            {past.map((r) => (
-              <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-[var(--ink)]">
-                    {nameOf(r)} · {leaveRangeLabel(r.startDate, r.endDate)} · {daysText(r)}
-                  </p>
-                  <p className="text-xs text-[var(--muted)]">
-                    {leaveTypeShortLabel(r.leaveType, india)}
-                    {r.reason ? ` · ${r.reason}` : ''}
-                  </p>
-                  {r.status === 'rejected' && r.decisionNote && <p className="text-xs text-[var(--muted)]">Note: {r.decisionNote}</p>}
-                </div>
-                <LeaveStatusPill status={r.status} />
-              </li>
             ))}
-          </ul>
-        </details>
+          </table>
+
+          {/* Phones: the same groups as compact rows. */}
+          <div className="tab:hidden">
+            {groups.map((g) => (
+              <section key={g.title} aria-label={g.title} className="border-t border-[var(--border)] pt-3 first:border-t-0">
+                <h3 className="px-4 text-label font-medium text-[var(--ink)]">{g.title}</h3>
+                {g.rows.length === 0 && <p className="px-4 pb-3 pt-1 text-sm text-[var(--muted)]">{g.none}</p>}
+                <ul className="divide-y divide-[var(--border)]">
+                  {g.rows.map((r) => {
+                    const extra = panel(r);
+                    const asks = r.status === 'pending';
+                    const side = g.past ? <LeaveStatusPill status={r.status} /> : actions(r);
+                    return (
+                      <li key={r.id} id={`leave-card-${r.id}`} className="px-4 py-3">
+                        <div className="flex items-start gap-3">
+                          <PersonAvatar name={nameOf(r)} color={colorOf(r)} />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-medium text-[var(--ink)]">
+                              <PersonLink therapistId={r.therapistId} staffId={r.staffId}>{nameOf(r)}</PersonLink>
+                            </p>
+                            <p className="text-label text-[var(--ink)]">
+                              {datesText(r)}, {daysText(r)}
+                            </p>
+                            {clashNote(r)}
+                            {staleNote(r)}
+                            <p className="text-xs text-[var(--muted)]">
+                              {leaveTypeShortLabel(r.leaveType, india)}
+                              {balanceNote(r) ? `, ${balanceNote(r)}` : ''}
+                            </p>
+                            {reasonOf(r)}
+                            {r.askedAtDesk && <p className="text-xs text-[var(--muted)]">Asked at the desk</p>}
+                            {/* Approve and Decline get their own line; a lone ⋯ or a status sits beside the name. */}
+                            {asks && <div className="mt-2 flex items-center gap-2">{side}</div>}
+                          </div>
+                          {!asks && <div className="flex shrink-0 items-center gap-2">{side}</div>}
+                        </div>
+                        {extra && <div className="mt-3">{extra}</div>}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))}
+          </div>
+          {past.length > PAST_SHOWN && (
+            <button type="button" className={`mx-4 mb-2 mt-1 ${pillSmNeutral}`} onClick={() => setAllPast((v) => !v)}>
+              {allPast ? 'Show fewer' : `Show all ${past.length}`}
+            </button>
+          )}
+        </div>
       )}
       <LeaveSheet open={logOpen} clinic={clinic} people={people ?? []} mode="log" initial={logInitial} onClose={() => setLogOpen(false)} onSaved={() => window.dispatchEvent(new Event(LEAVE_CHANGED_EVENT))} />
       <LeaveBalancesSheet
@@ -505,6 +521,9 @@ export function TeamLeavePage() {
     </div>
   );
 }
+
+/** Earlier leave shown before Show all. */
+const PAST_SHOWN = 8;
 
 type LeaveView = 'month' | 'people' | 'list';
 const VIEW_LABEL: Record<LeaveView, string> = { month: 'Month', people: 'People', list: 'List' };

@@ -131,7 +131,7 @@ export function LeaveCalendar({
       {data.status === 'loading' && <LoadingRows rows={5} label="Loading leave" />}
       {data.status === 'ready' &&
         (person ? (
-          <LeaveByPerson data={shownData} india={india} today={today} min={min} selectedId={selected?.item.id ?? null} onSelect={open} holidays={holidays} days={days} range={range} onlyWithLeave={onlyWithLeave} group={therapistsOnly ? 'therapist' : 'all'} />
+          <LeaveByPerson data={shownData} india={india} today={today} min={min} selectedId={selected?.item.id ?? null} onSelect={open} holidays={holidays} days={days} range={range} onlyWithLeave={onlyWithLeave} group={therapistsOnly ? 'therapist' : 'all'} onPickDay={onRecordLeave} />
         ) : (
           <LeaveMonthCalendar data={shownData} india={india} today={today} min={min} selectedId={selected?.item.id ?? null} onSelect={open} holidays={holidays} month={at.slice(0, 7)} />
         ))}

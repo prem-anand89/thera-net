@@ -6,6 +6,8 @@ import type { LeaveDay, LeaveRequest, LeaveType } from '@/domain/leave';
 import { coverFor, itemsFromRequests, type CalendarItem } from '@/domain/leaveCalendar';
 import type { LeavePerson } from '../useLeavePeople';
 import type { LeaveCalendarData } from './useLeaveCalendarData';
+vi.mock('@/features/team/people/PersonLink', () => ({ PersonLink: ({ children }: { children: React.ReactNode }) => <span>{children}</span> }));
+
 import { LeaveMonthCalendar } from './LeaveMonthCalendar';
 import { LeaveByPerson } from './LeaveByPerson';
 
@@ -105,12 +107,24 @@ describe('LeaveByPerson', () => {
     expect(sl).toHaveTextContent('AM');
     expect(screen.getByRole('button', { name: /^Sama, Casual/ })).toHaveTextContent('Casual3 days');
   });
-  it('month: a one-day leave is the code, a half day is ½, and the month total is shown', () => {
+  it('month: a one-day leave is the code, a half day too across its whole day, and the month total is shown', () => {
     render(<LeaveByPerson {...base} min={null} data={data()} days={monthDays} range="m" onlyWithLeave={false} group="all" />);
     expect(screen.getByRole('button', { name: /^Kiran, Casual leave \(CL\), 10 Dec/ })).toHaveTextContent('CL');
-    expect(screen.getByRole('button', { name: /^Kiran, Sick/ })).toHaveTextContent('½');
+    const half = screen.getByRole('button', { name: /^Kiran, Sick/ });
+    expect(half).toHaveTextContent('SL');
+    expect(half.style.gridColumn).toBe('44 / 46');
     expect(screen.getByText('CL 1 · SL ½')).toBeInTheDocument();
     expect(screen.getByText('+6 to approve')).toBeInTheDocument();
+  });
+  it('shows what each person has left, and a free working day records leave for them on that date', () => {
+    const onPickDay = vi.fn();
+    const balances = [{ therapistId: 'prem', staffId: null, leaveType: 'casual' as const, entitled: 12, used: 3, pending: 1 }];
+    render(<LeaveByPerson {...base} min={null} data={data({ balances })} days={monthDays} range="m" onlyWithLeave={false} group="all" onPickDay={onPickDay} />);
+    expect(screen.getByText('CL 8 left')).toBeInTheDocument();
+    // The 20th is a Sunday, off for everyone.
+    expect(screen.queryByRole('button', { name: 'Record leave for Prem on 20 Dec' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Record leave for Prem on 22 Dec' }));
+    expect(onPickDay).toHaveBeenCalledWith('t:prem', '2026-12-22');
   });
   it('only people with leave hides Prem; a group filter hides the other roster', () => {
     const { unmount } = render(<LeaveByPerson {...base} min={null} data={data()} days={monthDays} range="m" onlyWithLeave group="all" />);

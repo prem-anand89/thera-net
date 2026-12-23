@@ -16,7 +16,10 @@ export function monthBarDetail(item: CalendarItem, india: boolean, runsOn = fals
   return `${word}${half}${runsOn ? `, to ${shortDate(item.request.endDate)}` : ''}`;
 }
 
-/** By person: the bar's first line and optional second line. `halfCols` is the bar's width in half-day columns. */
+/**
+ * By person: the bar's first line and optional second line. `halfCols` is the bar's width in half-day columns. In a month a
+ * day is about 17px wide, so the code shows up to four days and the word from five.
+ */
 export function personBarText(item: CalendarItem, india: boolean, range: '2w' | 'm', halfCols: number): { main: string; sub: string | null } {
   if (item.kind === 'absent' || !item.request) return range === '2w' ? { main: 'Absent', sub: null } : { main: 'A', sub: null };
   const r = item.request;
@@ -27,9 +30,10 @@ export function personBarText(item: CalendarItem, india: boolean, range: '2w' | 
     if (half) return { main: code, sub: item.part.toUpperCase() };
     return { main: halfCols <= 1 || (halfCols <= 2 && word.length > 6) ? code : word, sub: item.waiting ? 'To approve' : `${plainDays(r.days)} ${r.days === 1 ? 'day' : 'days'}` };
   }
-  if (half) return { main: '½', sub: null };
-  if (halfCols >= 6) return { main: word, sub: item.waiting ? 'To approve' : `${plainDays(r.days)} ${r.days === 1 ? 'day' : 'days'}` };
-  return { main: code, sub: null };
+  if (half) return { main: halfCols >= 2 ? code : '½', sub: null };
+  const total = `${plainDays(r.days)} ${r.days === 1 ? 'day' : 'days'}`;
+  if (halfCols >= 10) return { main: word, sub: item.waiting ? 'To approve' : total };
+  return { main: code, sub: halfCols >= 6 ? total : null };
 }
 
 /** Screen-reader name for a bar. */
@@ -57,4 +61,14 @@ export function barStyle(item: CalendarItem, color: string): { className: string
   const text = `color-mix(in srgb, ${color} 60%, black)`;
   if (item.waiting) return { className: 'border-[1.5px] border-dashed bg-[var(--surface)]', style: { borderColor: color, color: text } };
   return { className: '', style: { backgroundColor: `color-mix(in srgb, ${color} 18%, white)`, color: text } };
+}
+
+/** A half day drawn across its whole day (By person, month): only its own half is filled, inside an outline. */
+export function halfDayStyle(item: CalendarItem, color: string): Record<string, string> {
+  const tint = `color-mix(in srgb, ${color} ${item.waiting ? 8 : 22}%, white)`;
+  return {
+    background: `linear-gradient(to ${item.part === 'am' ? 'right' : 'left'}, ${tint} 50%, white 50%)`,
+    border: `1px ${item.waiting ? 'dashed' : 'solid'} color-mix(in srgb, ${color} ${item.waiting ? 100 : 45}%, white)`,
+    color: `color-mix(in srgb, ${color} 60%, black)`,
+  };
 }

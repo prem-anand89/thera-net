@@ -202,22 +202,23 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-display text-xl font-semibold text-[var(--ink)]">{dateTitle}</h2>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <h2 className="font-display text-xl font-semibold text-[var(--ink)]">{dateTitle}</h2>
+          {nobodyScheduled && <p className="text-sm text-[var(--muted)]">Nobody is scheduled today.</p>}
+          {nobodyClockedIn && (
+            <div className="flex items-center gap-3 text-sm text-[var(--muted)]">
+              <span>Nobody has clocked in yet.</span>
+              {onOpenStaff && (
+                <button type="button" className={pillSmAccent} onClick={onOpenStaff}>
+                  Open Staff
+                </button>
+              )}
+            </div>
+          )}
+        </div>
         {switcher}
       </div>
       <ErrorNote message={error} />
-
-      {nobodyScheduled && <p className="text-sm text-[var(--muted)]">Nobody is scheduled today.</p>}
-      {nobodyClockedIn && (
-        <div className="flex flex-wrap items-center gap-3 text-sm text-[var(--muted)]">
-          <span>Nobody has clocked in yet.</span>
-          {onOpenStaff && (
-            <button type="button" className={pillSmAccent} onClick={onOpenStaff}>
-              Open Staff
-            </button>
-          )}
-        </div>
-      )}
 
       {!nobodyScheduled && (
         <div className="rounded-2xl bg-[var(--surface)] pb-3 pt-3">
