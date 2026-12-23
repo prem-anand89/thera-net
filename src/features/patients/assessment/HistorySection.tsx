@@ -10,6 +10,7 @@ import {
   type ResidualTag,
 } from '@/domain/assessment/payload';
 import { dmy } from '@/domain/assessment/sentences/secondary';
+import { recentSurgeryLabel } from '@/domain/assessment/surgeryPlacement';
 import { clinicToday } from '@/domain/clinicRegion';
 import {
   assessmentInputCls,
@@ -175,6 +176,8 @@ export function HistorySection({
   // "Still present" prompts dismissed or accepted in this session (never stored).
   const [stillPresentDone, setStillPresentDone] = useState<Set<string>>(() => new Set());
 
+  const [restrictionsOpen, setRestrictionsOpen] = useState(false);
+
   // Collapsed-by-default "+" disclosure state (never stored in payload; auto-opens when data exists)
   const [showTimeline, setShowTimeline] = useState(false);
   const [showConditions, setShowConditions] = useState(false);
@@ -286,6 +289,69 @@ export function HistorySection({
         </Button>
       </div>
     );
+
+  const restrictions = payload.treatment.loadManagement?.restrictions ?? '';
+
+  /**
+   * Under a surgery from the last 12 weeks: a quiet "Recent · 3 weeks ago" and the surgeon's restrictions, which are
+   * the note's own Restrictions & precautions (Treatment), so they are written once and reach the safety line.
+   */
+  const recentSurgery = (row: UnifiedRow, place: string) => {
+    const recent = row.kind === 'surgery' ? recentSurgeryLabel(row.date, todayIso) : null;
+    if (!recent) return null;
+    const label = `Surgery ${row.index + 1} surgeon's restrictions`;
+    return (
+      <div
+        data-testid="recent-surgery"
+        className={`flex w-full basis-full flex-wrap items-center gap-2 text-xs ${place}`}
+      >
+        <span className="rounded-full bg-[var(--teal-light)] px-2 py-0.5 font-semibold text-[var(--teal-strong)]">
+          {recent}
+        </span>
+        {!readOnly && restrictionsOpen ? (
+          <input
+            type="text"
+            aria-label={label}
+            value={restrictions}
+            placeholder="e.g. No lifting over 5 kg until review"
+            onChange={(e) => {
+              const text = e.target.value || undefined;
+              onChange((prev) => {
+                const next = { ...prev.treatment.loadManagement };
+                if (text) next.restrictions = text;
+                else delete next.restrictions;
+                return {
+                  ...prev,
+                  treatment: {
+                    ...prev.treatment,
+                    loadManagement: Object.keys(next).length ? next : undefined,
+                  },
+                };
+              });
+            }}
+            className={`${assessmentInputCls} min-w-0 flex-1 basis-60`}
+          />
+        ) : (
+          restrictions.trim() && (
+            <span className="text-[var(--ink)]">Restrictions: {restrictions.trim()}</span>
+          )
+        )}
+        {!readOnly && (
+          <Button
+            type="button"
+            onClick={() => setRestrictionsOpen((v) => !v)}
+            className={pillSmNeutral}
+          >
+            {restrictionsOpen
+              ? 'Done'
+              : restrictions.trim()
+                ? 'Edit restrictions'
+                : "Add surgeon's restrictions"}
+          </Button>
+        )}
+      </div>
+    );
+  };
 
   function addTimelineRow(kind: TimelineKind) {
     const nextIdx =
@@ -627,6 +693,7 @@ export function HistorySection({
                         </span>
                       )}
                       {stillPresent(row, 'tab:col-span-full')}
+                      {recentSurgery(row, 'tab:col-span-full')}
                     </div>
                   );
                 }
@@ -661,7 +728,10 @@ export function HistorySection({
                         if (!open) setSortTick((t) => t + 1);
                       }}
                       onPatch={(patch) => patchTimelineRow(row.kind, row.index, patch)}
-                      footer={stillPresent(row, 'order-9 tab:col-span-6 tab:row-start-4')}
+                      footer={
+                        stillPresent(row, 'order-9 tab:col-span-6 tab:row-start-4') ||
+                        recentSurgery(row, 'order-9 tab:col-span-6 tab:row-start-4')
+                      }
                       onDone={
                         !readOnly && historyRowHasContent(row)
                           ? () => {
@@ -686,7 +756,7 @@ export function HistorySection({
           {!readOnly && (
             <div className="flex flex-wrap gap-1.5 pt-1">
               <ChipButton selected={false} dashed onClick={() => addTimelineRow('surgery')}>
-                + Past Surgery
+                + Surgery
               </ChipButton>
               <ChipButton selected={false} dashed onClick={() => addTimelineRow('trauma')}>
                 + Past Injury

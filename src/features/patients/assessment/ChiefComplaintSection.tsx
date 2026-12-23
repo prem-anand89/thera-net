@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/Button';
+import { pillSmAccent, pillSmNeutral } from '@/components/ui';
 import {
   activitiesOf,
   ACTIVITY_GROUPS,
@@ -69,6 +70,7 @@ import { regionLabel } from '@/domain/assessment/regions';
 import { chiefComplaintSentence } from '@/domain/assessment/sentences/chiefComplaint';
 import { firstAreaMentioned } from '@/domain/assessment/sentences/complaintSite';
 import { dmy, sinceExactText, sinceText } from '@/domain/assessment/sentences/secondary';
+import { isSurgeryElsewhere, moveSurgeryToHistory } from '@/domain/assessment/surgeryPlacement';
 import { clinicToday } from '@/domain/clinicRegion';
 import {
   assessmentInputCls,
@@ -413,6 +415,7 @@ export function ChiefComplaintSection({
           category: catKey,
           procedure: undefined,
           surgeryType: undefined,
+          startedProblem: undefined,
         },
       };
       if (catReg && surgeryCategoryMatchesRegion(catKey, nextRegion)) {
@@ -420,6 +423,32 @@ export function ChiefComplaintSection({
       }
       return { ...prev, chiefComplaint: nextCC, template: undefined };
     });
+  }
+
+  /** "Did the surgery start this problem?" answered No: it goes to History and the onset is asked again (with Undo). */
+  function handleSurgeryUnrelated() {
+    const before = payload;
+    onChange(moveSurgeryToHistory);
+    setSurgElsewhere(false);
+    setSurgeryDateOpen(false);
+    notifyRemove(
+      'Surgery to History',
+      () =>
+        onChange((prev) => ({
+          ...prev,
+          chiefComplaint: {
+            ...prev.chiefComplaint,
+            onset: before.chiefComplaint.onset,
+            postSurgical: before.chiefComplaint.postSurgical,
+            since: before.chiefComplaint.since,
+            sinceExact: before.chiefComplaint.sinceExact,
+            sinceDerivedFrom: before.chiefComplaint.sinceDerivedFrom,
+          },
+          history: { ...prev.history, surgeries: before.history.surgeries },
+          template: before.template,
+        })),
+      'Moved'
+    );
   }
 
   function handleProcedureSelect(proc: string) {
@@ -1091,7 +1120,7 @@ export function ChiefComplaintSection({
                             <Button
                               type="button"
                               onClick={() => setSurgElsewhere(true)}
-                              className="text-xs font-medium text-[var(--teal)] hover:underline"
+                              className={pillSmNeutral}
                             >
                               Surgery elsewhere?
                             </Button>
@@ -1144,9 +1173,9 @@ export function ChiefComplaintSection({
                                 }
                                 onChange((prev) => ({ ...prev, template: undefined }));
                               }}
-                              className="font-semibold text-[var(--teal)] hover:underline"
+                              className={pillSmNeutral}
                             >
-                              remove
+                              Remove
                             </Button>
                           )}
                         </div>
@@ -1182,6 +1211,30 @@ export function ChiefComplaintSection({
                       />
                     )}
                   </div>
+
+                  {!readOnly &&
+                    isSurgeryElsewhere(cc) &&
+                    !cc.postSurgical?.startedProblem && (
+                      <div
+                        role="status"
+                        data-testid="surgery-started-prompt"
+                        className="flex flex-wrap items-center gap-2 rounded-md bg-[var(--slate-light)] px-2.5 py-1.5 text-xs text-[var(--ink)]"
+                      >
+                        <span>Did the surgery start this problem?</span>
+                        <Button
+                          type="button"
+                          onClick={() =>
+                            updateCC({ postSurgical: { ...cc.postSurgical, startedProblem: true } })
+                          }
+                          className={pillSmAccent}
+                        >
+                          Yes
+                        </Button>
+                        <Button type="button" onClick={handleSurgeryUnrelated} className={pillSmNeutral}>
+                          No, move it to History
+                        </Button>
+                      </div>
+                    )}
                 </div>
               )}
             </FieldRow>

@@ -205,7 +205,9 @@ export function intakeSignals(p: AssessmentPayloadV14): IntakeSignals {
     abdominalSurgery:
       /append|c-?section|caesarean|cesarean|hysterectomy|hernia|cholecyst|laparoscop|laparotomy|colectomy|gallbladder|bowel|abdominal|pelvic|prostat|ovar|uterine/.test(
         surg,
-      ) || cat === 'Abdomen',
+      ) ||
+      cat === 'Abdomen' ||
+      (h.surgeries ?? []).some((s) => s.area === 'abdomen'),
     visceralSymptoms: visceralCount >= 2,
     adherentScar,
     postSurgical: postSurg,

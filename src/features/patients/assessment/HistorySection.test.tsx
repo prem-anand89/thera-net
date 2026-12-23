@@ -46,9 +46,9 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
 
     render(<Harness />);
 
-    // 1. Past Surgery: 2021-05, Knee, Right, Meniscectomy, Full, Adherent scar
+    // 1. Surgery: 2021-05, Knee, Right, Meniscectomy, Full, Adherent scar
     fireEvent.click(screen.getByRole('button', { name: '+ Surgery / injury / pain' }));
-    fireEvent.click(screen.getByRole('button', { name: '+ Past Surgery' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Surgery' }));
     fireEvent.click(screen.getByRole('button', { name: 'Surgery 1 date' }));
     fireEvent.change(screen.getByLabelText('Surgery 1 date year'), { target: { value: '2021' } });
     fireEvent.change(screen.getByLabelText('Surgery 1 date month'), { target: { value: '05' } });
@@ -136,7 +136,7 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
 
     // Adding a surgery row immediately cancels noRelevantHistory
     fireEvent.click(screen.getByRole('button', { name: '+ Surgery / injury / pain' }));
-    fireEvent.click(screen.getByRole('button', { name: '+ Past Surgery' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Surgery' }));
     p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
     expect(p.statements?.noRelevantHistory).toBeUndefined();
     expect(p.history.surgeries).toHaveLength(1);
@@ -184,7 +184,7 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
 
     // A surgery can still be added after confirming
     fireEvent.click(screen.getByRole('button', { name: '+ Surgery / injury / pain' }));
-    fireEvent.click(screen.getByRole('button', { name: '+ Past Surgery' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Surgery' }));
     p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
     expect(p.history.surgeries).toHaveLength(1);
   });
@@ -254,7 +254,7 @@ describe('HistorySection — One-line date picker (P3 slice 13)', { timeout: 60_
     render(<Harness today="2026-11-27" />);
 
     fireEvent.click(screen.getByRole('button', { name: '+ Surgery / injury / pain' }));
-    fireEvent.click(screen.getByRole('button', { name: '+ Past Surgery' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Surgery' }));
     fireEvent.click(screen.getByRole('button', { name: 'Surgery 1 date' }));
 
     const panel = screen.getByTestId('partial-date-panel');
@@ -401,7 +401,7 @@ describe('HistorySection — One-line date picker (P3 slice 13)', { timeout: 60_
     render(<Harness today="2026-11-27" />);
 
     fireEvent.click(screen.getByRole('button', { name: '+ Surgery / injury / pain' }));
-    fireEvent.click(screen.getByRole('button', { name: '+ Past Surgery' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Surgery' }));
     fireEvent.click(screen.getByRole('button', { name: '+ Past Injury' }));
 
     const surgeryRow = screen.getByTestId('history-timeline-row-surgery-0');
@@ -460,7 +460,7 @@ describe('HistorySection — One-line date picker (P3 slice 13)', { timeout: 60_
       fireEvent.click(screen.getByRole('button', { name: '+ Surgery / injury / pain' }));
       scrollSpy.mockClear();
 
-      fireEvent.click(screen.getByRole('button', { name: '+ Past Surgery' }));
+      fireEvent.click(screen.getByRole('button', { name: '+ Surgery' }));
       expect(scrollSpy).toHaveBeenCalledTimes(1);
       expect(scrollSpy).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
       const newRow = screen.getByTestId('history-timeline-row-surgery-0');
@@ -540,7 +540,7 @@ describe('History — recovery pills, residual tags, still-present prompt', { ti
     cleanup();
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: '+ Surgery / injury / pain' }));
-    fireEvent.click(screen.getByRole('button', { name: '+ Past Surgery' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Surgery' }));
     expect(screen.queryByRole('button', { name: 'Unknown' })).toBeNull();
   });
 
@@ -663,5 +663,24 @@ describe('HistorySection — conditions and medicines as tags', { timeout: 60_00
     expect(within(screen.getByTestId('history-med-past')).getByRole('button', { name: 'Prednisolone done' })).toBeTruthy();
     expect(screen.getByTestId('history-med-past').textContent).toContain('Mar – Jun 2023');
     expect(screen.getByTestId('hx-print').textContent).toBe('Past medications: Prednisolone (Mar – Jun 2023).');
+  });
+
+  it('marks a recent surgery and writes the surgeon restrictions into the note once', () => {
+    const p = emptyPayloadV14();
+    p.history.surgeries = [
+      { date: '2026-11-06', area: 'abdomen', detail: 'Hernia repair' },
+      { date: '2024-02', region: 'Knee', detail: 'Meniscectomy' },
+    ];
+    render(<Harness initial={p} />);
+    expect(screen.getAllByTestId('recent-surgery')).toHaveLength(1);
+    expect(screen.getByText('Recent · 3 weeks ago')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: "Add surgeon's restrictions" }));
+    fireEvent.change(screen.getByLabelText("Surgery 1 surgeon's restrictions"), {
+      target: { value: 'No lifting over 5 kg' },
+    });
+    const read = () => JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(read().treatment.loadManagement?.restrictions).toBe('No lifting over 5 kg');
+    fireEvent.click(within(screen.getByTestId('recent-surgery')).getByRole('button', { name: 'Done' }));
+    expect(screen.getByText('Restrictions: No lifting over 5 kg')).toBeTruthy();
   });
 });

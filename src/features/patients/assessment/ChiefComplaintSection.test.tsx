@@ -202,10 +202,35 @@ describe('ChiefComplaintSection (P3 slice 1)', { timeout: 60_000 }, () => {
     expect(p1.template).toEqual({ id: 'postop-tkr', version: 'mvp-1', source: 'auto' });
 
     // Clicking remove clears the template while keeping the procedure
-    fireEvent.click(screen.getByRole('button', { name: 'remove' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     const p2 = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
     expect(p2.template).toBeUndefined();
     expect(p2.chiefComplaint.postSurgical?.procedure).toBe('Total Knee Replacement (TKR)');
+  });
+
+  it('asks whether a surgery elsewhere started the problem; No moves it to History, Yes keeps it', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint = {
+      ...p.chiefComplaint,
+      complaintAreas: ['shoulder'],
+      anatomicalRegion: 'Shoulder',
+      onset: 'Post-Surgical',
+      postSurgical: { category: 'Abdomen', procedure: 'Hernia Repair', surgeryDate: '2026-12-02' },
+    };
+    const read = () => JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+
+    render(<Harness initial={p} today="2026-12-23" />);
+    fireEvent.click(within(screen.getByTestId('surgery-started-prompt')).getByRole('button', { name: 'Yes' }));
+    expect(screen.queryByTestId('surgery-started-prompt')).toBeNull();
+    expect(read().chiefComplaint.postSurgical?.startedProblem).toBe(true);
+    cleanup();
+
+    render(<Harness initial={p} today="2026-12-23" />);
+    fireEvent.click(screen.getByRole('button', { name: 'No, move it to History' }));
+    expect(read().chiefComplaint.onset).toBeUndefined();
+    expect(read().history.surgeries).toEqual([
+      { date: '2026-12-02', area: 'abdomen', detail: 'Hernia Repair' },
+    ]);
   });
 
   it('shows Head / Face problem picker, syncs Dizziness with systemic symptoms, and warns on TN', () => {

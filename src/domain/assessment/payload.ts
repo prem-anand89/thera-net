@@ -133,6 +133,8 @@ export interface ChiefComplaintV14 extends ComplaintSiteV14 {
     procedure?: string;
     surgeryType?: string;
     surgeryDate?: string;
+    /** The surgery is elsewhere but did start this problem (answered Yes; e.g. shoulder stiffness after a mastectomy). */
+    startedProblem?: true;
   };
   since?: SinceBand;
   sinceExact?: { n: number; unit: SinceUnit; to?: number; approx?: true };
