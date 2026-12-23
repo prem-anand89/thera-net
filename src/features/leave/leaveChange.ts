@@ -1,6 +1,9 @@
-import { leaveDaysLabel, leaveRangeLabel, type LeaveRequest } from '@/domain/leave';
+import { leaveDaysLabel, leaveRangeLabel, type LeaveRequest, type LeaveType } from '@/domain/leave';
 import { addDays } from '@/domain/schedule';
 import { askConfirm, notify } from '@/lib/notify';
+
+/** The types with yearly days. */
+export const TRACKED_LEAVE = ['casual', 'sick', 'earned'] as const satisfies readonly LeaveType[];
 
 /** Leave that has started is ended early with a date (the server refuses cancelling days already taken). */
 export const leaveStarted = (r: Pick<LeaveRequest, 'startDate'>, today: string) => r.startDate < today;

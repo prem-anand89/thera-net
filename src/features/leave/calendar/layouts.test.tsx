@@ -99,16 +99,8 @@ describe('LeaveMonthCalendar', () => {
 });
 
 describe('LeaveByPerson', () => {
-  const twoWeeks = monthDays.slice(20, 31);
-  it('2 weeks: a morning sick leave reads SL / AM, a 3-day leave reads Casual / 3 days', () => {
-    render(<LeaveByPerson {...base} min={null} data={data()} days={twoWeeks} range="2w" onlyWithLeave={false} group="all" />);
-    const sl = screen.getByRole('button', { name: /^Kiran, Sick leave/ });
-    expect(sl).toHaveTextContent('SL');
-    expect(sl).toHaveTextContent('AM');
-    expect(screen.getByRole('button', { name: /^Sama, Casual/ })).toHaveTextContent('Casual3 days');
-  });
-  it('month: a one-day leave is the code, a half day too across its whole day, and the month total is shown', () => {
-    render(<LeaveByPerson {...base} min={null} data={data()} days={monthDays} range="m" onlyWithLeave={false} group="all" />);
+  it('a one-day leave is the code, a half day too across its whole day, and the month total is shown', () => {
+    render(<LeaveByPerson {...base} min={null} data={data()} days={monthDays} />);
     expect(screen.getByRole('button', { name: /^Kiran, Casual leave \(CL\), 10 Dec/ })).toHaveTextContent('CL');
     const half = screen.getByRole('button', { name: /^Kiran, Sick/ });
     expect(half).toHaveTextContent('SL');
@@ -116,26 +108,16 @@ describe('LeaveByPerson', () => {
     expect(screen.getByText('CL 1 · SL ½')).toBeInTheDocument();
     expect(screen.getByText('+6 to approve')).toBeInTheDocument();
   });
-  it('shows what each person has left, and a free working day records leave for them on that date', () => {
+  it('a free working day records leave for them on that date', () => {
     const onPickDay = vi.fn();
-    const balances = [{ therapistId: 'prem', staffId: null, leaveType: 'casual' as const, entitled: 12, used: 3, pending: 1 }];
-    render(<LeaveByPerson {...base} min={null} data={data({ balances })} days={monthDays} range="m" onlyWithLeave={false} group="all" onPickDay={onPickDay} />);
-    expect(screen.getByText('CL 8 left')).toBeInTheDocument();
+    render(<LeaveByPerson {...base} min={null} data={data()} days={monthDays} onPickDay={onPickDay} />);
     // The 20th is a Sunday, off for everyone.
     expect(screen.queryByRole('button', { name: 'Record leave for Prem on 20 Dec' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Record leave for Prem on 22 Dec' }));
     expect(onPickDay).toHaveBeenCalledWith('t:prem', '2026-12-22');
   });
-  it('only people with leave hides Prem; a group filter hides the other roster', () => {
-    const { unmount } = render(<LeaveByPerson {...base} min={null} data={data()} days={monthDays} range="m" onlyWithLeave group="all" />);
-    expect(screen.queryByText('Prem')).toBeNull();
-    expect(screen.getByText('Sama')).toBeInTheDocument();
-    unmount();
-    render(<LeaveByPerson {...base} min={null} data={data()} days={monthDays} range="m" onlyWithLeave={false} group="staff" />);
-    expect(screen.queryByText('Sama')).toBeNull();
-  });
   it('the therapists-in row shows the minimum and turns amber below it', () => {
-    render(<LeaveByPerson {...base} min={4} data={data()} days={twoWeeks} range="2w" onlyWithLeave={false} group="all" />);
+    render(<LeaveByPerson {...base} min={4} data={data()} days={monthDays} />);
     expect(screen.getByText('Minimum 4')).toBeInTheDocument();
     expect(screen.getByTestId('cover-2026-12-23')).toHaveTextContent('3');
     expect(screen.getByTestId('cover-2026-12-23').className).toContain('amber');

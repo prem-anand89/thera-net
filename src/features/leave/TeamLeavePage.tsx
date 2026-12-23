@@ -10,21 +10,21 @@ import { alsoAwayNames, bookedOnLeave } from './leaveImpact';
 import { toFriendlyMessage } from '@/lib/errors';
 import { repos } from '@/services';
 import { leaveService } from '@/services/leaveService';
-import { ErrorNote, LoadingRows, pillPrimary, pillSmAccent, pillSmDanger, pillSmNeutral, pillSmPrimary } from '@/components/ui';
+import { ErrorNote, LoadingRows, pillNeutral, pillPrimary, pillSmAccent, pillSmDanger, pillSmNeutral, pillSmPrimary } from '@/components/ui';
 import { downloadCsv } from '@/features/team/attendance/csv';
 import { leaveCsv, leaveFilename } from './leaveCsv';
-import { LeaveBalancesSheet } from './LeaveBalancesSheet';
+import { LeaveBalancesCard } from './LeaveBalancesCard';
 import { LeaveSheet } from './LeaveSheet';
 import { PersonLink } from '@/features/team/people/PersonLink';
 import { EndLeaveEarly } from './EndLeaveEarly';
-import { LeaveHistorySheet } from './LeaveHistorySheet';
+import { LeaveHistoryCard } from './LeaveHistoryCard';
 import { LeaveMoveList } from './LeaveMoveList';
 import { LeaveStatusPill } from './LeaveStatusPill';
 import { askCancelLeave, askShortenLeave, isPastLeave, leaveChanges } from './leaveChange';
 import { RowMenu } from '@/components/RowMenu';
-import { LeaveCalendar, type MenuEntry } from './calendar/LeaveCalendar';
+import { LeaveCalendar } from './calendar/LeaveCalendar';
 import { useLeavePeople } from './useLeavePeople';
-import { navBtn, seg, segBtn } from './calendar/controls';
+import { seg, segBtn } from './calendar/controls';
 import { useIsPhone } from '@/features/schedule/useIsPhone';
 import { PersonAvatar } from '@/features/team/PersonAvatar';
 import { staleLeave } from '@/domain/leaveCalendar';
@@ -32,8 +32,8 @@ import { LEAVE_CHANGED_EVENT } from './useTeamLeaveNav';
 
 /**
  * Team leave (admin and manager, when HR is on). From tablet up it is the calendar, as Month or People: a bar opens the
- * leave to decide, end, shorten or cancel it and to move its booked appointments, and what is over is under Leave history
- * in the ⋯ menu. A phone has no room for the calendar, so there it is a list ordered by what needs attention: waiting for a
+ * leave to decide, end, shorten or cancel it and to move its booked appointments. Under it, nothing hidden in a menu: what
+ * each person has left (Leave balances), then what is over (Leave history). A phone has no room for the calendar, so there it is a list ordered by what needs attention: waiting for a
  * decision, away today, later leave, earlier leave. Record leave works for anyone, including support staff. Nobody decides
  * their own leave (the server refuses it too); nothing booked is cancelled for you.
  */
@@ -60,9 +60,8 @@ export function TeamLeavePage() {
     }
   };
   const [allPast, setAllPast] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [balancesOpen, setBalancesOpen] = useState(false);
-  const [balances, setBalances] = useState<LeaveBalance[]>([]);
+  // Null when they could not be read, undefined while reading.
+  const [balances, setBalances] = useState<LeaveBalance[] | null | undefined>(undefined);
   // The leave whose booked appointments are open under its row (opened by the count button, and after approving).
   const [openMove, setOpenMove] = useState<string | null>(null);
   const [declining, setDeclining] = useState<string | null>(null);
@@ -75,10 +74,11 @@ export function TeamLeavePage() {
     try {
       setRows(await leaveService.list(clinic.id));
       setError(null);
-      // Quiet when the balances cannot be read: the list still works.
-      leaveService.balances(clinic.id).then(setBalances).catch(() => setBalances([]));
+      // The rest still works when the balances cannot be read.
+      leaveService.balances(clinic.id).then(setBalances).catch(() => setBalances(null));
     } catch (e) {
       setRows([]);
+      setBalances(null);
       setError(toFriendlyMessage(e));
     }
   }, [clinic.id]);
@@ -93,7 +93,7 @@ export function TeamLeavePage() {
   // "8 of 12 days left this year" under the type of a request that is still waiting, so an approver sees the cost.
   const balanceNote = (r: LeaveRequest): string | null => {
     if (r.status !== 'pending') return null;
-    const b = findLeaveBalance(balances, r, r.leaveType);
+    const b = findLeaveBalance(balances ?? [], r, r.leaveType);
     return b ? leaveBalanceText(b) : null;
   };
 
@@ -282,8 +282,9 @@ export function TeamLeavePage() {
     return null;
   };
 
-  // One row: the view, Record leave, and the rarer actions in a menu (a calendar view adds its own choices to it).
-  const pageActions = (extra: MenuEntry[]) => (
+  const exportAll = () => rows && downloadCsv(leaveFilename(today), leaveCsv(rows, nameOf, india));
+  // One row: the view and Record leave. A phone, which has no history card, has Export here.
+  const pageActions = (
     <>
       {!phone && (
         <div className={seg} role="group" aria-label="Leave view">
@@ -297,17 +298,11 @@ export function TeamLeavePage() {
       <button type="button" className={`${pillPrimary} px-4`} onClick={() => { setLogInitial(null); setLogOpen(true); }} disabled={!people}>
         Record leave
       </button>
-      <RowMenu
-        label="More leave actions"
-        triggerClassName={`${navBtn} disabled:opacity-50`}
-        disabled={!people}
-        items={[
-          ...extra,
-          ...(rows && rows.length > 0 ? [{ label: 'Export leave', onSelect: () => downloadCsv(leaveFilename(today), leaveCsv(rows, nameOf, india)) }] : []),
-          ...(phone ? [] : [{ label: 'Leave history', onSelect: () => setHistoryOpen(true) }]),
-          { label: 'Balances', onSelect: () => setBalancesOpen(true) },
-        ]}
-      />
+      {phone && rows && rows.length > 0 && (
+        <button type="button" className={pillNeutral} onClick={exportAll}>
+          Export
+        </button>
+      )}
     </>
   );
 
@@ -316,7 +311,7 @@ export function TeamLeavePage() {
       {phone && (
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <h2 className="font-display text-xl font-semibold text-[var(--ink)]">All leave</h2>
-          <div className="flex flex-wrap items-center gap-2">{pageActions([])}</div>
+          <div className="flex flex-wrap items-center gap-2">{pageActions}</div>
         </div>
       )}
       {error && <ErrorNote message={error} />}
@@ -386,20 +381,9 @@ export function TeamLeavePage() {
           )}
         </div>
       )}
+      <LeaveBalancesCard clinicId={clinic.id} people={people ?? []} balances={balances} india={india} canEditLimits={isAdmin} onSaved={() => void load()} />
+      {!phone && !(error && rows?.length === 0) && <LeaveHistoryCard rows={rows} today={today} india={india} nameOf={nameOf} colorOf={colorOf} onExport={exportAll} />}
       <LeaveSheet open={logOpen} clinic={clinic} people={people ?? []} mode="log" initial={logInitial} onClose={() => setLogOpen(false)} onSaved={() => window.dispatchEvent(new Event(LEAVE_CHANGED_EVENT))} />
-      {historyOpen && <LeaveHistorySheet rows={rows} today={today} india={india} nameOf={nameOf} colorOf={colorOf} onClose={() => setHistoryOpen(false)} />}
-      <LeaveBalancesSheet
-        open={balancesOpen}
-        clinic={clinic}
-        people={people ?? []}
-        balances={balances}
-        canEditLimits={isAdmin}
-        onClose={() => setBalancesOpen(false)}
-        onSaved={() => {
-          setBalancesOpen(false);
-          void load();
-        }}
-      />
     </div>
   );
 }

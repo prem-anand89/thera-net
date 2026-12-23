@@ -17,19 +17,15 @@ export function monthBarDetail(item: CalendarItem, india: boolean, runsOn = fals
 }
 
 /**
- * By person: the bar's first line and optional second line. `halfCols` is the bar's width in half-day columns. In a month a
+ * By person: the bar's first line and optional second line. `halfCols` is the bar's width in half-day columns. A
  * day is about 17px wide, so the code shows up to four days and the word from five.
  */
-export function personBarText(item: CalendarItem, india: boolean, range: '2w' | 'm', halfCols: number): { main: string; sub: string | null } {
-  if (item.kind === 'absent' || !item.request) return range === '2w' ? { main: 'Absent', sub: null } : { main: 'A', sub: null };
+export function personBarText(item: CalendarItem, india: boolean, halfCols: number): { main: string; sub: string | null } {
+  if (item.kind === 'absent' || !item.request) return { main: 'A', sub: null };
   const r = item.request;
   const half = item.part === 'am' || item.part === 'pm';
   const code = leaveTypeCode(r.leaveType, india);
   const word = leaveTypeWord(r.leaveType, india);
-  if (range === '2w') {
-    if (half) return { main: code, sub: item.part.toUpperCase() };
-    return { main: halfCols <= 1 || (halfCols <= 2 && word.length > 6) ? code : word, sub: item.waiting ? 'To approve' : `${plainDays(r.days)} ${r.days === 1 ? 'day' : 'days'}` };
-  }
   if (half) return { main: halfCols >= 2 ? code : '½', sub: null };
   const total = `${plainDays(r.days)} ${r.days === 1 ? 'day' : 'days'}`;
   if (halfCols >= 10) return { main: word, sub: item.waiting ? 'To approve' : total };

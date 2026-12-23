@@ -1,18 +1,15 @@
 import { Fragment, type CSSProperties } from 'react';
 import { PersonAvatar } from '@/features/team/PersonAvatar';
-import { findLeaveBalance, leaveLeft, type LeaveType } from '@/domain/leave';
-import { layoutPersonBars, leaveTypeCode, monthSummary, summaryText } from '@/domain/leaveCalendar';
+import { layoutPersonBars, monthSummary, summaryText } from '@/domain/leaveCalendar';
 import { PersonLink } from '@/features/team/people/PersonLink';
-import type { LeavePerson } from '../useLeavePeople';
 import type { LayoutProps } from './LeaveMonthCalendar';
 import { barAriaLabel, barStyle, coverText, halfDayStyle, personBarText } from './barText';
 
 const WEEKDAY_LETTER = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const weekday = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
 
 /**
- * By person: one row per person (with what they have left this year), two half-day columns per day, each leave one
+ * By person: one row per person, two half-day columns per day, each leave one
  * continuous bar with its type on it, a "This month" total per person, and a "Therapists in" row at the foot. A month fits
  * beside Approvals; where it does not, it scrolls sideways with the names held in place. A free working day records leave.
  */
@@ -25,32 +22,18 @@ export function LeaveByPerson({
   onSelect,
   holidays,
   days,
-  range,
-  onlyWithLeave,
-  group,
   onPickDay,
-}: LayoutProps & { days: string[]; range: '2w' | 'm'; onlyWithLeave: boolean; group: 'all' | 'therapist' | 'staff'; onPickDay?: (personKey: string, date: string) => void }) {
+}: LayoutProps & { days: string[]; onPickDay?: (personKey: string, date: string) => void }) {
   const month = days[0]?.slice(0, 7) ?? '';
-  const half = range === '2w' ? 'minmax(30px,1fr)' : 'minmax(8.5px,1fr)';
-  const cols = `minmax(8.5rem,13rem) repeat(${days.length * 2}, ${half}) 6rem`;
+  const cols = `minmax(8.5rem,13rem) repeat(${days.length * 2}, minmax(8.5px,1fr)) 6rem`;
   const lastCol = days.length * 2 + 2;
   const cover = new Map(data.cover.map((c) => [c.date, c]));
-  const withLeave = new Set(data.items.filter((i) => days.some((d) => d >= i.start && d <= i.end)).map((i) => i.personKey));
-  const shown = (p: LeavePerson) => (group === 'all' || p.kind === group) && (!onlyWithLeave || withLeave.has(p.key));
   const groups = [
-    { kind: 'therapist' as const, title: 'Therapists', people: data.people.filter((p) => p.kind === 'therapist' && shown(p)) },
-    { kind: 'staff' as const, title: 'Support staff', people: data.people.filter((p) => p.kind === 'staff' && shown(p)) },
+    { kind: 'therapist' as const, title: 'Therapists', people: data.people.filter((p) => p.kind === 'therapist') },
+    { kind: 'staff' as const, title: 'Support staff', people: data.people.filter((p) => p.kind === 'staff') },
   ].filter((g) => g.people.length > 0);
   const closedAll = (date: string) => data.people.length > 0 && data.people.every((p) => p.closedOn(date));
   const weekEdge = (i: number) => (i > 0 && weekday(days[i]) === 1 ? 'border-l border-l-[var(--border)]' : '');
-  /** "CL 8, SL 6 left": what is left this year of each tracked type. */
-  const leftText = (p: LeavePerson): string | null => {
-    const parts = (['casual', 'sick', 'earned'] as LeaveType[]).flatMap((t) => {
-      const b = findLeaveBalance(data.balances, p, t);
-      return b ? [`${leaveTypeCode(t, india)} ${leaveLeft(b)}`] : [];
-    });
-    return parts.length > 0 ? `${parts.join(', ')} left` : null;
-  };
   let row = 1;
 
   return (
@@ -63,13 +46,12 @@ export function LeaveByPerson({
           const wd = weekday(d);
           return (
             <div key={d} className={`pb-1 text-center ${weekEdge(i)}`} style={{ gridRow: row, gridColumn: `${i * 2 + 2} / span 2` }}>
-              <div className="text-hint text-[var(--muted)]">{range === '2w' ? WEEKDAY_SHORT[wd] : WEEKDAY_LETTER[wd]}</div>
+              <div className="text-hint text-[var(--muted)]" title={closed ? holidays?.get(d) : undefined}>{WEEKDAY_LETTER[wd]}</div>
               <div
-                className={`mx-auto ${range === 'm' ? 'text-hint leading-5' : 'text-sm leading-6'} ${d === today ? `grid ${range === 'm' ? 'h-5 w-5' : 'h-6 w-6'} place-items-center rounded-full bg-[var(--teal)] text-white` : closed ? 'text-[var(--muted)]' : 'text-[var(--ink)]'}`}
+                className={`mx-auto text-hint leading-5 ${d === today ? `grid h-5 w-5 place-items-center rounded-full bg-[var(--teal)] text-white` : closed ? 'text-[var(--muted)]' : 'text-[var(--ink)]'}`}
               >
                 {Number(d.slice(8))}
               </div>
-              {range === '2w' && closed && holidays?.get(d) && <div className="truncate text-hint text-[var(--muted)]">{holidays.get(d)}</div>}
             </div>
           );
         })}
@@ -94,7 +76,7 @@ export function LeaveByPerson({
                 const placed = layoutPersonBars(days, mine);
                 const dayOf = (b: (typeof placed)[number]) => Math.floor(b.col0 / 2);
                 const bars = placed.map((b) =>
-                  range === 'm' && b.col1 - b.col0 === 1 && placed.filter((o) => o.col0 < (dayOf(b) + 1) * 2 && o.col1 > dayOf(b) * 2).length === 1
+                  b.col1 - b.col0 === 1 && placed.filter((o) => o.col0 < (dayOf(b) + 1) * 2 && o.col1 > dayOf(b) * 2).length === 1
                     ? { ...b, col0: dayOf(b) * 2, col1: dayOf(b) * 2 + 2, wholeDay: true }
                     : { ...b, wholeDay: false }
                 );
@@ -103,11 +85,8 @@ export function LeaveByPerson({
                   <Fragment key={p.key}>
                     <div className="sticky left-0 z-20 flex min-h-12 items-center gap-2 border-b border-[var(--border)] bg-[var(--surface)] pr-2" style={{ gridRow: r, gridColumn: 1 }}>
                       <PersonAvatar name={p.label} color={p.color} size="sm" />
-                      <span className="min-w-0">
-                        <span className="block truncate text-sm font-medium text-[var(--ink)]" title={p.label}>
-                          <PersonLink therapistId={p.therapistId} staffId={p.staffId}>{p.label}</PersonLink>
-                        </span>
-                        {leftText(p) && <span className="block truncate text-hint text-[var(--muted)]">{leftText(p)}</span>}
+                      <span className="min-w-0 truncate text-sm font-medium text-[var(--ink)]" title={p.label}>
+                        <PersonLink therapistId={p.therapistId} staffId={p.staffId}>{p.label}</PersonLink>
                       </span>
                     </div>
                     {days.map((d, i) => {
@@ -122,9 +101,9 @@ export function LeaveByPerson({
                     })}
                     {bars.map((b) => {
                       const width = b.col1 - b.col0;
-                      const t = personBarText(b.item, india, range, width);
+                      const t = personBarText(b.item, india, width);
                       const { className, style } = b.wholeDay ? { className: '', style: halfDayStyle(b.item, p.color) } : barStyle(b.item, p.color);
-                      const tight = range === 'm' ? width < 10 : width <= 2;
+                      const tight = width < 10;
                       const half = width === 1;
                       return (
                         <button
@@ -133,7 +112,7 @@ export function LeaveByPerson({
                           aria-label={barAriaLabel(b.item, p.label, india)}
                           aria-pressed={selectedId === b.item.id}
                           onClick={(e) => onSelect(b.item, e.currentTarget)}
-                          className={`relative z-10 my-1 flex min-w-0 flex-col justify-center overflow-hidden rounded-md leading-tight ${half && range === 'm' ? 'px-0 text-center' : tight ? 'px-0.5 text-center' : 'px-2 text-left'} ${className} ${selectedId === b.item.id ? 'ring-2 ring-[var(--teal)]' : ''}`}
+                          className={`relative z-10 my-1 flex min-w-0 flex-col justify-center overflow-hidden rounded-md leading-tight ${half ? 'px-0 text-center' : tight ? 'px-0.5 text-center' : 'px-2 text-left'} ${className} ${selectedId === b.item.id ? 'ring-2 ring-[var(--teal)]' : ''}`}
                           style={{ gridRow: r, gridColumn: `${b.col0 + 2} / ${b.col1 + 2}`, ...style } as CSSProperties}
                         >
                           <span className={`font-semibold ${tight ? 'overflow-hidden text-clip whitespace-nowrap text-hint' : 'truncate text-xs'}`}>{t.main}</span>
@@ -180,15 +159,13 @@ export function LeaveByPerson({
                     className={`m-0.5 mt-2 flex flex-col items-center justify-center rounded-md py-1 text-xs leading-tight ${below ? 'bg-[var(--amber-light)] font-semibold text-[var(--amber-strong)]' : 'text-[var(--muted)]'}`}
                     style={{ gridRow: r, gridColumn: `${i * 2 + 2} / span 2` }}
                   >
-                    {range === 'm' && (c.inNow === c.ifApproved || !below) ? (
+                    {c.inNow === c.ifApproved || !below ? (
                       coverText(c.inNow, c.inNow)
-                    ) : range === 'm' ? (
+                    ) : (
                       <>
                         <span>{coverText(c.inNow, c.inNow)}</span>
                         <span className="text-hint font-normal">→{coverText(c.ifApproved, c.ifApproved)}</span>
                       </>
-                    ) : (
-                      coverText(c.inNow, c.ifApproved)
                     )}
                   </div>
                 );
