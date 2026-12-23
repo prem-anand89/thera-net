@@ -130,6 +130,37 @@ describe('AttendanceTab', () => {
     expect(screen.getAllByText('Kiran').length).toBeGreaterThan(0);
   });
 
+  it('puts today first, then everything waiting in one Needs you box that folds, with a chip that opens it', async () => {
+    requestsOpen.mockResolvedValue([request()]);
+    needsCheck.mockResolvedValue([sess({ sessionId: 'old', personId: 'b', name: 'Kiran', startedAt: '2026-12-15T03:30:00Z', endedAt: '2026-12-15T13:30:00Z', needsCheck: true })]);
+    render(<AttendanceTab />);
+    const box = (await screen.findByRole('region', { name: 'Needs you' })) as HTMLElement;
+    const head = within(box).getByRole('button', { name: /Needs you \(2\)/ });
+    const table = screen.getByRole('table');
+    expect(table.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(box).getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual(['Requests waiting', 'Needs a check']);
+    fireEvent.click(head);
+    expect(within(box).queryByRole('region')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '2 need you' }));
+    expect(within(box).getAllByRole('region')).toHaveLength(2);
+  });
+
+  it('shows no Needs you box when nothing is waiting', async () => {
+    render(<AttendanceTab />);
+    await screen.findByRole('table');
+    expect(screen.queryByRole('region', { name: 'Needs you' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /need(s)? you$/ })).toBeNull();
+  });
+
+  it('shows a refused answer inside the Needs you box', async () => {
+    requestsOpen.mockResolvedValue([request()]);
+    decide.mockRejectedValue(new Error('This request was already answered.'));
+    render(<AttendanceTab />);
+    const box = (await screen.findByRole('region', { name: 'Needs you' })) as HTMLElement;
+    fireEvent.click(within(box).getByRole('button', { name: 'Accept' }));
+    expect(await within(box).findByText('This request was already answered.')).toBeTruthy();
+  });
+
   it('lists untracked people in a collapsed row, never as not in yet', async () => {
     tracking.mockResolvedValue([{ kind: 'therapist', personId: 'z', tracked: false, explicit: true, firstSessionDay: null }]);
     render(<AttendanceTab />);

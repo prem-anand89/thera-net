@@ -47,8 +47,8 @@ export function CompOffCards({
   }
 
   return (
-    <section aria-label="Comp-off waiting" className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
-      <h2 className="font-display text-base font-semibold text-[var(--ink)]">Comp-off waiting ({items.length})</h2>
+    <section aria-label="Comp-off waiting" className="space-y-2">
+      <h3 className="font-display text-sm font-semibold text-[var(--ink)]">Comp-off waiting ({items.length})</h3>
       <ul className="space-y-2">
         {items.map((c) => {
           const own = isOwn(c);

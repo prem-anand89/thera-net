@@ -31,8 +31,8 @@ export function MismatchCards({
   const [dismissing, setDismissing] = useState<AttendanceMismatch | null>(null);
   if (items.length === 0) return null;
   return (
-    <section aria-label="Visits and clock-ins don't match" className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
-      <h2 className="font-display text-base font-semibold text-[var(--ink)]">Visits and clock-ins don't match ({items.length})</h2>
+    <section aria-label="Visits and clock-ins don't match" className="space-y-2">
+      <h3 className="font-display text-sm font-semibold text-[var(--ink)]">Visits and clock-ins don't match ({items.length})</h3>
       <ul className="space-y-2">
         {items.map((m) => {
           const own = isOwn(m);
