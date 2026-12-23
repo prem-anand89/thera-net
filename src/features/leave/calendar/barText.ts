@@ -37,7 +37,7 @@ export function barAriaLabel(item: CalendarItem, name: string, india: boolean): 
   if (item.kind === 'absent' || !item.request) return `${name}, absent with no leave, ${leaveRangeLabel(item.start, item.start)}`;
   const r = item.request;
   const part = item.part === 'am' ? ', morning' : item.part === 'pm' ? ', afternoon' : '';
-  return `${name}, ${leaveTypeLabel(r.leaveType, india)}, ${leaveRangeLabel(r.startDate, r.endDate)}${part}, ${item.waiting ? 'waiting' : 'approved'}`;
+  return `${name}, ${leaveTypeLabel(r.leaveType, india)}, ${leaveRangeLabel(r.startDate, r.endDate)}${part}, ${item.waiting ? 'to approve' : 'approved'}`;
 }
 
 /** "4" or "5→2" (now → if everything waiting is approved). */

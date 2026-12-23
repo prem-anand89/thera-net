@@ -79,9 +79,10 @@ export function TeamPage({
       )}
       {fromSetup && <SetupProgressBar clinicId={clinic.id} />}
       {(tabs.length > 1 || waitingTotal > 0) && (
-        <div className="flex items-end justify-between gap-3 border-b border-[var(--border)]">
+        <div className="flex items-center justify-between gap-2">
           {tabs.length > 1 ? (
-            <div role="tablist" aria-label="Team sections" className="hide-scrollbar flex min-w-0 gap-4 overflow-x-auto sm:gap-7">
+            // The same pill tabs as Ledger.
+            <div role="tablist" aria-label="Team sections" className="hide-scrollbar flex w-fit min-w-0 gap-0.5 overflow-x-auto rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5 sm:gap-1 sm:p-1">
               {tabs.map((t) => {
                 const selected = active === t;
                 return (
@@ -90,7 +91,7 @@ export function TeamPage({
                     type="button"
                     role="tab"
                     aria-selected={selected}
-                    className={`whitespace-nowrap border-b-2 pb-2.5 pt-1 text-sm transition-colors ${selected ? 'border-[var(--teal)] font-semibold text-[var(--ink)]' : 'border-transparent text-[var(--muted)] hover:text-[var(--ink)]'}`}
+                    className={`whitespace-nowrap rounded-full px-1.5 py-1 text-xs font-medium transition-colors min-[380px]:px-2.5 sm:px-4 sm:py-1.5 sm:text-sm ${selected ? 'bg-[var(--teal)] text-white shadow-sm' : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'}`}
                     onClick={() => onTabChange(t)}
                   >
                     {TEAM_TAB_LABELS[t]}
@@ -101,9 +102,7 @@ export function TeamPage({
           ) : (
             <span />
           )}
-          <div className="mb-1.5">
-            <ApprovalsButton count={waitingTotal} onClick={() => setApprovalsOpen(true)} />
-          </div>
+          <ApprovalsButton count={waitingTotal} onClick={() => setApprovalsOpen(true)} />
         </div>
       )}
       {approvalsOpen && <ApprovalsPanel clinic={clinic} hr={canManageHr} onClose={closeApprovals} />}

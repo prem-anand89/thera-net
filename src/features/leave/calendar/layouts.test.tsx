@@ -110,7 +110,7 @@ describe('LeaveByPerson', () => {
     expect(screen.getByRole('button', { name: /^Kiran, Casual leave \(CL\), 10 Dec/ })).toHaveTextContent('CL');
     expect(screen.getByRole('button', { name: /^Kiran, Sick/ })).toHaveTextContent('½');
     expect(screen.getByText('CL 1 · SL ½')).toBeInTheDocument();
-    expect(screen.getByText('+6 waiting')).toBeInTheDocument();
+    expect(screen.getByText('+6 to approve')).toBeInTheDocument();
   });
   it('only people with leave hides Prem; a group filter hides the other roster', () => {
     const { unmount } = render(<LeaveByPerson {...base} min={null} data={data()} days={monthDays} range="m" onlyWithLeave group="all" />);

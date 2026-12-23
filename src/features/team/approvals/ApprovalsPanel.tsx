@@ -18,7 +18,7 @@ export function ApprovalsButton({ count, onClick }: { count: number; onClick: ()
       aria-haspopup="dialog"
       aria-label={count > 0 ? `Approvals, ${count} waiting` : 'Approvals'}
       onClick={onClick}
-      className="inline-flex min-h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface)] py-1 pl-3 pr-1.5 text-xs font-medium text-[var(--ink)] hover:bg-[var(--paper)] sm:text-label"
+      className="inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface)] py-1 pl-2.5 pr-1.5 sm:pl-3 text-xs font-medium text-[var(--ink)] hover:bg-[var(--paper)] sm:text-label"
     >
       Approvals
       {count > 0 ? <span className="font-num min-w-[1.375rem] rounded-full bg-[var(--teal)] px-1.5 py-0.5 text-center text-xs font-semibold text-white">{count}</span> : <span className="w-1" />}
@@ -38,13 +38,13 @@ export function ApprovalsPanel({ clinic, hr, onClose }: { clinic: Clinic; hr: bo
   const templates = useLiveQuery(() => repos.shiftTemplates.list(clinic.id, true), [clinic.id]);
   const assignments = useLiveQuery(() => repos.therapistShiftAssignments.listByClinic(clinic.id), [clinic.id]);
   const shifts = (assignments ?? []).filter((a) => a.status === 'pending');
-  // null until that part has been read, so "nothing waiting" is never said too early.
-  const [leaveCount, setLeaveCount] = useState<number | null>(hr ? null : 0);
-  const [attendanceCount, setAttendanceCount] = useState<number | null>(hr ? null : 0);
-  const onLeave = useCallback((n: number) => setLeaveCount(n), []);
-  const onAttendance = useCallback((n: number) => setAttendanceCount(n), []);
+  // null until that part has been read, and "failed" when it could not be, so "nothing waiting" is only said when it is true.
+  const [leaveCount, setLeaveCount] = useState<number | 'failed' | null>(hr ? null : 0);
+  const [attendanceCount, setAttendanceCount] = useState<number | 'failed' | null>(hr ? null : 0);
+  const onLeave = useCallback((n: number | 'failed') => setLeaveCount(n), []);
+  const onAttendance = useCallback((n: number | 'failed') => setAttendanceCount(n), []);
   const loading = leaveCount === null || attendanceCount === null || !assignments;
-  const empty = !loading && leaveCount + attendanceCount + shifts.length === 0;
+  const empty = !loading && leaveCount === 0 && attendanceCount === 0 && shifts.length === 0;
 
   return createPortal(
     <div className="fixed inset-0 z-[60] flex justify-end bg-[var(--ink)]/30" onClick={onClose}>

@@ -172,6 +172,15 @@ describe('Month register', () => {
     expect(screen.getByRole('button', { name: /Sama, 15 Dec, P/ })).toBeTruthy();
   });
 
+  it('a quiet read that works clears an earlier error', async () => {
+    day.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('boom'));
+    await openMonth();
+    expect(await screen.findByText("Couldn't load the month.")).toBeTruthy();
+    fireEvent(window, new Event('thera:leave-changed'));
+    expect(await screen.findByRole('button', { name: /Sama, 15 Dec, P/ })).toBeTruthy();
+    expect(screen.queryByText("Couldn't load the month.")).toBeNull();
+  });
+
   it('shows an error with a retry', async () => {
     await openMonth();
     await screen.findByRole('button', { name: /Sama, 15 Dec, P/ });

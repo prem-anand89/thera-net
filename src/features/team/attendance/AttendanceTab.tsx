@@ -31,7 +31,10 @@ function leaveToday(requests: readonly LeaveRequest[], today: string, india: boo
     const day = r.dayList.find((d) => d.date === today);
     if (!day) continue;
     const key = r.therapistId ? `t:${r.therapistId}` : r.staffId ? `s:${r.staffId}` : '';
-    if (key) byKey.set(key, { part: day.part, label: leaveTypeShortLabel(r.leaveType, india) });
+    if (!key) continue;
+    // A morning and an afternoon asked for separately make a full day.
+    const other = byKey.get(key);
+    byKey.set(key, { part: other && other.part !== day.part ? 'full' : day.part, label: leaveTypeShortLabel(r.leaveType, india) });
   }
   return (key) => byKey.get(key) ?? null;
 }

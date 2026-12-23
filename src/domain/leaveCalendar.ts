@@ -212,7 +212,7 @@ const dayText = (n: number) => (Number.isInteger(n) ? String(n) : n < 1 ? '½' :
 export function summaryText(s: MonthSummary): { main: string; waiting: string | null; absent: string | null } {
   return {
     main: s.byType.length > 0 ? s.byType.map((t) => `${t.code} ${dayText(t.days)}`).join(' · ') : 'No leave',
-    waiting: s.waitingDays > 0 ? `+${dayText(s.waitingDays)} waiting` : null,
+    waiting: s.waitingDays > 0 ? `+${dayText(s.waitingDays)} to approve` : null,
     absent: s.absentDays > 0 ? `${s.absentDays} absent` : null,
   };
 }

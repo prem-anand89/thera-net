@@ -4,7 +4,7 @@ import { pillSmNeutral } from './ui';
 /**
  * A small "⋯" menu for the less common row actions (Shorten, Cancel), so the destructive one is not a loose button. The
  * list is placed with fixed coordinates from the button, so the table's rounded, clipped box never hides it; it opens
- * upwards when there is no room below, and closes on scroll or resize (the button may have moved).
+ * upwards when there is no room below, and closes on Escape, scroll or resize (the button may have moved).
  */
 export function RowMenu({
   items,
@@ -26,9 +26,12 @@ export function RowMenu({
   useEffect(() => {
     if (!pos) return;
     const close = () => setPos(null);
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && close();
+    window.addEventListener('keydown', key);
     window.addEventListener('scroll', close, true);
     window.addEventListener('resize', close);
     return () => {
+      window.removeEventListener('keydown', key);
       window.removeEventListener('scroll', close, true);
       window.removeEventListener('resize', close);
     };

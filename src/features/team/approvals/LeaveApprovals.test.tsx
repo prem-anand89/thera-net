@@ -10,13 +10,14 @@ const decide = vi.fn();
 const balances = vi.fn();
 const appointments = vi.fn();
 const info = vi.fn();
+const notifyError = vi.fn();
 let isAdmin = true;
 
 vi.mock('dexie-react-hooks', () => ({ useLiveQuery: () => appointments() }));
 vi.mock('@/app/usePermissions', () => ({ usePermissions: () => ({ isAdmin }) }));
 vi.mock('@/app/useSession', () => ({ useSession: () => ({ session: { user: { id: 'me' } } }) }));
 vi.mock('@/features/team/people/PersonLink', () => ({ PersonLink: ({ children }: { children: React.ReactNode }) => <span>{children}</span> }));
-vi.mock('@/lib/notify', () => ({ notify: { info: (...a: unknown[]) => info(...a) } }));
+vi.mock('@/lib/notify', () => ({ notify: { info: (...a: unknown[]) => info(...a), error: (...a: unknown[]) => notifyError(...a) } }));
 vi.mock('@/lib/errors', () => ({ toFriendlyMessage: (e: Error) => e.message }));
 vi.mock('@/services', () => ({ repos: { appointments: { listByClinic: vi.fn() } } }));
 vi.mock('@/services/leaveService', () => ({
@@ -39,7 +40,7 @@ const show = () => render(<LeaveApprovals clinic={clinic} people={people} onCoun
 
 beforeEach(() => {
   isAdmin = true;
-  for (const f of [list, decide, balances, appointments, info, onCount]) f.mockReset();
+  for (const f of [list, decide, balances, appointments, info, notifyError, onCount]) f.mockReset();
   list.mockResolvedValue([req()]);
   decide.mockResolvedValue(undefined);
   balances.mockResolvedValue([]);
@@ -84,6 +85,22 @@ describe('LeaveApprovals', () => {
     show();
     fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
     expect((await screen.findByRole('alert')).textContent).toBe('This request has changed.');
+  });
+
+  it('says why when someone else decided it first and the row is gone', async () => {
+    list.mockResolvedValueOnce([req()]).mockResolvedValue([req({ status: 'rejected' })]);
+    decide.mockRejectedValue(new Error('This request was already decided.'));
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(notifyError).toHaveBeenCalledWith('This request was already decided.'));
+    expect(screen.queryByText('Asha')).toBeNull();
+  });
+
+  it('a list that cannot be read is reported as failed, not as nothing waiting', async () => {
+    list.mockRejectedValue(new Error('No connection.'));
+    show();
+    expect(await screen.findByText('No connection.')).toBeTruthy();
+    expect(onCount).toHaveBeenLastCalledWith('failed');
   });
 
   it('a manager cannot decide their own leave', async () => {

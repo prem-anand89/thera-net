@@ -130,6 +130,19 @@ describe('AttendanceApprovals', () => {
     await waitFor(() => expect(onCount).toHaveBeenLastCalledWith(3));
   });
 
+  it.each([
+    ['requests', () => requestsOpen.mockRejectedValue(new Error('Not authorized.'))],
+    ['mismatches', () => mismatches.mockRejectedValue(new Error('x'))],
+    ['comp-off', () => compCandidates.mockRejectedValue(new Error('x'))],
+    ['credits to review', () => compReviewList.mockRejectedValue(new Error('x'))],
+    ['checks', () => { needsCheck.mockRejectedValue(new Error('x')); day.mockRejectedValue(new Error('x')); }],
+  ])('a part that could not be read (%s) is reported and said, never counted as nothing waiting', async (_n, fail) => {
+    fail();
+    const { container } = show();
+    await waitFor(() => expect(onCount).toHaveBeenLastCalledWith('failed'));
+    expect(container.textContent).not.toBe('');
+  });
+
   it('shows a refused answer on that row and keeps it', async () => {
     requestsOpen.mockResolvedValue([request()]);
     decide.mockRejectedValue(new Error('This request was already answered.'));

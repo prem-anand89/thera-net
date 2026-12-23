@@ -5,8 +5,9 @@ import { useEffect } from 'react';
 import type { Clinic } from '@/domain/types';
 
 let assignments: unknown[] | undefined = [];
-let leave: number | null = 0;
-let clock: number | null = 0;
+type Count = number | 'failed' | null;
+let leave: Count = 0;
+let clock: Count = 0;
 vi.mock('dexie-react-hooks', () => ({ useLiveQuery: (q: () => unknown) => q() }));
 vi.mock('@/services', () => ({
   bookingService: {},
@@ -15,13 +16,13 @@ vi.mock('@/services', () => ({
 vi.mock('@/features/leave/useLeavePeople', () => ({ useLeavePeople: () => [] }));
 vi.mock('@/features/settings/PendingShiftRequestsStrip', () => ({ PendingShiftRequestsStrip: ({ requests }: { requests: unknown[] }) => <p>SHIFTS {requests.length}</p> }));
 vi.mock('./LeaveApprovals', () => ({
-  LeaveApprovals: ({ onCount }: { onCount: (n: number) => void }) => {
+  LeaveApprovals: ({ onCount }: { onCount: (n: number | 'failed') => void }) => {
     useEffect(() => void (leave !== null && onCount(leave)), [onCount]);
     return <p>LEAVE PART</p>;
   },
 }));
 vi.mock('./AttendanceApprovals', () => ({
-  AttendanceApprovals: ({ onCount }: { onCount: (n: number) => void }) => {
+  AttendanceApprovals: ({ onCount }: { onCount: (n: number | 'failed') => void }) => {
     useEffect(() => void (clock !== null && onCount(clock)), [onCount]);
     return <p>CLOCK PART</p>;
   },
@@ -53,6 +54,13 @@ describe('ApprovalsPanel', () => {
     clock = 2;
     render(<ApprovalsPanel clinic={clinic} hr onClose={vi.fn()} />);
     expect(screen.queryByText(EMPTY)).toBeNull();
+  });
+
+  it('does not say so when a part could not be read', () => {
+    leave = 'failed';
+    render(<ApprovalsPanel clinic={clinic} hr onClose={vi.fn()} />);
+    expect(screen.queryByText(EMPTY)).toBeNull();
+    expect(screen.queryByLabelText('Loading approvals')).toBeNull();
   });
 
   it('without HR shows shift requests only, and only the ones still waiting', () => {

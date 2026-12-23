@@ -84,6 +84,7 @@ export function MonthRegister({
   const [fix, setFix] = useState<FixTarget | null>(null);
   const seq = useRef(0);
   const alive = useRef(true);
+  const loaded = useRef(false);
 
   useEffect(() => {
     alive.current = true;
@@ -104,6 +105,7 @@ export function MonthRegister({
     if (!quiet) {
       setError(false);
       setSessions(null);
+      loaded.current = false;
     }
     const at = new Date();
     const { from, to } = monthBounds(ym, zone);
@@ -115,11 +117,13 @@ export function MonthRegister({
         leaveService.listApproved(clinic.id, `${ym}-01`, last),
       ]);
       if (!alive.current || mine !== seq.current) return;
+      loaded.current = true;
       setLeave(approved);
       setSessions(rows);
+      setError(false);
       setNow(at);
     } catch {
-      if (alive.current && mine === seq.current && !quiet) setError(true);
+      if (alive.current && mine === seq.current && !loaded.current) setError(true);
     }
   }, [clinic.id, ym, zone]);
 

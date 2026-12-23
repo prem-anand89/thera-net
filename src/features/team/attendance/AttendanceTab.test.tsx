@@ -83,6 +83,23 @@ describe('AttendanceTab', () => {
     expect((await group('Left')).textContent).toContain('9:25 AM to 10:00 AM, 25 min late');
   });
 
+  it('a morning and an afternoon off asked for separately are a day of leave', async () => {
+    day.mockResolvedValue([]);
+    const half = (part: string) => ({ id: part, status: 'approved', therapistId: 'a', staffId: null, leaveType: 'casual', dayList: [{ date: '2026-12-21', part }] });
+    leaveList.mockResolvedValue([half('am'), half('pm')]);
+    render(<AttendanceTab />);
+    expect(within(await group('Not working today')).getByText('Sama')).toBeTruthy();
+  });
+
+  it('the ⋯ menu closes on Escape', async () => {
+    render(<AttendanceTab />);
+    await group('Here now');
+    openMenu('Sama');
+    expect(screen.getByRole('menu')).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
   it('the ⋯ menu fixes the latest session or adds one', async () => {
     render(<AttendanceTab />);
     await group('Here now');
