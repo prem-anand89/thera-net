@@ -47,6 +47,20 @@ export function getTemplatePalette(indexOrId: number | string) {
   return SHIFT_PALETTES[idx % SHIFT_PALETTES.length];
 }
 
+/** A colour for each of a clinic's shift types, by id: its own, or the next free one, so no two look alike (up to eight). */
+export function templatePalettes(templates: readonly { id: string }[]): (id: string) => (typeof SHIFT_PALETTES)[number] {
+  const byId = new Map<string, (typeof SHIFT_PALETTES)[number]>();
+  const taken = new Set<number>();
+  // In id order, so the answer is the same on every screen however its list is sorted.
+  for (const { id } of [...templates].sort((a, b) => (a.id < b.id ? -1 : 1))) {
+    let i = SHIFT_PALETTES.indexOf(getTemplatePalette(id));
+    if (taken.size < SHIFT_PALETTES.length) while (taken.has(i)) i = (i + 1) % SHIFT_PALETTES.length;
+    taken.add(i);
+    byId.set(id, SHIFT_PALETTES[i]);
+  }
+  return (id) => byId.get(id) ?? getTemplatePalette(id);
+}
+
 /** Formats minutes from midnight into 12-hour format: 540 -> '9:00 AM' */
 export function format12h(minute: number): string {
   const h = Math.floor(minute / 60);

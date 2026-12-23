@@ -181,4 +181,14 @@ describe('AttendanceTab', () => {
     render(<AttendanceTab />);
     expect(await screen.findByText('Not authorized.')).toBeTruthy();
   });
+
+  it('the week’s shifts are under today’s people, not in the month, and still show when attendance cannot be read', async () => {
+    const { unmount } = render(<AttendanceTab shifts={<p>WEEKLY SHIFTS</p>} />);
+    const here = await group('Here now');
+    expect(here.compareDocumentPosition(screen.getByText('WEEKLY SHIFTS')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    unmount();
+    day.mockRejectedValue(new Error('offline'));
+    render(<AttendanceTab shifts={<p>WEEKLY SHIFTS</p>} />);
+    expect(await screen.findByText('WEEKLY SHIFTS')).toBeTruthy();
+  });
 });

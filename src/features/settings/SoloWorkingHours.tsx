@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { SectionCard, btnPrimary } from '@/components/ui';
+import { SectionCard, pillAccent } from '@/components/ui';
 import { ShiftSheet } from './ShiftSheet';
 import { WEEKDAY_META, WEEKDAY_ORDER, buildCoverage, calculateWeeklyTotal, describeSchedule } from './shiftUtils';
 import type { Clinic, ShiftTemplate, Therapist, TherapistShiftAssignment } from '@/domain/types';
@@ -32,8 +32,9 @@ export function SoloWorkingHours({
     <SectionCard
       id="settings-card-team-working-hours"
       title="Working hours"
+      plain
       action={
-        <button type="button" className={`${btnPrimary} min-h-9 px-3 text-sm`} onClick={() => setOpen(true)}>
+        <button type="button" className={pillAccent} onClick={() => setOpen(true)}>
           Edit hours
         </button>
       }

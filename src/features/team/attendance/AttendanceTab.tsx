@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { useSession } from '@/app/useSession';
@@ -61,10 +61,10 @@ function StatusLine({ row, zone, missing }: { row: AttendanceRow; zone: string; 
 
 /**
  * Attendance: today's people grouped by where they are (not in yet, here now, still to come, left, not working), each with
- * their day as a bar from tablet up; or the month register. What waits on a decision is in Approvals, not here. Reads
+ * their day as a bar from tablet up, with the usual week's shifts (`shifts`) underneath; or the month register. What waits on a decision is in Approvals, not here. Reads
  * through `attendance_day` (HR managers). A manager's own ⋯ is disabled ("Ask an admin"), as the server refuses it.
  */
-export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
+export function AttendanceTab({ onOpenStaff, shifts }: { onOpenStaff?: () => void; shifts?: ReactNode }) {
   const clinic = useClinic();
   const { isAdmin, canManageHr } = usePermissions();
   const { session: auth } = useSession();
@@ -147,9 +147,10 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
 
   if (!rows) {
     return (
-      <div className="space-y-3">
+      <div className="space-y-4">
         <ErrorNote message={error} />
-        {!error && <LoadingRows rows={4} label="Loading attendance" />}
+        {/* The shifts are on the device, so they still show when attendance cannot be read. */}
+        {error ? shifts : <LoadingRows rows={4} label="Loading attendance" />}
       </div>
     );
   }
@@ -280,6 +281,8 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
           )}
         </div>
       )}
+
+      {shifts}
 
       <FixTimesSheet open={fix !== null} clinic={clinic} target={fix} onClose={() => setFix(null)} onSaved={() => window.dispatchEvent(new Event(LEAVE_CHANGED_EVENT))} />
     </div>

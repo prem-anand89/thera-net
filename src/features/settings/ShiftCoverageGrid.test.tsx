@@ -36,7 +36,7 @@ describe('ShiftCoverageGrid', () => {
     expect(screen.getByRole('button', { name: '+ Assign shift' })).toBeInTheDocument();
     // The phone card (below tab:) shows the whole name and a readable schedule line, no cut words.
     expect(screen.getAllByText('Dr Anita Desai').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText('48h / wk')).toBeInTheDocument();
+    expect(screen.getByText('48h a week')).toBeInTheDocument();
     expect(screen.getByText('Mon–Sat 9–5')).toBeInTheDocument();
     expect(screen.queryByText('Cust')).toBeNull();
     expect(screen.queryByText('Close')).toBeNull();

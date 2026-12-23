@@ -139,7 +139,7 @@ export function Field({
 /** Phones are strictly below the `tab:` breakpoint (46.5rem); same query as `useIsPhone`. */
 const PHONE_QUERY = '(max-width: 46.49rem)';
 
-function readCollapsed(storageKey: string | undefined): boolean {
+function readCollapsed(storageKey: string | undefined, startCollapsed: boolean): boolean {
   if (storageKey) {
     try {
       const stored = window.localStorage.getItem(storageKey);
@@ -149,7 +149,7 @@ function readCollapsed(storageKey: string | undefined): boolean {
       /* storage unavailable: fall through to the default */
     }
   }
-  return typeof window.matchMedia === 'function' && window.matchMedia(PHONE_QUERY).matches;
+  return startCollapsed || (typeof window.matchMedia === 'function' && window.matchMedia(PHONE_QUERY).matches);
 }
 
 export function SectionCard({
@@ -160,6 +160,8 @@ export function SectionCard({
   action,
   collapsible = false,
   storageKey,
+  startCollapsed = false,
+  plain = false,
   expandSignal,
   children,
 }: {
@@ -173,11 +175,15 @@ export function SectionCard({
   collapsible?: boolean;
   /** localStorage key remembering open/collapsed per device. With none stored: open from `tab:` up, collapsed on phones. */
   storageKey?: string;
+  /** With none stored, start collapsed at every width (something rarely needed at the foot of a page). */
+  startCollapsed?: boolean;
+  /** White on the page with no outline or shadow, as the Attendance and Leave tables are. */
+  plain?: boolean;
   /** Change this number to expand the card from outside (e.g. a stat tile that scrolls to it). */
   expandSignal?: number;
   children: ReactNode;
 }) {
-  const [collapsed, setCollapsed] = useState(() => collapsible && readCollapsed(storageKey));
+  const [collapsed, setCollapsed] = useState(() => collapsible && readCollapsed(storageKey, startCollapsed));
   const lastSignal = useRef(expandSignal);
   const toggle = (next: boolean) => {
     setCollapsed(next);
@@ -218,7 +224,7 @@ export function SectionCard({
     </div>
   );
   return (
-    <section id={id} className="scroll-mt-24 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm sm:p-5">
+    <section id={id} className={`scroll-mt-24 rounded-2xl bg-[var(--surface)] ${plain ? 'px-4 py-3' : 'border border-[var(--border)] p-4 shadow-sm sm:p-5'}`}>
       <div className={`${isCollapsed ? '' : 'mb-2.5 sm:mb-3'} flex flex-wrap justify-between gap-2 ${subtitle ? 'items-start' : 'items-center'}`}>
         {collapsible ? (
           <div className="flex min-w-0 items-center gap-1.5">

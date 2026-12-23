@@ -6,10 +6,10 @@ import { repos, bookingService, clinicStaffService } from '@/services';
 import { useClinic } from '@/app/clinicContext';
 import { useEntitlements } from '@/app/useEntitlements';
 import { staffTemplateUsageNames, type ClinicStaff } from '@/domain/clinicStaff';
-import { Field, SectionCard, SheetDialog, btnPrimary, btnSecondary, inputCls, pillSmDanger, pillSmNeutral } from '@/components/ui';
+import { Field, SectionCard, SheetDialog, btnPrimary, btnSecondary, inputCls, pillAccent, pillSmDanger, pillSmNeutral } from '@/components/ui';
 import { nameCheck, nameCheckBlocks } from '@/domain/nameCheck';
 import { toFriendlyMessage } from '@/lib/errors';
-import { formatRange12h, formatShiftSummary, getTemplatePalette, templateUsage } from './shiftUtils';
+import { formatRange12h, formatShiftSummary, templatePalettes, templateUsage } from './shiftUtils';
 import { ShiftTimesEditor } from './ShiftTimesEditor';
 import { HiddenItemsFooter, NameCheckNote } from './catalogShared';
 import {
@@ -42,8 +42,9 @@ type Sheet = { kind: 'add' } | { kind: 'edit'; template: ShiftTemplate };
 /**
  * "Shift types": the reusable shifts a clinic assigns to people (Morning, Evening, Split…). One list card, a row per
  * type with its times and who uses it; "+ Add" and a tap on a row open the same sheet. Hidden types sit in a footer.
+ * `folding`: closed until opened (the foot of Team › Attendance, where it is rarely needed).
  */
-export function ShiftTemplatesSection() {
+export function ShiftTemplatesSection({ folding }: { folding?: boolean } = {}) {
   const clinic = useClinic();
   const templates = useLiveQuery(() => repos.shiftTemplates.list(clinic.id, true), [clinic.id]);
   const assignments = useLiveQuery(() => repos.therapistShiftAssignments.listByClinic(clinic.id), [clinic.id]);
@@ -104,6 +105,7 @@ export function ShiftTemplatesSection() {
   const all = useMemo(() => templates ?? [], [templates]);
   const shown = useMemo(() => all.filter((t) => t.active), [all]);
   const hidden = useMemo(() => all.filter((t) => !t.active), [all]);
+  const paletteOf = useMemo(() => templatePalettes(all), [all]);
   const usedBy = (id: string) => [
     ...templateUsage(id, assignments ?? []).map((tid) => therapistMap.get(tid) ?? 'Staff'),
     ...staffTemplateUsageNames(id, supportStaff),
@@ -118,8 +120,12 @@ export function ShiftTemplatesSection() {
       <SectionCard
         id="settings-card-team-shift-types"
         title="Shift types"
+        plain
+        collapsible={folding}
+        startCollapsed={folding}
+        storageKey={folding ? 'thera.shifts.types' : undefined}
         action={
-          <button type="button" className={`${btnPrimary} min-h-9 px-3 text-sm`} onClick={() => setSheet({ kind: 'add' })}>
+          <button type="button" className={pillAccent} onClick={() => setSheet({ kind: 'add' })}>
             + Add
           </button>
         }
@@ -149,16 +155,16 @@ export function ShiftTemplatesSection() {
             )}
           </div>
         ) : (
-          <div className="overflow-clip rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+          <div>
             {shown.map((t) => (
-              <TypeRow key={t.id} template={t} usedBy={usedBy(t.id)} onOpen={() => setSheet({ kind: 'edit', template: t })} />
+              <TypeRow key={t.id} template={t} pal={paletteOf(t.id)} usedBy={usedBy(t.id)} onOpen={() => setSheet({ kind: 'edit', template: t })} />
             ))}
           </div>
         )}
 
         <HiddenItemsFooter label="Inactive" count={hidden.length} open={hiddenOpen} onToggle={() => setHiddenOpen((v) => !v)}>
           {hidden.map((t) => (
-            <TypeRow key={t.id} template={t} usedBy={usedBy(t.id)} dim onOpen={() => setSheet({ kind: 'edit', template: t })} />
+            <TypeRow key={t.id} template={t} pal={paletteOf(t.id)} usedBy={usedBy(t.id)} dim onOpen={() => setSheet({ kind: 'edit', template: t })} />
           ))}
         </HiddenItemsFooter>
       </SectionCard>
@@ -177,14 +183,13 @@ export function ShiftTemplatesSection() {
   );
 }
 
-function TypeRow({ template, usedBy, dim = false, onOpen }: { template: ShiftTemplate; usedBy: string[]; dim?: boolean; onOpen: () => void }) {
-  const pal = getTemplatePalette(template.id);
+function TypeRow({ template, pal, usedBy, dim = false, onOpen }: { template: ShiftTemplate; pal: { bg: string; border: string }; usedBy: string[]; dim?: boolean; onOpen: () => void }) {
   return (
     <button
       type="button"
       aria-label={`Edit ${template.name}`}
       onClick={onOpen}
-      className={`flex min-h-11 w-full items-center gap-3 border-t border-[var(--border)] px-3 py-2.5 text-left first:border-t-0 hover:bg-[var(--paper)] active:bg-[var(--paper)] ${dim ? 'opacity-60' : ''}`}
+      className={`flex min-h-11 w-full items-center gap-3 border-t border-[var(--border)] py-2.5 text-left first:border-t-0 hover:bg-[var(--paper)] active:bg-[var(--paper)] ${dim ? 'opacity-60' : ''}`}
     >
       <span aria-hidden className={`h-3 w-3 shrink-0 rounded-full border ${pal.bg} ${pal.border}`} />
       <span className="min-w-0 flex-1">

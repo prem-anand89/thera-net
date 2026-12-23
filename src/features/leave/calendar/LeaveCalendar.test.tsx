@@ -57,7 +57,7 @@ const actions = (menu: MenuEntry[]) => menu.map((m) => (
   </button>
 ));
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
-const props = { clinic, layout: 'month' as const, actions, appointments: [], ownBlocked: () => false, onRecordLeave: vi.fn(), onOpenInList: vi.fn() };
+const props = { clinic, layout: 'month' as const, actions, appointments: [], ownBlocked: () => false, onRecordLeave: vi.fn() };
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });

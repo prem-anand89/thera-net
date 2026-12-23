@@ -12,6 +12,7 @@ import {
 import { departmentHours } from '@/domain/departmentHours';
 import { staffWorkingOn } from '@/domain/leave';
 import type { Clinic, ShiftTemplate } from '@/domain/types';
+import { PersonAvatar } from '@/features/team/PersonAvatar';
 import { useLeaveRecountPrompt } from '@/features/leave/useLeaveRecountPrompt';
 import {
   btnPrimary,
@@ -24,7 +25,7 @@ import {
 } from '@/components/ui';
 import {
   formatRange12h,
-  getTemplatePalette,
+  templatePalettes,
   WEEKDAY_META,
   WEEKDAY_ORDER,
 } from './shiftUtils';
@@ -47,18 +48,21 @@ function decodeDayShift(value: string): StaffDayShift | undefined {
 
 /**
  * Weekly shifts card for non-clinical support & front-desk staff (Clinic+ HR).
- * Lives directly below clinical `Weekly shifts` in Settings → Team → Working hours,
+ * Lives directly below clinical `Weekly shifts` (Team › Attendance),
  * sharing the clinic's `Shift types` without affecting clinical chair coverage or booking.
  */
 export function SupportStaffShiftsCard({
   templates,
   clinic,
   onlyStaffId,
+  folding,
 }: {
   templates: ShiftTemplate[];
   clinic: Clinic;
   /** The person page shows just this staff member's week (and no list of everyone). */
   onlyStaffId?: string;
+  /** The card folds, and starts folded on a phone. */
+  folding?: boolean;
 }) {
   const { canManageHr } = usePermissions();
   const [staff, setStaff] = useState<ClinicStaff[] | null>(null);
@@ -87,6 +91,7 @@ export function SupportStaffShiftsCard({
 
   const activeTemplates = useMemo(() => templates.filter((t) => t.active), [templates]);
   const templateById = useMemo(() => new Map(templates.map((t) => [t.id, t])), [templates]);
+  const paletteOf = useMemo(() => templatePalettes(templates), [templates]);
   const closedDays = useMemo(() => new Set(clinic.closedWeekdays ?? []), [clinic.closedWeekdays]);
   const activeStaff = useMemo(
     () => (staff ?? []).filter((s) => s.active && !s.deleted && (!onlyStaffId || s.id === onlyStaffId)),
@@ -153,6 +158,9 @@ export function SupportStaffShiftsCard({
     <SectionCard
       id="settings-card-team-support-shifts"
       title={onlyStaffId ? 'Shifts' : 'Support & front-desk shifts'}
+      plain={!onlyStaffId}
+      collapsible={folding}
+      storageKey={folding ? 'thera.shifts.support' : undefined}
       badge={
         <InfoTip
           align="left"
@@ -167,22 +175,22 @@ export function SupportStaffShiftsCard({
       ) : (
         <>
           {/* Tablet & up: matching Mon–Sun shift grid */}
-          <div className="hidden overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] tab:block">
+          <div className="hidden overflow-x-auto tab:block">
             <table className="w-full table-fixed border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-[var(--border)] bg-[var(--paper)]">
-                  <th className="sticky left-0 z-20 w-[24%] min-w-[150px] border-r border-[var(--border)] bg-[var(--paper)] px-3 py-2 font-semibold text-[var(--ink)]">
+                <tr className="border-b border-[var(--border)] text-[var(--muted)]">
+                  <th className="sticky left-0 z-20 w-[26%] min-w-[150px] bg-[var(--surface)] py-2 pr-2 font-normal">
                     Staff member
                   </th>
                   {WEEKDAY_ORDER.map((day) => (
-                    <th key={day} className="w-[9%] min-w-[50px] px-1 py-1.5 text-center font-semibold text-[var(--ink)]">
+                    <th key={day} className="w-[9%] min-w-[50px] px-1 py-1.5 text-center font-normal">
                       <div className="text-hint leading-tight">{WEEKDAY_META[day].short}</div>
                       {closedDays.has(day) && (
                         <div className="text-caption font-normal leading-tight text-[var(--muted)]">Closed</div>
                       )}
                     </th>
                   ))}
-                  <th className="sticky right-0 z-20 w-[8%] min-w-[60px] border-l border-[var(--border)] bg-[var(--paper)] px-2.5 py-2 text-right font-semibold text-[var(--ink)]">
+                  <th className="sticky right-0 z-20 w-[11%] min-w-[60px] bg-[var(--surface)] py-2 text-right font-normal">
                     <div className="text-hint leading-tight">Total</div>
                   </th>
                 </tr>
@@ -196,7 +204,7 @@ export function SupportStaffShiftsCard({
                       className="group cursor-pointer transition-colors hover:bg-[var(--paper)]/60"
                       onClick={() => openEditor(person)}
                     >
-                      <td className="sticky left-0 z-10 border-r border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 group-hover:bg-[var(--paper)]">
+                      <td className="sticky left-0 z-10 bg-[var(--surface)] py-1.5 pr-2 group-hover:bg-[var(--paper)]">
                         <button
                           type="button"
                           onClick={(e) => {
@@ -204,10 +212,13 @@ export function SupportStaffShiftsCard({
                             openEditor(person);
                           }}
                           aria-label={`Edit ${person.name}'s schedule`}
-                          className="flex w-full flex-col text-left"
+                          className="flex w-full items-center gap-3 text-left"
                         >
-                          <span className="break-words text-hint font-medium text-[var(--ink)]">{person.name}</span>
-                          <span className="text-[11px] text-[var(--muted)]">{staffRoleLabel(person.roleKind)}</span>
+                          <PersonAvatar name={person.name} />
+                          <span className="min-w-0">
+                            <span className="block break-words text-sm font-medium text-[var(--ink)]">{person.name}</span>
+                            <span className="block text-label text-[var(--muted)]">{staffRoleLabel(person.roleKind)}</span>
+                          </span>
                         </button>
                       </td>
                       {WEEKDAY_ORDER.map((dayNum) => {
@@ -219,26 +230,26 @@ export function SupportStaffShiftsCard({
                           <td key={dayNum} className="p-0.5 text-center">
                             <div className="flex min-h-[36px] items-center justify-center rounded-lg p-1">
                               {isClosed ? (
-                                <span className="inline-block w-full truncate rounded border border-dashed border-[var(--border)]/70 bg-[var(--paper)]/30 px-1 py-0.5 text-caption text-[var(--muted)]/60">
+                                <span className="inline-block w-full truncate px-1 text-caption text-[var(--muted)]">
                                   Closed
                                 </span>
                               ) : entry?.kind === 'off' ? (
-                                <span className="inline-block w-full truncate rounded border border-dashed border-[var(--border)] px-1 py-0.5 text-caption text-[var(--muted)]">
+                                <span className="inline-block w-full truncate px-1 text-caption text-[var(--muted)]">
                                   Off
                                 </span>
                               ) : tpl ? (
                                 (() => {
-                                  const pal = getTemplatePalette(tpl.id);
+                                  const pal = paletteOf(tpl.id);
                                   return (
                                     <span
-                                      className={`inline-block w-full break-words rounded border px-1 py-0.5 text-center text-caption font-semibold leading-tight ${pal.bg} ${pal.text} ${pal.border}`}
+                                      className={`inline-block w-full break-words rounded-md px-1 py-1 text-center text-caption font-medium leading-tight ${pal.bg} ${pal.text}`}
                                     >
                                       {tpl.name}
                                     </span>
                                   );
                                 })()
                               ) : entry?.kind === 'custom' ? (
-                                <span className="inline-block w-full truncate rounded border border-[var(--border)] bg-[var(--paper)] px-1 py-0.5 text-caption text-[var(--ink)]">
+                                <span className="inline-block w-full truncate rounded-md bg-[var(--paper)] px-1 py-1 text-caption text-[var(--ink)]">
                                   {formatRange12h(entry.startMinute, entry.endMinute)}
                                 </span>
                               ) : (
@@ -248,9 +259,9 @@ export function SupportStaffShiftsCard({
                           </td>
                         );
                       })}
-                      <td className="sticky right-0 z-10 border-l border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-right group-hover:bg-[var(--paper)]">
+                      <td className="sticky right-0 z-10 bg-[var(--surface)] py-1.5 text-right group-hover:bg-[var(--paper)]">
                         <div className="flex flex-col items-end leading-tight">
-                          <span className="text-xs font-semibold text-[var(--ink)]">{weekly.totalHours}h</span>
+                          <span className="text-sm text-[var(--ink)]">{weekly.totalHours}h</span>
                           <span className="text-caption text-[var(--muted)]">
                             {weekly.usesClinicDefault ? 'Clinic hours' : `${weekly.activeDays} days`}
                           </span>
@@ -264,7 +275,7 @@ export function SupportStaffShiftsCard({
           </div>
 
           {/* Mobile cards */}
-          <ul className="space-y-2 tab:hidden">
+          <ul className="divide-y divide-[var(--border)] tab:hidden">
             {activeStaff.map((person) => {
               const weekly = staffWeeklyHours(person.shiftSchedule, templates, clinic);
               return (
@@ -273,7 +284,7 @@ export function SupportStaffShiftsCard({
                     type="button"
                     aria-label={`Edit ${person.name}'s schedule`}
                     onClick={() => openEditor(person)}
-                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-left hover:bg-[var(--paper)]"
+                    className="flex w-full items-center justify-between gap-3 py-2.5 text-left hover:bg-[var(--paper)]"
                   >
                     <div className="min-w-0">
                       <div className="font-medium text-sm text-[var(--ink)]">{person.name}</div>

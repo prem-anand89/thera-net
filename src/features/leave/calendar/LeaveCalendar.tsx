@@ -34,7 +34,7 @@ const monthTitle = (date: string) => new Date(`${date.slice(0, 7)}-01T12:00:00Z`
 /**
  * Team › Leave › Month and People (admins and managers, tablet up; phones use the list). One row of controls: the title,
  * ‹ Today ›, then the page's switch and actions; the rarer choices are in the page's ⋯ menu, and one that is on shows as a
- * chip. A bar opens a popover to decide, recount or record leave. The list of what waits is Approvals, not here.
+ * chip. A bar opens a popover to decide, recount, end, shorten, cancel or record leave. The list of what waits is Approvals.
  */
 export function LeaveCalendar({
   clinic,
@@ -42,7 +42,6 @@ export function LeaveCalendar({
   appointments,
   ownBlocked,
   onRecordLeave,
-  onOpenInList,
   actions,
 }: {
   clinic: Clinic;
@@ -50,7 +49,6 @@ export function LeaveCalendar({
   appointments: readonly Appointment[] | undefined;
   ownBlocked: (r: LeaveRequest) => boolean;
   onRecordLeave: (personKey: string, date: string) => void;
-  onOpenInList: (requestId: string) => void;
   /** The page's switch and actions, given this view's own ⋯ choices. */
   actions: (menu: MenuEntry[]) => ReactNode;
 }) {
@@ -139,22 +137,20 @@ export function LeaveCalendar({
       {selected && (
         <LeavePopover
           clinic={clinic}
-          item={selected.item}
+          // As it is now: approving a request keeps this open while the calendar reads it again.
+          item={data.items.find((i) => i.id === selected.item.id) ?? selected.item}
           anchor={selected.anchor}
           person={data.people.find((p) => p.key === selected.item.personKey)}
           data={data}
           appointments={appointments}
           india={india}
+          today={today}
           min={min}
           canDecide={selected.item.request ? !ownBlocked(selected.item.request) : true}
           onClose={() => setSelected(null)}
           onRecordLeave={(key, date) => {
             setSelected(null);
             onRecordLeave(key, date);
-          }}
-          onOpenInList={(id) => {
-            setSelected(null);
-            onOpenInList(id);
           }}
         />
       )}

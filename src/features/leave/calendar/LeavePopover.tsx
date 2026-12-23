@@ -6,7 +6,10 @@ import type { CalendarItem, StaleLeave } from '@/domain/leaveCalendar';
 import type { Appointment, Clinic } from '@/domain/types';
 import { toFriendlyMessage } from '@/lib/errors';
 import { leaveService } from '@/services/leaveService';
-import { ErrorNote, Pill, SheetDialog, linkChip, pillSmDanger, pillSmNeutral, pillSmPrimary } from '@/components/ui';
+import { ErrorNote, Pill, SheetDialog, linkChip, pillSmAccent, pillSmDanger, pillSmNeutral, pillSmPrimary } from '@/components/ui';
+import { EndLeaveEarly } from '../EndLeaveEarly';
+import { LeaveMoveList } from '../LeaveMoveList';
+import { askCancelLeave, askShortenLeave, leaveChanges } from '../leaveChange';
 import type { LeavePerson } from '../useLeavePeople';
 import { alsoAwayNames, bookedOnLeave } from '../leaveImpact';
 import { LEAVE_CHANGED_EVENT } from '../useTeamLeaveNav';
@@ -18,7 +21,8 @@ const dayName = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateStri
 
 /**
  * What a calendar bar opens: the leave in full, what it costs (balance, appointments to move, who else is away, the
- * minimum), and the actions (Approve / Decline a waiting request, or Record leave / Add the time for an absence).
+ * minimum), and the actions: Approve / Decline a waiting request; End early, or Shorten / Cancel, approved leave, with its
+ * booked appointments to move; Record leave / Add the time for an absence.
  * Beside the bar on a tablet or desktop; a sheet on a phone (no anchor).
  */
 export function LeavePopover({
@@ -29,11 +33,11 @@ export function LeavePopover({
   data,
   appointments,
   india,
+  today,
   min,
   canDecide,
   onClose,
   onRecordLeave,
-  onOpenInList,
 }: {
   clinic: Clinic;
   item: CalendarItem;
@@ -42,26 +46,29 @@ export function LeavePopover({
   data: LeaveCalendarData;
   appointments: readonly Appointment[] | undefined;
   india: boolean;
+  today: string;
   min: number | null;
   canDecide: boolean;
   onClose: () => void;
   onRecordLeave: (personKey: string, date: string) => void;
-  onOpenInList: (requestId: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [declining, setDeclining] = useState(false);
   const [note, setNote] = useState('');
+  const [ending, setEnding] = useState(false);
+  const [moveOpen, setMoveOpen] = useState(false);
   const name = person?.label ?? personLabel(data, item.personKey);
   const r = item.request;
 
-  async function decide(req: LeaveRequest, approve: boolean) {
+  /** Saves, tells the page, and closes unless there is something left to do here. */
+  async function save(fn: () => Promise<unknown>, stay = false) {
     setBusy(true);
     setError(null);
     try {
-      await leaveService.decide(req.id, approve, approve ? undefined : note, req.updatedAt);
+      await fn();
       window.dispatchEvent(new Event(LEAVE_CHANGED_EVENT));
-      onClose();
+      if (!stay) onClose();
     } catch (e) {
       setError(toFriendlyMessage(e));
       void data.reload();
@@ -70,19 +77,23 @@ export function LeavePopover({
     }
   }
 
-  async function recount(s: StaleLeave) {
-    setBusy(true);
-    setError(null);
-    try {
-      await leaveService.recount(s.request.id, s.days, s.request.updatedAt);
-      window.dispatchEvent(new Event(LEAVE_CHANGED_EVENT));
-      onClose();
-    } catch (e) {
-      setError(toFriendlyMessage(e));
-      void data.reload();
-    } finally {
-      setBusy(false);
-    }
+  const hits = r && appointments ? bookedOnLeave(r, appointments, clinicTimezone(clinic), person?.workingOn) : [];
+
+  // Approving a therapist's leave with appointments booked stays open on them, so they are moved while it is in mind.
+  async function decide(req: LeaveRequest, approve: boolean) {
+    const toMove = approve && hits.length > 0;
+    await save(async () => {
+      await leaveService.decide(req.id, approve, approve ? undefined : note, req.updatedAt);
+      if (toMove) setMoveOpen(true);
+    }, toMove);
+  }
+  const recount = (s: StaleLeave) => save(() => leaveService.recount(s.request.id, s.days, s.request.updatedAt));
+  async function cancel(req: LeaveRequest) {
+    if (await askCancelLeave(req, name)) await save(() => leaveService.cancel(req.id));
+  }
+  async function shorten(req: LeaveRequest) {
+    const lastKept = await askShortenLeave(req, name);
+    if (lastKept) await save(() => leaveService.shorten(req.id, lastKept));
   }
 
   const nameOf = (x: LeaveRequest) => personLabel(data, x.therapistId ? `t:${x.therapistId}` : `s:${x.staffId}`);
@@ -118,12 +129,26 @@ export function LeavePopover({
       </p>
     );
     if (r.reason) lines.push(<p key="reason" className="break-words text-xs text-[var(--muted)]">{r.reason}</p>);
+    if (r.askedAtDesk) lines.push(<p key="desk" className="text-xs text-[var(--muted)]">Asked at the desk</p>);
     if (r.status === 'pending') {
       const b = findLeaveBalance(data.balances, r, r.leaveType);
       if (b) lines.push(<p key="bal" className="text-xs text-[var(--muted)]">{leaveBalanceText(b)}</p>);
     }
-    const hits = appointments ? bookedOnLeave(r, appointments, clinicTimezone(clinic), person?.workingOn).length : 0;
-    if (hits > 0) lines.push(<p key="move" className="text-xs font-medium text-[var(--ink)]">{hits} {hits === 1 ? 'appointment' : 'appointments'} to move</p>);
+    if (hits.length > 0) {
+      const words = `${hits.length} ${hits.length === 1 ? 'appointment' : 'appointments'} to move`;
+      lines.push(
+        r.status === 'approved' ? (
+          <div key="move" className="pt-1">
+            <button type="button" className={pillSmAccent} aria-expanded={moveOpen} onClick={() => setMoveOpen((v) => !v)}>
+              {words}
+            </button>
+            {moveOpen && <LeaveMoveList hits={hits} name={name} clinicName={clinic.name} zone={clinicTimezone(clinic)} />}
+          </div>
+        ) : (
+          <p key="move" className="text-xs font-medium text-[var(--ink)]">{words}</p>
+        )
+      );
+    }
     if (r.status === 'pending') {
       const clash = alsoAwayNames(r, data.rows, nameOf);
       if (clash.length > 0) lines.push(<p key="clash" className="text-xs text-[var(--amber-strong)]">Also away: {clash.join(', ')}</p>);
@@ -153,12 +178,24 @@ export function LeavePopover({
           </button>
         </>
       );
-    } else {
-      actions = (
-        <button type="button" className={pillSmNeutral} onClick={() => onOpenInList(r.id)}>
-          Open in list
+    } else if (canDecide && !ending) {
+      const can = leaveChanges(r, today);
+      actions = can.endEarly ? (
+        <button type="button" className={pillSmNeutral} disabled={busy} onClick={() => setEnding(true)}>
+          End leave early
         </button>
-      );
+      ) : can.cancel ? (
+        <>
+          {can.shorten && (
+            <button type="button" className={pillSmNeutral} disabled={busy} onClick={() => void shorten(r)}>
+              Shorten leave
+            </button>
+          )}
+          <button type="button" className={pillSmDanger} disabled={busy} onClick={() => void cancel(r)}>
+            Cancel leave
+          </button>
+        </>
+      ) : null;
     }
   }
 
@@ -212,6 +249,7 @@ export function LeavePopover({
       {lines}
       {recountBox}
       {declineBox}
+      {ending && r?.status === 'approved' && <EndLeaveEarly r={r} name={name} today={today} busy={busy} onEnd={(day) => void save(() => leaveService.shorten(r.id, day))} onBack={() => setEnding(false)} />}
     </div>
   );
 
@@ -245,13 +283,23 @@ function Floating({ anchor, onClose, label, children }: { anchor: HTMLElement; o
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   useLayoutEffect(() => {
+    // Where the bar was when it was opened: a reload can redraw the calendar behind this.
     const a = anchor.getBoundingClientRect();
-    const h = ref.current?.offsetHeight ?? 260;
-    const w = ref.current?.offsetWidth ?? 320;
-    const left = Math.max(8, Math.min(a.left, window.innerWidth - w - 8));
-    const below = a.bottom + 6;
-    const top = below + h > window.innerHeight - 8 && a.top - h - 6 > 8 ? a.top - h - 6 : below;
-    setPos({ top, left });
+    const place = () => {
+      const h = ref.current?.offsetHeight ?? 260;
+      const w = ref.current?.offsetWidth ?? 320;
+      const left = Math.max(8, Math.min(a.left, window.innerWidth - w - 8));
+      const below = a.bottom + 6;
+      const fitsBelow = below + h <= window.innerHeight - 8;
+      const top = fitsBelow ? below : a.top - h - 6 > 8 ? a.top - h - 6 : Math.max(8, window.innerHeight - h - 8);
+      setPos({ top, left });
+    };
+    place();
+    // It grows when a form or the appointments open in it.
+    if (typeof ResizeObserver === 'undefined' || !ref.current) return;
+    const ro = new ResizeObserver(place);
+    ro.observe(ref.current);
+    return () => ro.disconnect();
   }, [anchor]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -275,7 +323,7 @@ function Floating({ anchor, onClose, label, children }: { anchor: HTMLElement; o
         ref={ref}
         role="dialog"
         aria-label={label}
-        className="fixed z-50 w-80 max-w-[calc(100vw-1rem)] rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-lg"
+        className="fixed z-50 max-h-[calc(100dvh-1rem)] w-80 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-lg"
         style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999 }}
       >
         {children}

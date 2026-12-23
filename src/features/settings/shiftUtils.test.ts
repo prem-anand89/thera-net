@@ -7,7 +7,9 @@ import {
   formatRange12h,
   formatShiftSummary,
   formatWeekdays,
+  SHIFT_PALETTES,
   getTemplatePalette,
+  templatePalettes,
   sortWeekdays,
   templateUsage,
   validateShiftTemplate,
@@ -62,6 +64,19 @@ describe('shiftUtils', () => {
       const p2 = getTemplatePalette('temp-1');
       expect(p1).toEqual(p2);
       expect(p1.bg).toBeDefined();
+    });
+
+    it('gives each shift type of a clinic its own colour, the same however the list is sorted', () => {
+      // "e" and "m" fall on the same colour by themselves.
+      expect(getTemplatePalette('e')).toBe(getTemplatePalette('m'));
+      const list = ['m', 'e', 'temp-1'].map((id) => ({ id }));
+      const of = templatePalettes(list);
+      const again = templatePalettes([...list].reverse());
+      expect(new Set(list.map((t) => of(t.id))).size).toBe(3);
+      for (const t of list) expect(again(t.id)).toBe(of(t.id));
+      // More types than colours: they repeat, and nothing hangs.
+      const many = Array.from({ length: 12 }, (_, i) => ({ id: `t${i}` }));
+      expect(new Set(many.map((t) => templatePalettes(many)(t.id))).size).toBe(SHIFT_PALETTES.length);
     });
   });
 
