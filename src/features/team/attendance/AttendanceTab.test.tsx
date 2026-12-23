@@ -7,6 +7,7 @@ const perms = vi.fn();
 const day = vi.fn();
 const tracking = vi.fn();
 const leaveList = vi.fn();
+const setTrack = vi.fn();
 
 const clinic = { id: 'c1', name: 'Clinic', timezone: 'Asia/Kolkata', bookingStartHour: 9, bookingEndHour: 17 };
 /** Opens the ⋯ menu on someone's row. */
@@ -32,6 +33,7 @@ vi.mock('@/services/attendanceService', () => ({
   attendanceService: {
     day: (...a: unknown[]) => day(...a),
     tracking: (...a: unknown[]) => tracking(...a),
+    setTrack: (...a: unknown[]) => setTrack(...a),
   },
 }));
 
@@ -51,6 +53,8 @@ beforeEach(() => {
   day.mockResolvedValue([sess({ personId: 'a', startedAt: '2026-12-21T03:30:00Z', name: 'Sama' })]);
   tracking.mockReset();
   tracking.mockResolvedValue([] as TrackingEntry[]);
+  setTrack.mockReset();
+  setTrack.mockResolvedValue(undefined);
   leaveList.mockReset();
   leaveList.mockResolvedValue([]);
 });
@@ -130,6 +134,20 @@ describe('AttendanceTab', () => {
     expect(within(await group('Not in yet')).getAllByRole('listitem')).toHaveLength(2);
     fireEvent.click(toggle);
     expect(screen.getByText('Zed')).toBeTruthy();
+  });
+
+  it('an admin can start tracking someone from that row; a manager is not offered it', async () => {
+    tracking.mockResolvedValue([{ kind: 'therapist', personId: 'z', tracked: false, explicit: true, firstSessionDay: null }]);
+    const first = render(<AttendanceTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Not tracked (1)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start tracking Zed' }));
+    await waitFor(() => expect(setTrack).toHaveBeenCalledWith('c1', { therapistId: 'z' }, true));
+    first.unmount();
+    perms.mockReturnValue({ isAdmin: false, canManageHr: true });
+    render(<AttendanceTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Not tracked (1)' }));
+    expect(screen.getByText('Zed')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Start tracking/ })).toBeNull();
   });
 
   it('a manager cannot change their own times: the menu is off and says Ask an admin', async () => {

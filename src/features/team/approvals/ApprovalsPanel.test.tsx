@@ -28,7 +28,7 @@ vi.mock('./AttendanceApprovals', () => ({
   },
 }));
 
-import { ApprovalsPanel } from './ApprovalsPanel';
+import { ApprovalsPanel, ApprovalsSide } from './ApprovalsPanel';
 
 const clinic = { id: 'c1' } as Clinic;
 const EMPTY = 'Nothing is waiting for you.';
@@ -77,5 +77,31 @@ describe('ApprovalsPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('ApprovalsSide', () => {
+  const side = (onEmpty = vi.fn(), onHide = vi.fn()) => {
+    render(<ApprovalsSide clinic={clinic} hr count={2} onEmpty={onEmpty} onHide={onHide} />);
+    return { onEmpty, onHide };
+  };
+
+  it('is part of the page (no dialog, no focus taken) and can be hidden', () => {
+    leave = 2;
+    const { onEmpty, onHide } = side();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+    expect(onEmpty).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide approvals' }));
+    expect(onHide).toHaveBeenCalled();
+  });
+
+  it('reports empty only when everything was read and nothing waits', () => {
+    leave = 'failed';
+    const first = side();
+    expect(first.onEmpty).not.toHaveBeenCalled();
+    cleanup();
+    leave = 0;
+    expect(side().onEmpty).toHaveBeenCalled();
   });
 });

@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate } from '@tanstack/react-router';
 import { SetupProgressBar } from '@/features/setup/SetupProgressBar';
 import { useClinic } from '@/app/clinicContext';
+import { useMediaQuery } from '@/components/useMediaQuery';
 import { usePermissions } from '@/app/usePermissions';
 import { TeamLeavePage } from '@/features/leave/TeamLeavePage';
 import { useTeamLeaveNav } from '@/features/leave/useTeamLeaveNav';
@@ -9,14 +10,27 @@ import { ShiftAssignmentsSection } from '@/features/settings/ShiftAssignmentsSec
 import { ShiftTemplatesSection } from '@/features/settings/ShiftTemplatesSection';
 import { Therapists } from '@/features/settings/TeamSection';
 import type { PeopleFilter } from '@/features/team/people/peopleRows';
-import { ApprovalsButton, ApprovalsPanel } from './approvals/ApprovalsPanel';
+import { ApprovalsButton, ApprovalsPanel, ApprovalsSide } from './approvals/ApprovalsPanel';
 import { AttendanceTab } from './attendance/AttendanceTab';
 import { TEAM_TAB_LABELS, clinicOpenNow, resolveTeamTab, teamTabsFor, type TeamTab } from './teamTabs';
 import { useTeamHours } from './useTeamHours';
 
+/** Room for the list beside a tab without squeezing it (the `wide` breakpoint). */
+const WIDE = '(min-width: 80rem)';
+/** Set when someone hides the open list on this device; pressing Approvals clears it. */
+const HIDDEN_KEY = 'thera.approvals.hidden';
+const readHidden = () => {
+  try {
+    return localStorage.getItem(HIDDEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+
 /**
- * Team: one page for the clinic's people. Everything waiting on a decision is behind one Approvals button beside the tabs
- * (leave, clock times, comp-off, shift requests), so no tab carries its own count. Tabs: Leave (HR on), Shifts (the usual week and shift requests; only when the clinic has more than one set of hours) and
+ * Team: one page for the clinic's people. Everything waiting on a decision is in one Approvals list (leave, clock times,
+ * comp-off, shift requests), so no tab carries its own count: open beside the tabs on a wide screen while something waits,
+ * behind the Approvals button otherwise. Tabs: Leave (HR on), Shifts (the usual week and shift requests; only when the clinic has more than one set of hours) and
  * Staff (the directory of people, logins and support staff). Guarded by permission, typed URLs
  * included: any admin may open it; a manager only with HR on; everyone else goes to the Workspace. Inviting, roles and
  * removing people stay admin-only: a manager sees the list and works with hours.
@@ -52,19 +66,41 @@ export function TeamPage({
     if (openApprovals) setApprovalsOpen(true);
   }, [openApprovals]);
 
+  const wide = useMediaQuery(WIDE);
+  const [hidden, setHidden] = useState(readHidden);
+  const waitingTotal = (canManageHr ? pending + waiting : 0) + pendingShifts;
+  // The list has read everything and nothing waits, though the count (refreshed on its own timer) still says so.
+  const [listEmpty, setListEmpty] = useState(false);
+  useEffect(() => setListEmpty(false), [waitingTotal]);
+  const onListEmpty = useCallback(() => setListEmpty(true), []);
+
   // Wait for the plan and role to load so a refresh on /team never bounces a valid admin.
   if (role === 'unknown' || entitlementsLoading) return null;
   if (!isAdmin && !canManageHr) return <Navigate to="/workspace" replace />;
 
   const tabs = teamTabsFor({ hr: canManageHr, hours: showHours });
   const active = resolveTeamTab(tab, tabs, pending > 0, clinicOpenNow(clinic));
-  const waitingTotal = (canManageHr ? pending + waiting : 0) + pendingShifts;
+  const beside = wide && waitingTotal > 0 && !listEmpty && (!hidden || approvalsOpen);
+  const remember = (next: boolean) => {
+    setHidden(next);
+    try {
+      if (next) localStorage.setItem(HIDDEN_KEY, '1');
+      else localStorage.removeItem(HIDDEN_KEY);
+    } catch {
+      // Not remembered on this device; it still applies now.
+    }
+  };
+  const openList = () => {
+    if (wide) remember(false);
+    // With nothing to keep beside the page, the button opens the list over it, which says so.
+    if (!wide || waitingTotal === 0 || listEmpty) setApprovalsOpen(true);
+  };
   const closeApprovals = () => {
     setApprovalsOpen(false);
     if (openApprovals) onApprovalsClosed?.();
   };
-  return (
-    <div className="space-y-4">
+  const page = (
+    <div className="min-w-0 space-y-4">
       {/* The header's Team item is the visible title, as on Ledger; the heading stays for screen readers. */}
       <h1 className="sr-only">Team</h1>
       {fromSetup && (
@@ -102,10 +138,10 @@ export function TeamPage({
           ) : (
             <span />
           )}
-          <ApprovalsButton count={waitingTotal} onClick={() => setApprovalsOpen(true)} />
+          {!beside && <ApprovalsButton count={waitingTotal} onClick={openList} />}
         </div>
       )}
-      {approvalsOpen && <ApprovalsPanel clinic={clinic} hr={canManageHr} onClose={closeApprovals} />}
+      {approvalsOpen && !beside && <ApprovalsPanel clinic={clinic} hr={canManageHr} onClose={closeApprovals} />}
       {active === 'attendance' && <AttendanceTab onOpenStaff={() => onTabChange('people')} />}
       {active === 'leave' && <TeamLeavePage />}
       {active === 'people' && <Therapists canAdmin={isAdmin} canManageHr={canManageHr} filter={filter} onFilterChange={onFilterChange} />}
@@ -115,6 +151,24 @@ export function TeamPage({
           <ShiftAssignmentsSection onOpenClinicHours={isAdmin ? () => void navigate({ to: '/settings', search: { tab: 'booking' } }) : undefined} />
           <ShiftTemplatesSection />
         </>
+      )}
+    </div>
+  );
+  // One tree either way, so the open tab keeps its place when the list comes and goes.
+  return (
+    <div className={beside ? 'grid grid-cols-[minmax(0,1fr)_21rem] items-start gap-6' : ''}>
+      {page}
+      {beside && (
+        <ApprovalsSide
+          clinic={clinic}
+          hr={canManageHr}
+          count={waitingTotal}
+          onEmpty={onListEmpty}
+          onHide={() => {
+            remember(true);
+            closeApprovals();
+          }}
+        />
       )}
     </div>
   );

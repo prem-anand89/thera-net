@@ -8,6 +8,7 @@ const navigateTo = vi.fn();
 const hours = vi.fn();
 const leaveNav = vi.fn();
 const openNow = vi.fn();
+const wide = vi.fn();
 
 vi.mock('@tanstack/react-router', () => ({
   Navigate: (props: { to: string }) => {
@@ -17,6 +18,7 @@ vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
   useNavigate: () => vi.fn(),
 }));
+vi.mock('@/components/useMediaQuery', () => ({ useMediaQuery: () => wide() }));
 vi.mock('./useTeamHours', () => ({ useTeamHours: () => hours() }));
 vi.mock('@/features/settings/TeamSection', () => ({ Therapists: ({ canAdmin }: { canAdmin?: boolean }) => <p>{canAdmin ? 'PEOPLE (admin)' : 'PEOPLE (read-only)'}</p> }));
 vi.mock('@/features/settings/ShiftAssignmentsSection', () => ({ ShiftAssignmentsSection: () => <p>HOURS BODY</p> }));
@@ -43,6 +45,17 @@ vi.mock('./approvals/ApprovalsPanel', async (orig) => ({
       PANEL {hr ? 'with HR' : 'no HR'}
     </button>
   ),
+  ApprovalsSide: ({ count, onHide, onEmpty }: { count: number; onHide: () => void; onEmpty: () => void }) => (
+    <aside aria-label="Approvals">
+      SIDE {count}
+      <button type="button" onClick={onHide}>
+        Hide approvals
+      </button>
+      <button type="button" onClick={onEmpty}>
+        list is empty
+      </button>
+    </aside>
+  ),
 }));
 
 import { TeamPage } from './TeamPage';
@@ -55,6 +68,8 @@ beforeEach(() => {
   leaveNav.mockReturnValue({ show: true, pending: 2, waiting: 0 });
   openNow.mockReset();
   openNow.mockReturnValue(false);
+  wide.mockReturnValue(false);
+  localStorage.clear();
   hours.mockReturnValue({ showHours: true, pendingShifts: 0 });
   list.mockReset();
   list.mockResolvedValue([]);
@@ -146,6 +161,42 @@ describe('TeamPage', () => {
     hours.mockReturnValue({ showHours: true, pendingShifts: 0 });
     rerender(<TeamPage tab="people" onTabChange={() => {}} />);
     expect(screen.getByRole('button', { name: 'Approvals' })).toBeTruthy();
+  });
+
+  it('on a wide screen the list stays open beside the page while something waits, with no button, and goes when nothing does', () => {
+    wide.mockReturnValue(true);
+    const { rerender } = render(<TeamPage tab="people" onTabChange={() => {}} />);
+    expect(screen.getByText(/SIDE 2/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Approvals/ })).toBeNull();
+    leaveNav.mockReturnValue({ show: true, pending: 0, waiting: 0 });
+    rerender(<TeamPage tab="people" onTabChange={() => {}} />);
+    expect(screen.queryByText(/SIDE/)).toBeNull();
+    // Pressing the button then opens the list over the page, which says nothing waits.
+    fireEvent.click(screen.getByRole('button', { name: 'Approvals' }));
+    expect(screen.getByText(/PANEL/)).toBeTruthy();
+  });
+
+  it('hiding the open list is remembered, and the button brings it back', () => {
+    wide.mockReturnValue(true);
+    const first = render(<TeamPage tab="people" onTabChange={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Hide approvals' }));
+    expect(screen.queryByText(/SIDE/)).toBeNull();
+    first.unmount();
+    render(<TeamPage tab="people" onTabChange={() => {}} />);
+    expect(screen.queryByText(/SIDE/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Approvals, 2 waiting' }));
+    expect(screen.getByText(/SIDE 2/)).toBeTruthy();
+    expect(screen.queryByText(/PANEL/)).toBeNull();
+  });
+
+  it('goes away when the list has nothing though the count lags, and comes back when the count changes', () => {
+    wide.mockReturnValue(true);
+    const { rerender } = render(<TeamPage tab="people" onTabChange={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'list is empty' }));
+    expect(screen.queryByText(/SIDE/)).toBeNull();
+    leaveNav.mockReturnValue({ show: true, pending: 3, waiting: 0 });
+    rerender(<TeamPage tab="people" onTabChange={() => {}} />);
+    expect(screen.getByText(/SIDE 3/)).toBeTruthy();
   });
 
   it('an admin without HR gets Staff (and Shifts), no Leave, and ?tab=leave opens Staff', () => {

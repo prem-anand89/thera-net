@@ -11,6 +11,7 @@ import { useLeavePeople } from '@/features/leave/useLeavePeople';
 import { LEAVE_CHANGED_EVENT } from '@/features/leave/useTeamLeaveNav';
 import { PersonLink } from '@/features/team/people/PersonLink';
 import { PersonAvatar } from '@/features/team/PersonAvatar';
+import { notify } from '@/lib/notify';
 import { attendanceService, type AttendanceSession, type TrackingEntry } from '@/services/attendanceService';
 import { leaveService } from '@/services/leaveService';
 import { DAY_GROUPS, attendanceRows, dayGroup, type AttendanceRow, type LeaveToday } from './attendanceRows';
@@ -75,6 +76,7 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
   const [untrackedOpen, setUntrackedOpen] = useState(false);
+  const [startingKey, setStartingKey] = useState<string | null>(null);
   const [view, setView] = useState<'today' | 'month'>('today');
   const [fix, setFix] = useState<FixTarget | null>(null);
   const alive = useRef(true);
@@ -125,6 +127,20 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
     [people, sessions, tracking, leave, today, india, now, clinic]
   );
   const byKey = useMemo(() => new Map((people ?? []).map((p) => [p.key, p])), [people]);
+
+  /** Admin only, as on the person's page. */
+  async function startTracking(r: AttendanceRow) {
+    setStartingKey(r.key);
+    try {
+      await attendanceService.setTrack(clinic.id, r.kind === 'therapist' ? { therapistId: r.personId } : { staffId: r.personId }, true);
+      notify.info(`${r.name} can now clock in and out.`);
+      await load();
+    } catch (e) {
+      notify.error(serverMessage(e));
+    } finally {
+      if (alive.current) setStartingKey(null);
+    }
+  }
 
   /** A manager cannot fix their own times (the server refuses; an admin can). */
   const isOwn = (key: string) => !isAdmin && Boolean(auth?.user?.id) && byKey.get(key)?.userId === auth?.user?.id;
@@ -233,14 +249,31 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
       )}
 
       {untracked.length > 0 && (
-        <div className="px-4">
-          <button type="button" aria-expanded={untrackedOpen} className="text-label text-[var(--muted)] hover:text-[var(--ink)]" onClick={() => setUntrackedOpen((v) => !v)}>
-            Not tracked ({untracked.length}) <span aria-hidden="true">{untrackedOpen ? '▴' : '▾'}</span>
+        <div className="overflow-hidden rounded-2xl bg-[var(--surface)]">
+          <button
+            type="button"
+            aria-expanded={untrackedOpen}
+            className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-label text-[var(--muted)] hover:text-[var(--ink)]"
+            onClick={() => setUntrackedOpen((v) => !v)}
+          >
+            <span>Not tracked ({untracked.length})</span>
+            <span aria-hidden="true">{untrackedOpen ? '▴' : '▾'}</span>
           </button>
           {untrackedOpen && (
-            <ul className="mt-2 space-y-1 text-sm">
+            <ul aria-label="Not tracked" className="pb-3">
               {untracked.map((r) => (
-                <li key={r.key}>{nameOf(r)}</li>
+                <li key={r.key} className="flex items-center gap-3 px-4 py-1.5">
+                  <PersonAvatar name={r.name} color={byKey.get(r.key)?.color} />
+                  <div className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium text-[var(--ink)]">{nameOf(r)}</span>
+                    <span className="block text-label text-[var(--muted)]">Doesn’t clock in or out</span>
+                  </div>
+                  {isAdmin && (
+                    <button type="button" className={pillSmAccent} aria-label={`Start tracking ${r.name}`} disabled={startingKey !== null} onClick={() => void startTracking(r)}>
+                      Start tracking
+                    </button>
+                  )}
+                </li>
               ))}
             </ul>
           )}
