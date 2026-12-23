@@ -61,6 +61,7 @@ const SPECS: Record<string, Spec> = {
   'knee.effusion': base({ group: 'Mobility', howTo: 'Stroke fluid up the inner knee, then tap the outer side and watch for a bulge.', linkedCard: 'Swelling' }),
   'knee.lachman': base({ group: 'Knee exam', howTo: 'Knee slightly bent: draw the shin forward and grade the movement and the end feel.', linkedCard: 'Special tests' }),
   'knee.pivotshift': base({ group: 'Knee exam', howTo: 'From extension, take the knee into bend with a gentle inward twist and watch for a clunk or glide.', linkedCard: 'Special tests' }),
+  'knee.givingway': base({ group: 'Knee exam', howTo: 'Ask how many times the knee has given way or buckled since the last visit. Type 0 for none.' }),
   'strength.quad': base({ group: 'Strength', howTo: 'Seated, knee at 90 degrees: push against the fixed device and record the best of three.', equipment: ['hhd'], trials: 3, linkedCard: 'Strength', tools: ['hhd', '1rm', 'isokinetic'] }),
   'strength.hamstring': base({ group: 'Strength', howTo: 'Same device and position for both legs: pull the heel back against it and record the best of three.', equipment: ['hhd'], trials: 3, linkedCard: 'Strength', tools: ['hhd', '1rm', 'isokinetic'] }),
 

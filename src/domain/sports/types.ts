@@ -84,6 +84,13 @@ export interface ClearanceRecord {
   at: string;
 }
 
+/** A clearance that no longer stands (a re-injury): kept with why and when it was closed, never deleted. */
+export interface ClosedClearance extends ClearanceRecord {
+  /** YYYY-MM-DD */
+  closedOn: string;
+  closedReason: string;
+}
+
 export interface Pathway {
   kind: PathwayKind;
   status: PathwayStatus;
@@ -111,6 +118,8 @@ export interface Pathway {
   confirmations?: ConfirmationSnapshot[];
   /** The latest return-to-sport decision (a "not yet" stays here until a clearance replaces it). */
   clearance?: ClearanceRecord;
+  /** Clearances closed by a re-injury, oldest first (see reinjury.ts). */
+  previousClearances?: ClosedClearance[];
 }
 
 export type LandingQuality = 'good' | 'fair' | 'poor';
@@ -195,8 +204,10 @@ export interface TestRow {
   vestibular?: { R?: VestibularLeg; L?: VestibularLeg };
   /** Body weight at the test, when typed on the row. */
   bodyWeightKg?: number;
-  /** Free-text grade (e.g. effusion "Trace"). */
+  /** Free-text grade (e.g. effusion "Trace"). Sport fitness tests: "Pass" or "Fail", chosen by the physio. */
   grade?: string;
+  /** Sport fitness tests: the athlete's own result before the injury, when known (shown beside the result; never decides). */
+  preInjury?: number;
   /** 'external' for results typed in from another clinic (join mid-rehab). */
   source?: 'external';
   /** Date for an external result (YYYY-MM-DD). */
@@ -208,7 +219,8 @@ export type ConfirmationKind =
   | 'step_back'
   | 'clearance'
   | 'manual_tick'
-  | 'proceed_anyway';
+  | 'proceed_anyway'
+  | 'reinjury';
 
 export interface ConfirmationGateRecord {
   gateId: string;

@@ -65,6 +65,13 @@ export function weeksSinceSurgery(surgeryDate: string | undefined | null, onDate
   };
 }
 
+/** A clinic date moved by whole days (YYYY-MM-DD in, YYYY-MM-DD out). */
+export function addDays(iso: string, n: number): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
 export type TimeNoteLevel = 'none' | 'soft' | 'strong';
 export interface TimeNote {
   level: TimeNoteLevel;

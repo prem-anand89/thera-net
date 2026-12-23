@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
 import { linkChip } from '@/components/ui';
+import { latestPathwayAssessment } from '@/domain/assessment/freshAssessment';
 import { upcastToV14 } from '@/domain/assessment/upcast';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { athleteLine, type AthleteProfile, type LegDominance, type SeasonPhase } from '@/domain/athleteProfile';
@@ -13,6 +14,8 @@ import { loadEpisodeNotes, type EpisodeNote } from '@/domain/sports/episode';
 import { measureDef } from '@/domain/sports/measures';
 import { latestParticipation, PARTICIPATION_LABELS, type ParticipationStatus } from '@/domain/sports/participation';
 import { buildPathwayStatus, phaseSummaryLine } from '@/domain/sports/pathwayStatus';
+import type { PathwayRecord } from '@/domain/sports/pathway';
+import { reinjuryLine } from '@/domain/sports/reinjury';
 import { daysUntil, pathwayReminders } from '@/domain/sports/reminders';
 import { weeksSinceSurgery } from '@/domain/sports/time';
 import type { ConsultationNote, Patient } from '@/domain/types';
@@ -128,7 +131,10 @@ export function AthleteCard({
       null;
 
     const episode: EpisodeNote<ConsultationNote>[] = enrollmentId
-      ? loadEpisodeNotes(notes, enrollmentId, { visitDates, timezone })
+      ? loadEpisodeNotes(notes, enrollmentId, {
+          visitDates, timezone,
+          pathway: (latestPathwayAssessment(notes, enrollmentId)?.assessmentPayload?.pathway as PathwayRecord | undefined) ?? null,
+        })
       : [];
 
     // Pick the newest assessment note in the episode (preferring one with an attached pathway).
@@ -146,9 +152,9 @@ export function AthleteCard({
     const profile = patient.athleteProfile ?? null;
     if (!profile && !pathway) return null;
 
-    const priorEpisode = chosen ? episode.filter((e) => e.note.id !== chosen.note.note.id) : episode;
+    // The assessment stays in the episode at its own date, so a newer session's result is not beaten by it.
     const status = chosen
-      ? buildPathwayStatus({ payload: chosen.payload, episode: priorEpisode, onDate: today })
+      ? buildPathwayStatus({ payload: chosen.payload, episode, onDate: today, noteInEpisode: true })
       : null;
     const gates = status?.gates ?? null;
     const summary = gates ? phaseSummaryLine(gates) : null;
@@ -176,6 +182,7 @@ export function AthleteCard({
   if (!derived) return null;
 
   const { profile, pathway, latestNoteId, summary, def, tiles, reminders, participation, restrictions } = derived;
+  const reinjured = reinjuryLine(pathway);
   const identity = identitySegments(profile, pathway, today);
 
   return (
@@ -229,6 +236,7 @@ export function AthleteCard({
           {pathway.clearance.reviewOn ? ` · review ${formatDateDM(pathway.clearance.reviewOn)}` : ''}
         </p>
       )}
+      {reinjured && <p className="text-xs font-medium text-[var(--ink)]" data-testid="athlete-reinjury">{reinjured}</p>}
       {(participation || reminders.length > 0) && (
         <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="athlete-status-strip">
           {participation && (

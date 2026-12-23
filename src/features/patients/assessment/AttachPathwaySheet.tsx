@@ -437,7 +437,8 @@ function SheetBody({
       status,
       side: side || 'R',
       ...(nonop ? {} : surgeryDate ? { surgeryDate } : {}),
-      ...(nonop && injuryDate ? { injuryDate } : {}),
+      // Only a non-operative pathway asks for the injury date here; a surgical one keeps the date it already had (a re-injury).
+      ...(nonop ? (injuryDate ? { injuryDate } : {}) : existing?.injuryDate ? { injuryDate: existing.injuryDate } : {}),
       ...(!nonop && graft ? { graft } : {}),
       ...(!nonop && procedures.length ? { procedures } : {}),
       ...(!nonop && surgeon.trim() ? { surgeon: surgeon.trim() } : {}),

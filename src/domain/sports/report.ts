@@ -12,6 +12,7 @@ import { readingsOf, type EpisodeNote } from './episode';
 import { buildPathwayStatus } from './pathwayStatus';
 import { aclRsiBand, BASE_PHASES, phaseDef } from './aclTemplate';
 import { lsiBasisOf, MEASURES } from './measures';
+import { reinjuryLine } from './reinjury';
 import { pathwayReminders } from './reminders';
 import { MILESTONE_LABELS } from './timeline';
 import { weeksSinceSurgery } from './time';
@@ -26,7 +27,11 @@ export function reportDate(iso: string): string {
   return d ? `${Number(d)} ${MONTHS[Number(m) - 1] ?? m} ${y}` : `${MONTHS[Number(m) - 1] ?? m} ${y}`;
 }
 
-export interface ReportGate { label: string; status: 'met' | 'not_met' | 'not_tested'; value?: string }
+export interface ReportGate {
+  label: string; status: 'met' | 'not_met' | 'not_tested'; value?: string;
+  /** A hurdle still open: listed, but not in the "criteria met" count (the condition card counts the same way). */
+  hurdle?: boolean;
+}
 
 export interface ReportTestRow {
   measureId: string;
@@ -82,6 +87,8 @@ export interface PhaseReport {
   tests: ReportTestRow[];
   questionnaires: ReportQuestionnaire[];
   limits: string | null;
+  /** "Re-injury on 3 Dec 2026, previously cleared 1 Oct 2026", until the athlete is cleared again. */
+  reinjury?: string;
   clearance?: ClearanceRecord;
   milestones: (PathwayMilestone & { week: number | null })[];
   /** What happens next, in words. */
@@ -174,18 +181,25 @@ export function buildPhaseReport(i: {
   const prior = i.episode.filter((e) => e.note.id !== i.noteId);
   const status = buildPathwayStatus({ payload: i.payload, episode: prior, onDate: i.noteDate });
   const check = i.payload.phaseCheck;
-  const moved = check && p.phase !== check.phase;
+  // Only a move forward completes a phase; a step back or a re-injury reports the phase the athlete is in now.
+  const moved = check && p.phase > check.phase;
   const phase = moved ? check!.phase : p.phase;
   const snap = moved ? [...(p.confirmations ?? [])].reverse().find((c) => c.kind === 'phase_change' || c.kind === 'clearance') : undefined;
+  const isHurdle = (id: string) => phaseDef(p.kind, phase).gates.find((g) => g.id === id)?.role === 'hurdle';
   const gates: ReportGate[] = snap
-    ? snap.gates.map((g) => ({ label: g.label, status: g.status, ...(g.value ? { value: g.value } : {}) }))
+    ? snap.gates.filter((g) => !isHurdle(g.gateId) || g.status !== 'met').map((g) => ({
+        label: g.label, status: g.status, ...(g.value ? { value: g.value } : {}), ...(isHurdle(g.gateId) ? { hurdle: true } : {}),
+      }))
     : (status.gates?.results ?? []).filter((r) => r.role !== 'hurdle' || r.status !== 'met').map((r) => ({
         label: r.label, status: r.status, ...(r.valueText ?? (r.value !== undefined ? String(r.value) : undefined) ? { value: r.valueText ?? String(r.value) } : {}),
+        ...(r.role === 'hurdle' ? { hurdle: true } : {}),
       }));
   const weeks = weeksSinceSurgery(p.surgeryDate, i.noteDate);
   const months = weeks ? Math.round((weeks.weeks * 7 / 30.44) * 10) / 10 : null;
   const def = phaseDef(p.kind, phase);
   const limits = i.payload.treatment?.loadManagement?.restrictions?.trim() || p.clearance?.limits || null;
+
+  const again = reinjuryLine(p, reportDate);
 
   const next: string[] = [];
   if (p.clearance?.outcome === 'not_yet' && p.clearance.note) next.push(p.clearance.note);
@@ -198,11 +212,12 @@ export function buildPhaseReport(i: {
     if (due) next.push(`Next phase check around ${reportDate(due.dueOn)}`);
   }
 
-  const metCount = gates.filter((g) => g.status === 'met').length;
-  const untested = gates.filter((g) => g.status === 'not_tested').length;
+  const counted = gates.filter((g) => !g.hurdle);
+  const metCount = counted.filter((g) => g.status === 'met').length;
+  const untested = counted.filter((g) => g.status === 'not_tested').length;
   const summaryLine = [
     `Phase ${phase} of ${BASE_PHASES.filter((b) => b.phase >= 1).length}${moved ? ' completed' : ''}`,
-    gates.length ? `${metCount} of ${gates.length} criteria met${untested ? ` (${untested} not tested)` : ''}` : null,
+    counted.length ? `${metCount} of ${counted.length} criteria met${untested ? ` (${untested} not tested)` : ''}` : null,
     `Return to sport: ${p.clearance ? clearanceOutcomeLabel(p.clearance.outcome).toLowerCase() : 'not yet decided'}`,
   ].filter(Boolean).join(' · ');
   const imp = i.payload.impression;
@@ -238,6 +253,7 @@ export function buildPhaseReport(i: {
     tests: testRows(i.episode, involved, p),
     questionnaires: questionnaireRows(i.episode, months),
     limits,
+    ...(again ? { reinjury: again } : {}),
     ...(p.clearance ? { clearance: p.clearance } : {}),
     milestones: [...(p.milestones ?? [])].sort((a, b) => a.date.localeCompare(b.date)).map((m) => ({ ...m, week: weeksSinceSurgery(p.surgeryDate, m.date)?.weeks ?? null })),
     next,

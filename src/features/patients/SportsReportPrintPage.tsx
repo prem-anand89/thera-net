@@ -159,6 +159,8 @@ export function SportsReportDocument({ report, clinic, patient, patientLine, tar
 
       <p className="mt-2 rounded bg-[var(--teal-mist)] px-3 py-1.5 text-sm font-semibold text-[var(--ink)]" data-testid="report-summary-line">{report.summaryLine}</p>
 
+      {report.reinjury && <p className="mt-2 text-sm font-semibold text-[var(--ink)]" data-testid="report-reinjury">{report.reinjury}</p>}
+
       {(report.clearance || report.limits) && (
         <section className={`${SECTION} rounded bg-[var(--amber-light)] px-3 py-2`} data-testid="report-clearance">
           <h2 className="text-[11px] font-semibold uppercase tracking-wide text-[var(--amber-strong)]">Limits and clearance</h2>
@@ -303,7 +305,7 @@ export function SportsReportPrintPage() {
     const visitDates = new Map<string, string>();
     for (const v of visits ?? []) if (v.id && v.visitDate) visitDates.set(v.id, v.visitDate);
     const timezone = clinicTimezone(clinic);
-    const all = loadEpisodeNotes(patientNotes ?? [], note.enrollmentId, { visitDates, timezone });
+    const all = loadEpisodeNotes(patientNotes ?? [], note.enrollmentId, { visitDates, timezone, pathway: upcastToV14(note.assessmentPayload).pathway });
     const upTo = episodeUpTo(all, note.id);
     return buildPhaseReport({
       payload: upcastToV14(note.assessmentPayload), episode: upTo, noteId: note.id,

@@ -13,11 +13,13 @@ import { canRecordClearance, clearanceLevelLabel, clearanceOutcomeLabel, recordC
 import { canCancelPhaseCheck, canStartPhaseCheck, cancelPhaseCheck, checkCanMoveForward, startPhaseCheck } from '@/domain/sports/phaseCheck';
 import { DISCHARGE_REASONS, MANUAL_STATUSES, setPathwayStatus } from '@/domain/sports/pathway';
 import { phaseSummaryLine } from '@/domain/sports/pathwayStatus';
+import { canRecordReinjury, recordReinjury, reinjuryLine } from '@/domain/sports/reinjury';
 import { daysUntil, pathwayReminders, suggestedFollowUp, type PathwayReminder } from '@/domain/sports/reminders';
 import { weeksSinceSurgery } from '@/domain/sports/time';
 import type { DischargeReason, Graft, PathwayStatus, PhaseNumber } from '@/domain/sports/types';
 import { assessmentInputCls } from './AssessmentControls';
 import { ClearanceSheet, type ClearanceFields } from './ClearanceSheet';
+import { ReinjurySheet, type ReinjuryFields } from './ReinjurySheet';
 import { TimelineSheet } from './TimelineSheet';
 import { usePathwayStatus } from './usePathwayStatus';
 
@@ -66,6 +68,7 @@ export function ConditionCard({
   const [leavingPending, setLeavingPending] = useState(false);
   const [showTimeline, setShowTimeline] = useState(false);
   const [showClearance, setShowClearance] = useState(false);
+  const [showReinjury, setShowReinjury] = useState(false);
   const pathway = payload.pathway;
   // The open note joins the episode (as for the gates), so a phase check started, a questionnaire filled or a hop test
   // typed today clears its reminder and shows on the timeline.
@@ -136,6 +139,21 @@ export function ConditionCard({
     return null;
   }
 
+  /** Saves a re-injury; returns the error to show, or null when saved. */
+  function saveReinjury(f: ReinjuryFields): string | null {
+    if (!pathway) return 'Nothing to save';
+    const full = { ...f, results: gates?.results ?? [], by, at: new Date().toISOString(), onDate: today };
+    const check = recordReinjury(pathway, full);
+    if (!check.ok) return check.error;
+    onChange((prev) => {
+      if (!prev.pathway) return prev;
+      const r = recordReinjury(prev.pathway, full);
+      return r.ok ? { ...prev, pathway: r.pathway } : prev;
+    });
+    setShowReinjury(false);
+    return null;
+  }
+
   function applyStatus(s: PathwayStatus, reason?: DischargeReason) {
     onChange((prev) => {
       if (!prev.pathway) return prev;
@@ -158,6 +176,7 @@ export function ConditionCard({
   const confirmedOn = (phase: PhaseNumber) => pathway.events?.filter((e) => e.type === 'phase_confirmed' && e.phase === phase).at(-1)?.date;
   const nextPhase = (pathway.phase + 1) as PhaseNumber;
   const joinedAt = joinedAtPhase(pathway);
+  const reinjured = reinjuryLine(pathway);
   const joinDate = joinedOn(pathway);
   const outside = (payload.objective.tests ?? []).filter(isExternalRow);
   const sideText = (e: { value?: number; trials?: number[] } | undefined) => e?.value ?? e?.trials?.[0] ?? '–';
@@ -277,6 +296,24 @@ export function ConditionCard({
           <span className="text-[var(--muted)]"> · {pathway.clearance.by}, {formatDateDMY(pathway.clearance.date)}</span>
         </p>
       )}
+      {reinjured && <p data-testid="reinjury-line" className="mt-2 text-sm font-semibold text-[var(--ink)]">{reinjured}</p>}
+      {(pathway.previousClearances ?? []).map((c) => (
+        <p key={c.at} data-testid="previous-clearance" className="mt-1 text-sm text-[var(--muted)]">
+          Earlier decision: {clearanceOutcomeLabel(c.outcome)}
+          {c.level ? ` · ${clearanceLevelLabel(c.level).toLowerCase()}` : ''}
+          {c.limits ? ` · limits: ${c.limits}` : ''}
+          {` · ${c.by}, ${formatDateDMY(c.date)} · closed ${formatDateDMY(c.closedOn)} (${c.closedReason})`}
+        </p>
+      ))}
+      {(pathway.previousPathways ?? []).map((p) => (
+        <p key={p.attachedAt} data-testid="previous-pathway" className="mt-1 text-sm text-[var(--muted)]">
+          Earlier pathway: {CONFIGS[p.kind].label} · {p.side === 'R' ? 'Right' : 'Left'} knee
+          {p.surgeryDate ? ` · surgery ${p.surgeryDate.length === 10 ? formatDateDMY(p.surgeryDate) : p.surgeryDate}` : ''} · ended at phase {p.phase}
+        </p>
+      ))}
+      {showReinjury && !readOnly && (
+        <ReinjurySheet pathway={pathway} today={today} onSubmit={saveReinjury} onClose={() => setShowReinjury(false)} />
+      )}
       {showClearance && !readOnly && gates && (
         <ClearanceSheet
           {...(pathway.clearance ? { existing: pathway.clearance } : {})}
@@ -339,6 +376,9 @@ export function ConditionCard({
           {pathway.phase > minPhase && pathway.status !== 'cleared' && (
             <Button type="button" data-testid="step-back" className={actionBtn} onClick={() => ask({ kind: 'step_back' })}>Step back a phase…</Button>
           )}
+          {canRecordReinjury(pathway) && (
+            <Button type="button" data-testid="open-reinjury" className={actionBtn} onClick={() => setShowReinjury(true)}>Record re-injury</Button>
+          )}
           {inCheck && handTickable.length > 0 && (
             <select
               aria-label="Count a gate by hand"
@@ -398,6 +438,7 @@ export function ConditionCard({
           >
             {(pathway.phase === 0 || pathway.status === 'planned_surgery') && pathway.kind !== 'nonop' && <option value="planned_surgery">Planned surgery</option>}
             {pathway.status === 'cleared' && <option value="cleared">Cleared</option>}
+            {pathway.status === 'reinjury' && <option value="reinjury">Re-injury</option>}
             {MANUAL_STATUSES.map((s) => <option key={s.status} value={s.status}>{s.label}</option>)}
           </select>
         </label>

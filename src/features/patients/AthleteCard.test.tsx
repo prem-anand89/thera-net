@@ -187,4 +187,17 @@ describe('AthleteCard', () => {
     render(<AthleteCard patient={athletePatient} notes={[note]} activeEnrollmentId="enr-1" visitDates={new Map()} today="2026-12-10" backTo="/ledger" />);
     expect(screen.getByTestId('athlete-clearance')).toHaveTextContent('Return to sport: Cleared with limits · return to sport · limits: no pivoting · review 20/01');
   });
+
+  it('a session test newer than the assessment is the one shown', () => {
+    setAclPathwayEnabled(true);
+    const assessment = makeAclNote({ date: '2026-11-01', quadR: 300, quadL: 500 });
+    const session = {
+      ...makeAclNote({ id: 'note-2', date: '2026-12-01' }), noteMode: 'session',
+      assessmentPayload: { clinicalDate: '2026-12-01', tests: [{ measureId: 'strength.quad', unit: 'N', right: { trials: [425] }, left: { trials: [500] } }] },
+    } as unknown as ConsultationNote;
+    render(<AthleteCard patient={athletePatient} notes={[assessment, session]} activeEnrollmentId="enr-1" visitDates={new Map()} today="2026-12-10" backTo="/ledger" />);
+    const tiles = within(screen.getByTestId('athlete-tiles'));
+    expect(tiles.getByText('85%')).toBeInTheDocument();
+    expect(tiles.getByText(/was 60%/)).toBeInTheDocument();
+  });
 });

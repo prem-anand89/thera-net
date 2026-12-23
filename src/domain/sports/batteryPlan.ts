@@ -12,6 +12,7 @@ function idsOf(m: Metric): string[] {
   switch (m.type) {
     case 'lsi': case 'landing': case 'fitness': return m.measureIds;
     case 'value': case 'involved': case 'deficit': return [m.measureId];
+    case 'context': return ['knee.givingway'];
     default: return [];
   }
 }

@@ -8,6 +8,7 @@ import {
   baselineFrom, lsiOf, meanOfTrials, otherSide, peakOfTrials, summariseReading, type WeightPoint,
 } from '@/domain/sports/derive';
 import { readingsOf, type EpisodeNote } from '@/domain/sports/episode';
+import { SPORT_FITNESS } from '@/domain/sports/aclTemplate';
 import { lsiTargetFor } from '@/domain/sports/batteryPlan';
 import { floorMet } from '@/domain/sports/gates';
 import { compareValue } from '@/domain/sports/derive';
@@ -77,7 +78,7 @@ function numbers(xs: string[]): number[] {
 }
 
 /** True when the row holds a result (a number, a grade or a landing rating). Pain, who measured and flags alone do not count. */
-export function rowHasData(row: TestRowV14): boolean {
+export function rowHasResult(row: TestRowV14): boolean {
   const side = (e: TestSideEntry | undefined) =>
     (e?.trials?.length ?? 0) > 0 || e?.value !== undefined ||
     (['ant', 'pm', 'pl'] as const).some((d) => (e?.directions?.[d]?.length ?? 0) > 0);
@@ -85,6 +86,11 @@ export function rowHasData(row: TestRowV14): boolean {
   const landing = (l: LandingEntry | undefined) => !!l && (!!l.quality || (l.faults?.length ?? 0) > 0);
   return side(row.right) || side(row.left) || row.value !== undefined || !!row.grade || landing(row.landing?.R) || landing(row.landing?.L) ||
     vest(row.vestibular?.R) || vest(row.vestibular?.L);
+}
+
+/** True when there is something to keep: a result, or a before-the-injury figure typed ahead of it. */
+export function rowHasData(row: TestRowV14): boolean {
+  return rowHasResult(row) || row.preInjury !== undefined;
 }
 
 function fmt(n: number): string {
@@ -133,6 +139,8 @@ export function TestRow(props: TestRowProps) {
   const { entry, row, involved, episode, weights, noteWeightKg, surgeryDate, injuryDate, today, pathway, readOnly } = props;
   const name = testName(entry.measureId);
   const single = isSingle(entry);
+  /** A question asked, not a test performed: no pain, tool or fatigue to record. */
+  const isAsked = entry.measureId === 'knee.givingway';
   const isSebt = entry.measureId === 'balance.sebt';
   const isVestibular = entry.measureId === 'balance.vestibular';
   const numericLegs = entry.measureId !== 'movement.slsquat' && !single && !isSebt && !isVestibular;
@@ -233,13 +241,13 @@ export function TestRow(props: TestRowProps) {
     const r = all[all.length - 1];
     if (!r) return null;
     const l = involved ? lsiOf(r, involved).lsi : null;
-    return { date: r.date, lsi: l, value: r.value };
+    return { date: r.date, lsi: l, value: r.value, preInjury: [...all].reverse().find((x) => x.preInjury !== undefined)?.preInjury };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [episode, entry.measureId, involved, row.fatigued, condKey]);
   const [showTrend, setShowTrend] = useState(false);
   const target = pathway ? lsiTargetFor(pathway.kind, pathway.phase, entry.measureId, !!row.fatigued, pathway.lsiTarget) : null;
 
-  const tested = rowHasData(row);
+  const tested = rowHasResult(row);
   const trend = useMemo(
     () => (showTrend
       ? buildTrend({
@@ -449,6 +457,10 @@ export function TestRow(props: TestRowProps) {
         </div>
       )}
 
+      {SPORT_FITNESS.includes(entry.measureId) && (
+        <FitnessResult name={name} unit={unit} row={row} lastPreInjury={last?.preInjury} readOnly={readOnly} onPatch={patchRow} />
+      )}
+
       {hasLsiScoring && (tested || last) && (
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm tabular-nums">
           {!involved && <span className="text-xs text-[var(--muted)]">Choose the involved side to see LSI.</span>}
@@ -536,7 +548,7 @@ export function TestRow(props: TestRowProps) {
         </div>
       )}
 
-      <div className="mt-3 flex flex-wrap items-end gap-3 border-t border-[var(--border)] pt-2">
+      {!isAsked && <div className="mt-3 flex flex-wrap items-end gap-3 border-t border-[var(--border)] pt-2">
         <label className="text-xs text-[var(--muted)]">
           Pain during the test (0 to 10)
           <input
@@ -608,8 +620,50 @@ export function TestRow(props: TestRowProps) {
             </select>
           </label>
         )}
-      </div>
+      </div>}
       {showTrend && trend && <TrendSheet title={name} series={trend} involved={involved} onClose={() => setShowTrend(false)} />}
+    </div>
+  );
+}
+
+/**
+ * A sport fitness test's outcome: the physio chooses Pass or Fail. The athlete's own result before the injury is optional
+ * and only sits beside today's figure to help the choice (an earlier note's value is used until one is typed here).
+ */
+export function FitnessResult({ name, unit, row, lastPreInjury, readOnly, onPatch }: {
+  name: string;
+  unit: string;
+  row: TestRowV14;
+  lastPreInjury?: number;
+  readOnly: boolean;
+  onPatch: (patch: Partial<TestRowV14>) => void;
+}) {
+  const before = row.preInjury ?? lastPreInjury;
+  return (
+    <div className="mt-2 flex flex-wrap items-end gap-3">
+      <div role="group" aria-label={`${name} outcome`} className="flex gap-1.5">
+        {(['Pass', 'Fail'] as const).map((g) => (
+          <Button key={g} type="button" disabled={readOnly} aria-pressed={row.grade === g} onClick={() => onPatch({ grade: row.grade === g ? undefined : g })} className={`${smallBtn} ${row.grade === g ? onCls : offCls}`}>
+            {g}
+          </Button>
+        ))}
+      </div>
+      <label className="text-xs text-[var(--muted)]">
+        Before the injury, if known ({unit})
+        <input
+          type="number"
+          inputMode="decimal"
+          aria-label={`${name} before the injury`}
+          disabled={readOnly}
+          value={row.preInjury ?? ''}
+          placeholder={lastPreInjury !== undefined ? fmt(lastPreInjury) : undefined}
+          onChange={(e) => onPatch({ preInjury: parse(e.target.value) })}
+          className={`${assessmentInputCls} ${noSpinnerCls} !min-h-11 !w-28 mt-0.5 text-right`}
+        />
+      </label>
+      {before !== undefined && before > 0 && row.value !== undefined && (
+        <span data-testid="vs-pre-injury" className="pb-3 text-xs tabular-nums text-[var(--ink)]">{Math.round((row.value / before) * 100)}% of the {fmt(before)} {unit} before the injury</span>
+      )}
     </div>
   );
 }

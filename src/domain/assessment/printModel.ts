@@ -35,6 +35,7 @@ import {
   posturePrintSentences,
 } from './sentences/located';
 import { findingsParts } from './sentences/objective';
+import { batteryPrintLines, pathwayPrintText } from '../sports/printRows';
 import { vitalsLine } from '../sports/vitals';
 import { safetyParts } from './sentences/safety';
 import { andList, dmy, lowerFirst, secondaryItems, sentence } from './sentences/secondary';
@@ -865,6 +866,8 @@ function objectiveSection(p: AssessmentPayloadV14, ctx: PrintContext): PrintSect
 
   const vitals = vitalsLine(p.generalHealth);
   if (vitals) rows.push({ label: 'Vitals & body', lines: one(t(vitals)) });
+  const pathway = pathwayPrintText(p);
+  if (pathway) rows.push({ label: 'Rehabilitation pathway', lines: one(t(pathway)) });
 
   // Observation and palpation are separate rows (print review, 2026-11-27).
   const { observed, palpated } = findingsParts(obj);
@@ -954,6 +957,10 @@ function objectiveSection(p: AssessmentPayloadV14, ctx: PrintContext): PrintSect
     .filter((x): x is Span[] => x !== null);
   if (faultItems.length)
     rows.push({ label: 'Movement faults', lines: one(...joinLines(faultItems, ' · ')) });
+
+  const battery = batteryPrintLines(p);
+  if (battery.length)
+    rows.push({ label: 'Test battery', lines: battery.map((line) => [t(line)]), ...(battery.length > 1 ? { list: 'bullet' as const } : {}) });
 
   rows.push(...neuroScreenRows(obj.neuroScreen));
 

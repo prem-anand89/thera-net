@@ -10,6 +10,8 @@ import type { DischargeReason, Pathway, PathwayKind, PathwayStatus, PhaseNumber 
 export type PathwayRecord = Omit<Pathway, 'milestones' | 'events'> & {
   milestones?: Pathway['milestones'];
   events?: Pathway['events'];
+  /** Earlier pathways closed by a re-injury (a re-tear with new surgery, or the other knee), oldest first; kept whole. */
+  previousPathways?: PathwayRecord[];
   /** ISO timestamp (or clinic date) when the pathway was attached to this episode. */
   attachedAt: string;
 };
@@ -76,11 +78,10 @@ export function defaultStatus(
   return ahead ? 'planned_surgery' : 'active';
 }
 
-/** Statuses the physio can set by hand. "Cleared" is reserved for the clearance record (Step 3). */
+/** Statuses the physio can set by hand. "Cleared" comes only from the clearance record, a re-injury only from "Record re-injury". */
 export const MANUAL_STATUSES: readonly { status: PathwayStatus; label: string }[] = [
   { status: 'active', label: 'Active' },
   { status: 'paused', label: 'Paused' },
-  { status: 'reinjury', label: 'Re-injury' },
   { status: 'referred_back', label: 'Referred back' },
   { status: 'discharged', label: 'Left before clearance' },
 ];

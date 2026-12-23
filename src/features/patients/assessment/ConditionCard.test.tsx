@@ -377,3 +377,42 @@ describe('ConditionCard report link', () => {
     expect(screen.queryByTestId('open-report')).toBeNull();
   });
 });
+
+describe('ConditionCard re-injury', () => {
+  const clearance = { outcome: 'cleared' as const, level: 'sport' as const, date: '2026-10-01', by: 'AK', at: '2026-10-01T09:00:00Z' };
+  it('closes the clearance, restarts in the picked phase and keeps the old decision on the card', () => {
+    render(<Harness initial={payloadWith(record({ phase: 5, status: 'cleared', clearance }), false)} />);
+    fireEvent.click(screen.getByTestId('open-reinjury'));
+    const sheet = within(screen.getByRole('dialog', { name: 'Record re-injury' }));
+    fireEvent.change(sheet.getByLabelText('Date of the re-injury'), { target: { value: '2026-12-03' } });
+    fireEvent.change(sheet.getByLabelText('What happened'), { target: { value: 'twisted on landing' } });
+    fireEvent.click(sheet.getByRole('button', { name: 'No' }));
+    fireEvent.click(sheet.getByTestId('reinjury-save'));
+    expect(sheet.getByRole('alert')).toHaveTextContent('Pick the phase to start again from');
+    fireEvent.click(sheet.getByRole('button', { name: '2 · Strength and control' }));
+    fireEvent.click(sheet.getByTestId('reinjury-save'));
+    expect(screen.queryByTestId('reinjury-sheet')).toBeNull();
+    expect(saved()).toMatchObject({ status: 'active', phase: 2 });
+    expect(saved().clearance).toBeUndefined();
+    expect(screen.queryByTestId('clearance-line')).toBeNull();
+    expect(screen.getByTestId('reinjury-line')).toHaveTextContent('Re-injury on 03/12/26, previously cleared 01/10/26');
+    expect(screen.getByTestId('previous-clearance')).toHaveTextContent('Earlier decision: Cleared · return to sport · AK, 01/10/26 · closed 03/12/26');
+  });
+  it('new surgery starts a revision at pre-op and lists the earlier pathway', () => {
+    render(<Harness initial={payloadWith(record({ phase: 5, status: 'cleared', clearance }), false)} />);
+    fireEvent.click(screen.getByTestId('open-reinjury'));
+    fireEvent.change(screen.getByLabelText('What happened'), { target: { value: 're-tear' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Yes' }));
+    expect(screen.getByTestId('reinjury-new-pathway')).toHaveTextContent('A new pathway starts for the right knee at pre-op');
+    fireEvent.click(screen.getByTestId('reinjury-save'));
+    expect(saved()).toMatchObject({ kind: 'revision', status: 'planned_surgery', phase: 0 });
+    expect(screen.getByTestId('previous-pathway')).toHaveTextContent('Earlier pathway: Primary ACL reconstruction · Right knee');
+  });
+  it('is not offered on a signed note or before the first surgery', () => {
+    const { unmount } = render(<Harness readOnly initial={payloadWith(record(), false)} />);
+    expect(screen.queryByTestId('open-reinjury')).toBeNull();
+    unmount();
+    render(<Harness initial={payloadWith(record({ phase: 0, status: 'planned_surgery', surgeryDate: '2027-01-12' }), false)} />);
+    expect(screen.queryByTestId('open-reinjury')).toBeNull();
+  });
+});

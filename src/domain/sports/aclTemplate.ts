@@ -54,7 +54,8 @@ const asRole = (g: GateDef, role: GateDef['role']): GateDef => ({ ...g, role });
 
 const ENDURANCE = ['endurance.bridge', 'endurance.calfraise', 'endurance.sidebridge', 'endurance.slrise'];
 const HOPS = ['acl.hop.single', 'acl.hop.triple'];
-const SPORT_FITNESS = ['fitness.shuttle', 'speed.sprint20', 'speed.505', 'fitness.ttest', 'fitness.run'];
+/** Sport fitness tests: the physio records Pass or Fail on each. */
+export const SPORT_FITNESS = ['fitness.shuttle', 'speed.sprint20', 'speed.505', 'fitness.ttest', 'fitness.run'];
 
 // Extension: prone hang (cm difference between heels, 1 cm or less), else goniometer: within 3 degrees of the
 // other knee (4-5 degrees amber, more red). Confirmed by the owner 10 Dec 2026; physio review still to sign off.
@@ -106,6 +107,8 @@ export interface TileDef {
   label: string;
   measureId: string;
   kind: 'lsi' | 'value' | 'grade' | 'involved' | 'landing';
+  /** Read instead when it is the only one recorded, or the newer one (extension: goniometer beside prone hang). */
+  orMeasureId?: string;
   fatigued?: boolean;
 }
 
@@ -124,7 +127,7 @@ export interface PhaseDef {
 }
 
 const T = {
-  extension: { label: 'Extension', measureId: 'knee.ext.pronehang', kind: 'value' } as TileDef,
+  extension: { label: 'Extension', measureId: 'knee.ext.pronehang', orMeasureId: 'knee.ext.rom', kind: 'involved' } as TileDef,
   effusion: { label: 'Effusion', measureId: 'knee.effusion', kind: 'grade' } as TileDef,
   quadLag: { label: 'Quad lag', measureId: 'knee.quadlag', kind: 'involved' } as TileDef,
   pain: { label: 'Pain', measureId: 'knee.pain', kind: 'value' } as TileDef,
@@ -327,7 +330,10 @@ export interface TileValue {
 }
 
 export function keyTiles(kind: PathwayKind, phase: PhaseNumber, ctx: GateContext): TileValue[] {
-  return phaseDef(kind, phase).tiles.map((t) => {
+  return phaseDef(kind, phase).tiles.map((def) => {
+    const main = latestReading(ctx.episode, def.measureId, ctx.sinceDate, def.fatigued === true);
+    const other = def.orMeasureId ? latestReading(ctx.episode, def.orMeasureId, ctx.sinceDate, def.fatigued === true) : null;
+    const t: TileDef = other && (!main || other.date > main.date) ? { ...def, measureId: def.orMeasureId! } : def;
     const fatigued = t.fatigued === true;
     const all = readingsOf(ctx.episode, t.measureId, ctx.sinceDate).filter((r) => !!r.fatigued === fatigued);
     const r = all[all.length - 1] ?? null;

@@ -9,7 +9,7 @@
  */
 import { readingsOf, type EpisodeNote } from './episode';
 import type { PathwayRecord } from './pathway';
-import { daysBetween, parseSurgeryDate } from './time';
+import { addDays, daysBetween, parseSurgeryDate } from './time';
 import type { PhaseNumber } from './types';
 
 export type ReminderKind = 'phase_check' | 'rts_session_2' | 'questionnaire';
@@ -40,11 +40,6 @@ const EARLY_DAYS = 14;
 const PRE_OP_EARLY_DAYS = 90;
 const STALE_DAYS = 91;
 
-const addDays = (iso: string, n: number): string => {
-  const d = new Date(`${iso}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
-};
 const day = (s: string | undefined | null): string | null => (s && /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : null);
 
 function phaseCheckReminder(p: PathwayRecord, episode: readonly EpisodeNote[]): PathwayReminder | null {
@@ -52,7 +47,7 @@ function phaseCheckReminder(p: PathwayRecord, episode: readonly EpisodeNote[]): 
   if (!interval) return null;
   const dates: string[] = [];
   for (const c of p.confirmations ?? []) { const d = day(c.at); if (d) dates.push(d); }
-  for (const e of p.events ?? []) if (e.type === 'phase_confirmed' || e.type === 'step_back' || e.type === 'joined') dates.push(e.date);
+  for (const e of p.events ?? []) if (e.type === 'phase_confirmed' || e.type === 'step_back' || e.type === 'joined' || e.type === 'reinjury') dates.push(e.date);
   for (const e of episode) {
     const started = day((e.note.assessmentPayload as { phaseCheck?: { startedOn?: string } } | undefined)?.phaseCheck?.startedOn);
     if (started) dates.push(started);
@@ -67,7 +62,7 @@ function phaseCheckReminder(p: PathwayRecord, episode: readonly EpisodeNote[]): 
 
 function sessionTwoReminder(p: PathwayRecord, episode: readonly EpisodeNote[]): PathwayReminder | null {
   if (p.phase !== 4) return null;
-  const startedPhase4 = (p.events ?? []).filter((e) => e.type === 'phase_confirmed' && e.phase === 4).map((e) => e.date).sort().at(-1)
+  const startedPhase4 = (p.events ?? []).filter((e) => (e.type === 'phase_confirmed' || e.type === 'reinjury') && e.phase === 4).map((e) => e.date).sort().at(-1)
     ?? day(p.attachedAt) ?? '0000-00-00';
   const hops = readingsOf(episode, 'acl.hop.single').filter((r) => r.date >= startedPhase4);
   const session1 = hops.filter((r) => !r.fatigued).map((r) => r.date).sort().at(-1);
@@ -81,7 +76,9 @@ function questionnaireReminders(p: PathwayRecord, episode: readonly EpisodeNote[
   if (!surgery) return [];
   const out: PathwayReminder[] = [];
   for (const s of QUESTIONNAIRE_SCHEDULE) {
-    const passed = s.weeks.map((w) => ({ w, on: addDays(surgery, w * 7) })).filter((x) => x.on <= today);
+    // The "before surgery" slot is asked only while surgery is ahead (afterwards it can no longer be filled in).
+    const slots = s.weeks.map((w) => ({ w, on: addDays(surgery, w * 7) }));
+    const passed = surgery > today ? slots.filter((x) => x.w === 0) : slots.filter((x) => x.w > 0 && x.on <= today);
     const slot = passed.at(-1);
     // A slot missed by more than a quarter is dropped (the next slot, or the end of the schedule, has taken over).
     if (!slot || addDays(slot.on, STALE_DAYS) < today) continue;
@@ -92,9 +89,13 @@ function questionnaireReminders(p: PathwayRecord, episode: readonly EpisodeNote[
   return out;
 }
 
-/** What is due on an active pathway, soonest first. Nothing for a finished, paused or planned pathway. */
+/**
+ * What is due, soonest first: everything on an active pathway, only the before-surgery questionnaires while surgery is
+ * planned, nothing on a finished or paused one.
+ */
 export function pathwayReminders(input: { pathway: PathwayRecord; episode: readonly EpisodeNote[]; today: string }): PathwayReminder[] {
   const { pathway, episode, today } = input;
+  if (pathway.status === 'planned_surgery') return questionnaireReminders(pathway, episode, today).filter((r) => r.dueOn > today);
   if (pathway.status !== 'active') return [];
   const out: PathwayReminder[] = [];
   const pc = phaseCheckReminder(pathway, episode);

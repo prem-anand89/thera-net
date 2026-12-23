@@ -304,3 +304,19 @@ describe('Saved involved side', () => {
     expect(screen.getByRole('button', { name: 'Left' })).toHaveAttribute('aria-pressed', 'true');
   });
 });
+
+describe('Battery sport fitness tests', () => {
+  it('the physio chooses Pass or Fail; the before-the-injury figure is optional and only compares', () => {
+    const p = aclPayload(4);
+    p.objective.tests = [{ measureId: 'speed.505', unit: 's', value: 2.6 }];
+    render(<Harness initial={p} />);
+    const row = within(screen.getByTestId('test-row-speed.505'));
+    fireEvent.click(row.getByRole('button', { name: 'Pass' }));
+    expect(out().objective.tests![0]).toMatchObject({ value: 2.6, grade: 'Pass' });
+    fireEvent.change(row.getByLabelText('5-0-5 agility before the injury'), { target: { value: '2.5' } });
+    expect(out().objective.tests![0]).toMatchObject({ value: 2.6, grade: 'Pass', preInjury: 2.5 });
+    expect(row.getByTestId('vs-pre-injury')).toHaveTextContent('104% of the 2.5 s before the injury');
+    fireEvent.click(row.getByRole('button', { name: 'Pass' }));
+    expect(out().objective.tests![0]!.grade).toBeUndefined();
+  });
+});

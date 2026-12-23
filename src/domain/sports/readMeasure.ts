@@ -61,6 +61,8 @@ export interface MeasureReading {
   value?: number;
   /** Text grade (effusion "Trace", special test "Positive"). */
   grade?: string;
+  /** Sport fitness tests: the athlete's result before the injury, when known. */
+  preInjury?: number;
   /** Per-side text grades (special tests). */
   grades?: { right?: string; left?: string };
   /** Shared tool / position when both legs agree (undefined when they differ). */
@@ -448,6 +450,7 @@ function readTestRows(payload: Rec, measureId: string, date: string, noteWeight:
       ...(value !== undefined ? { value } : {}),
       ...(grade ? { grade } : {}),
       ...(grades ? { grades } : {}),
+      ...(num(row.preInjury) !== undefined ? { preInjury: num(row.preInjury)! } : {}),
       ...(str(row.unit) ? { unit: str(row.unit)! } : {}),
       ...(row.fatigued === true ? { fatigued: true } : {}),
       ...(str(row.fatigueProtocol) ? { fatigueProtocol: str(row.fatigueProtocol)! } : {}),
@@ -495,6 +498,14 @@ function readSessionPins(payload: Rec, measureId: string, date: string): Measure
   return null;
 }
 
+/** Knee pain now, 0 to 10, from the assessment's own pain score when the complaint is the knee (asked once, there). */
+function readComplaintPain(payload: Rec, date: string): MeasureReading | null {
+  const cc = isRec(payload.chiefComplaint) ? payload.chiefComplaint : undefined;
+  const nrs = isRec(cc?.painProfile) && isRec(cc.painProfile.nrs) ? cc.painProfile.nrs : undefined;
+  const value = cc?.anatomicalRegion === 'Knee' ? num(nrs?.current) : undefined;
+  return value === undefined ? null : { measureId: 'knee.pain', date, value, unit: '/10', source: 'card' };
+}
+
 // ---------- public API ----------
 
 /** Body weight typed in this note (assessment `generalHealth.weightKg`, or `weightKg` on a session note; `vitals.weightKg` kept for older readers). */
@@ -532,7 +543,7 @@ export function readMeasures(note: NoteLike, measureId: string, opts: ReadOption
       }
     }
     if (!out.some((r) => !r.fatigued)) {
-      const q = readOutcome(payload, measureId, date);
+      const q = readOutcome(payload, measureId, date) ?? (measureId === 'knee.pain' ? readComplaintPain(payload, date) : null);
       if (q) out.push(q);
     }
     if (out.length === 0) {

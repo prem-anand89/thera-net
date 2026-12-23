@@ -24,6 +24,27 @@ export function latestCompletedAssessment(
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
 }
 
+type PathwayStatusKey = NonNullable<AssessmentPayloadV14['pathway']>['status'];
+/** The patient left or was referred back: that pathway stays with its own episode and is not brought into a new one. */
+const ENDED: readonly PathwayStatusKey[] = ['discharged', 'referred_back'];
+
+/**
+ * The latest completed assessment that holds a pathway. Looked up on its own because an unrelated assessment (a sore
+ * shoulder in between) has none, and the pathway must not be lost behind it. Another episode's pathway counts only while
+ * it is still open or cleared.
+ */
+export function latestPathwayAssessment(
+  notes: readonly ConsultationNote[],
+  enrollmentId: string | null | undefined
+): ConsultationNote | undefined {
+  return latestCompletedAssessment(
+    notes.filter((n) => {
+      const p = n.assessmentPayload?.pathway as { status?: PathwayStatusKey } | undefined;
+      return Boolean(p?.status && (n.enrollmentId === enrollmentId || !ENDED.includes(p.status)));
+    })
+  );
+}
+
 export interface FreshAssessment {
   payload: AssessmentPayloadV14;
   /** The latest completed assessment's payload, for the "last:" values; null when there is none. */
@@ -36,11 +57,17 @@ export function buildFreshAssessment(opts: {
   enrollmentId: string;
   mode: 'initial' | 'followup';
   latestSigned: ConsultationNote | undefined;
+  /** Where the pathway comes from (`latestPathwayAssessment`). */
+  pathwayFrom?: ConsultationNote;
   /** Clinic today (YYYY-MM-DD) used when re-deriving Since on carry-forward (C12). */
   today?: string;
 }): FreshAssessment {
-  const { enrollmentId, mode, latestSigned, today } = opts;
+  const { enrollmentId, mode, latestSigned, pathwayFrom, today } = opts;
   const payload = emptyPayloadV14(enrollmentId, mode);
+  // The attached pathway (attachedAt, milestones, events, last confirmed phase) continues into the new visit, also into a
+  // new treatment episode.
+  const pathway = pathwayFrom?.assessmentPayload ? upcastToV14(pathwayFrom.assessmentPayload).pathway : undefined;
+  if (pathway) payload.pathway = structuredClone(pathway);
   const previous = latestSigned?.assessmentPayload ? upcastToV14(latestSigned.assessmentPayload) : null;
   if (latestSigned && previous) {
     const from = latestSigned.updatedAt.slice(0, 10);
@@ -60,8 +87,6 @@ export function buildFreshAssessment(opts: {
       payload.historyCarried = { from, confirmed: false };
     }
     if (mode === 'followup') {
-      // The attached pathway (attachedAt, milestones, events, last confirmed phase) continues into the new visit.
-      if (previous.pathway) payload.pathway = structuredClone(previous.pathway);
       const carried = carryOutcomes(previous.outcomes);
       if (carried.length) payload.outcomes = carried;
       if (hasCarriableComplaint(previous.chiefComplaint)) {

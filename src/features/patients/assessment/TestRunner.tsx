@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/Button';
+import { SPORT_FITNESS } from '@/domain/sports/aclTemplate';
 import { lsiBasisOf } from '@/domain/sports/measures';
 import {
   applyStep, firstOpenStep, secondsFromMs, stepsFor, stepValue, timerFor,
@@ -7,7 +8,7 @@ import {
 } from '@/domain/sports/runner';
 import { libraryEntry, testName, type TestLibraryEntry } from '@/domain/sports/testLibrary';
 import type { LandingEntry, LandingFault, Side, TestRow } from '@/domain/sports/types';
-import { rowHasData } from './TestRow';
+import { FitnessResult, rowHasResult } from './TestRow';
 
 const SIDE_NAME: Record<Side, string> = { R: 'Right', L: 'Left' };
 const QUALITY: { id: NonNullable<LandingEntry['quality']>; label: string }[] = [
@@ -50,7 +51,7 @@ function legNumber(row: TestRow, side: Side, measureId: string): number | null {
 const fmt = (n: number) => String(Math.round(n * 10) / 10);
 
 function testDone(t: RunnerTest, row: TestRow, elsewhere?: (t: RunnerTest) => boolean): boolean {
-  return t.kind === 'trials' || t.kind === 'single' ? rowHasData(row) : (elsewhere?.(t) ?? false);
+  return t.kind === 'trials' || t.kind === 'single' ? rowHasResult(row) : (elsewhere?.(t) ?? false);
 }
 
 export function TestRunner(props: TestRunnerProps) {
@@ -210,6 +211,9 @@ function TestScreen({ test, entry, involved, row, index, total, target, onApply,
   }, [at, step, row, entry]);
 
   const apply = (input: StepInput) => step && onApply(applyStep(row, entry, step, input));
+  /** Pass / Fail and the before-the-injury figure; a cleared one leaves no empty key behind. */
+  const patchFitness = (patch: Partial<TestRow>) =>
+    onApply(Object.fromEntries(Object.entries({ ...row, ...patch }).filter(([, v]) => v !== undefined)) as unknown as TestRow);
   const advance = () => setAt((a) => Math.min(a + 1, steps.length));
   const back = () => setAt((a) => Math.max(0, a - 1));
 
@@ -314,6 +318,10 @@ function TestScreen({ test, entry, involved, row, index, total, target, onApply,
         <div className="rounded-2xl border-[3px] border-[var(--teal-mid)] bg-[var(--surface)] p-4">
           <p className="text-4xl font-bold">{buffer !== '' ? buffer : '–'}<span className="ml-2 text-lg font-normal text-[var(--muted)]">{entry.unit}</span></p>
         </div>
+      )}
+
+      {SPORT_FITNESS.includes(test.measureId) && (
+        <FitnessResult name={testName(test.measureId)} unit={entry.unit} row={row} readOnly={false} onPatch={patchFitness} />
       )}
 
       {step?.type === 'practice' && (

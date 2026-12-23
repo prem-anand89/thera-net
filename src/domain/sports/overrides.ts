@@ -72,10 +72,10 @@ function reasonError(kind: OverrideKind, code: string | undefined, note: string 
   return null;
 }
 
-/** Confirmations since the phase was last entered (a phase change or step-back starts a fresh phase). */
+/** Confirmations since the phase was last entered (a phase change, step-back or re-injury starts a fresh phase). */
 function sincePhaseEntry(confirmations: readonly ConfirmationSnapshot[]): ConfirmationSnapshot[] {
   let start = 0;
-  confirmations.forEach((c, i) => { if (c.kind === 'phase_change' || c.kind === 'step_back') start = i + 1; });
+  confirmations.forEach((c, i) => { if (c.kind === 'phase_change' || c.kind === 'step_back' || c.kind === 'reinjury') start = i + 1; });
   return confirmations.slice(start);
 }
 
@@ -154,6 +154,8 @@ export function applyConfirmation(pathway: PathwayRecord, i: ConfirmInput): Conf
     pathway: {
       ...pathway,
       phase: nextPhase,
+      // Surgery done: the pathway is running, so reminders and the clearance work from here on.
+      ...(phase === 0 && nextPhase >= 1 && pathway.status === 'planned_surgery' ? { status: 'active' as const } : {}),
       events: [...(pathway.events ?? []), event],
       confirmations: [...(pathway.confirmations ?? []), snap],
     },

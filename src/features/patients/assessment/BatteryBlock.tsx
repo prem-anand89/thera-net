@@ -20,7 +20,7 @@ import { runnerQueue, type RunnerTest } from '@/domain/sports/runner';
 import type { Side } from '@/domain/sports/types';
 import { assessmentInputCls, Block, revealChipCls } from './AssessmentControls';
 import { useUndoRemove } from './AssessmentRefinements';
-import { rowHasData, TestRow } from './TestRow';
+import { rowHasData, rowHasResult, TestRow } from './TestRow';
 import { TestRunner } from './TestRunner';
 import { usePathwayStatus } from './usePathwayStatus';
 
@@ -264,7 +264,7 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today, o
 
   /** A linked test is done when its card holds a reading; an own-row test when its row has a result. */
   function runnerDoneElsewhere(t: RunnerTest): boolean {
-    if (t.kind === 'row') return rowHasData(runnerRow(t));
+    if (t.kind === 'row') return rowHasResult(runnerRow(t));
     const note = { id: 'live', updatedAt: date, assessmentPayload: payload as unknown as Record<string, unknown> };
     return !!readMeasure(note, t.measureId, { date });
   }
