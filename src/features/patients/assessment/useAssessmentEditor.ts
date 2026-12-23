@@ -15,7 +15,7 @@ import { sameAthleteProfile } from '@/domain/athleteProfile';
 import { unlockedPacks } from '@/domain/sports/packs';
 import { upcastToV14 } from '@/domain/assessment/upcast';
 import { attendingSourceLabel, defaultAttendingTherapist, type AttendingSource } from '@/domain/assessment/attendingTherapist';
-import { buildFreshAssessment, latestCompletedAssessment, latestPathwayAssessment } from '@/domain/assessment/freshAssessment';
+import { buildFreshAssessment, latestCompletedAssessment, latestPathwayNote } from '@/domain/assessment/freshAssessment';
 import type { Appointment, ConsultationNote, Patient, Therapist } from '@/domain/types';
 import { syncFailureHeadline } from '@/domain/syncCopy';
 import { db } from '@/lib/db';
@@ -431,7 +431,7 @@ export function useAssessmentEditor({
         enrollmentId: enrollment.id,
         mode,
         latestSigned,
-        pathwayFrom: latestPathwayAssessment(priorAll, enrollment.id),
+        pathwayFrom: latestPathwayNote(priorAll, enrollment.id),
         today: clinicToday({ timezone: clinic.timezone }),
       });
       if (cancelled) return;
@@ -490,7 +490,7 @@ export function useAssessmentEditor({
       enrollmentId: enrollment.id,
       mode,
       latestSigned: latestCompletedAssessment(priorAll),
-      pathwayFrom: latestPathwayAssessment(priorAll, enrollment.id),
+      pathwayFrom: latestPathwayNote(priorAll, enrollment.id),
       today: clinicToday({ timezone: clinic.timezone }),
     });
     setEnrollmentId(enrollment.id);

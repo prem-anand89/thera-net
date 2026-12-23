@@ -9,6 +9,7 @@ import { getOutcomeScale, outcomeLine } from '../assessment/outcomes';
 import { clearanceLevelLabel, clearanceOutcomeLabel } from './clearance';
 import { baselineFrom, compareValue, lsiOf, lsiVsBaseline } from './derive';
 import { readingsOf, type EpisodeNote } from './episode';
+import { heldElsewhere } from './overrides';
 import { buildPathwayStatus } from './pathwayStatus';
 import { aclRsiBand, BASE_PHASES, phaseDef } from './aclTemplate';
 import { lsiBasisOf, MEASURES } from './measures';
@@ -180,11 +181,13 @@ export function buildPhaseReport(i: {
   const involved = p.side;
   const prior = i.episode.filter((e) => e.note.id !== i.noteId);
   const status = buildPathwayStatus({ payload: i.payload, episode: prior, onDate: i.noteDate });
+  // Only a move forward made in this note completes a phase; a step back or a re-injury reports the phase the athlete is
+  // in now. Notes from before 2026-12-23 say it with their phase check; since then the confirmation itself does.
   const check = i.payload.phaseCheck;
-  // Only a move forward completes a phase; a step back or a re-injury reports the phase the athlete is in now.
-  const moved = check && p.phase > check.phase;
-  const phase = moved ? check!.phase : p.phase;
-  const snap = moved ? [...(p.confirmations ?? [])].reverse().find((c) => c.kind === 'phase_change' || c.kind === 'clearance') : undefined;
+  const forward = [...(p.confirmations ?? [])].reverse().find((c) => (c.kind === 'phase_change' || c.kind === 'clearance') && c.toPhase === p.phase);
+  const snap = forward && (check ? p.phase > check.phase : !heldElsewhere(forward.at, prior.map((e) => e.note))) ? forward : undefined;
+  const moved = Boolean(snap);
+  const phase = snap ? snap.phase : p.phase;
   const isHurdle = (id: string) => phaseDef(p.kind, phase).gates.find((g) => g.id === id)?.role === 'hurdle';
   const gates: ReportGate[] = snap
     ? snap.gates.filter((g) => !isHurdle(g.gateId) || g.status !== 'met').map((g) => ({
@@ -203,13 +206,13 @@ export function buildPhaseReport(i: {
 
   const next: string[] = [];
   if (p.clearance?.outcome === 'not_yet' && p.clearance.note) next.push(p.clearance.note);
-  if (p.clearance?.reviewOn) next.push(`Review ${p.clearance.outcome === 'not_yet' ? 'the decision' : 'the limits'} on ${reportDate(p.clearance.reviewOn)}`);
+  if (p.clearance?.reviewOn) next.push(p.clearance.outcome === 'not_yet' ? `Test again on ${reportDate(p.clearance.reviewOn)}` : `Review the limits on ${reportDate(p.clearance.reviewOn)}`);
   const open = gates.filter((g) => g.status !== 'met');
   if (!moved && open.length) next.push(`Still to meet: ${open.map((g) => g.label).join('; ')}`);
   if (moved) next.push(`Moved on to phase ${p.phase}: ${phaseDef(p.kind, p.phase).name}`);
   if (p.status === 'active') {
     const due = pathwayReminders({ pathway: p, episode: i.episode, today: i.noteDate }).find((r) => r.kind === 'phase_check');
-    if (due) next.push(`Next phase check around ${reportDate(due.dueOn)}`);
+    if (due) next.push(`Testing due around ${reportDate(due.dueOn)}`);
   }
 
   const counted = gates.filter((g) => !g.hurdle);

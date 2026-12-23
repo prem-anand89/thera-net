@@ -74,7 +74,10 @@ export interface GateDef {
   id: string;
   label: string;
   role: GateRole;
-  /** Tried in order; the first one with data decides (e.g. prone hang, else knee extension degrees). */
+  /**
+   * Different ways to test the same thing (prone hang, or knee extension degrees). The one tested most recently decides;
+   * on the same day the first listed does.
+   */
   metrics: Metric[];
   comparison: Comparison;
   threshold: number;
@@ -466,14 +469,25 @@ function evalOne(def: GateDef, m: Metric, ctx: GateContext): Partial_ {
   }
 }
 
+/** The day the metric was last tested (two-route gates only). */
+function testedOn(m: Metric, ctx: GateContext): string {
+  const ids = 'measureIds' in m ? m.measureIds : 'measureId' in m ? [m.measureId] : [];
+  return ids.map((id) => latest(ctx, id, m.type === 'lsi' && m.fatigued === true)?.date ?? '').sort().at(-1) ?? '';
+}
+
 /** Evaluate one gate. */
 export function evaluateGate(def0: GateDef, ctx: GateContext, phase?: PhaseNumber): GateResult {
   const def = effectiveGate(def0, ctx.lsiTarget);
   let r: Partial_ | null = null;
+  let on = '';
   let missed: Partial_ | null = null;
   for (const m of def.metrics) {
     const x = evalOne(def, m, ctx);
-    if (x.status !== 'not_tested') { r = x; break; }
+    if (x.status !== 'not_tested') {
+      const day = def.metrics.length > 1 ? testedOn(m, ctx) : '';
+      if (!r || day > on) { r = x; on = day; }
+      continue;
+    }
     // The first route's reason is shown, unless another one only needs a re-test.
     if (!missed || (x.retest && !missed.retest)) missed = x;
   }

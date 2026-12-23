@@ -225,29 +225,6 @@ describe('Old notes', () => {
   });
 });
 
-describe('Phase summary line', () => {
-  it('shows for a pathway, with not tested counted apart from not met', () => {
-    render(<Harness initial={aclPayload()} />);
-    const line = screen.getByTestId('battery-phase-summary');
-    expect(line).toHaveTextContent('Phase 3: 0 of 3 gates met');
-    expect(line).toHaveTextContent('3 not tested');
-    expect(line).not.toHaveTextContent('not met');
-    // A tested-and-missed hop moves one gate from "not tested" to "not met".
-    fireEvent.click(screen.getByRole('button', { name: /\+ Single hop for distance/ }));
-    ['160', '170', '168'].forEach((v, i) => type(`Single hop for distance Left trial ${i + 1}`, v));
-    ['140', '150', '145'].forEach((v, i) => type(`Single hop for distance Right trial ${i + 1}`, v));
-    expect(screen.getByTestId('battery-phase-summary')).toHaveTextContent('1 not met');
-    expect(screen.getByTestId('battery-phase-summary')).toHaveTextContent('next: Single hop for distance 87.3%');
-  });
-  it('is absent without a pathway', () => {
-    const p = emptyPayloadV14();
-    p.chiefComplaint.anatomicalRegion = 'Knee';
-    render(<Harness initial={p} patient={{ athleteProfile: { sport: 'Football' } }} />);
-    expect(screen.getByTestId('objective-block-battery')).toBeInTheDocument();
-    expect(screen.queryByTestId('battery-phase-summary')).toBeNull();
-  });
-});
-
 describe('Open all phase tests', () => {
   it('opens every suggested row in one tap and stores nothing', () => {
     render(<Harness initial={aclPayload()} />);
@@ -292,7 +269,6 @@ describe('Saved involved side', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Right' }));
     expect(out().objective.testsInvolvedSide).toBe('R');
     expect(screen.getByRole('button', { name: 'Right' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('battery-phase-summary')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Right' }));
     expect('testsInvolvedSide' in out().objective).toBe(false);
   });

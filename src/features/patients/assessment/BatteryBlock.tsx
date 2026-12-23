@@ -1,14 +1,13 @@
-import { useCallback, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useMemo, useState } from 'react';
 import { Button } from '@/components/Button';
+import { linkChip } from '@/components/ui';
 import { clinicToday } from '@/domain/clinicRegion';
 import type { AssessmentPayloadV14, TestRowV14 } from '@/domain/assessment/payload';
 import { phaseDef } from '@/domain/sports/aclTemplate';
 import { isAclPathwayEnabled } from '@/domain/sports/aclSwitch';
-import { lsiTargetFor, phaseBattery } from '@/domain/sports/batteryPlan';
+import { phaseBattery } from '@/domain/sports/batteryPlan';
 import { summariseReading } from '@/domain/sports/derive';
 import { weightsOf, type EpisodeNote } from '@/domain/sports/episode';
-import { phaseSummaryLine } from '@/domain/sports/pathwayStatus';
 import { unlockedPacks, type PacksPatient } from '@/domain/sports/packs';
 import { measureDef } from '@/domain/sports/measures';
 import { readMeasure } from '@/domain/sports/readMeasure';
@@ -16,29 +15,12 @@ import {
   BATTERY_GROUPS, libraryEntry, searchLibrary, testName, TEST_LIBRARY, type TestLibraryEntry,
 } from '@/domain/sports/testLibrary';
 import { isExternalRow } from '@/domain/sports/join';
-import { runnerQueue, type RunnerTest } from '@/domain/sports/runner';
 import type { Side } from '@/domain/sports/types';
 import { assessmentInputCls, Block, revealChipCls } from './AssessmentControls';
 import { useUndoRemove } from './AssessmentRefinements';
-import { rowHasData, rowHasResult, TestRow } from './TestRow';
-import { TestRunner } from './TestRunner';
+import { rememberedMeasuredBy, rememberMeasuredBy } from './measuredBy';
+import { rowHasData, TestRow } from './TestRow';
 import { usePathwayStatus } from './usePathwayStatus';
-
-const MEASURED_BY_KEY = 'theranet:battery-measured-by';
-function rememberedMeasuredBy(): string | undefined {
-  try {
-    return window.localStorage.getItem(MEASURED_BY_KEY) || undefined;
-  } catch {
-    return undefined;
-  }
-}
-function remember(name: string | undefined): void {
-  try {
-    if (name) window.localStorage.setItem(MEASURED_BY_KEY, name);
-  } catch {
-    // Storage blocked: nothing is remembered.
-  }
-}
 
 function without<T>(rec: Record<string, T>, ...keys: string[]): Record<string, T> {
   return Object.fromEntries(Object.entries(rec).filter(([k]) => !keys.includes(k)));
@@ -81,8 +63,6 @@ const CARD_TEST_ID: Record<NonNullable<TestLibraryEntry['linkedCard']>, string> 
   'Special tests': 'objective-block-special-tests',
 };
 
-const toneDot = { green: 'bg-[var(--green-mid,#16a34a)]', amber: 'bg-[var(--amber-strong,#b45309)]', grey: 'bg-[var(--muted)]' } as const;
-
 export function BatteryBlock(props: BatteryBlockProps) {
   if (!batteryVisible(props.payload, props.patient)) return null;
   return <BatteryBlockInner {...props} />;
@@ -98,9 +78,8 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today, o
 
   // One source for the side, the injury date, the row's pathway slice and the gate results (never rebuilt here).
   const status = usePathwayStatus(payload, episode, date);
-  const { involved, injuryDate, rowPathway, gates } = status;
+  const { involved, injuryDate, rowPathway } = status;
   const chosenSide: Side | null = payload.objective.testsInvolvedSide ?? null;
-  const summaryLine = gates ? phaseSummaryLine(gates) : null;
 
   function chooseSide(s: Side) {
     onChange((prev) => {
@@ -122,9 +101,6 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today, o
   const [drafts, setDrafts] = useState<Record<string, TestRowV14>>({});
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
-  /** The full-screen Test runner: null when closed, else which run (normal or fatigued re-tests). */
-  const [runner, setRunner] = useState<{ fatigued: boolean } | null>(null);
-  const closeRunner = useCallback(() => setRunner(null), []);
 
   const weights = useMemo(() => weightsOf([...episode]), [episode]);
   const weightKg = noteWeight(payload);
@@ -167,7 +143,7 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today, o
 
   function changeRow(oldKey: string, next: TestRowV14) {
     const newKey = keyOf(next);
-    remember(next.measuredBy);
+    rememberMeasuredBy(next.measuredBy);
     setOpened((o) => {
       const out = o.filter((x) => x !== oldKey && x !== newKey);
       return [...out, newKey];
@@ -249,34 +225,6 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today, o
     setOpened((o) => [...o, ...ids.map((id) => rowKey(id)).filter((k) => !o.includes(k))]);
   }
 
-  const runQueue = useMemo(
-    () => (pathway ? runnerQueue(pathway.kind, pathway.phase, { fatigued: runner?.fatigued === true }) : []),
-    [pathway, runner?.fatigued],
-  );
-  const hasPhaseRun = useMemo(() => (pathway ? runnerQueue(pathway.kind, pathway.phase).length > 0 : false), [pathway]);
-  const hasFatiguedRun = useMemo(() => (pathway ? runnerQueue(pathway.kind, pathway.phase, { fatigued: true }).length > 0 : false), [pathway]);
-
-  function runnerRow(t: RunnerTest): TestRowV14 {
-    const k = rowKey(t.measureId, t.fatigued);
-    const e = libraryEntry(t.measureId)!;
-    return stored.find((r) => keyOf(r) === k) ?? drafts[k] ?? { ...blank(e), ...(t.fatigued ? { fatigued: true } : {}) };
-  }
-
-  /** A linked test is done when its card holds a reading; an own-row test when its row has a result. */
-  function runnerDoneElsewhere(t: RunnerTest): boolean {
-    if (t.kind === 'row') return rowHasResult(runnerRow(t));
-    const note = { id: 'live', updatedAt: date, assessmentPayload: payload as unknown as Record<string, unknown> };
-    return !!readMeasure(note, t.measureId, { date });
-  }
-
-  function runnerOpenElsewhere(t: RunnerTest) {
-    setRunner(null);
-    const e = libraryEntry(t.measureId);
-    if (!e) return;
-    if (e.linkedCard) jumpTo(e.linkedCard);
-    openRow(t.measureId, t.fatigued);
-  }
-
   const results = searching ? searchLibrary(query) : [];
 
   function linkedLine(measureId: string) {
@@ -297,7 +245,7 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today, o
           type="button"
           data-testid={`jump-${measureId}`}
           onClick={() => jumpTo(entry.linkedCard!)}
-          className="inline-flex min-h-11 items-center text-xs text-[var(--teal-mid)] underline"
+          className={linkChip}
         >
           from the {entry.linkedCard} card
         </Button>
@@ -313,30 +261,9 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today, o
   return (
     <Block
       title="Battery"
-      subtitle={phase ? `Phase ${phase.phase}: ${phase.name}` : 'Tests you open here are saved with this note'}
+      subtitle={phase ? `Every test for ${phase.name} in detail; goals and the test day are on the card at the top` : 'Tests you open here are saved with this note'}
       testId="objective-block-battery"
     >
-      {summaryLine && (
-        <p data-testid="battery-phase-summary" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[var(--ink)]">
-          <span
-            aria-hidden="true"
-            className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${
-              summaryLine.hurdles.length > 0 || summaryLine.amberCount > 0
-                ? toneDot.amber
-                : summaryLine.allMet ? toneDot.green : toneDot.grey
-            }`}
-          />
-          <span className="text-xs font-semibold">
-            {summaryLine.hurdles.length > 0
-              ? 'Check first'
-              : summaryLine.allMet
-                ? summaryLine.amberCount > 0 ? 'Met, see note' : summaryLine.kind === 'targets' ? 'All targets met' : 'All gates met'
-                : 'In progress'}
-          </span>
-          <span>{summaryLine.text}</span>
-        </p>
-      )}
-
       {status.sideSource !== 'pathway' && status.sideSource !== 'complaint' && (
         <div role="group" aria-label="Involved side" className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-xs font-semibold text-[var(--muted)]">Involved side</span>
@@ -359,7 +286,7 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today, o
 
       {phase && !readOnly && suggested.length > 0 && (
         <div data-testid="battery-phase-list" className="flex flex-wrap items-center gap-1.5">
-          <span className="text-xs font-semibold text-[var(--muted)]">Phase {phase.phase} battery</span>
+          <span className="text-xs font-semibold text-[var(--muted)]">Tests for {phase.name}</span>
           {suggested.map((b) => (
             <Button
               key={b.measureId}
@@ -378,31 +305,6 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today, o
           >
             Open all phase tests
           </Button>
-        </div>
-      )}
-
-      {pathway && !readOnly && (hasPhaseRun || hasFatiguedRun) && (
-        <div className="flex flex-wrap items-center gap-2">
-          {hasPhaseRun && (
-            <Button
-              type="button"
-              data-testid="battery-run-tests"
-              onClick={() => setRunner({ fatigued: false })}
-              className="inline-flex min-h-11 items-center rounded-lg bg-[var(--teal-mid)] px-4 text-label font-semibold text-white"
-            >
-              Run phase tests
-            </Button>
-          )}
-          {hasFatiguedRun && (
-            <Button
-              type="button"
-              data-testid="battery-run-fatigued"
-              onClick={() => setRunner({ fatigued: true })}
-              className="inline-flex min-h-11 items-center rounded-lg border border-[var(--teal-mid)] px-4 text-label font-medium text-[var(--teal-mid)]"
-            >
-              Run fatigued re-tests
-            </Button>
-          )}
         </div>
       )}
 
@@ -478,21 +380,6 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today, o
             </div>
           )}
         </div>
-      )}
-      {runner && pathway && createPortal(
-        <TestRunner
-          queue={runQueue}
-          involved={involved}
-          onChooseSide={chooseSide}
-          rowFor={runnerRow}
-          onChangeRow={(t, next) => changeRow(rowKey(t.measureId, t.fatigued), next)}
-          targetText={(t) => lsiTargetFor(pathway.kind, pathway.phase, t.measureId, t.fatigued, pathway.lsiTarget)?.text ?? null}
-          doneElsewhere={runnerDoneElsewhere}
-          onOpenElsewhere={runnerOpenElsewhere}
-          onClose={closeRunner}
-          title={runner.fatigued ? 'Fatigued re-tests' : `Phase ${pathway.phase} battery`}
-        />,
-        document.body,
       )}
     </Block>
   );

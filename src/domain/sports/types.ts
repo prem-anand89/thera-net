@@ -243,10 +243,12 @@ export interface ConfirmationSnapshot {
   by: string;
   /** ISO timestamp. */
   at: string;
-  /** The reason chip chosen (see overrides.ts); required for a tick, "Proceed anyway" and a step back. */
+  /** The reason chip chosen (see overrides.ts); required for a tick, "Proceed anyway", a step back and a move with goals open. */
   reasonCode?: string;
   /** Free-text note (required when the chip is "other"). */
   reason?: string;
   /** The gate ticked (manual_tick only). */
   gateId?: string;
+  /** The status before, when a move changed it (pre-op: planned surgery to active), so the move can be undone. */
+  fromStatus?: PathwayStatus;
 }

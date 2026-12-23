@@ -1,0 +1,70 @@
+/**
+ * The ACL pathway inside a session note. A session has no assessment cards, so the condition card works on a stand-in
+ * assessment payload built from the session and the pathway as it stands, and only what changed is written back:
+ * results to `tests`, and the pathway only when this visit changed it (so an ordinary session holds no copy). Pure.
+ */
+import { emptyPayloadV14 } from '../assessment/catalogs';
+import type { AssessmentPayloadV14 } from '../assessment/payload';
+import type { SessionMeasureEntry, SessionNotePayload } from '../sessionNote';
+import type { PathwayRecord } from './pathway';
+
+/** The stand-in: this session's results and the pathway (the session's own copy, else the one it inherits). */
+export function sessionAsAssessment(s: SessionNotePayload, inherited: PathwayRecord | null): AssessmentPayloadV14 | null {
+  const pathway = s.pathway ?? inherited;
+  if (!pathway) return null;
+  const base = emptyPayloadV14(s.enrollmentId);
+  return {
+    ...base,
+    pathway,
+    objective: { ...base.objective, ...(s.tests?.length ? { tests: s.tests } : {}) },
+    ...(s.outcomes?.length ? { outcomes: s.outcomes } : {}),
+    // Read by readMeasure / readBodyWeight, which know a session's own fields.
+    ...({ ...(s.measures ? { measures: s.measures } : {}), ...(s.weightKg !== undefined ? { weightKg: s.weightKg } : {}) } as object),
+  };
+}
+
+const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+const idOf = (m: SessionMeasureEntry) => m.measureId ?? m.findingId;
+
+/** A pinned measure without today's figures: the same test was just typed in the goals list, and one note holds one result. */
+function emptied(m: SessionMeasureEntry): SessionMeasureEntry {
+  const { right: _r, left: _l, afterValue: _a, carried: _c, ...rest } = m;
+  void [_r, _l, _a, _c];
+  return { ...rest, value: '' };
+}
+
+/** Writes a change made on the stand-in back to the session. */
+export function applyToSession(
+  s: SessionNotePayload, inherited: PathwayRecord | null, change: (p: AssessmentPayloadV14) => AssessmentPayloadV14,
+): SessionNotePayload {
+  const before = sessionAsAssessment(s, inherited);
+  if (!before) return s;
+  const after = change(before);
+  if (after === before) return s;
+  const next: SessionNotePayload = { ...s };
+  if (after.pathway && !same(after.pathway, inherited)) next.pathway = after.pathway;
+  else delete next.pathway;
+  if (after.objective.tests?.length) next.tests = after.objective.tests;
+  else delete next.tests;
+  if (after.outcomes !== before.outcomes) {
+    if (after.outcomes?.length) next.outcomes = after.outcomes;
+    else delete next.outcomes;
+  }
+  const typed = new Set((next.tests ?? []).filter((t) => !t.fatigued && !(s.tests ?? []).includes(t)).map((t) => t.measureId));
+  if (typed.size && s.measures?.some((m) => typed.has(idOf(m) ?? ''))) {
+    next.measures = s.measures.map((m) => (typed.has(idOf(m) ?? '') ? emptied(m) : m));
+  }
+  return next;
+}
+
+/** The pinned measures changed: a test row of a measure just typed there gives way to it. */
+export function applyMeasures(s: SessionNotePayload, measures: SessionMeasureEntry[]): SessionNotePayload {
+  const old = s.measures ?? [];
+  const typed = new Set(measures.filter((m) => !old.includes(m) && !m.carried && (m.value || m.right || m.left)).map(idOf));
+  const tests = (s.tests ?? []).filter((t) => t.fatigued || !typed.has(t.measureId));
+  const next: SessionNotePayload = { ...s, measures };
+  if (tests.length) next.tests = tests;
+  else delete next.tests;
+  return next;
+}

@@ -2,17 +2,14 @@
 import '@testing-library/jest-dom/vitest';
 import { useState } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
-import { setAclPathwayEnabled } from '@/domain/sports/aclSwitch';
-import { ObjectiveSection } from './ObjectiveSection';
-import { AssessmentUndoProvider } from './AssessmentRefinements';
+import type { EpisodeNote } from '@/domain/sports/episode';
+import { ConditionCard } from './ConditionCard';
 
-beforeEach(() => setAclPathwayEnabled(true));
 afterEach(() => {
   cleanup();
-  setAclPathwayEnabled(false);
   window.localStorage.clear();
 });
 
@@ -26,13 +23,13 @@ function aclPayload(phase: 0 | 1 | 2 | 3 | 4 | 5 = 3): AssessmentPayloadV14 {
   return p;
 }
 
-function Harness({ initial, readOnly = false }: { initial: AssessmentPayloadV14; readOnly?: boolean }) {
+function Harness({ initial, episode }: { initial: AssessmentPayloadV14; episode?: EpisodeNote[] }) {
   const [payload, setPayload] = useState(initial);
   return (
-    <AssessmentUndoProvider>
-      <ObjectiveSection payload={payload} onChange={(u) => setPayload(u)} readOnly={readOnly} today="2026-12-10" />
+    <>
+      <ConditionCard payload={payload} onChange={(u) => setPayload(u)} readOnly={false} episode={episode} today="2026-12-10" by="AK" />
       <pre data-testid="payload-json">{JSON.stringify(payload)}</pre>
-    </AssessmentUndoProvider>
+    </>
   );
 }
 const out = () => JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
@@ -42,34 +39,63 @@ const press = (digits: string) => {
 };
 const next = () => fireEvent.click(screen.getByTestId('runner-next'));
 const openHop = () => {
-  fireEvent.click(screen.getByTestId('battery-run-tests'));
+  fireEvent.click(screen.getByTestId('open-test-day'));
   fireEvent.click(screen.getByTestId('runner-rail-acl.hop.single'));
 };
 
-describe('Test runner entry points', () => {
-  it('the button opens the runner for the phase battery; the fatigued button only exists where a phase re-tests fatigued', () => {
-    const { unmount } = render(<Harness initial={aclPayload(3)} />);
-    expect(screen.queryByTestId('battery-run-fatigued')).toBeNull();
-    fireEvent.click(screen.getByTestId('battery-run-tests'));
-    expect(screen.getByRole('dialog', { name: 'Test runner' })).toBeInTheDocument();
-    unmount();
-
-    render(<Harness initial={aclPayload(4)} />);
-    expect(screen.getByTestId('battery-run-fatigued')).toBeInTheDocument();
-  });
-
-  it('a read-only note has no runner button', () => {
-    render(<Harness initial={aclPayload(3)} readOnly />);
-    expect(screen.queryByTestId('battery-run-tests')).toBeNull();
-  });
-
-  it('a linked test (strength) points to its card instead of taking numbers', () => {
+describe('Test day', () => {
+  it('lists what is left for the phase, and Test on a goal opens that test', () => {
     render(<Harness initial={aclPayload(3)} />);
-    fireEvent.click(screen.getByTestId('battery-run-tests'));
-    fireEvent.click(screen.getByTestId('runner-rail-strength.quad'));
-    expect(screen.getByTestId('runner-elsewhere')).toHaveTextContent('Record this on the Strength card');
-    fireEvent.click(screen.getByTestId('runner-open-elsewhere'));
-    expect(screen.queryByTestId('test-runner')).toBeNull();
+    expect(screen.getByTestId('open-test-day')).toHaveTextContent('Start test day (7 left)');
+    fireEvent.click(screen.getByTestId('goal-test-hops'));
+    expect(screen.getByRole('dialog', { name: 'Test day' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Single hop for distance' })).toBeInTheDocument();
+  });
+
+  it('strength is typed here and saved on the Strength card, starting from last time\'s tool and unit', () => {
+    const episode: EpisodeNote[] = [{ date: '2026-11-10', note: { id: 'n1', updatedAt: '2026-11-10T09:00:00Z', assessmentPayload: { objective: { strength: [
+      { region: 'Knee', muscle: 'Quadriceps', side: 'R', peak: 20, unit: 'kg', tool: 'isokinetic' }, { region: 'Knee', muscle: 'Quadriceps', side: 'L', peak: 40, unit: 'kg', tool: 'isokinetic' },
+    ] } } } }];
+    render(<Harness initial={aclPayload(3)} episode={episode} />);
+    fireEvent.click(screen.getByTestId('open-test-day'));
+    expect(screen.getByRole('button', { name: 'Isokinetic' })).toHaveAttribute('aria-pressed', 'true');
+    press('41'); next();
+    press('30'); next();
+    expect(out().objective.tests).toBeUndefined();
+    expect(out().objective.strength).toEqual([
+      expect.objectContaining({ muscle: 'Quadriceps', side: 'L', trials: [41], unit: 'kg', tool: 'isokinetic' }),
+      expect.objectContaining({ muscle: 'Quadriceps', side: 'R', trials: [30], unit: 'kg', tool: 'isokinetic' }),
+    ]);
+    // Leaving and coming back continues where it stopped.
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.getByTestId('open-test-day')).toHaveTextContent('Continue test day');
+    expect(screen.getByTestId('goal-test-quad')).toHaveTextContent('Continue');
+    fireEvent.click(screen.getByTestId('open-test-day'));
+    expect(screen.getByTestId('runner-resumed')).toHaveTextContent('2 of 6 trials are saved');
+    expect(runner().getByTestId('runner-leg-L')).toHaveTextContent('trial 2');
+  });
+
+  it('how the athlete was tired is asked once, for every fatigued test', () => {
+    render(<Harness initial={aclPayload(4)} />);
+    fireEvent.click(screen.getByTestId('goal-test-fatigued_hops'));
+    fireEvent.click(within(screen.getByTestId('runner-fatigue-ask')).getByRole('button', { name: '2-minute block' }));
+    fireEvent.click(screen.getByTestId('runner-start'));
+    press('150'); next();
+    expect(out().objective.tests![0]).toMatchObject({ measureId: 'acl.hop.single', fatigued: true, fatigueProtocol: 'two_min_block' });
+    fireEvent.click(screen.getByTestId('runner-rail-acl.hop.triple-fatigued'));
+    expect(screen.queryByTestId('runner-fatigue-ask')).toBeNull();
+  });
+
+  it('ends on the results, where the phase can be moved on', () => {
+    render(<Harness initial={aclPayload(3)} />);
+    fireEvent.click(screen.getByTestId('open-test-day'));
+    fireEvent.click(screen.getByTestId('runner-rail-results'));
+    const results = within(screen.getByTestId('runner-results'));
+    expect(results.getAllByRole('listitem')).toHaveLength(9);
+    fireEvent.click(results.getByTestId('move-anyway'));
+    fireEvent.click(results.getByRole('button', { name: 'No device to test with' }));
+    expect(out().pathway!.phase).toBe(4);
+    expect(within(screen.getByTestId('runner-results')).getByTestId('moved-line')).toHaveTextContent('Moved on to Return to sport');
   });
 });
 
@@ -93,7 +119,7 @@ describe('Running a hop test', () => {
     expect(runner().getByTestId('runner-leg-L')).toHaveTextContent('trial 2');
     press('160'); next();
 
-    fireEvent.click(runner().getAllByRole('button', { name: '← Back to the form' })[0]!);
+    fireEvent.click(runner().getByRole('button', { name: '← Back to the note' }));
     expect(screen.queryByTestId('test-runner')).toBeNull();
     const row = out().objective.tests!.find((r) => r.measureId === 'acl.hop.single')!;
     expect(row.left).toEqual({ trials: [150, 160] });
@@ -148,7 +174,7 @@ describe('Running a hop test', () => {
 describe('Runner extras', () => {
   it('a held test shows a stopwatch', () => {
     render(<Harness initial={aclPayload(2)} />);
-    fireEvent.click(screen.getByTestId('battery-run-tests'));
+    fireEvent.click(screen.getByTestId('open-test-day'));
     fireEvent.click(screen.getByTestId('runner-rail-endurance.sidebridge'));
     expect(screen.getByTestId('runner-timer')).toHaveTextContent('Stopwatch');
   });
@@ -174,13 +200,13 @@ describe('Runner extras', () => {
 
   it('No jump is offered on distance hops only', () => {
     render(<Harness initial={aclPayload(2)} />);
-    fireEvent.click(screen.getByTestId('battery-run-tests'));
+    fireEvent.click(screen.getByTestId('open-test-day'));
     fireEvent.click(screen.getByTestId('runner-rail-endurance.calfraise'));
     expect(screen.getByTestId('runner-keypad')).toBeInTheDocument();
     expect(screen.queryByTestId('runner-nojump')).toBeNull();
   });
 
-  it('a physical keyboard types into the keypad, and Escape goes back to the form', () => {
+  it('a physical keyboard types into the keypad, and Escape goes back to the note', () => {
     render(<Harness initial={aclPayload(3)} />);
     openHop();
     fireEvent.click(screen.getByTestId('runner-start'));

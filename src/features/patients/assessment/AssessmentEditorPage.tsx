@@ -2023,7 +2023,6 @@ function AssessmentEditorInner() {
             onChange={editor.updatePayload}
             readOnly={editor.readOnly}
             onAttachPathway={() => setPathwaySheetOpen(true)}
-            onPhaseCheckStarted={() => { if (!openSections.has('objective')) toggleSection('objective'); }}
             episode={editor.episodeBatteryNotes}
             today={editor.fmVisitDate}
             by={editor.therapists?.find((t) => t.id === editor.therapistId)?.name ?? 'Therapist'}

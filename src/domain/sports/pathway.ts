@@ -98,6 +98,8 @@ const STATUS_LABEL: Record<PathwayStatus, string> = {
   discharged: 'Left before clearance', reinjury: 'Re-injury', referred_back: 'Referred back',
 };
 
+export const statusLabel = (s: PathwayStatus): string => STATUS_LABEL[s];
+
 /** Change the status and note it on the timeline. "Left before clearance" needs a reason; other statuses drop any old one. */
 export function setPathwayStatus(
   pathway: PathwayRecord,

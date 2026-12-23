@@ -20,7 +20,7 @@ describe('phase check due', () => {
   it('is the last confirmed phase move plus the phase interval', () => {
     const p = base({ events: [{ type: 'phase_confirmed', date: '2026-09-01', phase: 3 }] });
     const r = at(p, '2026-09-10').find((x) => x.kind === 'phase_check')!;
-    expect(r).toMatchObject({ dueOn: '2026-09-29', label: 'Phase check due' });
+    expect(r).toMatchObject({ dueOn: '2026-09-29', label: 'Testing due' });
   });
 
   it('a phase check done since then pushes it out (read from the notes of the episode)', () => {
@@ -100,12 +100,12 @@ describe('who gets reminders', () => {
 
 describe('suggestedFollowUp', () => {
   const r = [
-    { kind: 'phase_check' as const, dueOn: '2026-09-29', label: 'Phase check due' },
+    { kind: 'phase_check' as const, dueOn: '2026-09-29', label: 'Testing due' },
     { kind: 'questionnaire' as const, dueOn: '2026-09-01', label: 'KOOS due (6 months)' },
   ];
   it('is the soonest date, never before today, with every reminder within a week of it in the note', () => {
     expect(suggestedFollowUp(r, '2026-09-10')).toEqual({ on: '2026-09-10', note: 'ACL rehab: KOOS due (6 months)' });
-    expect(suggestedFollowUp(r, '2026-09-25')).toEqual({ on: '2026-09-25', note: 'ACL rehab: KOOS due (6 months); Phase check due' });
+    expect(suggestedFollowUp(r, '2026-09-25')).toEqual({ on: '2026-09-25', note: 'ACL rehab: KOOS due (6 months); Testing due' });
   });
   it('nothing due, nothing suggested; the note stays within 200 characters', () => {
     expect(suggestedFollowUp([], '2026-09-10')).toBeNull();

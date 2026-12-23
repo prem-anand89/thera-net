@@ -3,20 +3,20 @@
  * one entry is written into a test row. Pure: no screens, nothing stored here. The runner screen fills the same rows the
  * Battery shows, so every reader (gates, trends, reports) sees them unchanged.
  */
-import { phaseDef } from './aclTemplate';
-import { phaseBattery } from './batteryPlan';
-import { measureDef } from './measures';
+import { SPORT_FITNESS } from './aclTemplate';
+import { isStrengthMeasure, measureDef } from './measures';
 import { libraryEntry, TEST_LIBRARY, type TestLibraryEntry } from './testLibrary';
 import type {
-  LandingEntry, PathwayKind, PhaseNumber, Side, TestRow, TestSideEntry, TrialSlot,
+  LandingEntry, Side, TestRow, TestSideEntry, TrialSlot,
 } from './types';
 
 /**
  * How the runner treats a test:
  *  - `trials`: right and left numbers, one or more trials each (hops, endurance, balance holds).
  *  - `single`: one number, no sides (sprint, shuttle, T-test, continuous run).
- *  - `card`: lives on an existing card (strength, range, knee exam); the runner points to the card.
- *  - `row`: needs its own row layout (star excursion, head-turn stance, single-leg squat); the runner opens that row.
+ *  - `card`: a quick knee check (range, swelling, knee exam); typed in the goals list or on its card, never run here.
+ *  - `row`: needs its own row layout (star excursion, head-turn stance, single-leg squat); entered on that row.
+ * Strength is run here like a hop; in an assessment the result is saved on the Strength card (see goalEntry.ts).
  */
 export type RunnerKind = 'trials' | 'single' | 'card' | 'row';
 
@@ -24,6 +24,7 @@ export type RunnerKind = 'trials' | 'single' | 'card' | 'row';
 const ROW_ONLY = new Set(['balance.sebt', 'balance.vestibular', 'movement.slsquat']);
 
 export function runnerKind(entry: TestLibraryEntry): RunnerKind {
+  if (isStrengthMeasure(entry.measureId)) return 'trials';
   if (entry.linkedCard) return 'card';
   if (ROW_ONLY.has(entry.measureId)) return 'row';
   return measureDef(entry.measureId)?.sides === 'single' ? 'single' : 'trials';
@@ -31,43 +32,22 @@ export function runnerKind(entry: TestLibraryEntry): RunnerKind {
 
 export interface RunnerTest {
   measureId: string;
-  kind: RunnerKind;
+  kind: 'trials' | 'single';
   /** Re-test after fatigue (its own row, kept apart from the fresh one). */
   fatigued: boolean;
-  /** A gate of the phase needs it (true) or it is only offered (false). */
-  required: boolean;
 }
 
 const LIBRARY_ORDER = new Map(TEST_LIBRARY.map((t, i) => [t.measureId, i]));
 
-/**
- * The tests of a run, in library (station) order. A normal run is the phase battery; a fatigued run is only the tests
- * the phase re-tests when fatigued (the fatigued hops of return to sport).
- */
-export function runnerQueue(
-  kind: PathwayKind, phase: PhaseNumber, opts: { fatigued?: boolean } = {},
-): RunnerTest[] {
-  const fatigued = opts.fatigued === true;
-  let ids: { id: string; required: boolean }[];
-  if (fatigued) {
-    const seen = new Set<string>();
-    ids = [];
-    for (const g of phaseDef(kind, phase).gates) {
-      for (const m of g.metrics) {
-        if (m.type !== 'lsi' || m.fatigued !== true) continue;
-        for (const id of m.measureIds) {
-          if (seen.has(id) || !libraryEntry(id)) continue;
-          seen.add(id);
-          ids.push({ id, required: true });
-        }
-      }
-    }
-  } else {
-    ids = phaseBattery(kind, phase).map((b) => ({ id: b.measureId, required: b.required }));
-  }
-  return ids
-    .map(({ id, required }) => ({ measureId: id, kind: runnerKind(libraryEntry(id)!), fatigued, required }))
-    .sort((a, b) => (LIBRARY_ORDER.get(a.measureId) ?? 0) - (LIBRARY_ORDER.get(b.measureId) ?? 0));
+/** The given tests in station order, the fatigued re-tests last. Quick checks and tests with their own row are left out. */
+export function runnerTests(tests: readonly { measureId: string; fatigued: boolean }[]): RunnerTest[] {
+  return tests
+    .flatMap(({ measureId, fatigued }) => {
+      const e = libraryEntry(measureId);
+      const kind = e && runnerKind(e);
+      return kind === 'trials' || kind === 'single' ? [{ measureId, kind, fatigued }] : [];
+    })
+    .sort((a, b) => Number(a.fatigued) - Number(b.fatigued) || LIBRARY_ORDER.get(a.measureId)! - LIBRARY_ORDER.get(b.measureId)!);
 }
 
 /** Uninvolved leg first (spec 4). With no known involved side the order is right then left. */
@@ -101,7 +81,8 @@ export function stepsFor(entry: TestLibraryEntry, involved: Side | null): Runner
     }
     if (entry.landing) for (const side of order) steps.push({ type: 'landing', side });
   }
-  steps.push({ type: 'pain' });
+  // The Strength card has its own painful mark, so pain is not asked for strength.
+  if (!isStrengthMeasure(entry.measureId)) steps.push({ type: 'pain' });
   return steps;
 }
 
@@ -188,6 +169,18 @@ export function firstOpenStep(row: TestRow, entry: TestLibraryEntry, steps: read
   if (!anyEntered) return 0;
   const i = steps.findIndex((s) => s.type !== 'practice' && stepValue(row, entry, s) === undefined);
   return i < 0 ? steps.length : i;
+}
+
+/** Every number and landing is in (pain and the practice are extras). */
+export function testComplete(row: TestRow, entry: TestLibraryEntry, involved: Side | null): boolean {
+  if (SPORT_FITNESS.includes(entry.measureId)) return row.grade === 'Pass' || row.grade === 'Fail';
+  return stepsFor(entry, involved).every((s) => s.type === 'practice' || s.type === 'pain' || stepValue(row, entry, s) !== undefined);
+}
+
+/** How many of a test's trials are in, for "2 of 6 trials are saved". */
+export function trialsDone(row: TestRow, entry: TestLibraryEntry, involved: Side | null): { done: number; total: number } {
+  const trials = stepsFor(entry, involved).filter((s) => s.type === 'trial');
+  return { done: trials.filter((s) => stepValue(row, entry, s) !== undefined).length, total: trials.length };
 }
 
 export type RunnerTimer = { mode: 'countdown'; seconds: number } | { mode: 'stopwatch' };

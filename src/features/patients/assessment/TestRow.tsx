@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/Button';
+import { linkChip } from '@/components/ui';
 import type { TestRowV14 } from '@/domain/assessment/payload';
 import {
   conditionsKey, sebtAnteriorDiff, sebtAnteriorDiffNote, sebtLeg, sebtPercentOfLegLength, vestibularLegResult,
@@ -31,7 +32,7 @@ const FAULTS: { key: LandingFault; label: string }[] = [
   { key: 'stiff_landing', label: 'Stiff landing' },
   { key: 'trunk_lean', label: 'Trunk lean' },
 ];
-const PROTOCOLS: { key: FatigueProtocol; label: string }[] = [
+export const PROTOCOLS: { key: FatigueProtocol; label: string }[] = [
   { key: 'post_fitness_test', label: 'After a fitness test' },
   { key: 'two_min_block', label: '2-minute block' },
   { key: 'to_7_10_fatigue', label: 'To 7/10 fatigue' },
@@ -450,7 +451,7 @@ export function TestRow(props: TestRowProps) {
           />
           <span className="text-xs text-[var(--muted)]">{unit}</span>
           {last && last.value !== undefined && (
-            <Button type="button" data-testid="open-trend" onClick={() => setShowTrend(true)} className="inline-flex min-h-11 items-center text-xs tabular-nums text-[var(--teal-mid)] underline">
+            <Button type="button" data-testid="open-trend" onClick={() => setShowTrend(true)} className={`${linkChip} tabular-nums`}>
               last {fmt(last.value)} {unit}
             </Button>
           )}
@@ -491,7 +492,7 @@ export function TestRow(props: TestRowProps) {
             </span>
           )}
           {last && last.lsi !== null && (
-            <Button type="button" data-testid="open-trend" onClick={() => setShowTrend(true)} className="inline-flex min-h-11 items-center text-xs text-[var(--teal-mid)] underline">
+            <Button type="button" data-testid="open-trend" onClick={() => setShowTrend(true)} className={linkChip}>
               last {fmt(last.lsi)}%
             </Button>
           )}

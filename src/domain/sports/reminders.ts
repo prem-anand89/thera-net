@@ -1,5 +1,5 @@
 /**
- * What is due next on an ACL pathway (spec 6.8): a phase check, the second return-to-sport session, a questionnaire.
+ * What is due next on an ACL pathway (spec 6.8): testing the phase's goals again, the second return-to-sport session, a questionnaire.
  * Derived from what is stored (events, confirmations, the notes of the episode); nothing is stored here and there is no
  * new reminder mechanism: the physio sets the patient's existing follow-up review from a suggestion
  * (`suggestedFollowUp`), and the Workspace "Follow up" card does the rest. Pure.
@@ -9,6 +9,8 @@
  */
 import { readingsOf, type EpisodeNote } from './episode';
 import type { PathwayRecord } from './pathway';
+import { phaseDef } from './aclTemplate';
+import { phaseBattery } from './batteryPlan';
 import { addDays, daysBetween, parseSurgeryDate } from './time';
 import type { PhaseNumber } from './types';
 
@@ -21,7 +23,7 @@ export interface PathwayReminder {
   label: string;
 }
 
-/** Days between phase checks, by the phase the athlete is in. Phase 0 (pre-op) and 5 (prevention) have none. */
+/** Days between testing the phase's goals, by the phase the athlete is in. Phase 0 (pre-op) and 5 (prevention) have none. */
 export const PHASE_CHECK_INTERVAL_DAYS: Partial<Record<PhaseNumber, number>> = { 1: 14, 2: 28, 3: 28, 4: 28 };
 
 /** The two return-to-sport sessions are at least this many days apart (spec 6.5). */
@@ -42,7 +44,14 @@ const STALE_DAYS = 91;
 
 const day = (s: string | undefined | null): string | null => (s && /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : null);
 
-function phaseCheckReminder(p: PathwayRecord, episode: readonly EpisodeNote[]): PathwayReminder | null {
+/** The measures whose results count as "tested" for the phase: its strength, hop and endurance tests, else all its goals. */
+function testedMeasures(p: PathwayRecord): string[] {
+  const def = phaseDef(p.kind, p.phase);
+  const big = def.gates.filter((g) => g.role === 'gate').flatMap((g) => g.metrics).flatMap((m) => (m.type === 'lsi' ? m.measureIds : []));
+  return big.length ? [...new Set(big)] : phaseBattery(p.kind, p.phase).filter((b) => b.required).map((b) => b.measureId);
+}
+
+function testingReminder(p: PathwayRecord, episode: readonly EpisodeNote[]): PathwayReminder | null {
   const interval = PHASE_CHECK_INTERVAL_DAYS[p.phase];
   if (!interval) return null;
   const dates: string[] = [];
@@ -52,12 +61,16 @@ function phaseCheckReminder(p: PathwayRecord, episode: readonly EpisodeNote[]): 
     const started = day((e.note.assessmentPayload as { phaseCheck?: { startedOn?: string } } | undefined)?.phaseCheck?.startedOn);
     if (started) dates.push(started);
   }
+  for (const id of testedMeasures(p)) {
+    const on = readingsOf(episode, id).filter((r) => r.source !== 'external').at(-1)?.date;
+    if (on) dates.push(on);
+  }
   const attached = day(p.attachedAt);
   if (attached) dates.push(attached);
   const last = dates.sort().at(-1);
   if (!last) return null;
   const dueOn = addDays(last, interval);
-  return { kind: 'phase_check', dueOn, label: 'Phase check due' };
+  return { kind: 'phase_check', dueOn, label: 'Testing due' };
 }
 
 function sessionTwoReminder(p: PathwayRecord, episode: readonly EpisodeNote[]): PathwayReminder | null {
@@ -98,7 +111,7 @@ export function pathwayReminders(input: { pathway: PathwayRecord; episode: reado
   if (pathway.status === 'planned_surgery') return questionnaireReminders(pathway, episode, today).filter((r) => r.dueOn > today);
   if (pathway.status !== 'active') return [];
   const out: PathwayReminder[] = [];
-  const pc = phaseCheckReminder(pathway, episode);
+  const pc = testingReminder(pathway, episode);
   if (pc) out.push(pc);
   const s2 = sessionTwoReminder(pathway, episode);
   if (s2) out.push(s2);

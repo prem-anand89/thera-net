@@ -193,6 +193,10 @@ export interface SessionNotePayload {
   weightKg?: number;
   /** Sports participation at this visit (sports context only; asked fresh each note). */
   participation?: import('./sports/participation').ParticipationStatus;
+  /** Sports tests and goal checks done at this visit (same rows as the assessment's `objective.tests`). */
+  tests?: import('./sports/types').TestRow[];
+  /** The ACL pathway, only when this visit changed it (moved on, went back, recorded a decision); see sessionPathway.ts. */
+  pathway?: import('./sports/pathway').PathwayRecord;
 }
 
 export function emptySessionPayload(enrollmentId: string): SessionNotePayload {

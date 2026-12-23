@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
 import { linkChip } from '@/components/ui';
-import { latestPathwayAssessment } from '@/domain/assessment/freshAssessment';
+import { latestPathwayNote } from '@/domain/assessment/freshAssessment';
 import { upcastToV14 } from '@/domain/assessment/upcast';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { athleteLine, type AthleteProfile, type LegDominance, type SeasonPhase } from '@/domain/athleteProfile';
@@ -133,7 +133,7 @@ export function AthleteCard({
     const episode: EpisodeNote<ConsultationNote>[] = enrollmentId
       ? loadEpisodeNotes(notes, enrollmentId, {
           visitDates, timezone,
-          pathway: (latestPathwayAssessment(notes, enrollmentId)?.assessmentPayload?.pathway as PathwayRecord | undefined) ?? null,
+          pathway: (latestPathwayNote(notes, enrollmentId)?.assessmentPayload?.pathway as PathwayRecord | undefined) ?? null,
         })
       : [];
 
