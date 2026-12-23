@@ -40,6 +40,10 @@ const removeStaff = vi.fn();
 
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => mockClinic }));
 vi.mock('@/app/usePermissions', () => ({ usePermissions: () => mockPerms }));
+const leaveList = vi.fn();
+const leaveRecount = vi.fn();
+vi.mock('@/app/useSession', () => ({ useSession: () => ({ session: { user: { id: 'me' } } }) }));
+vi.mock('@/services/leaveService', () => ({ leaveService: { list: (...a: unknown[]) => leaveList(...a), recount: (...a: unknown[]) => leaveRecount(...a) } }));
 vi.mock('dexie-react-hooks', () => ({
   useLiveQuery: () => mockTherapists,
 }));
@@ -50,6 +54,7 @@ vi.mock('@/lib/notify', () => ({
 vi.mock('@/services', () => ({
   repos: {
     therapists: { list: () => mockTherapists },
+    clinicClosedDates: { listByClinic: async () => [] },
   },
   clinicStaffService: {
     list: vi.fn(async () => mockStaffList),
@@ -81,6 +86,8 @@ beforeEach(() => {
       updatedAt: '2026-12-14T00:00:00Z',
     },
   ];
+  leaveList.mockReset().mockResolvedValue([]);
+  leaveRecount.mockReset().mockResolvedValue(undefined);
   saveStaff.mockReset().mockResolvedValue(undefined);
   updateShifts.mockReset().mockResolvedValue(undefined);
   removeStaff.mockReset().mockResolvedValue(undefined);
@@ -141,6 +148,22 @@ describe('StaffEditSheet & SupportStaffShiftsCard', () => {
         tue: { kind: 'template', templateId: 'tpl-morn' },
       })
     );
+  });
+
+  it('offers a recount when new staff shifts take a day out of leave already asked for', async () => {
+    // 2027-06-08 is a Tuesday.
+    leaveList.mockResolvedValue([
+      { id: 'L2', clinicId: 'c1', therapistId: null, staffId: 's1', leaveType: 'sick', startDate: '2027-06-07', endDate: '2027-06-08', days: 2,
+        dayList: [{ date: '2027-06-07', part: 'full' }, { date: '2027-06-08', part: 'full' }], reason: null, status: 'pending', requestedBy: null, decidedBy: null, decidedAt: null, createdAt: '', updatedAt: 'u2' },
+    ]);
+    render(<SupportStaffShiftsCard templates={mockTemplates} clinic={mockClinic} />);
+    fireEvent.click((await screen.findAllByRole('button', { name: /Edit Ramesh's schedule/i }))[0]);
+    fireEvent.change(screen.getByLabelText('Tuesday shift'), { target: { value: 'off' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save shifts' }));
+    fireEvent.click(await screen.findByRole('button', { name: "Recount Ramesh's leave" }));
+    await waitFor(() => expect(leaveRecount).toHaveBeenCalledWith('L2', [{ date: '2027-06-07', part: 'full' }], 'u2'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 

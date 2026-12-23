@@ -30,7 +30,8 @@ export interface LeavePerson {
 export function useLeavePeople(clinic: Clinic, canReadStaff: boolean, opts?: { includeOwnStaff?: boolean }): LeavePerson[] | undefined {
   const includeOwnStaff = opts?.includeOwnStaff ?? false;
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id, false), [clinic.id]);
-  const templates = useLiveQuery(() => repos.shiftTemplates.list(clinic.id), [clinic.id]);
+  // Inactive types too: someone still on one keeps its hours until they are moved.
+  const templates = useLiveQuery(() => repos.shiftTemplates.list(clinic.id, true), [clinic.id]);
   const closedDates = useLiveQuery(() => repos.clinicClosedDates.listByClinic(clinic.id), [clinic.id]);
   const [staff, setStaff] = useState<ClinicStaff[] | undefined>(canReadStaff || includeOwnStaff ? undefined : []);
 

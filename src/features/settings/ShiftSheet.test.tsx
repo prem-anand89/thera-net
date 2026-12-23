@@ -15,6 +15,12 @@ const clinic = { id: 'c1', name: 'Clinic', bookingStartHour: 9, bookingEndHour: 
 
 vi.mock('@/lib/errors', () => ({ toFriendlyMessage: (e: Error) => e.message }));
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => clinic }));
+const perms = vi.fn();
+const leaveList = vi.fn();
+const leaveRecount = vi.fn();
+vi.mock('@/app/usePermissions', () => ({ usePermissions: () => perms() }));
+vi.mock('@/app/useSession', () => ({ useSession: () => ({ session: { user: { id: 'me' } } }) }));
+vi.mock('@/services/leaveService', () => ({ leaveService: { list: (...a: unknown[]) => leaveList(...a), recount: (...a: unknown[]) => leaveRecount(...a) } }));
 vi.mock('dexie-react-hooks', () => ({ useLiveQuery: (query: () => unknown) => query() }));
 vi.mock('@/services', () => ({
   repos: {
@@ -22,6 +28,7 @@ vi.mock('@/services', () => ({
     shiftTemplates: { list: () => templates },
     therapistShiftAssignments: { listByClinic: () => assignments },
     appointments: { listByClinic: () => appointments },
+    clinicClosedDates: { listByClinic: async () => [] },
   },
   bookingService: {
     assignShift: (...a: unknown[]) => assignShift(...a),
@@ -54,6 +61,9 @@ beforeEach(() => {
   assignments = [];
   appointments = [];
   assignShift.mockResolvedValue('new');
+  perms.mockReturnValue({ canManageHr: true, isAdmin: true });
+  leaveList.mockResolvedValue([]);
+  leaveRecount.mockResolvedValue(undefined);
   assignCustomHours.mockResolvedValue(null);
 });
 
@@ -63,6 +73,92 @@ afterEach(() => {
 });
 
 const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+// 2027-06-04 is a Friday, 05 a Saturday, 07 a Monday.
+const leaveRow = (o: Record<string, unknown> = {}) => ({
+  id: 'L1', clinicId: 'c1', therapistId: 'th1', staffId: null, leaveType: 'casual', startDate: '2027-06-04', endDate: '2027-06-07', days: 3,
+  dayList: ['2027-06-04', '2027-06-05', '2027-06-07'].map((date) => ({ date, part: 'full' })), reason: null, status: 'approved',
+  requestedBy: null, decidedBy: null, decidedAt: null, createdAt: '', updatedAt: 'u1', personName: 'Dr Prem', ...o,
+});
+
+describe('ShiftSheet — leave that no longer matches', () => {
+  const dropSaturday = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Saturday' }));
+    save();
+  };
+  beforeEach(() => {
+    assignments = [approvedRow([1, 2, 3, 4, 5, 6])];
+  });
+
+  it('offers a recount after saving, and closes only when that is answered', async () => {
+    leaveList.mockResolvedValue([leaveRow()]);
+    const onClose = vi.fn();
+    const onSaved = vi.fn();
+    render(<ShiftSheet open therapistId="th1" onClose={onClose} onSaved={onSaved} />);
+    dropSaturday();
+    const box = await screen.findByRole('dialog', { name: 'Leave to recount' });
+    expect(assignShift).toHaveBeenCalledTimes(1);
+    expect(within(box).getByText('Counted 3 days; with the new hours it is 2 days.')).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(within(box).getByRole('button', { name: "Recount Dr Prem's leave" }));
+    await within(box).findByText('Recounted');
+    expect(leaveRecount).toHaveBeenCalledWith('L1', [{ date: '2027-06-04', part: 'full' }, { date: '2027-06-07', part: 'full' }], 'u1');
+    fireEvent.click(within(box).getByRole('button', { name: 'Done' }));
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('Leave as is changes nothing; a refusal shows on that leave', async () => {
+    leaveList.mockResolvedValue([leaveRow()]);
+    leaveRecount.mockRejectedValue(new Error('This request was changed after you opened it.'));
+    const onClose = vi.fn();
+    render(<ShiftSheet open therapistId="th1" onClose={onClose} />);
+    dropSaturday();
+    fireEvent.click(await screen.findByRole('button', { name: "Recount Dr Prem's leave" }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('This request was changed after you opened it.');
+    fireEvent.click(screen.getByRole('button', { name: 'Leave as is' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('leave with no working days left cannot be recounted, only cancelled in Leave', async () => {
+    leaveList.mockResolvedValue([leaveRow({ startDate: '2027-06-05', endDate: '2027-06-05', dayList: [{ date: '2027-06-05', part: 'full' }], days: 1 })]);
+    render(<ShiftSheet open therapistId="th1" onClose={vi.fn()} />);
+    dropSaturday();
+    expect(await screen.findByText('No working days are left in it. Cancel it from the Leave tab.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Recount/ })).toBeNull();
+  });
+
+  it.each([
+    ['the leave still matches', () => leaveList.mockResolvedValue([leaveRow({ startDate: '2027-06-07', endDate: '2027-06-07', dayList: [{ date: '2027-06-07', part: 'full' }], days: 1 })])],
+    ['the leave cannot be read (the hours are saved either way)', () => leaveList.mockRejectedValue(new Error('offline'))],
+  ])('just closes when %s', async (_name, arrange) => {
+    arrange();
+    const onClose = vi.fn();
+    render(<ShiftSheet open therapistId="th1" onClose={onClose} />);
+    dropSaturday();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('dialog', { name: 'Leave to recount' })).toBeNull();
+  });
+
+  it('never reads leave when HR is off or the person cannot manage it', async () => {
+    perms.mockReturnValue({ canManageHr: false, isAdmin: true });
+    const onClose = vi.fn();
+    render(<ShiftSheet open therapistId="th1" onClose={onClose} />);
+    dropSaturday();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(leaveList).not.toHaveBeenCalled();
+  });
+
+  it("does not offer a manager their own leave (the server refuses it)", async () => {
+    therapists[0] = { ...therapists[0], userId: 'me' };
+    perms.mockReturnValue({ canManageHr: true, isAdmin: false });
+    leaveList.mockResolvedValue([leaveRow()]);
+    const onClose = vi.fn();
+    render(<ShiftSheet open therapistId="th1" onClose={onClose} />);
+    dropSaturday();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+});
 
 describe('ShiftSheet — one person', () => {
   it('is a sheet with Shift type | Own hours | Clinic hours, starting on what the person is on now', () => {

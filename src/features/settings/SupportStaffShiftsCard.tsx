@@ -9,7 +9,10 @@ import {
   type StaffDayShift,
   type StaffShiftSchedule,
 } from '@/domain/clinicStaff';
+import { departmentHours } from '@/domain/departmentHours';
+import { staffWorkingOn } from '@/domain/leave';
 import type { Clinic, ShiftTemplate } from '@/domain/types';
+import { useLeaveRecountPrompt } from '@/features/leave/useLeaveRecountPrompt';
 import {
   btnPrimary,
   btnSecondary,
@@ -64,6 +67,7 @@ export function SupportStaffShiftsCard({
   const [draft, setDraft] = useState<StaffShiftSchedule>({});
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const recount = useLeaveRecountPrompt();
 
   const reload = useCallback(async () => {
     if (!canManageHr || !clinicStaffService?.list) return;
@@ -126,8 +130,18 @@ export function SupportStaffShiftsCard({
     setSaveError(null);
     try {
       await clinicStaffService.updateShifts(editing.id, draft);
+      const opHours = departmentHours(clinic, 'clinic').clinicHours;
+      const change = {
+        key: `s:${editing.id}`,
+        name: editing.name,
+        userId: editing.userId,
+        careLocations: null,
+        workingOn: (date: string) => staffWorkingOn(draft, templates, date, opHours),
+      };
       setEditing(null);
       await reload();
+      // Leave already asked for that the new shifts no longer match is offered for a recount.
+      await recount.offer([change], () => undefined);
     } catch (e) {
       setSaveError(toFriendlyMessage(e));
     } finally {
@@ -276,6 +290,7 @@ export function SupportStaffShiftsCard({
         </>
       )}
 
+      {recount.dialog}
       {editing && (
         <SheetDialog
           open={true}

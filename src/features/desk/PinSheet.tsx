@@ -31,7 +31,7 @@ export function PinSheet({ open, frontDeskOnly, onClose }: { open: boolean; fron
   const zone = clinicTimezone(clinic);
   const { openSessions, refresh } = useDeskPresence();
   const therapistPeople = useLeavePeople(clinic, false);
-  const templates = useLiveQuery(() => repos.shiftTemplates.list(clinic.id), [clinic.id]);
+  const templates = useLiveQuery(() => repos.shiftTemplates.list(clinic.id, true), [clinic.id]);
   const closedDates = useLiveQuery(() => repos.clinicClosedDates.listByClinic(clinic.id), [clinic.id]);
 
   const [people, setPeople] = useState<DeskPerson[] | null>(null);

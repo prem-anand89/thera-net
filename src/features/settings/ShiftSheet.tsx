@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { bookingService, repos } from '@/services';
 import { useClinic } from '@/app/clinicContext';
@@ -6,6 +6,10 @@ import { ConfirmDialog, Segmented, SheetDialog, btnPrimary, btnSecondary, linkCh
 import { WorkingHoursEditor, defaultWorkingHours } from '@/components/schedule/WorkingHoursEditor';
 import { appointmentsOutsideHours } from '@/features/schedule/hoursConflicts';
 import { toLocalDateStr, workingHoursProblem } from '@/domain/schedule';
+import { departmentHours } from '@/domain/departmentHours';
+import { therapistWorkingOn } from '@/domain/leave';
+import type { HoursChange } from '@/features/leave/leaveRecountCheck';
+import { useLeaveRecountPrompt } from '@/features/leave/useLeaveRecountPrompt';
 import { toFriendlyMessage } from '@/lib/errors';
 import type { Appointment, Clinic, ShiftTemplate, Therapist, TherapistShiftAssignment, WorkingHours } from '@/domain/types';
 import {
@@ -29,7 +33,8 @@ const KIND_LABEL: Record<ShiftKind, string> = { shift: 'Shift type', own: 'Own h
  * One sheet for setting a therapist's hours (Team → Shifts and the Team member card), or for assigning one shift
  * type to several people at once (`therapistId` null). Three ways to set hours: a **Shift type** on chosen days,
  * **Own hours** (day by day, one person only) or **Clinic hours**. Before saving it counts upcoming appointments that
- * would fall outside the new hours and asks "Save anyway"; it never blocks. Loads its own data.
+ * would fall outside the new hours and asks "Save anyway"; it never blocks. After saving, leave the new hours no longer
+ * match is offered for a recount (`useLeaveRecountPrompt`). Loads its own data.
  */
 export function ShiftSheet({
   open,
@@ -150,6 +155,9 @@ function ShiftSheetForm({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [outside, setOutside] = useState<number | null>(null);
+  const recount = useLeaveRecountPrompt();
+  // Everyone saved so far: a retry after a part failure still offers the recount for those saved the first time.
+  const saved = useRef<HoursChange[]>([]);
 
   const template = activeTemplates.find((t) => t.id === templateId) ?? null;
   const kinds: ShiftKind[] = [
@@ -223,6 +231,14 @@ function ShiftSheetForm({
     );
   }
 
+  /** This person with the hours being saved, for the leave check afterwards. */
+  function hoursChange(id: string): HoursChange {
+    const t = therapists.find((x) => x.id === id);
+    const hours = hoursFor(id);
+    const opHours = departmentHours(clinic, 'clinic').clinicHours;
+    return { key: `t:${id}`, name: t?.name ?? '', userId: t?.userId ?? null, careLocations: t?.careLocations, workingOn: (date) => therapistWorkingOn(hours, date, opHours) };
+  }
+
   async function save(confirmed = false) {
     if (!canSave) return;
     if (!confirmed) {
@@ -234,6 +250,7 @@ function ShiftSheetForm({
     const failed: string[] = [];
     let lastError = '';
     for (const id of people) {
+      const change = hoursChange(id);
       try {
         if (kind === 'clinic') await bookingService.assignCustomHours(id, null);
         else if (kind === 'own') await bookingService.assignCustomHours(id, own);
@@ -245,17 +262,20 @@ function ShiftSheetForm({
             await bookingService.assignShift({ therapistId: id, shiftTemplateId: template!.id, weekdays: days, breakStartMinute: breakStart, replacesId });
           }
         }
+        saved.current.push(change);
       } catch (e) {
         failed.push(id);
         lastError = toFriendlyMessage(e);
       }
     }
-    setSaving(false);
     if (failed.length === 0) {
-      onSaved?.();
-      onClose();
+      await recount.offer(saved.current, () => {
+        onSaved?.();
+        onClose();
+      });
       return;
     }
+    setSaving(false);
     setPeople(failed);
     setError(failed.length === 1 ? `Not saved: ${lastError}` : `Not saved for ${failed.length} people. Try again.`);
   }
@@ -270,6 +290,7 @@ function ShiftSheetForm({
     ? Array.from(new Set(myRows.map((a) => a.shiftTemplateId))).filter((id) => id && !replacedRows.some((a) => a.shiftTemplateId === id))
     : [];
 
+  if (recount.dialog) return recount.dialog;
   return (
     <>
       <SheetDialog

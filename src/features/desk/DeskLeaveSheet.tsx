@@ -28,7 +28,7 @@ export function DeskLeaveSheet({ open, onClose }: { open: boolean; onClose: () =
   const india = clinicCountryCode(clinic) === '+91';
   const today = clinicToday(clinic);
   const therapistPeople = useLeavePeople(clinic, false);
-  const templates = useLiveQuery(() => repos.shiftTemplates.list(clinic.id), [clinic.id]);
+  const templates = useLiveQuery(() => repos.shiftTemplates.list(clinic.id, true), [clinic.id]);
   const closedDates = useLiveQuery(() => repos.clinicClosedDates.listByClinic(clinic.id), [clinic.id]);
 
   const [people, setPeople] = useState<Who[] | null>(null);

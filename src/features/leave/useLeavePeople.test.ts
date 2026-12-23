@@ -15,7 +15,8 @@ vi.mock('@/services', () => ({
   clinicStaffService: { mine: (...a: unknown[]) => mine(...a), list: (...a: unknown[]) => list(...a) },
   repos: {
     therapists: { list: () => [] },
-    shiftTemplates: { list: () => [] },
+    // Like the real repo: an inactive type comes back only when asked for.
+    shiftTemplates: { list: (_clinic: string, all?: boolean) => (all ? [{ id: 'old', startMinute: 600, endMinute: 840, active: false }] : []) },
     clinicClosedDates: { listByClinic: () => [] },
   },
 }));
@@ -47,6 +48,13 @@ describe('useLeavePeople own staff record', () => {
     expect(p.color).toBe('var(--slate)');
     expect(p.workingOn('2026-12-21')).toEqual([{ start: 540, end: 1020 }]);
     expect(list).not.toHaveBeenCalled();
+  });
+
+  it('someone still on an inactive shift type keeps its hours, not the clinic hours', async () => {
+    mine.mockResolvedValue({ ...staff, shiftSchedule: { mon: { kind: 'template', templateId: 'old' } } });
+    const { result } = renderHook(() => useLeavePeople(clinic, false, { includeOwnStaff: true }));
+    await waitFor(() => expect(result.current?.length).toBe(1));
+    expect(result.current![0].workingOn('2026-12-21')).toEqual([{ start: 600, end: 840 }]);
   });
 
   it('adds nobody when the caller has no staff row', async () => {
