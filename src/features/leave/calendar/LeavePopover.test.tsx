@@ -9,6 +9,8 @@ import type { Appointment, Clinic } from '@/domain/types';
 import type { LeavePerson } from '../useLeavePeople';
 import type { LeaveCalendarData } from './useLeaveCalendarData';
 
+// CI has no Supabase settings; without this the error helper always says "not connected".
+vi.mock('@/lib/env', () => ({ hasSupabaseConfig: true }));
 const decide = vi.fn();
 const recount = vi.fn();
 vi.mock('@/services/leaveService', () => ({ leaveService: { decide: (...a: unknown[]) => decide(...a), recount: (...a: unknown[]) => recount(...a) } }));
