@@ -1,66 +1,72 @@
 import { useEffect, useState } from 'react';
-import { Field, SheetDialog, btnPrimary, btnSecondary, cellSub, inputCls, pillSmNeutral } from '@/components/ui';
+import { Field, SheetDialog, btnPrimary, btnSecondary, cellSub, inputCls, pillNeutral } from '@/components/ui';
+import { ASK_AN_ADMIN, ApprovalRow, type ApprovalPerson } from '@/features/team/approvals/ApprovalRow';
 import type { AttendanceMismatch } from '@/services/attendanceService';
 import { serverMessage } from './attendanceTime';
 import { mismatchDayLabel, mismatchKey, mismatchSentence } from './mismatchCards';
 
-const ASK_AN_ADMIN = 'Ask an admin';
-
 /**
- * "Visits and clock-ins don't match": one card per therapist and day, read-only (nothing is changed until someone fixes
- * times or adds a session). Fix times / Add a missing session are disabled on a manager's own row, as elsewhere in the tab;
+ * "Visits and clock-ins don't match": one row (in Approvals) per therapist and day, read-only (nothing is changed until someone fixes
+ * times, adds a session or records leave). The actions are disabled on a manager's own row, as elsewhere in the tab;
  * Dismiss hides the card for good.
  */
 export function MismatchCards({
   items,
   zone,
   isOwn,
-  nameOf,
+  personOf,
   onFix,
   onAdd,
+  onRecordLeave,
   onDismiss,
 }: {
   items: readonly AttendanceMismatch[];
   zone: string;
   isOwn: (m: AttendanceMismatch) => boolean;
-  nameOf: (m: AttendanceMismatch) => React.ReactNode;
+  personOf: (m: AttendanceMismatch) => ApprovalPerson;
   onFix: (m: AttendanceMismatch) => void;
   onAdd: (m: AttendanceMismatch) => void;
+  onRecordLeave: (m: AttendanceMismatch) => void;
   onDismiss: (m: AttendanceMismatch, note: string) => Promise<void>;
 }) {
   const [dismissing, setDismissing] = useState<AttendanceMismatch | null>(null);
   if (items.length === 0) return null;
   return (
-    <section aria-label="Visits and clock-ins don't match" className="space-y-2">
-      <h3 className="font-display text-sm font-semibold text-[var(--ink)]">Visits and clock-ins don't match ({items.length})</h3>
-      <ul className="space-y-2">
+    <section aria-label="Visits and clock-ins don't match">
+      <ul>
         {items.map((m) => {
           const own = isOwn(m);
+          const title = own ? ASK_AN_ADMIN : undefined;
           return (
-            <li key={mismatchKey(m)} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] p-3">
-              <div className="min-w-0">
-                <p className="text-sm text-[var(--ink)]">
-                  {nameOf(m)}
-                  <span className="text-[var(--muted)]"> · {mismatchDayLabel(m.day)}</span>
-                </p>
-                <p className="text-sm text-[var(--ink)]">{mismatchSentence(m, zone)}</p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {m.kind === 'clocked_no_visit' ? (
-                  <button type="button" className={pillSmNeutral} disabled={own} title={own ? ASK_AN_ADMIN : undefined} onClick={() => onFix(m)}>
-                    Fix times
+            <ApprovalRow
+              key={mismatchKey(m)}
+              person={personOf(m)}
+              when={mismatchDayLabel(m.day)}
+              actions={
+                <>
+                  {m.kind === 'clocked_no_visit' ? (
+                    <button type="button" className={pillNeutral} disabled={own} title={title} onClick={() => onFix(m)}>
+                      Fix times
+                    </button>
+                  ) : (
+                    <button type="button" className={pillNeutral} disabled={own} title={title} onClick={() => onAdd(m)}>
+                      Add time
+                    </button>
+                  )}
+                  {m.kind === 'visit_no_clock' && (
+                    <button type="button" className={pillNeutral} disabled={own} title={title} onClick={() => onRecordLeave(m)}>
+                      Record leave
+                    </button>
+                  )}
+                  <button type="button" className={pillNeutral} disabled={own} title={title} onClick={() => setDismissing(m)}>
+                    Dismiss
                   </button>
-                ) : (
-                  <button type="button" className={pillSmNeutral} disabled={own} title={own ? ASK_AN_ADMIN : undefined} onClick={() => onAdd(m)}>
-                    Add a missing session
-                  </button>
-                )}
-                <button type="button" className={pillSmNeutral} disabled={own} title={own ? ASK_AN_ADMIN : undefined} onClick={() => setDismissing(m)}>
-                  Dismiss
-                </button>
-                {own && <span className={cellSub}>{ASK_AN_ADMIN}</span>}
-              </div>
-            </li>
+                  {own && <span className={cellSub}>{ASK_AN_ADMIN}</span>}
+                </>
+              }
+            >
+              {mismatchSentence(m, zone)}
+            </ApprovalRow>
           );
         })}
       </ul>

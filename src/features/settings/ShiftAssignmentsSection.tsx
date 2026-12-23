@@ -3,15 +3,13 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { repos } from '@/services';
 import { linkChip } from '@/components/ui';
 import { useClinic } from '@/app/clinicContext';
-import { usePermissions } from '@/app/usePermissions';
-import { PendingShiftRequestsStrip } from './PendingShiftRequestsStrip';
 import { ShiftCoverageGrid } from './ShiftCoverageGrid';
 import { SoloWorkingHours } from './SoloWorkingHours';
 import { SupportStaffShiftsCard } from './SupportStaffShiftsCard';
 
+/** Team › Shifts: the usual week. Shift requests waiting are answered in Approvals, not here. */
 export function ShiftAssignmentsSection({ onOpenClinicHours }: { onOpenClinicHours?: () => void } = {}) {
   const clinic = useClinic();
-  const { isAdmin, canManageHr } = usePermissions();
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
   const templates = useLiveQuery(() => repos.shiftTemplates.list(clinic.id, true), [clinic.id]);
   const assignments = useLiveQuery(
@@ -24,11 +22,6 @@ export function ShiftAssignmentsSection({ onOpenClinicHours }: { onOpenClinicHou
     [therapists]
   );
 
-  const pendingRequests = useMemo(
-    () => (assignments ?? []).filter((a) => a.status === 'pending'),
-    [assignments]
-  );
-
   const approvedAssignments = useMemo(
     () => (assignments ?? []).filter((a) => a.status === 'approved'),
     [assignments]
@@ -38,16 +31,7 @@ export function ShiftAssignmentsSection({ onOpenClinicHours }: { onOpenClinicHou
 
   return (
     <div id="settings-card-team-shifts" className="scroll-mt-4 space-y-4" data-testid="shift-assignments-section">
-      {/* 1. Pending Shift Requests Strip (admins, and managers with HR on; shows when pending requests exist) */}
-      {(isAdmin || canManageHr) && (
-        <PendingShiftRequestsStrip
-          requests={pendingRequests}
-          therapists={activeTherapists}
-          templates={templates}
-        />
-      )}
-
-      {/* 2. One therapist: just their week. Otherwise the Weekly shifts card. */}
+      {/* 1. One therapist: just their week. Otherwise the Weekly shifts card. */}
       {activeTherapists.length === 1 ? (
         <SoloWorkingHours
           therapist={activeTherapists[0]}
@@ -64,7 +48,7 @@ export function ShiftAssignmentsSection({ onOpenClinicHours }: { onOpenClinicHou
         />
       )}
 
-      {/* 3. Non-clinical support & front-desk weekly shifts (Clinic+ HR only; never alters clinical coverage). */}
+      {/* 2. Non-clinical support & front-desk weekly shifts (Clinic+ HR only; never alters clinical coverage). */}
       <SupportStaffShiftsCard templates={templates} clinic={clinic} />
 
       <p className="text-xs text-[var(--muted)]">

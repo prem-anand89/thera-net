@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ErrorNote, LoadingRows, SheetDialog, btnSecondary, cellSub, pillSmAccent, pillSmNeutral } from '@/components/ui';
-import { clinicTimezone, clinicToday } from '@/domain/clinicRegion';
+import { RowMenu } from '@/components/RowMenu';
+import { clinicCountryCode, clinicTimezone, clinicToday } from '@/domain/clinicRegion';
+import { leaveTypeCode } from '@/domain/leaveCalendar';
+import { navBtn } from '@/features/leave/calendar/controls';
+import { LEAVE_CHANGED_EVENT } from '@/features/leave/useTeamLeaveNav';
+import { PersonAvatar } from '@/features/team/PersonAvatar';
 import type { LeaveRequest } from '@/domain/leave';
 import type { LeavePart } from '@/domain/schedule';
 import type { Clinic } from '@/domain/types';
@@ -11,19 +16,27 @@ import { attendanceService, type AttendanceSession, type TrackingEntry } from '@
 import { clockLabel, dayLabel, wallDate } from './attendanceTime';
 import { downloadCsv, registerCsv, registerFilename, sessionsCsv, sessionsFilename } from './csv';
 import { FixTimesSheet, type FixTarget } from './FixTimesSheet';
-import { buildRegister, sessionKey, type CellCode, type RegisterCell, type RegisterPerson } from './monthRegister';
+import { buildRegister, sessionKey, type RegisterCell, type RegisterPerson } from './monthRegister';
 
 const WEEKDAY_LETTER = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-const CODE_TONE: Record<CellCode, string> = {
-  P: 'bg-[var(--teal-light)] text-[var(--teal-strong)]',
-  '½': 'bg-[var(--amber-light)] text-[var(--amber-strong)]',
-  A: 'bg-[var(--rust-light)] text-[var(--rust)]',
-  L: 'bg-[var(--amber-light)] text-[var(--amber-strong)]',
-  '½L': 'bg-[var(--amber-light)] text-[var(--amber-strong)]',
-  WO: 'text-[var(--muted)]',
-  H: 'text-[var(--muted)]',
-  '': '',
-};
+/** What a day looks like: a quiet dot for a normal day and a dash for a day off, so only leave, absences and checks stand out. */
+function DayMark({ cell, leave, color }: { cell: RegisterCell; leave: string | undefined; color: string | undefined }) {
+  const tile = 'grid h-6 min-w-6 place-items-center rounded-md px-0.5 text-hint font-semibold';
+  if (cell.check) return <span className={`${tile} bg-[var(--amber-light)] text-[var(--amber-strong)]`}>?</span>;
+  if (cell.code === 'A') return <span className={`${tile} bg-[var(--rust-light)] text-[var(--rust)]`}>A</span>;
+  if (cell.code === '½') return <span className={`${tile} bg-[var(--amber-light)] text-[var(--amber-strong)]`}>½</span>;
+  if (cell.code === 'L' || cell.code === '½L') {
+    const c = color ?? 'var(--slate)';
+    return (
+      <span className={tile} style={{ backgroundColor: `color-mix(in srgb, ${c} 20%, white)`, color: `color-mix(in srgb, ${c} 60%, black)` }}>
+        {cell.code === '½L' ? '½' : (leave ?? 'L')}
+      </span>
+    );
+  }
+  if (cell.code === 'P') return <span className={`h-2 w-2 rounded-full ${cell.extra ? 'border-2 border-[var(--teal)]' : 'bg-[var(--teal)] opacity-60'}`} />;
+  if (cell.code === 'WO' || cell.code === 'H') return <span className="h-0.5 w-2 rounded-full bg-[var(--border)]" />;
+  return null;
+}
 const hoursLabel = (h: number) => formatHours(h * 3_600_000);
 
 /** Approved leave days by roster key and date. */
@@ -49,12 +62,15 @@ export function MonthRegister({
   people,
   tracking,
   isOwn,
+  switcher,
 }: {
   clinic: Clinic;
   people: readonly LeavePerson[];
   tracking: readonly TrackingEntry[];
   /** True for the signed-in manager's own row (they cannot fix their own times). */
   isOwn: (key: string) => boolean;
+  /** The page's Today | Month switch, at the end of the title row. */
+  switcher?: React.ReactNode;
 }) {
   const zone = clinicTimezone(clinic);
   const thisMonth = clinicToday(clinic).slice(0, 7);
@@ -82,10 +98,13 @@ export function MonthRegister({
     };
   }, []);
 
-  const load = useCallback(async () => {
+  /** `quiet` keeps the month on screen while it is read again. */
+  const load = useCallback(async (quiet = false) => {
     const mine = ++seq.current;
-    setError(false);
-    setSessions(null);
+    if (!quiet) {
+      setError(false);
+      setSessions(null);
+    }
     const at = new Date();
     const { from, to } = monthBounds(ym, zone);
     try {
@@ -100,12 +119,17 @@ export function MonthRegister({
       setSessions(rows);
       setNow(at);
     } catch {
-      if (alive.current && mine === seq.current) setError(true);
+      if (alive.current && mine === seq.current && !quiet) setError(true);
     }
   }, [clinic.id, ym, zone]);
 
   useEffect(() => {
-    if (online) void load();
+    if (!online) return;
+    void load();
+    // Something was answered in Approvals.
+    const again = () => void load(true);
+    window.addEventListener(LEAVE_CHANGED_EVENT, again);
+    return () => window.removeEventListener(LEAVE_CHANGED_EVENT, again);
   }, [load, online]);
 
   const register = useMemo(() => {
@@ -144,6 +168,16 @@ export function MonthRegister({
     return buildRegister({ year: y, month: m, zone, people: regPeople, sessions, leaveDaysByPerson: leaveDayMap(leave), closedDates, today: clinicToday(clinic, now), now });
   }, [sessions, tracking, people, leave, ym, zone, clinic, now]);
 
+  // The leave's own code by person and day ("CL"), for the day's tile.
+  const leaveCode = useMemo(() => {
+    const india = clinicCountryCode(clinic) === '+91';
+    const out = new Map<string, string>();
+    for (const r of leave) for (const d of r.dayList) out.set(`${r.therapistId ? `t:${r.therapistId}` : `s:${r.staffId}`} ${d.date}`, leaveTypeCode(r.leaveType, india));
+    return out;
+  }, [leave, clinic]);
+  const colorOf = useMemo(() => new Map(people.map((p) => [p.key, p.color])), [people]);
+  const todayDate = clinicToday(clinic, now);
+
   const [year, month] = ym.split('-').map(Number);
   const exportSessions = () => {
     if (!register || !sessions) return;
@@ -153,31 +187,42 @@ export function MonthRegister({
 
   const nav = (
     <div className="flex flex-wrap items-center gap-2">
-      <button type="button" className={pillSmNeutral} onClick={() => setYm((v) => shiftMonth(v, -1))}>
-        Previous month
-      </button>
-      <h2 className="font-display text-base font-semibold text-[var(--ink)]" aria-live="polite">
+      <h2 className="mr-auto font-display text-xl font-semibold text-[var(--ink)]" aria-live="polite">
         {monthLabel(ym)}
       </h2>
-      <button type="button" className={pillSmNeutral} disabled={ym >= thisMonth} onClick={() => setYm((v) => (v >= thisMonth ? v : shiftMonth(v, 1)))}>
-        Next month
+      <button type="button" className={navBtn} aria-label="Previous month" onClick={() => setYm((v) => shiftMonth(v, -1))}>
+        ‹
       </button>
-      <span className="grow" />
-      <button type="button" className={pillSmAccent} disabled={!register} onClick={() => register && downloadCsv(registerFilename(year, month), registerCsv(register))}>
-        Export register
+      <button type="button" className={`${navBtn} disabled:opacity-40`} aria-label="Next month" disabled={ym >= thisMonth} onClick={() => setYm((v) => (v >= thisMonth ? v : shiftMonth(v, 1)))}>
+        ›
       </button>
-      <button type="button" className={pillSmAccent} disabled={!register} onClick={exportSessions}>
-        Export sessions
-      </button>
+      <RowMenu
+        label="Export"
+        disabled={!register}
+        triggerClassName={`${navBtn} px-3 disabled:opacity-40`}
+        items={[
+          { label: 'Export register', onSelect: () => register && downloadCsv(registerFilename(year, month), registerCsv(register)) },
+          { label: 'Export sessions', onSelect: exportSessions },
+        ]}
+      >
+        Export
+      </RowMenu>
+      {switcher}
     </div>
   );
 
-  if (!online) return <p className="rounded-xl border border-dashed border-[var(--border)] p-4 text-sm text-[var(--muted)]">The month register needs a connection.</p>;
+  if (!online)
+    return (
+      <div className="space-y-3">
+        {switcher}
+        <p className="text-sm text-[var(--muted)]">The month register needs a connection.</p>
+      </div>
+    );
 
   let body: React.ReactNode;
   if (error) {
     body = (
-      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-[var(--border)] p-4 text-sm text-[var(--muted)]">
+      <div className="flex flex-wrap items-center gap-3 text-sm text-[var(--muted)]">
         <ErrorNote message="Couldn't load the month." />
         <button type="button" className={pillSmAccent} onClick={() => void load()}>
           Try again
@@ -187,29 +232,36 @@ export function MonthRegister({
   } else if (!register) {
     body = <LoadingRows rows={4} label="Loading the month" />;
   } else if (register.rows.length === 0) {
-    body = <p className="rounded-xl border border-dashed border-[var(--border)] p-4 text-sm text-[var(--muted)]">Nobody is tracked.</p>;
+    body = <p className="text-sm text-[var(--muted)]">Nobody is tracked.</p>;
   } else {
     body = (
-      <div className="max-h-[70vh] overflow-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
-        <table className="border-separate border-spacing-0 text-xs">
+      <div className="max-h-[75vh] overflow-auto rounded-2xl bg-[var(--surface)]">
+        <table className="w-full min-w-[66rem] table-fixed border-separate border-spacing-0 text-xs">
+          <colgroup>
+            <col className="w-44" />
+            {register.days.map((d) => (
+              <col key={d.date} />
+            ))}
+            <col className="w-10" />
+            <col className="w-12" />
+            <col className="w-14" />
+            <col className="w-24" />
+          </colgroup>
           <thead>
             <tr>
-              <th scope="col" className="sticky left-0 top-0 z-20 min-w-[8rem] border-b border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-left text-xs font-semibold text-[var(--muted)]">
-                Person
+              <th scope="col" className="sticky left-0 top-0 z-20 bg-[var(--surface)]">
+                <span className="sr-only">Person</span>
               </th>
               {register.days.map((d) => (
-                <th
-                  key={d.date}
-                  scope="col"
-                  className={`sticky top-0 z-10 min-w-9 border-b border-[var(--border)] px-1 py-1 text-center font-semibold text-[var(--muted)] ${d.weekend || d.closed ? 'bg-[var(--paper)]' : 'bg-[var(--surface)]'}`}
-                  title={d.closed ? 'Clinic closed' : undefined}
-                >
-                  <span className="block">{WEEKDAY_LETTER[d.weekday]}</span>
-                  <span className="block text-[var(--ink)]">{d.dayOfMonth}</span>
+                <th key={d.date} scope="col" className="sticky top-0 z-10 bg-[var(--surface)] pb-1.5 pt-3 text-center font-medium" title={d.closed ? 'Clinic closed' : undefined}>
+                  <span className={`mx-auto block w-6 rounded-lg py-0.5 ${d.date === todayDate ? 'bg-[var(--teal)] text-white' : d.closed ? 'text-[var(--muted)]' : 'text-[var(--ink)]'}`}>
+                    <span className={`block text-hint font-normal ${d.date === todayDate ? '' : 'text-[var(--muted)]'}`}>{WEEKDAY_LETTER[d.weekday]}</span>
+                    {d.dayOfMonth}
+                  </span>
                 </th>
               ))}
-              {['P', 'A', 'L', 'Hours'].map((t) => (
-                <th key={t} scope="col" className="sticky top-0 z-10 min-w-12 border-b border-l border-[var(--border)] bg-[var(--surface)] px-2 py-2 text-center font-semibold text-[var(--muted)]">
+              {['In', 'Leave', 'Absent', 'Hours'].map((t) => (
+                <th key={t} scope="col" className={`sticky top-0 z-10 bg-[var(--surface)] pb-1.5 text-right align-bottom font-normal text-[var(--muted)] ${t === 'Hours' ? 'pr-4' : ''}`}>
                   {t}
                 </th>
               ))}
@@ -218,37 +270,43 @@ export function MonthRegister({
           <tbody>
             {register.rows.map((r) => (
               <tr key={r.key}>
-                <th scope="row" className="sticky left-0 z-10 border-b border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-left text-sm font-medium text-[var(--ink)]">
-                  {r.name}
+                <th scope="row" className="sticky left-0 z-10 border-t border-[var(--border)] bg-[var(--surface)] py-1 pl-4 pr-2 text-left">
+                  <span className="flex items-center gap-2 text-sm font-medium text-[var(--ink)]">
+                    <PersonAvatar name={r.name} color={colorOf.get(r.key)} size="sm" />
+                    <span className="truncate">{r.name}</span>
+                  </span>
                 </th>
-                {r.cells.map((c, i) => {
-                  const day = register.days[i];
-                  const shade = day.weekend || day.closed ? 'bg-[var(--paper)]' : '';
-                  const text = c.check ? '?' : c.code;
-                  const tone = c.check ? 'bg-[var(--amber-light)] text-[var(--amber-strong)] ring-1 ring-[var(--amber)]' : CODE_TONE[c.code];
+                {r.cells.map((c) => {
                   const face = (
-                    <span className={`flex h-9 min-w-9 items-center justify-center rounded-md px-1 font-semibold ${tone}`}>
-                      {text}
-                      {c.extra && c.code && <span aria-hidden="true">*</span>}
+                    <span className="flex h-9 w-full items-center justify-center">
+                      <DayMark cell={c} leave={leaveCode.get(`${r.key} ${c.date}`)} color={colorOf.get(r.key)} />
                     </span>
                   );
                   const label = `${r.name}, ${dayLabel(`${c.date}T12:00:00Z`, 'UTC')}, ${c.check ? 'needs a check' : c.code || 'no entry'}${c.extra ? ', extra' : ''}`;
                   return (
-                    <td key={c.date} className={`border-b border-[var(--border)] p-0 text-center ${shade}`}>
+                    <td key={c.date} className="border-t border-[var(--border)] p-0 text-center">
                       {c.sessions.length > 0 ? (
-                        <button type="button" aria-label={label} className="block" onClick={() => setDayOf({ name: r.name, key: r.key, cell: c })}>
+                        <button type="button" aria-label={label} className="block w-full rounded-md hover:bg-[var(--paper)]" onClick={() => setDayOf({ name: r.name, key: r.key, cell: c })}>
                           {face}
                         </button>
                       ) : (
-                        <span role="img" aria-label={label}>{face}</span>
+                        <span role="img" aria-label={label}>
+                          {face}
+                        </span>
                       )}
                     </td>
                   );
                 })}
-                <td className="border-b border-l border-[var(--border)] px-2 text-center">{r.totals.presentDays}</td>
-                <td className="border-b border-[var(--border)] px-2 text-center">{r.totals.absentDays}</td>
-                <td className="border-b border-[var(--border)] px-2 text-center">{r.totals.leaveDays}</td>
-                <td className="whitespace-nowrap border-b border-[var(--border)] px-2 text-center">{hoursLabel(r.totals.hours)}</td>
+                {[
+                  { k: 'in', v: r.totals.presentDays, cls: '' },
+                  { k: 'leave', v: r.totals.leaveDays, cls: '' },
+                  { k: 'absent', v: r.totals.absentDays, cls: 'font-semibold !text-[var(--rust)]' },
+                ].map((t) => (
+                  <td key={t.k} className={`font-num border-t border-[var(--border)] text-right text-label ${t.v === 0 ? 'text-[var(--muted)]' : `text-[var(--ink)] ${t.cls}`}`}>
+                    {t.v}
+                  </td>
+                ))}
+                <td className="font-num whitespace-nowrap border-t border-[var(--border)] pr-4 text-right text-label text-[var(--ink)]">{hoursLabel(r.totals.hours)}</td>
               </tr>
             ))}
           </tbody>
@@ -261,9 +319,7 @@ export function MonthRegister({
     <div className="space-y-3">
       {nav}
       {body}
-      <p className={cellSub}>
-        P clocked in · ½ under half the shift · A absent · L leave · WO day off · H clinic closed · ? needs a check · * worked on a day off. Shaded days are weekends or closed. Blank is a future day.
-      </p>
+      <p className="px-1 text-xs text-[var(--muted)]">Dot: came in. Ring: came in on a day off. Dash: off or closed. ½: under half the shift, or half a day of leave. A: absent with no leave. ?: needs a check. Letters are the type of leave.</p>
 
       <SheetDialog
         open={dayOf !== null}
@@ -306,7 +362,7 @@ export function MonthRegister({
           </ul>
         )}
       </SheetDialog>
-      <FixTimesSheet open={fix !== null} clinic={clinic} target={fix} onClose={() => setFix(null)} onSaved={() => void load()} />
+      <FixTimesSheet open={fix !== null} clinic={clinic} target={fix} onClose={() => setFix(null)} onSaved={() => window.dispatchEvent(new Event(LEAVE_CHANGED_EVENT))} />
     </div>
   );
 }

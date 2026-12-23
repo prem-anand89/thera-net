@@ -23,13 +23,14 @@ vi.mock('./useLeavePeople', () => ({
 }));
 vi.mock('@/services', () => ({ repos: { appointments: { listByClinic: vi.fn() } } }));
 vi.mock('@/services/leaveService', () => ({ leaveService: { list: (...a: unknown[]) => list(...a), decide: (...a: unknown[]) => decide(...a), cancel: vi.fn(), balances: vi.fn().mockResolvedValue([]), limits: vi.fn().mockResolvedValue({ casual: 12, sick: 6, earned: 0 }), shorten: (...a: unknown[]) => shorten(...a), recount: (...a: unknown[]) => recount(...a) } }));
+let phone = false;
+vi.mock('@/features/schedule/useIsPhone', () => ({ useIsPhone: () => phone }));
 vi.mock('./LeaveSheet', () => ({ LeaveSheet: () => null }));
 vi.mock('./calendar/LeaveCalendar', () => ({
-  LeaveCalendar: ({ leading, trailing }: { leading?: React.ReactNode; trailing?: React.ReactNode }) => (
+  LeaveCalendar: ({ layout, actions }: { layout: string; actions: (menu: { label: string; onSelect: () => void }[]) => React.ReactNode }) => (
     <div>
-      {leading}
-      <p>CALENDAR VIEW</p>
-      {trailing}
+      <p>CALENDAR {layout}</p>
+      {actions([{ label: 'Show therapists only', onSelect: () => undefined }])}
     </div>
   ),
 }));
@@ -42,10 +43,11 @@ const base: LeaveRequest = {
 };
 
 beforeEach(() => {
+  phone = false;
   list.mockReset();
   decide.mockReset();
   decide.mockResolvedValue(undefined);
-  // Most checks are on the List view (Calendar is the first-time default).
+  // Most checks are on the List view (Month is the first-time default).
   window.localStorage.setItem('thera.leave.view', 'list');
   recount.mockReset();
   recount.mockResolvedValue(undefined);
@@ -61,7 +63,7 @@ describe('TeamLeavePage', () => {
     list.mockResolvedValue([]);
     render(<TeamLeavePage />);
     await screen.findByText('Nothing waiting and no leave coming up.');
-    expect(screen.queryByText('Pending')).toBeNull();
+    expect(screen.queryByText('To approve')).toBeNull();
   });
 
   it('shows the short type and the reason separately', async () => {
@@ -95,7 +97,7 @@ describe('TeamLeavePage', () => {
     await screen.findAllByText('Away today');
     const table = screen.getByRole('table');
     const statuses = [...table.querySelectorAll('tbody tr')].map((tr) => tr.textContent ?? '');
-    expect(statuses[0]).toContain('Pending');
+    expect(statuses[0]).toContain('To approve');
     expect(statuses[1]).toContain('Away today');
     expect(statuses[2]).toContain('Coming up');
   });
@@ -186,19 +188,45 @@ describe('TeamLeavePage', () => {
   });
 });
 
-describe('List and Calendar', () => {
-  it('starts on Calendar, switches to List, and remembers it on this device', async () => {
+describe('Month, People and List', () => {
+  it('starts on Month, switches, and remembers the choice on this device', async () => {
     window.localStorage.removeItem('thera.leave.view');
     list.mockResolvedValue([]);
     const { unmount } = render(<TeamLeavePage />);
-    expect(screen.getByText('CALENDAR VIEW')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Calendar', pressed: true })).toBeTruthy();
+    expect(screen.getByText('CALENDAR month')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Month', pressed: true })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'People' }));
+    expect(screen.getByText('CALENDAR person')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'List' }));
-    expect(screen.queryByText('CALENDAR VIEW')).toBeNull();
+    expect(screen.queryByText(/CALENDAR/)).toBeNull();
     expect(window.localStorage.getItem('thera.leave.view')).toBe('list');
     unmount();
     render(<TeamLeavePage />);
     expect(screen.getByRole('button', { name: 'List', pressed: true })).toBeTruthy();
+    await screen.findByText('Nothing waiting and no leave coming up.');
+  });
+  it('the older saved choice "calendar" opens Month', () => {
+    window.localStorage.setItem('thera.leave.view', 'calendar');
+    list.mockResolvedValue([]);
+    render(<TeamLeavePage />);
+    expect(screen.getByText('CALENDAR month')).toBeTruthy();
+  });
+  it('a phone always shows the list, with no switch, and keeps the saved choice', async () => {
+    phone = true;
+    window.localStorage.setItem('thera.leave.view', 'month');
+    list.mockResolvedValue([base]);
+    render(<TeamLeavePage />);
+    expect((await screen.findAllByText('Asha')).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/CALENDAR/)).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Leave view' })).toBeNull();
+    expect(window.localStorage.getItem('thera.leave.view')).toBe('month');
+  });
+  it('a calendar view adds its own choices to the one ⋯ menu', async () => {
+    window.localStorage.setItem('thera.leave.view', 'month');
+    list.mockResolvedValue([]);
+    render(<TeamLeavePage />);
+    fireEvent.click(screen.getByRole('button', { name: 'More leave actions' }));
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Show therapists only', 'Balances']);
   });
   it('Export leave and Balances sit in the menu beside Record leave', async () => {
     list.mockResolvedValue([{ ...base, status: 'approved' }]);

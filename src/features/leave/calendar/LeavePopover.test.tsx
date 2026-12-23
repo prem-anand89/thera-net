@@ -58,7 +58,7 @@ afterEach(cleanup);
 describe('LeavePopover', () => {
   it('a waiting request shows its cost: balance, appointments, clashes and the minimum', () => {
     render(<LeavePopover {...props} item={item} anchor={anchor()} person={naveen} data={data()} appointments={appts} min={3} canDecide />);
-    expect(screen.getByText('Waiting')).toBeInTheDocument();
+    expect(screen.getByText('To approve')).toBeInTheDocument();
     expect(screen.getByText('8 of 12 days left this year')).toBeInTheDocument();
     expect(screen.getByText('2 appointments to move')).toBeInTheDocument();
     expect(screen.getByText('Also away: Sama')).toBeInTheDocument();

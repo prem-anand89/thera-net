@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { PendingShiftRequestsStrip } from './PendingShiftRequestsStrip';
 import { ShiftAssignmentsSection } from './ShiftAssignmentsSection';
 import type { Clinic, ShiftTemplate, Therapist, TherapistShiftAssignment } from '@/domain/types';
 
@@ -12,8 +13,8 @@ let clinic: Clinic;
 
 vi.mock('dexie-react-hooks', () => ({ useLiveQuery: (query: () => unknown) => query() }));
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => clinic }));
-let isAdmin = true;
-vi.mock('@/app/usePermissions', () => ({ usePermissions: () => ({ isAdmin }) }));
+vi.mock('@/app/usePermissions', () => ({ usePermissions: () => ({ isAdmin: true }) }));
+vi.mock('@/features/team/people/PersonLink', () => ({ PersonLink: ({ children }: { children: React.ReactNode }) => <span>{children}</span> }));
 
 const approveShiftAssignment = vi.fn();
 const declineShiftAssignment = vi.fn();
@@ -42,9 +43,11 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+/** The shift requests as Approvals shows them. */
+const renderRequests = () => render(<PendingShiftRequestsStrip requests={assignments} therapists={therapists} templates={templates} />);
+
 describe('ShiftAssignmentsSection', () => {
   beforeEach(() => {
-    isAdmin = true;
     clinic = {
       id: 'c1',
       name: 'Physio Clinic',
@@ -54,7 +57,7 @@ describe('ShiftAssignmentsSection', () => {
     } as Clinic;
   });
 
-  it('shows pending-change strip with Approve and Decline actions', () => {
+  it('lists a shift request with Approve and Decline actions', () => {
     therapists = [{ id: 'th1', clinicId: 'c1', name: 'Priya', active: true, userId: null, updatedAt: '' } as Therapist];
     templates = [
       {
@@ -89,28 +92,17 @@ describe('ShiftAssignmentsSection', () => {
       },
     ];
 
-    render(<ShiftAssignmentsSection />);
+    renderRequests();
     const strip = screen.getByTestId('pending-requests-strip');
-    expect(strip).toHaveTextContent(/Pending shift requests \(1\)/);
+    expect(strip).toHaveTextContent(/Shift requests/);
     expect(strip).toHaveTextContent(/Priya/);
-    expect(strip).toHaveTextContent(/Note: “Swapping shifts”/);
+    expect(strip).toHaveTextContent(/“Swapping shifts”/);
 
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
     expect(approveShiftAssignment).toHaveBeenCalledWith('a1');
   });
 
-  it('shows no pending strip when there are no pending requests', () => {
-    therapists = [{ id: 'th1', clinicId: 'c1', name: 'Priya', active: true, userId: null, updatedAt: '' } as Therapist, { id: 'th-extra', clinicId: 'c1', name: 'Dr Extra', active: true, userId: null, updatedAt: '' } as Therapist];
-    templates = [];
-    assignments = [];
-
-    render(<ShiftAssignmentsSection />);
-    expect(screen.queryByTestId('pending-requests-strip')).not.toBeInTheDocument();
-    expect(screen.getByTestId('shift-coverage-grid')).toBeInTheDocument();
-  });
-
-  it('hides the pending strip from non-admins even when requests exist', () => {
-    isAdmin = false;
+  it('leaves requests to Approvals: the section itself never lists them', () => {
     therapists = [{ id: 'th1', clinicId: 'c1', name: 'Priya', active: true, userId: null, updatedAt: '' } as Therapist, { id: 'th-extra', clinicId: 'c1', name: 'Dr Extra', active: true, userId: null, updatedAt: '' } as Therapist];
     templates = [];
     assignments = [{ id: 'a1', clinicId: 'c1', therapistId: 'th1', shiftTemplateId: null, customHours: null, weekdays: [1], breakStartMinute: null, status: 'pending', note: null, decisionNote: null, requestedBy: null, decidedBy: null, decidedAt: null, createdAt: '', updatedAt: '' }];
@@ -143,12 +135,12 @@ describe('ShiftAssignmentsSection', () => {
       },
     ];
 
-    render(<ShiftAssignmentsSection />);
-    fireEvent.click(screen.getByRole('button', { name: 'Decline…' }));
+    renderRequests();
+    fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
     fireEvent.change(screen.getByLabelText('Decline reason for Priya'), {
       target: { value: 'Staff shortage on Mondays' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Decline shift' }));
     expect(declineShiftAssignment).toHaveBeenCalledWith('a2', 'Staff shortage on Mondays');
   });
 
@@ -182,7 +174,7 @@ describe('ShiftAssignmentsSection', () => {
         })
     );
 
-    render(<ShiftAssignmentsSection />);
+    renderRequests();
     const approve = screen.getByRole('button', { name: 'Approve' });
     fireEvent.click(approve);
     fireEvent.click(approve);

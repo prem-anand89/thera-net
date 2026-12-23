@@ -5,16 +5,15 @@ import { leaveTypeCode, leaveTypeWord, type CalendarItem } from '@/domain/leaveC
 
 const plainDays = (n: number) => (Number.isInteger(n) ? String(n) : n < 1 ? '½' : `${Math.floor(n)}½`);
 
-/** Month calendar, the right side of a bar: "Casual · 3d", "CL · Waiting", "SL · AM", "Absent". */
-export function monthBarDetail(item: CalendarItem, india: boolean, spanDays: number): string {
+const shortDate = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+
+/** Month view, after the name on a bar: "Casual", "Casual, PM", "Casual, to approve", "Earned, to 2 Jan" when it runs past this week, "Absent". */
+export function monthBarDetail(item: CalendarItem, india: boolean, runsOn = false): string {
   if (item.kind === 'absent' || !item.request) return 'Absent';
-  const r = item.request;
-  const name = spanDays >= 2 ? leaveTypeWord(r.leaveType, india) : leaveTypeCode(r.leaveType, india);
-  if (item.part === 'am' || item.part === 'pm') return `${leaveTypeCode(r.leaveType, india)} · ${item.part.toUpperCase()}`;
-  // A one-day bar keeps room for the name: just the code (a waiting bar is still white with amber text).
-  if (spanDays < 2 && r.dayList.length === 1) return name;
-  if (item.waiting) return `${name} · Waiting`;
-  return `${name} · ${plainDays(r.days)}d`;
+  const word = leaveTypeWord(item.request.leaveType, india);
+  const half = item.part === 'am' || item.part === 'pm' ? `, ${item.part.toUpperCase()}` : '';
+  if (item.waiting) return `${word}${half}, to approve`;
+  return `${word}${half}${runsOn ? `, to ${shortDate(item.request.endDate)}` : ''}`;
 }
 
 /** By person: the bar's first line and optional second line. `halfCols` is the bar's width in half-day columns. */
@@ -26,10 +25,10 @@ export function personBarText(item: CalendarItem, india: boolean, range: '2w' | 
   const word = leaveTypeWord(r.leaveType, india);
   if (range === '2w') {
     if (half) return { main: code, sub: item.part.toUpperCase() };
-    return { main: halfCols <= 1 || (halfCols <= 2 && word.length > 6) ? code : word, sub: item.waiting ? 'Waiting' : `${plainDays(r.days)} ${r.days === 1 ? 'day' : 'days'}` };
+    return { main: halfCols <= 1 || (halfCols <= 2 && word.length > 6) ? code : word, sub: item.waiting ? 'To approve' : `${plainDays(r.days)} ${r.days === 1 ? 'day' : 'days'}` };
   }
   if (half) return { main: '½', sub: null };
-  if (halfCols >= 6) return { main: word, sub: item.waiting ? 'Waiting' : `${plainDays(r.days)} ${r.days === 1 ? 'day' : 'days'}` };
+  if (halfCols >= 6) return { main: word, sub: item.waiting ? 'To approve' : `${plainDays(r.days)} ${r.days === 1 ? 'day' : 'days'}` };
   return { main: code, sub: null };
 }
 
@@ -46,9 +45,16 @@ export function coverText(inNow: number, ifApproved: number): string {
   return inNow === ifApproved ? plainDays(inNow) : `${plainDays(inNow)}→${plainDays(ifApproved)}`;
 }
 
-/** Bar colours: approved is the person's colour at 20%; waiting is white with the coloured edge; an absence is rust. */
+/** On a day under the minimum: "Only 2 in" as things stand, "2 in if approved" when only leave still to approve would do it; else null. */
+export function shortText(c: { inNow: number; ifApproved: number }, min: number | null): string | null {
+  if (min === null || c.ifApproved >= min) return null;
+  return c.inNow < min ? `Only ${plainDays(c.inNow)} in` : `${plainDays(c.ifApproved)} in if approved`;
+}
+
+/** Bar colours: approved is a soft tint of the person's colour; one to approve is a dashed outline; an absence is outlined in rust. */
 export function barStyle(item: CalendarItem, color: string): { className: string; style: Record<string, string> } {
-  if (item.kind === 'absent') return { className: 'border-[var(--rust)] bg-[var(--rust-light)] text-[var(--rust)]', style: {} };
-  if (item.waiting) return { className: 'border border-l-4 border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]', style: { borderLeftColor: color } };
-  return { className: 'text-[var(--ink)]', style: { borderLeftColor: color, backgroundColor: `color-mix(in srgb, ${color} 20%, white)` } };
+  if (item.kind === 'absent') return { className: 'border border-[var(--rust)]/50 bg-[var(--surface)] text-[var(--rust)]', style: {} };
+  const text = `color-mix(in srgb, ${color} 60%, black)`;
+  if (item.waiting) return { className: 'border-[1.5px] border-dashed bg-[var(--surface)]', style: { borderColor: color, color: text } };
+  return { className: '', style: { backgroundColor: `color-mix(in srgb, ${color} 18%, white)`, color: text } };
 }

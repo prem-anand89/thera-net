@@ -1286,7 +1286,7 @@ export function ScheduleBookingsView({
                 <span>
                   <strong>{pendingShiftRequestCount}</strong> shift request{pendingShiftRequestCount === 1 ? '' : 's'} pending.
                 </span>
-                <Link to="/team" search={{ tab: 'hours' }} className="text-xs font-medium underline hover:no-underline">
+                <Link to="/team" search={{ tab: 'hours', approvals: true }} className="text-xs font-medium underline hover:no-underline">
                   Review
                 </Link>
               </div>

@@ -1,10 +1,9 @@
 import { useState } from 'react';
-import { cellSub, pillSmDanger, pillSmNeutral } from '@/components/ui';
+import { cellSub, pillNeutral } from '@/components/ui';
 import { compOffDate, compOffDays } from '@/features/compOff/compOffText';
+import { ASK_AN_ADMIN, ApprovalRow, type ApprovalPerson } from '@/features/team/approvals/ApprovalRow';
 import type { CompOffReview } from '@/services/compOffService';
 import { clockLabel, serverMessage } from './attendanceTime';
-
-const ASK_AN_ADMIN = 'Ask an admin';
 
 /**
  * "Comp-off to review": an approved credit whose session was changed after it was approved. Keep clears the flag; Revoke
@@ -15,14 +14,14 @@ export function CompOffReviewCards({
   items,
   zone,
   isOwn,
-  nameOf,
+  personOf,
   onKeep,
   onRevoke,
 }: {
   items: readonly CompOffReview[];
   zone: string;
   isOwn: (c: CompOffReview) => boolean;
-  nameOf: (c: CompOffReview) => React.ReactNode;
+  personOf: (c: CompOffReview) => ApprovalPerson;
   onKeep: (c: CompOffReview) => Promise<void>;
   onRevoke: (c: CompOffReview) => Promise<void>;
 }) {
@@ -47,35 +46,33 @@ export function CompOffReviewCards({
   }
 
   return (
-    <section aria-label="Comp-off to review" className="space-y-2">
-      <h3 className="font-display text-sm font-semibold text-[var(--ink)]">Comp-off to review ({items.length})</h3>
-      <ul className="space-y-2">
+    <section aria-label="Comp-off to review">
+      <ul>
         {items.map((c) => {
           const own = isOwn(c);
           const off = own || busy.has(c.creditId);
           const used = c.remaining < c.amount;
           return (
-            <li key={c.creditId} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] p-3">
-              <div className="min-w-0">
-                <p className="text-sm text-[var(--ink)]">
-                  {nameOf(c)} · {compOffDays(c.amount)} for {compOffDate(c.workDate)}
-                </p>
-                <p className={cellSub}>
-                  The day was changed after you approved it{c.startedAt ? ` (now ${clockLabel(c.startedAt, zone)} to ${c.endedAt ? clockLabel(c.endedAt, zone) : 'still in'})` : ''}.
-                  {used ? ' Part of it is already used on leave.' : ''}
-                </p>
-                {errors[c.creditId] && <p role="alert" className="text-xs text-[var(--rust)]">{errors[c.creditId]}</p>}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button type="button" className={pillSmNeutral} disabled={off} title={own ? ASK_AN_ADMIN : undefined} onClick={() => void act(c, onKeep)}>
-                  Keep
-                </button>
-                <button type="button" className={pillSmDanger} disabled={off || used} title={own ? ASK_AN_ADMIN : used ? 'Already used on leave' : undefined} onClick={() => void act(c, onRevoke)}>
-                  Revoke
-                </button>
-                {own && <span className={cellSub}>{ASK_AN_ADMIN}</span>}
-              </div>
-            </li>
+            <ApprovalRow
+              key={c.creditId}
+              person={personOf(c)}
+              when={compOffDate(c.workDate)}
+              error={errors[c.creditId]}
+              actions={
+                <>
+                  <button type="button" className={pillNeutral} disabled={off} title={own ? ASK_AN_ADMIN : undefined} onClick={() => void act(c, onKeep)}>
+                    Keep
+                  </button>
+                  <button type="button" className={pillNeutral} disabled={off || used} title={own ? ASK_AN_ADMIN : used ? 'Already used on leave' : undefined} onClick={() => void act(c, onRevoke)}>
+                    Revoke
+                  </button>
+                  {own && <span className={cellSub}>{ASK_AN_ADMIN}</span>}
+                </>
+              }
+            >
+              {compOffDays(c.amount)} approved, then the day was changed{c.startedAt ? ` (now ${clockLabel(c.startedAt, zone)} to ${c.endedAt ? clockLabel(c.endedAt, zone) : 'still in'})` : ''}.
+              {used ? ' Part of it is already used on leave.' : ''}
+            </ApprovalRow>
           );
         })}
       </ul>

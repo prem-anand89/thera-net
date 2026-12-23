@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Clinic } from '@/domain/types';
 import type { LeavePerson } from '@/features/leave/useLeavePeople';
 import type { AttendanceSession, TrackingEntry } from '@/services/attendanceService';
-import { attendanceCounts, attendanceRows, matchesFilter, type LeaveToday } from './attendanceRows';
+import { attendanceRows, dayGroup, type LeaveToday } from './attendanceRows';
 
 const IST = { timezone: 'Asia/Kolkata' } as Clinic;
 const person = (id: string, name: string, working = true): LeavePerson => ({
@@ -44,7 +44,6 @@ describe('attendanceRows', () => {
     expect(by.Ramesh.how).toBe('Casual (CL) approved');
     expect(by.Kiran.how).toBe('Shift starts 9:00 AM');
     expect(by.Meena.outAt).toBe('2026-12-21T03:32:00Z');
-    expect(attendanceCounts(rows)).toEqual({ in: 4, late: 1, notIn: 1, offOrLeft: 3 });
   });
 
   it('late is more than the grace after the shift start: 9:08 is in with grace 10, late with grace 5', () => {
@@ -54,12 +53,11 @@ describe('attendanceRows', () => {
     expect(run([person('a', 'A')], s)[0].status).toBe('in');
   });
 
-  it('an untracked person is never late or not in yet, and is not counted', () => {
+  it('an untracked person is never late or not in yet', () => {
     const tracking: TrackingEntry[] = [{ kind: 'therapist', personId: 'a', tracked: false, explicit: true, firstSessionDay: null }, { kind: 'therapist', personId: 'b', tracked: false, explicit: true, firstSessionDay: null }];
     const rows = run([person('a', 'A'), person('b', 'B')], [session({ personId: 'b', startedAt: '2026-12-21T04:30:00Z' })], { tracking });
     expect(rows.find((r) => r.name === 'A')).toMatchObject({ status: 'off', tracked: false });
     expect(rows.find((r) => r.name === 'B')).toMatchObject({ status: 'in', tracked: false });
-    expect(attendanceCounts(rows)).toEqual({ in: 1, late: 0, notIn: 0, offOrLeft: 0 });
   });
 
   it('a night shift that began yesterday is still in, and not late', () => {
@@ -89,10 +87,30 @@ describe('attendanceRows', () => {
     expect(rows.find((r) => r.name === 'B')).toMatchObject({ status: 'left', how: 'Auto-closed, please check' });
   });
 
-  it('count chips filter the rows', () => {
-    const rows = run([person('a', 'A'), person('b', 'B')], [session({ personId: 'a', startedAt: '2026-12-21T04:30:00Z' })]);
-    expect(rows.filter((r) => matchesFilter(r, 'late')).map((r) => r.name)).toEqual(['A']);
-    expect(rows.filter((r) => matchesFilter(r, 'in')).map((r) => r.name)).toEqual(['A']);
-    expect(rows.filter((r) => matchesFilter(r, 'not_in')).map((r) => r.name)).toEqual(['B']);
+  it('says how many minutes late, and keeps it after they leave', () => {
+    const rows = run([person('a', 'A'), person('b', 'B')], [
+      session({ personId: 'a', startedAt: '2026-12-21T03:55:00Z', endedAt: '2026-12-21T04:30:00Z' }),
+      session({ personId: 'b', startedAt: '2026-12-21T03:35:00Z' }),
+    ]);
+    expect(rows.find((r) => r.name === 'A')).toMatchObject({ status: 'left', lateMin: 25 });
+    expect(rows.find((r) => r.name === 'B')).toMatchObject({ status: 'in', lateMin: 0 });
+  });
+
+  it('with the morning off, someone is expected from the middle of the shift', () => {
+    const leaveOn = (): LeaveToday => ({ part: 'am', label: 'Casual (CL)' });
+    const [r] = run([person('a', 'A')], [], { leaveOn });
+    expect(r).toMatchObject({ status: 'not_in', dueAt: '2026-12-21T07:30:00.000Z', leaveNote: 'Morning off' }); // 1:00 PM
+    expect(dayGroup(r, NOW, 10)).toBe('soon');
+    const [came] = run([person('a', 'A')], [session({ personId: 'a', startedAt: '2026-12-21T07:32:00Z' })], { leaveOn, now: new Date('2026-12-21T08:00:00Z') });
+    expect(came).toMatchObject({ status: 'in', lateMin: 0 });
+  });
+
+  it('groups: still to come until the grace runs out, then not in yet', () => {
+    const [r] = run([person('a', 'A')], []);
+    expect(dayGroup(r, new Date('2026-12-21T03:00:00Z'), 10)).toBe('soon');
+    expect(dayGroup(r, new Date('2026-12-21T03:40:00Z'), 10)).toBe('soon');
+    expect(dayGroup(r, new Date('2026-12-21T03:41:00Z'), 10)).toBe('missing');
+    const [off] = run([person('a', 'A', false)], []);
+    expect(dayGroup(off, NOW, 10)).toBe('away');
   });
 });

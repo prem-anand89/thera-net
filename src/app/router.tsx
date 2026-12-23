@@ -154,16 +154,20 @@ const myLeaveRoute = createRoute({ getParentRoute: () => rootRoute, path: '/my-l
 const teamRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/team',
-  validateSearch: (search: Record<string, unknown>): { tab?: string; filter?: string; fromSetup?: boolean } => ({
+  validateSearch: (search: Record<string, unknown>): { tab?: string; filter?: string; fromSetup?: boolean; approvals?: boolean } => ({
     tab: typeof search.tab === 'string' ? search.tab : undefined,
     filter: typeof search.filter === 'string' && search.filter ? search.filter : undefined,
     fromSetup: search.fromSetup === true || search.fromSetup === 'true' ? true : undefined,
+    // Opens the Approvals list on arrival (the Schedule's "shift requests pending" link).
+    approvals: search.approvals === true || search.approvals === 'true' ? true : undefined,
   }),
   component: function TeamRouteComponent() {
-    const { tab, filter, fromSetup } = teamRoute.useSearch();
+    const { tab, filter, fromSetup, approvals } = teamRoute.useSearch();
     const navigate = teamRoute.useNavigate();
     return (
       <TeamPage
+        openApprovals={approvals}
+        onApprovalsClosed={() => void navigate({ search: (prev) => ({ ...prev, approvals: undefined }), replace: true })}
         tab={tab}
         filter={filter}
         fromSetup={fromSetup}

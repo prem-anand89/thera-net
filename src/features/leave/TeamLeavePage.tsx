@@ -15,7 +15,7 @@ import { askConfirm, notify } from '@/lib/notify';
 import { openPatientWhatsAppChat } from '@/lib/pdfShare';
 import { repos } from '@/services';
 import { leaveService } from '@/services/leaveService';
-import { btnPrimary, ErrorNote, Pill, pillSmAccent, pillSmDanger, pillSmNeutral, pillSmPrimary, th as thBase } from '@/components/ui';
+import { ErrorNote, Pill, pillPrimary, pillSmAccent, pillSmDanger, pillSmNeutral, pillSmPrimary, th as thBase } from '@/components/ui';
 import { downloadCsv } from '@/features/team/attendance/csv';
 import { leaveCsv, leaveFilename } from './leaveCsv';
 import { LeaveBalancesSheet } from './LeaveBalancesSheet';
@@ -23,9 +23,12 @@ import { LeaveSheet } from './LeaveSheet';
 import { wallDate } from '@/features/team/attendance/attendanceTime';
 import { PersonLink } from '@/features/team/people/PersonLink';
 import { LeaveStatusPill } from './LeaveStatusPill';
-import { LeaveCalendar } from './calendar/LeaveCalendar';
+import { RowMenu } from '@/components/RowMenu';
+import { LeaveCalendar, type MenuEntry } from './calendar/LeaveCalendar';
 import { useLeavePeople } from './useLeavePeople';
-import { seg, segBtn } from './calendar/controls';
+import { navBtn, seg, segBtn } from './calendar/controls';
+import { useIsPhone } from '@/features/schedule/useIsPhone';
+import { PersonAvatar } from '@/features/team/PersonAvatar';
 import { staleLeave } from '@/domain/leaveCalendar';
 import { LEAVE_CHANGED_EVENT } from './useTeamLeaveNav';
 
@@ -46,10 +49,11 @@ export function TeamLeavePage() {
   const [error, setError] = useState<string | null>(null);
   const [logOpen, setLogOpen] = useState(false);
   const [logInitial, setLogInitial] = useState<{ personKey: string; date: string } | null>(null);
-  // List or Calendar, remembered on this device.
-  // Calendar the first time; List only when chosen on this device.
-  const [view, setViewState] = useState<'list' | 'calendar'>(() => (readView() === 'list' ? 'list' : 'calendar'));
-  const setView = (v: 'list' | 'calendar') => {
+  // Month, People or List, remembered on this device; Month the first time. A phone has room for the list only.
+  const phone = useIsPhone();
+  const [chosen, setViewState] = useState<LeaveView>(readView);
+  const view: LeaveView = phone ? 'list' : chosen;
+  const setView = (v: LeaveView) => {
     setViewState(v);
     try {
       window.localStorage.setItem(VIEW_KEY, v);
@@ -82,6 +86,10 @@ export function TeamLeavePage() {
   }, [clinic.id]);
   useEffect(() => {
     void load();
+    // Something was answered in Approvals, or from a calendar bar.
+    const again = () => void load();
+    window.addEventListener(LEAVE_CHANGED_EVENT, again);
+    return () => window.removeEventListener(LEAVE_CHANGED_EVENT, again);
   }, [load]);
 
   // "8 of 12 days left this year" under the type of a request that is still waiting, so an approver sees the cost.
@@ -96,6 +104,7 @@ export function TeamLeavePage() {
     for (const p of people ?? []) map.set(p.key, p.label);
     return (r: LeaveRequest) => map.get(r.therapistId ? `t:${r.therapistId}` : `s:${r.staffId}`) ?? r.personName ?? 'Someone';
   }, [people]);
+  const colorOf = (r: LeaveRequest) => people?.find((p) => p.key === (r.therapistId ? `t:${r.therapistId}` : `s:${r.staffId}`))?.color;
   // Leave whose days no longer match the person's current hours (a shift changed after it was asked for).
   const staleById = useMemo(() => new Map(staleLeave(rows ?? [], people ?? [], today).map((s) => [s.request.id, s])), [rows, people, today]);
   // Nobody decides or changes their own leave except an admin (the server enforces the same rule).
@@ -178,7 +187,7 @@ export function TeamLeavePage() {
 
   const daysText = (r: LeaveRequest) => leaveDaysLabel(r.days, r.dayList.length === 1 ? r.dayList[0].part : undefined);
   const statusPill = (r: LeaveRequest) =>
-    r.status === 'pending' ? <Pill tone="amber">Pending</Pill> : isAwayToday(r) ? <Pill tone="amber">Away today</Pill> : <Pill tone="slate">Coming up</Pill>;
+    r.status === 'pending' ? <Pill tone="amber">To approve</Pill> : isAwayToday(r) ? <Pill tone="amber">Away today</Pill> : <Pill tone="slate">Coming up</Pill>;
   const clashNote = (r: LeaveRequest) => {
     const clash = alsoAway(r);
     return clash.length > 0 ? <p className="mt-0.5 whitespace-normal text-xs text-[var(--amber-strong)]">Also away: {clash.join(', ')}</p> : null;
@@ -295,56 +304,56 @@ export function TeamLeavePage() {
   };
 
   const th = `${thBase} desktop:px-4`;
-  const td = 'px-3 py-3 align-top text-sm text-[var(--ink)] desktop:px-4';
+  const td = 'px-3 py-3 align-middle text-sm text-[var(--ink)] desktop:px-4';
 
-  const viewSwitch = (
-    <div className={seg} role="group" aria-label="Leave view">
-      {(['calendar', 'list'] as const).map((v) => (
-        <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={segBtn(view === v)}>
-          {v === 'list' ? 'List' : 'Calendar'}
-        </button>
-      ))}
-    </div>
-  );
-  // The page's actions: Record leave, and the rarer Export and Balances in a menu.
-  const pageActions = (
-    <div className="flex items-center gap-2">
+  // One row: the view, Record leave, and the rarer actions in a menu (a calendar view adds its own choices to it).
+  const pageActions = (extra: MenuEntry[]) => (
+    <>
+      {!phone && (
+        <div className={seg} role="group" aria-label="Leave view">
+          {(['month', 'people', 'list'] as const).map((v) => (
+            <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={segBtn(view === v)}>
+              {VIEW_LABEL[v]}
+            </button>
+          ))}
+        </div>
+      )}
+      <button type="button" className={`${pillPrimary} px-4`} onClick={() => { setLogInitial(null); setLogOpen(true); }} disabled={!people}>
+        Record leave
+      </button>
       <RowMenu
         label="More leave actions"
-        triggerClassName="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-base text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)] disabled:opacity-50"
+        triggerClassName={`${navBtn} disabled:opacity-50`}
         disabled={!people}
         items={[
+          ...extra,
           ...(rows && rows.length > 0 ? [{ label: 'Export leave', onSelect: () => downloadCsv(leaveFilename(today), leaveCsv(rows, nameOf, india)) }] : []),
           { label: 'Balances', onSelect: () => setBalancesOpen(true) },
         ]}
       />
-      <button type="button" className={btnPrimary} onClick={() => { setLogInitial(null); setLogOpen(true); }} disabled={!people}>
-        Record leave
-      </button>
-    </div>
+    </>
   );
 
   return (
     <div className="space-y-4">
       {view === 'list' && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          {viewSwitch}
-          <p className="min-w-0 flex-1 text-xs text-[var(--muted)]">Waiting on you first, then who is away today, then later dates.</p>
-          {pageActions}
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <h2 className="font-display text-xl font-semibold text-[var(--ink)]">Away and coming up</h2>
+          <div className="flex flex-wrap items-center gap-2">{pageActions([])}</div>
         </div>
       )}
       {error && <ErrorNote message={error} />}
-      {view === 'calendar' && (
+      {view !== 'list' && (
         <LeaveCalendar
           clinic={clinic}
+          layout={view === 'people' ? 'person' : 'month'}
           appointments={appointments}
           ownBlocked={ownBlocked}
           onRecordLeave={(personKey, date) => {
             setLogInitial(personKey ? { personKey, date } : null);
             setLogOpen(true);
           }}
-          leading={viewSwitch}
-          trailing={pageActions}
+          actions={pageActions}
           onOpenInList={(id) => {
             setView('list');
             // After the list renders, bring the row into view.
@@ -358,12 +367,12 @@ export function TeamLeavePage() {
       )}
       {view === 'list' && rows === undefined && <p className="text-sm text-[var(--muted)]">Loading…</p>}
       {view === 'list' && rows && ordered.length === 0 && (
-        <p className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-6 text-sm text-[var(--muted)]">Nothing waiting and no leave coming up.</p>
+        <p className="rounded-2xl bg-[var(--surface)] px-4 py-6 text-sm text-[var(--muted)]">Nothing waiting and no leave coming up.</p>
       )}
       {view === 'list' && ordered.length > 0 && (
         <>
           {/* Tablet and desktop: one table. */}
-          <div className="hidden overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] tab:block">
+          <div className="hidden overflow-hidden rounded-2xl bg-[var(--surface)] tab:block">
             <table className="w-full">
               <thead>
                 <tr className="border-b border-[var(--border)]">
@@ -383,8 +392,13 @@ export function TeamLeavePage() {
                     <Fragment key={r.id}>
                       <tr id={`leave-row-${r.id}`} className="border-t border-[var(--border)]">
                         <td className={`${td} font-medium`}>
-                          <PersonLink therapistId={r.therapistId} staffId={r.staffId}>{nameOf(r)}</PersonLink>
-                          {r.askedAtDesk && <span className="block text-xs font-normal text-[var(--muted)]">Asked at the desk</span>}
+                          <span className="flex items-center gap-2.5">
+                            <PersonAvatar name={nameOf(r)} color={colorOf(r)} />
+                            <span className="min-w-0">
+                              <PersonLink therapistId={r.therapistId} staffId={r.staffId}>{nameOf(r)}</PersonLink>
+                              {r.askedAtDesk && <span className="block text-xs font-normal text-[var(--muted)]">Asked at the desk</span>}
+                            </span>
+                          </span>
                         </td>
                         <td className={`${td} whitespace-nowrap`}>
                           {leaveRangeLabel(r.startDate, r.endDate)}
@@ -419,28 +433,33 @@ export function TeamLeavePage() {
           </div>
 
           {/* Phones: compact cards. */}
-          <ul className="space-y-3 tab:hidden">
+          <ul className="divide-y divide-[var(--border)] rounded-2xl bg-[var(--surface)] tab:hidden">
             {ordered.map((r) => {
               const extra = panel(r);
               const rowActions = actions(r);
               return (
-                <li key={r.id} id={`leave-card-${r.id}`} className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+                <li key={r.id} id={`leave-card-${r.id}`} className="p-4">
                   <div className="flex items-start justify-between gap-2">
-                    <p className="min-w-0 text-sm font-semibold text-[var(--ink)]"><PersonLink therapistId={r.therapistId} staffId={r.staffId}>{nameOf(r)}</PersonLink></p>
+                    <p className="flex min-w-0 items-center gap-2.5 text-sm font-medium text-[var(--ink)]"><PersonAvatar name={nameOf(r)} color={colorOf(r)} /><PersonLink therapistId={r.therapistId} staffId={r.staffId}>{nameOf(r)}</PersonLink></p>
                     {statusPill(r)}
                   </div>
-                  <p className="mt-1 text-sm text-[var(--ink)]">
-                    {leaveRangeLabel(r.startDate, r.endDate)} · {daysText(r)}
-                  </p>
-                  {clashNote(r)}
-                  {staleNote(r)}
-                  {r.askedAtDesk && <p className="text-xs text-[var(--muted)]">Asked at the desk</p>}
-                  <p className="text-xs text-[var(--muted)]">
-                    {leaveTypeShortLabel(r.leaveType, india)}
-                    {balanceNote(r) ? ` · ${balanceNote(r)}` : ''}
-                    {r.reason ? ` · ${r.reason}` : ''}
-                  </p>
-                  {rowActions && <div className="mt-3 flex items-center justify-end gap-2">{rowActions}</div>}
+                  <div className={r.status === 'pending' ? '' : 'flex items-end justify-between gap-3'}>
+                    <div className="min-w-0">
+                      <p className="mt-1 text-sm text-[var(--ink)]">
+                        {leaveRangeLabel(r.startDate, r.endDate)} · {daysText(r)}
+                      </p>
+                      {clashNote(r)}
+                      {staleNote(r)}
+                      {r.askedAtDesk && <p className="text-xs text-[var(--muted)]">Asked at the desk</p>}
+                      <p className="text-xs text-[var(--muted)]">
+                        {leaveTypeShortLabel(r.leaveType, india)}
+                        {balanceNote(r) ? ` · ${balanceNote(r)}` : ''}
+                        {r.reason ? ` · ${r.reason}` : ''}
+                      </p>
+                    </div>
+                    {/* Approve and Decline get their own line; a lone ⋯ sits beside the dates. */}
+                    {rowActions && <div className={`flex shrink-0 items-center gap-2 ${r.status === 'pending' ? 'mt-3' : ''}`}>{rowActions}</div>}
+                  </div>
                   {extra && <div className="mt-3">{extra}</div>}
                 </li>
               );
@@ -449,8 +468,8 @@ export function TeamLeavePage() {
         </>
       )}
       {view === 'list' && past.length > 0 && (
-        <details className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
-          <summary className="cursor-pointer text-sm font-semibold text-[var(--ink)]">Earlier ({past.length})</summary>
+        <details className="rounded-2xl bg-[var(--surface)] px-4 py-3">
+          <summary className="cursor-pointer text-sm font-medium text-[var(--ink)]">Earlier ({past.length})</summary>
           <ul className="mt-2 divide-y divide-[var(--border)]">
             {past.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
@@ -470,7 +489,7 @@ export function TeamLeavePage() {
           </ul>
         </details>
       )}
-      <LeaveSheet open={logOpen} clinic={clinic} people={people ?? []} mode="log" initial={logInitial} onClose={() => setLogOpen(false)} onSaved={() => { void load(); window.dispatchEvent(new Event(LEAVE_CHANGED_EVENT)); }} />
+      <LeaveSheet open={logOpen} clinic={clinic} people={people ?? []} mode="log" initial={logInitial} onClose={() => setLogOpen(false)} onSaved={() => window.dispatchEvent(new Event(LEAVE_CHANGED_EVENT))} />
       <LeaveBalancesSheet
         open={balancesOpen}
         clinic={clinic}
@@ -487,77 +506,17 @@ export function TeamLeavePage() {
   );
 }
 
+type LeaveView = 'month' | 'people' | 'list';
+const VIEW_LABEL: Record<LeaveView, string> = { month: 'Month', people: 'People', list: 'List' };
 const VIEW_KEY = 'thera.leave.view';
-function readView(): string | null {
+/** The view chosen on this device; Month the first time (and for the older saved value "calendar"). */
+function readView(): LeaveView {
   try {
-    return window.localStorage.getItem(VIEW_KEY);
+    const v = window.localStorage.getItem(VIEW_KEY);
+    return v === 'list' || v === 'people' ? v : 'month';
   } catch {
-    return null;
+    return 'month';
   }
-}
-
-/**
- * A small "⋯" menu for the less common row actions (Shorten, Cancel), so the destructive one is not a loose button. The
- * list is placed with fixed coordinates from the button, so the table's rounded, clipped box never hides it; it opens
- * upwards when there is no room below, and closes on scroll or resize (the button may have moved).
- */
-function RowMenu({
-  items,
-  disabled,
-  label = 'More actions',
-  triggerClassName = pillSmNeutral,
-}: {
-  items: { label: string; danger?: boolean; onSelect: () => void }[];
-  disabled?: boolean;
-  label?: string;
-  triggerClassName?: string;
-}) {
-  const [pos, setPos] = useState<{ top?: number; bottom?: number; right: number } | null>(null);
-  useEffect(() => {
-    if (!pos) return;
-    const close = () => setPos(null);
-    window.addEventListener('scroll', close, true);
-    window.addEventListener('resize', close);
-    return () => {
-      window.removeEventListener('scroll', close, true);
-      window.removeEventListener('resize', close);
-    };
-  }, [pos]);
-  const toggle = (e: React.MouseEvent<HTMLButtonElement>) => {
-    if (pos) return setPos(null);
-    const rect = e.currentTarget.getBoundingClientRect();
-    const right = Math.max(8, window.innerWidth - rect.right);
-    const roomBelow = window.innerHeight - rect.bottom;
-    setPos(roomBelow < 120 ? { bottom: window.innerHeight - rect.top + 4, right } : { top: rect.bottom + 4, right });
-  };
-  return (
-    <>
-      <button type="button" className={triggerClassName} aria-haspopup="menu" aria-expanded={pos !== null} aria-label={label} disabled={disabled} onClick={toggle}>
-        ⋯
-      </button>
-      {pos && (
-        <>
-          <button type="button" aria-label="Close menu" tabIndex={-1} className="fixed inset-0 z-40 cursor-default" onClick={() => setPos(null)} />
-          <div role="menu" style={{ top: pos.top, bottom: pos.bottom, right: pos.right }} className="fixed z-50 min-w-40 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] py-1 shadow-lg">
-            {items.map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                role="menuitem"
-                className={`block w-full px-3 py-2 text-left text-sm hover:bg-[var(--paper)] ${item.danger ? 'text-[var(--rust)]' : 'text-[var(--ink)]'}`}
-                onClick={() => {
-                  setPos(null);
-                  item.onSelect();
-                }}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-    </>
-  );
 }
 
 /** The booked appointments on an approved therapist leave, under its row: move them (Schedule) or message the patient. */

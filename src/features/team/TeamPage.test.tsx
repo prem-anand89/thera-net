@@ -36,6 +36,15 @@ vi.mock('@/features/leave/useLeavePeople', () => ({
 vi.mock('@/features/leave/TeamLeavePage', () => ({ TeamLeavePage: () => <p>LEAVE TAB BODY</p> }));
 vi.mock('@/services/leaveService', () => ({ leaveService: { list: (...a: unknown[]) => list(...a) } }));
 
+vi.mock('./approvals/ApprovalsPanel', async (orig) => ({
+  ApprovalsButton: (await orig<typeof import('./approvals/ApprovalsPanel')>()).ApprovalsButton,
+  ApprovalsPanel: ({ hr, onClose }: { hr: boolean; onClose: () => void }) => (
+    <button type="button" onClick={onClose}>
+      PANEL {hr ? 'with HR' : 'no HR'}
+    </button>
+  ),
+}));
+
 import { TeamPage } from './TeamPage';
 
 beforeEach(() => {
@@ -43,7 +52,7 @@ beforeEach(() => {
   perms.mockReturnValue({ canManageHr: true, isAdmin: true, role: 'admin', entitlementsLoading: false });
   hours.mockReset();
   leaveNav.mockReset();
-  leaveNav.mockReturnValue({ show: true, pending: 2 });
+  leaveNav.mockReturnValue({ show: true, pending: 2, waiting: 0 });
   openNow.mockReset();
   openNow.mockReturnValue(false);
   hours.mockReturnValue({ showHours: true, pendingShifts: 0 });
@@ -57,7 +66,7 @@ describe('TeamPage', () => {
   it('has no Today tab, and lists Attendance, Leave, Shifts, Staff in that order', () => {
     render(<TeamPage tab="people" onTabChange={() => {}} />);
     expect(screen.queryByRole('tab', { name: /Today/ })).toBeNull();
-    expect(screen.getAllByRole('tab').map((t) => t.textContent?.replace(/\d+$/, ''))).toEqual(['Attendance', 'Leave', 'Shifts', 'Staff']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Attendance', 'Leave', 'Shifts', 'Staff']);
   });
 
   it('a link with no tab opens Leave while requests wait; an old ?tab=today opens Staff', () => {
@@ -68,7 +77,7 @@ describe('TeamPage', () => {
   });
 
   it('a link with no tab opens Attendance during clinic hours when no leave waits, else Staff', () => {
-    leaveNav.mockReturnValue({ show: true, pending: 0 });
+    leaveNav.mockReturnValue({ show: true, pending: 0, waiting: 0 });
     openNow.mockReturnValue(true);
     const { rerender } = render(<TeamPage onTabChange={() => {}} />);
     expect(screen.getByText('ATTENDANCE TAB BODY')).toBeTruthy();
@@ -109,10 +118,34 @@ describe('TeamPage', () => {
     expect(await screen.findByText('PEOPLE (admin)')).toBeTruthy();
   });
 
-  it('shows the pending shift requests as a badge on the Shifts tab', () => {
+  it('one Approvals button counts everything waiting, on every tab, and opens the list', () => {
+    leaveNav.mockReturnValue({ show: true, pending: 2, waiting: 4 });
     hours.mockReturnValue({ showHours: true, pendingShifts: 3 });
-    render(<TeamPage tab="hours" onTabChange={() => {}} />);
-    expect(screen.getByRole('tab', { name: /Shifts/ }).textContent).toContain('3');
+    const { rerender } = render(<TeamPage tab="hours" onTabChange={() => {}} />);
+    expect(screen.getByRole('button', { name: 'Approvals, 9 waiting' })).toBeTruthy();
+    rerender(<TeamPage tab="people" onTabChange={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Approvals, 9 waiting' }));
+    fireEvent.click(screen.getByRole('button', { name: 'PANEL with HR' }));
+    expect(screen.queryByText(/PANEL/)).toBeNull();
+  });
+
+  it('a link can open Approvals on arrival, and closing it clears the link', () => {
+    const closed = vi.fn();
+    render(<TeamPage tab="hours" openApprovals onApprovalsClosed={closed} onTabChange={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'PANEL with HR' }));
+    expect(closed).toHaveBeenCalled();
+    expect(screen.queryByText(/PANEL/)).toBeNull();
+  });
+
+  it('without HR, Approvals counts shift requests only; with nothing waiting it has no number', () => {
+    perms.mockReturnValue({ canManageHr: false, isAdmin: true, role: 'admin', entitlementsLoading: false });
+    leaveNav.mockReturnValue({ show: false, pending: 2, waiting: 4 });
+    hours.mockReturnValue({ showHours: true, pendingShifts: 1 });
+    const { rerender } = render(<TeamPage tab="people" onTabChange={() => {}} />);
+    expect(screen.getByRole('button', { name: 'Approvals, 1 waiting' })).toBeTruthy();
+    hours.mockReturnValue({ showHours: true, pendingShifts: 0 });
+    rerender(<TeamPage tab="people" onTabChange={() => {}} />);
+    expect(screen.getByRole('button', { name: 'Approvals' })).toBeTruthy();
   });
 
   it('an admin without HR gets Staff (and Shifts), no Leave, and ?tab=leave opens Staff', () => {

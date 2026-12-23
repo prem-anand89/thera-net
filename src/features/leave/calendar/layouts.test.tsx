@@ -38,44 +38,54 @@ const data = (o: Partial<LeaveCalendarData> = {}): LeaveCalendarData => {
     short: [], ...o,
   };
 };
-const base = { india: true, today: '2026-12-22', focus: null, selectedId: null, onSelect: vi.fn() };
+const base = { india: true, today: '2026-12-22', selectedId: null, onSelect: vi.fn() };
 
 describe('LeaveMonthCalendar', () => {
-  it('draws one bar for a 3-day leave, with its type and length', () => {
+  it('draws one bar for a 3-day leave, with its type', () => {
     render(<LeaveMonthCalendar {...base} min={null} data={data()} month="2026-12" />);
     const bars = screen.getAllByRole('button', { name: 'Sama, Casual leave (CL), 21–23 Dec, approved' });
     expect(bars).toHaveLength(1);
-    expect(bars[0]).toHaveTextContent('Casual · 3d');
+    expect(bars[0]).toHaveTextContent(/^SamaCasual$/);
   });
-  it('a leave across weeks shows → then ←, and says it is waiting', () => {
+  it('a leave across weeks is a bar in each, squared where it carries on, and says it is to approve', () => {
     render(<LeaveMonthCalendar {...base} min={null} data={data()} month="2026-12" />);
     const bars = screen.getAllByRole('button', { name: /^Aishwarya, Earned leave/ });
     expect(bars).toHaveLength(2);
-    expect(bars[0]).toHaveTextContent('→');
-    expect(bars[0]).not.toHaveTextContent('←');
-    expect(bars[1]).toHaveTextContent('←');
-    expect(bars[0]).toHaveTextContent('Earned · Waiting');
+    expect(bars[0].className).toContain('rounded-r-none');
+    expect(bars[0].className).not.toContain('rounded-l-none');
+    expect(bars[1].className).toContain('rounded-l-none');
+    expect(bars[0]).toHaveTextContent('Earned, to approve');
+    expect(bars[0].className).toContain('border-dashed');
+  });
+  it('an approved leave that runs past the week says when it ends', () => {
+    const r = req('r9', 'sama', 'earned', days('2026-12-31', '2027-01-01', '2027-01-02'));
+    const long = { ...req('r8', 'sama', 'earned', days('2026-12-18', '2026-12-19', '2026-12-21')), id: 'r8' };
+    render(<LeaveMonthCalendar {...base} min={null} data={data({ rows: [r, long], items: itemsFromRequests([r, long], (x) => `t:${x.therapistId}`) })} month="2026-12" />);
+    expect(screen.getAllByRole('button', { name: /^Sama, Earned leave .*18–21 Dec/ })[0]).toHaveTextContent('Earned, to 21 Dec');
+  });
+  it('a leave that no longer matches the shift says Recount days', () => {
+    render(<LeaveMonthCalendar {...base} min={null} data={data({ stale: [{ request: rows[0], days: days('2026-12-21'), before: 3, after: 1 }] })} month="2026-12" />);
+    expect(screen.getByRole('button', { name: /^Sama, .*no longer matches the shift$/ })).toHaveTextContent('Recount days');
   });
   it('a half day says which half', () => {
     render(<LeaveMonthCalendar {...base} min={null} data={data()} month="2026-12" />);
-    expect(screen.getByRole('button', { name: /^Kiran, Sick leave \(SL\), 22 Dec, morning, approved/ })).toHaveTextContent('SL · AM');
+    expect(screen.getByRole('button', { name: /^Kiran, Sick leave \(SL\), 22 Dec, morning, approved/ })).toHaveTextContent('Sick, AM');
   });
-  it('cover turns amber only below the minimum', () => {
-    const d = data({ cover: [{ date: '2026-12-23', inNow: 3, ifApproved: 2 }] });
+  it('says how many are in only on a day from today that is under the minimum', () => {
+    const d = data({ cover: [{ date: '2026-12-21', inNow: 1, ifApproved: 1 }, { date: '2026-12-23', inNow: 3, ifApproved: 2 }, { date: '2026-12-24', inNow: 2, ifApproved: 2 }, { date: '2026-12-26', inNow: 4, ifApproved: 4 }] });
     const { unmount } = render(<LeaveMonthCalendar {...base} min={3} data={d} month="2026-12" />);
-    expect(screen.getByTestId('cover-2026-12-23')).toHaveTextContent('3→2 in');
-    expect(screen.getByTestId('cover-2026-12-23').className).toContain('amber');
+    expect(screen.getByTestId('cover-2026-12-23')).toHaveTextContent('2 in if approved');
+    expect(screen.getByTestId('cover-2026-12-24')).toHaveTextContent('Only 2 in');
+    expect(screen.queryByTestId('cover-2026-12-26')).toBeNull();
+    expect(screen.queryByTestId('cover-2026-12-21')).toBeNull();
     unmount();
     render(<LeaveMonthCalendar {...base} min={null} data={d} month="2026-12" />);
-    expect(screen.getByTestId('cover-2026-12-23').className).not.toContain('amber');
+    expect(screen.queryByTestId('cover-2026-12-23')).toBeNull();
   });
-  it('clicking a bar selects it; focus dims the others', () => {
+  it('clicking a bar selects it', () => {
     const onSelect = vi.fn();
-    render(<LeaveMonthCalendar {...base} focus="t:kiran" onSelect={onSelect} min={null} data={data()} month="2026-12" />);
-    const sama = screen.getByRole('button', { name: /^Sama/ });
-    expect(sama.className).toContain('opacity-25');
-    expect(screen.getByRole('button', { name: /^Kiran, Sick/ }).className).not.toContain('opacity-25');
-    fireEvent.click(sama);
+    render(<LeaveMonthCalendar {...base} onSelect={onSelect} min={null} data={data()} month="2026-12" />);
+    fireEvent.click(screen.getByRole('button', { name: /^Sama/ }));
     expect((onSelect.mock.calls[0][0] as CalendarItem).id).toBe('r1');
   });
   it('a closed day shows its holiday name instead of the count', () => {

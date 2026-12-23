@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Field, SheetDialog, btnPrimary, btnSecondary, cellSub, inputCls, pillSmDanger, pillSmPrimary } from '@/components/ui';
+import { Field, SheetDialog, btnPrimary, btnSecondary, cellSub, inputCls, pillNeutral } from '@/components/ui';
 import { formatHours } from '@/features/me/myAttendanceTime';
+import { ASK_AN_ADMIN, ApprovalRow, type ApprovalPerson } from '@/features/team/approvals/ApprovalRow';
 import type { CompOffCandidate } from '@/services/compOffService';
 import { clockLabel, serverMessage } from './attendanceTime';
 import { mismatchDayLabel } from './mismatchCards';
 
-const ASK_AN_ADMIN = 'Ask an admin';
-
 /**
- * "Comp-off waiting": one card per closed day worked on an off day with no decision yet. Half day / Full day approve in
+ * "Comp-off waiting": one row (in Approvals) per closed day worked on an off day with no decision yet. Half day / Full day approve in
  * one tap (no note); Decline asks an optional note. On a manager's own row the pills are disabled ("Ask an admin"), as
  * the server refuses it. A refusal from the server is shown on that card only.
  */
@@ -16,13 +15,13 @@ export function CompOffCards({
   items,
   zone,
   isOwn,
-  nameOf,
+  personOf,
   onDecide,
 }: {
   items: readonly CompOffCandidate[];
   zone: string;
   isOwn: (c: CompOffCandidate) => boolean;
-  nameOf: (c: CompOffCandidate) => React.ReactNode;
+  personOf: (c: CompOffCandidate) => ApprovalPerson;
   onDecide: (c: CompOffCandidate, approve: boolean, amount: 0.5 | 1 | null, note: string) => Promise<void>;
 }) {
   const [declining, setDeclining] = useState<CompOffCandidate | null>(null);
@@ -47,41 +46,35 @@ export function CompOffCards({
   }
 
   return (
-    <section aria-label="Comp-off waiting" className="space-y-2">
-      <h3 className="font-display text-sm font-semibold text-[var(--ink)]">Comp-off waiting ({items.length})</h3>
-      <ul className="space-y-2">
+    <section aria-label="Comp-off waiting">
+      <ul>
         {items.map((c) => {
           const own = isOwn(c);
           const off = own || busy.has(c.sessionId);
+          const title = own ? ASK_AN_ADMIN : undefined;
           return (
-            <li key={c.sessionId} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] p-3">
-              <div className="min-w-0">
-                <p className="text-sm text-[var(--ink)]">
-                  {nameOf(c)}
-                  <span className="text-[var(--muted)]"> · {mismatchDayLabel(c.workDate)}</span>
-                </p>
-                <p className="text-sm text-[var(--ink)]">
-                  Worked {formatHours(c.hours * 3_600_000)} ({clockLabel(c.startedAt, zone)}-{clockLabel(c.endedAt, zone)}) on a day off.
-                </p>
-                {errors[c.sessionId] && (
-                  <p role="alert" className="text-sm text-[var(--rust)]">
-                    {errors[c.sessionId]}
-                  </p>
-                )}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button type="button" className={pillSmPrimary} disabled={off} title={own ? ASK_AN_ADMIN : undefined} onClick={() => void approve(c, 0.5)}>
-                  Half day
-                </button>
-                <button type="button" className={pillSmPrimary} disabled={off} title={own ? ASK_AN_ADMIN : undefined} onClick={() => void approve(c, 1)}>
-                  Full day
-                </button>
-                <button type="button" className={pillSmDanger} disabled={off} title={own ? ASK_AN_ADMIN : undefined} onClick={() => setDeclining(c)}>
-                  Decline
-                </button>
-                {own && <span className={cellSub}>{ASK_AN_ADMIN}</span>}
-              </div>
-            </li>
+            <ApprovalRow
+              key={c.sessionId}
+              person={personOf(c)}
+              when={mismatchDayLabel(c.workDate)}
+              error={errors[c.sessionId]}
+              actions={
+                <>
+                  <button type="button" className={pillNeutral} disabled={off} title={title} onClick={() => void approve(c, 0.5)}>
+                    Half day
+                  </button>
+                  <button type="button" className={pillNeutral} disabled={off} title={title} onClick={() => void approve(c, 1)}>
+                    Full day
+                  </button>
+                  <button type="button" className={pillNeutral} disabled={off} title={title} onClick={() => setDeclining(c)}>
+                    Decline
+                  </button>
+                  {own && <span className={cellSub}>{ASK_AN_ADMIN}</span>}
+                </>
+              }
+            >
+              Worked {formatHours(c.hours * 3_600_000)} ({clockLabel(c.startedAt, zone)}-{clockLabel(c.endedAt, zone)}) on a day off.
+            </ApprovalRow>
           );
         })}
       </ul>

@@ -1,0 +1,78 @@
+import { useCallback, useId, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { useDialogBehavior } from '@/components/dialogBehavior';
+import { LoadingRows } from '@/components/ui';
+import type { Clinic } from '@/domain/types';
+import { useLeavePeople } from '@/features/leave/useLeavePeople';
+import { PendingShiftRequestsStrip } from '@/features/settings/PendingShiftRequestsStrip';
+import { repos } from '@/services';
+import { AttendanceApprovals } from './AttendanceApprovals';
+import { LeaveApprovals } from './LeaveApprovals';
+
+/** The one button for everything waiting on an admin or manager, at the same place on every Team tab. */
+export function ApprovalsButton({ count, onClick }: { count: number; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-haspopup="dialog"
+      aria-label={count > 0 ? `Approvals, ${count} waiting` : 'Approvals'}
+      onClick={onClick}
+      className="inline-flex min-h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface)] py-1 pl-3 pr-1.5 text-xs font-medium text-[var(--ink)] hover:bg-[var(--paper)] sm:text-label"
+    >
+      Approvals
+      {count > 0 ? <span className="font-num min-w-[1.375rem] rounded-full bg-[var(--teal)] px-1.5 py-0.5 text-center text-xs font-semibold text-white">{count}</span> : <span className="w-1" />}
+    </button>
+  );
+}
+
+/**
+ * Approvals: one list of what is waiting, opened from any Team tab. A panel at the right from tablet up, the whole screen on
+ * phones. Leave, clock times and comp-off need HR; shift requests do not. Each thing is listed once.
+ */
+export function ApprovalsPanel({ clinic, hr, onClose }: { clinic: Clinic; hr: boolean; onClose: () => void }) {
+  const panelRef = useDialogBehavior<HTMLDivElement>(true, onClose);
+  const titleId = useId();
+  const people = useLeavePeople(clinic, hr);
+  const therapists = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
+  const templates = useLiveQuery(() => repos.shiftTemplates.list(clinic.id, true), [clinic.id]);
+  const assignments = useLiveQuery(() => repos.therapistShiftAssignments.listByClinic(clinic.id), [clinic.id]);
+  const shifts = (assignments ?? []).filter((a) => a.status === 'pending');
+  // null until that part has been read, so "nothing waiting" is never said too early.
+  const [leaveCount, setLeaveCount] = useState<number | null>(hr ? null : 0);
+  const [attendanceCount, setAttendanceCount] = useState<number | null>(hr ? null : 0);
+  const onLeave = useCallback((n: number) => setLeaveCount(n), []);
+  const onAttendance = useCallback((n: number) => setAttendanceCount(n), []);
+  const loading = leaveCount === null || attendanceCount === null || !assignments;
+  const empty = !loading && leaveCount + attendanceCount + shifts.length === 0;
+
+  return createPortal(
+    <div className="fixed inset-0 z-[60] flex justify-end bg-[var(--ink)]/30" onClick={onClose}>
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="flex h-full w-full flex-col bg-[var(--surface)] shadow-xl tab:max-w-[27rem]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex shrink-0 items-center justify-between gap-2 px-5 pb-2 pt-4">
+          <h2 id={titleId} className="font-display text-lg font-semibold text-[var(--ink)]">
+            Approvals
+          </h2>
+          <button type="button" aria-label="Close" className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--paper)]" onClick={onClose}>
+            ✕
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+          {empty && <p className="py-6 text-sm text-[var(--muted)]">Nothing is waiting for you.</p>}
+          {hr && people && <LeaveApprovals clinic={clinic} people={people} onCount={onLeave} />}
+          {hr && people && <AttendanceApprovals clinic={clinic} people={people} onCount={onAttendance} />}
+          <PendingShiftRequestsStrip requests={shifts} therapists={(therapists ?? []).filter((t) => t.active !== false)} templates={templates ?? []} />
+          {loading && <LoadingRows rows={3} label="Loading approvals" />}
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}

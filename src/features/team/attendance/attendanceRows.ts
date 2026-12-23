@@ -18,8 +18,17 @@ export interface AttendanceRow {
   /** First start today, and last end (null while still clocked in or when nothing was recorded). */
   inAt: string | null;
   outAt: string | null;
-  /** Today's first shift start, for "Late 9:35 AM (shift 9:00)". */
+  /** Today's first shift start and last end. */
   shiftStart: string | null;
+  shiftEnd: string | null;
+  /** When they are expected: the shift start, or the middle of the shift when the morning is approved leave. */
+  dueAt: string | null;
+  /** Minutes past `dueAt` they came in, when that is more than the clinic's grace; else 0. Kept after they leave. */
+  lateMin: number;
+  /** Approved half-day leave today ("Morning off"), if any. */
+  leaveNote: string | null;
+  /** Each time in and out today, for the timeline (end null while still in). */
+  spans: { start: string; end: string | null }[];
   how: string;
   /** The session to fix from this row (the latest one today), if any. */
   session: AttendanceSession | null;
@@ -76,8 +85,14 @@ export function attendanceRows(input: {
       .filter((s) => Date.parse(s.startedAt) < dayEnd && (s.endedAt === null || Date.parse(s.endedAt) > dayStart))
       .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
     const shift = shiftTimesToday(p, clinic, now);
-    const base = { key: p.key, kind, personId, name: p.label, tracked, shiftStart: shift.start };
     const leave = leaveOn(p.key);
+    const dueAt =
+      leave?.part === 'am' && shift.start && shift.end ? new Date((Date.parse(shift.start) + Date.parse(shift.end)) / 2).toISOString() : shift.start;
+    const base = {
+      key: p.key, kind, personId, name: p.label, tracked, shiftStart: shift.start, shiftEnd: shift.end, dueAt, lateMin: 0,
+      leaveNote: leave?.part === 'am' ? 'Morning off' : leave?.part === 'pm' ? 'Afternoon off' : null,
+      spans: mine.map((x) => ({ start: x.startedAt, end: x.endedAt })),
+    };
 
     if (mine.length === 0) {
       if (!tracked) rows.push({ ...base, status: 'off', inAt: null, outAt: null, how: 'Not tracked', session: null });
@@ -93,16 +108,17 @@ export function attendanceRows(input: {
     // Late: the first start of today came well after the shift began. A night shift from yesterday is never late.
     const late =
       tracked &&
-      shift.start !== null &&
+      dueAt !== null &&
       !first.offDay &&
       Date.parse(first.startedAt) >= dayStart &&
-      Date.parse(first.startedAt) - Date.parse(shift.start) > grace;
+      Date.parse(first.startedAt) - Date.parse(dueAt) > grace;
     let status: AttendanceStatus;
     if (open) status = late ? 'late' : open.atDesk ? 'at_desk' : 'in';
     else status = 'left';
     rows.push({
       ...base,
       status,
+      lateMin: late && dueAt ? Math.round((Date.parse(first.startedAt) - Date.parse(dueAt)) / 60_000) : 0,
       inAt: first.startedAt,
       outAt: open ? null : latest.endedAt,
       how: howText(open ?? latest),
@@ -112,36 +128,21 @@ export function attendanceRows(input: {
   return rows.sort((a, b) => ORDER[a.status] - ORDER[b.status] || a.name.localeCompare(b.name));
 }
 
-export interface AttendanceCounts {
-  in: number;
-  late: number;
-  notIn: number;
-  offOrLeft: number;
-}
+export type DayGroup = 'missing' | 'here' | 'soon' | 'left' | 'away';
 
-/** The chip numbers: untracked people are left out of all of them. */
-export function attendanceCounts(rows: readonly AttendanceRow[]): AttendanceCounts {
-  const c: AttendanceCounts = { in: 0, late: 0, notIn: 0, offOrLeft: 0 };
-  for (const r of rows) {
-    if (!r.tracked && r.status === 'off') continue;
-    if (r.status === 'in' || r.status === 'at_desk') c.in += 1;
-    else if (r.status === 'late') {
-      // Someone late is also in.
-      c.in += 1;
-      c.late += 1;
-    }
-    else if (r.status === 'not_in') c.notIn += 1;
-    else c.offOrLeft += 1;
-  }
-  return c;
-}
+/** The day view's groups, in the order shown. */
+export const DAY_GROUPS: { id: DayGroup; title: string }[] = [
+  { id: 'missing', title: 'Not in yet' },
+  { id: 'here', title: 'Here now' },
+  { id: 'soon', title: 'Still to come' },
+  { id: 'left', title: 'Left' },
+  { id: 'away', title: 'Not working today' },
+];
 
-export type AttendanceFilter = 'in' | 'late' | 'not_in' | 'off_or_left';
-
-/** Which rows a count chip shows. Late people are also in, so "in" includes them. */
-export function matchesFilter(r: AttendanceRow, f: AttendanceFilter): boolean {
-  if (f === 'in') return r.status === 'in' || r.status === 'at_desk' || r.status === 'late';
-  if (f === 'late') return r.status === 'late';
-  if (f === 'not_in') return r.status === 'not_in';
-  return r.status === 'left' || r.status === 'on_leave' || r.status === 'off';
+/** Which group a person is in. Someone whose shift has not started (or is within the grace) is still to come, never missing. */
+export function dayGroup(r: AttendanceRow, now: Date, graceMin: number): DayGroup {
+  if (r.status === 'in' || r.status === 'late' || r.status === 'at_desk') return 'here';
+  if (r.status === 'left') return 'left';
+  if (r.status === 'not_in') return r.dueAt && now.getTime() - Date.parse(r.dueAt) > graceMin * 60_000 ? 'missing' : 'soon';
+  return 'away';
 }

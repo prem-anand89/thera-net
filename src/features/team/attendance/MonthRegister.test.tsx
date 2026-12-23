@@ -80,13 +80,13 @@ describe('Month register', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Month' }));
     expect(await screen.findByText('December 2026')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Today' }));
-    expect(await screen.findByRole('group', { name: 'Filter today' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Saturday 19 December' })).toBeTruthy();
   });
 
-  it('shows the code for a day, with totals', async () => {
+  it('a normal day is a quiet mark, an absence is a letter, with totals', async () => {
     await openMonth();
     const cell = await screen.findByRole('button', { name: /Sama, 15 Dec, P/ });
-    expect(cell.textContent).toBe('P');
+    expect(cell.textContent).toBe('');
     expect(screen.getByLabelText(/Sama, 16 Dec, A/).textContent).toBe('A');
     expect(screen.getByLabelText(/Sama, 20 Dec, no entry/)).toBeTruthy();
     expect(screen.getByText('8h')).toBeTruthy();
@@ -104,7 +104,7 @@ describe('Month register', () => {
     day.mockResolvedValue([sess({}), sess({ sessionId: 's9', personId: 'gone', name: 'Dheeraj', startedAt: '2026-12-10T03:30:00Z', endedAt: '2026-12-10T11:30:00Z' })]);
     await openMonth();
     const cell = await screen.findByRole('button', { name: /Dheeraj, 10 Dec, P/ });
-    expect(cell.textContent).toBe('P');
+    expect(cell.textContent).toBe('');
     expect(screen.getByLabelText(/Dheeraj, 11 Dec, WO/)).toBeTruthy();
   });
 
@@ -136,10 +136,10 @@ describe('Month register', () => {
     await waitFor(() => expect(day).toHaveBeenCalledWith('c1', '2026-11-30T18:30:00.000Z', '2026-12-31T18:30:00.000Z'));
   });
 
-  it('reads approved leave for the shown month and shows L', async () => {
-    leaveApproved.mockResolvedValue([{ id: 'l1', status: 'approved', therapistId: 'a', staffId: null, dayList: [{ date: '2026-12-16', part: 'full' }] }]);
+  it('reads approved leave for the shown month and shows the type of leave', async () => {
+    leaveApproved.mockResolvedValue([{ id: 'l1', status: 'approved', leaveType: 'casual', therapistId: 'a', staffId: null, dayList: [{ date: '2026-12-16', part: 'full' }] }]);
     await openMonth();
-    expect((await screen.findByLabelText(/Sama, 16 Dec, L/)).textContent).toBe('L');
+    expect((await screen.findByLabelText(/Sama, 16 Dec, L/)).textContent).toBe('CL');
     expect(leaveApproved).toHaveBeenCalledWith('c1', '2026-12-01', '2026-12-31');
     leaveApproved.mockClear();
     fireEvent.click(screen.getByRole('button', { name: 'Previous month' }));
@@ -154,10 +154,22 @@ describe('Month register', () => {
   it('exports the register and the sessions with dated file names', async () => {
     await openMonth();
     await screen.findByRole('button', { name: /Sama, 15 Dec, P/ });
-    fireEvent.click(screen.getByRole('button', { name: 'Export register' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Export register' }));
     expect(download).toHaveBeenLastCalledWith('attendance-register-2026-12.csv', expect.stringContaining('Name,2026-12-01'));
-    fireEvent.click(screen.getByRole('button', { name: 'Export sessions' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Export sessions' }));
     expect(download).toHaveBeenLastCalledWith('attendance-sessions-2026-12.csv', expect.stringContaining('Person,Date,In,Out'));
+  });
+
+  it('reads again quietly when something is answered in Approvals: the month stays on screen', async () => {
+    await openMonth();
+    await screen.findByRole('button', { name: /Sama, 15 Dec, P/ });
+    day.mockClear();
+    day.mockReturnValue(new Promise(() => undefined));
+    fireEvent(window, new Event('thera:leave-changed'));
+    await waitFor(() => expect(day).toHaveBeenCalledWith('c1', '2026-11-30T18:30:00.000Z', '2026-12-31T18:30:00.000Z'));
+    expect(screen.getByRole('button', { name: /Sama, 15 Dec, P/ })).toBeTruthy();
   });
 
   it('shows an error with a retry', async () => {
@@ -174,7 +186,7 @@ describe('Month register', () => {
     const spy = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     await openMonth();
     expect(await screen.findByText('The month register needs a connection.')).toBeTruthy();
-    expect(within(document.body).queryByRole('button', { name: 'Export register' })).toBeNull();
+    expect(within(document.body).queryByRole('button', { name: 'Export' })).toBeNull();
     spy.mockRestore();
   });
 });

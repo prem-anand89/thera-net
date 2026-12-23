@@ -109,7 +109,7 @@ export function LeavePopover({
       </>
     );
   } else {
-    badge = r.status === 'pending' ? <Pill tone="amber">Waiting</Pill> : <Pill tone="slate">Approved</Pill>;
+    badge = r.status === 'pending' ? <Pill tone="amber">To approve</Pill> : <Pill tone="slate">Approved</Pill>;
     const part = r.dayList.length === 1 ? r.dayList[0].part : undefined;
     lines.push(<p key="type" className="text-sm font-medium text-[var(--ink)]">{leaveTypeLabel(r.leaveType, india)}</p>);
     lines.push(
