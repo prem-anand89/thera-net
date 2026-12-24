@@ -10,10 +10,14 @@ import { db } from '@/lib/db';
 import { repos, consultationNoteService } from '@/services';
 import { isNoteReopened } from '@/services/consultationNoteService';
 import { toFriendlyMessage } from '@/lib/errors';
+import { askConfirm } from '@/lib/notify';
+import { episodeNotes, missingAssessment, returnGap, type ReturnGap } from '@/domain/episodeOfCare';
 import { visitTreatmentLabels } from '@/domain/treatmentOptions';
 import {
   clinicalDateFor,
   clinicalPicture,
+  sessionFollowUp,
+  type SessionFollowUp,
   dateInZone,
   compareNotesByClinicalDateDesc,
   type ClinicalPicture,
@@ -108,6 +112,13 @@ export interface SessionNoteEditor {
   }) => Promise<boolean>;
   notes: ConsultationNote[];
   picture: ClinicalPicture | null;
+  /** Last session, pain trend and review reminder from the notes before this one; needs no assessment. */
+  followUp: SessionFollowUp;
+  /** The open episode has no completed assessment (null = it has one, or notes are loading). */
+  assessmentMissing: { started: boolean } | null;
+  /** The patient was away long enough to ask "same problem or a new one?" and it is not answered yet. */
+  returnGap: ReturnGap | null;
+  startNewEpisode: () => Promise<void>;
   latestAssessment: AssessmentPayloadV14 | null;
   /** FM across this episode: earlier visits (assessments and sessions, by clinical date) and the latest FM assessment's plan. */
   fmEpisode: {
@@ -678,18 +689,31 @@ export function useSessionNoteEditor({
   const notes = useMemo(() => allNotes ?? [], [allNotes]);
   const zone = clinicTimezone(clinic);
   const todayIso = dateInZone(new Date(), zone);
+  const episodes = useLiveQuery(
+    () =>
+      repos.patientModuleEnrollments?.listByPatient
+        ? repos.patientModuleEnrollments.listByPatient(clinic.id, patientId, 'consultation_notes')
+        : Promise.resolve([]),
+    [clinic.id, patientId]
+  );
+  // An earlier problem's assessment, goals and last session must not feed this note.
+  const scopedNotes = useMemo(() => episodeNotes(notes, episodes, enrollmentId), [notes, episodes, enrollmentId]);
   const picture = useMemo(
-    () => (notes.length > 0 ? clinicalPicture(notes, todayIso, progressEvery, visitDates, zone) : null),
-    [notes, todayIso, progressEvery, visitDates, zone]
+    () => (scopedNotes.length > 0 ? clinicalPicture(scopedNotes, todayIso, progressEvery, visitDates, zone) : null),
+    [scopedNotes, todayIso, progressEvery, visitDates, zone]
+  );
+  const assessmentMissing = useMemo(
+    () => (allNotes === undefined ? null : missingAssessment(scopedNotes)),
+    [allNotes, scopedNotes]
   );
 
   const latestAssessment = useMemo(() => {
-    const completedAssess = notes
+    const completedAssess = scopedNotes
       .filter((n) => n.status === 'completed' && n.noteMode !== 'session' && n.assessmentPayload)
       .slice()
       .sort((a, b) => compareNotesByClinicalDateDesc(a, b, visitDates, zone))[0];
     return completedAssess?.assessmentPayload ? upcastToV14(completedAssess.assessmentPayload) : null;
-  }, [notes, visitDates, zone]);
+  }, [scopedNotes, visitDates, zone]);
 
   // Where THIS note sits on the clinical timeline: its visit's date, else (a saved note) its own clinical date, else
   // today in the clinic's zone. A brand-new note sorts after everything dated the same day.
@@ -714,6 +738,60 @@ export function useSessionNoteEditor({
         .sort((a, b) => compareNotesByClinicalDateDesc(a, b, visitDates, zone)),
     [notes, persistedNoteId, enrollmentId, visitDates, zone, currentClinicalDate, currentUpdatedAt]
   );
+
+  // From the notes up to this one, never this note itself or a later one.
+  const followUp = useMemo(
+    () =>
+      sessionFollowUp(
+        scopedNotes.filter((n) => {
+          if (n.id === persistedNoteId) return false;
+          const d = clinicalDateFor(n, visitDates, zone);
+          return d < currentClinicalDate || (d === currentClinicalDate && n.updatedAt < currentUpdatedAt);
+        }),
+        currentClinicalDate,
+        progressEvery,
+        visitDates,
+        zone
+      ),
+    [scopedNotes, persistedNoteId, currentClinicalDate, currentUpdatedAt, progressEvery, visitDates, zone]
+  );
+
+  const gap = useMemo(
+    () =>
+      readOnly || status === 'completed' || payload.returnCheck || patientVisits === undefined || episodes === undefined
+        ? null
+        : returnGap({
+            notes: scopedNotes,
+            visits: patientVisits,
+            date: currentClinicalDate,
+            exceptNoteId: persistedNoteId,
+            visitDates,
+            timeZone: zone,
+          }),
+    [readOnly, status, payload.returnCheck, patientVisits, episodes, scopedNotes, currentClinicalDate, persistedNoteId, visitDates, zone]
+  );
+
+  /** This note moves to the new episode with whatever is typed in it. */
+  const startNewEpisode = useCallback(async () => {
+    const proceed = await askConfirm({
+      title: 'Start a new problem?',
+      message:
+        "The earlier problem is closed: its assessment and goals stop showing in new notes. What you typed here and all earlier notes are kept. This can't be undone.",
+      confirmLabel: 'New problem',
+    });
+    if (!proceed) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await consultationNoteService.startNewEpisode(clinic.id, patientId);
+      setEnrollmentId(next.id);
+      setPayload((p) => ({ ...p, enrollmentId: next.id, returnCheck: 'new' }));
+    } catch (e) {
+      setError(toFriendlyMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }, [clinic.id, patientId]);
 
   const previousSession = useMemo(() => {
     const prev = completedSessions[0];
@@ -813,6 +891,10 @@ export function useSessionNoteEditor({
     updateEnrollmentSettings,
     notes,
     picture,
+    followUp,
+    assessmentMissing,
+    returnGap: gap,
+    startNewEpisode,
     latestAssessment,
     fmEpisode,
     previousSession,

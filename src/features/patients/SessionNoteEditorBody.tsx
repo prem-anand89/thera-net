@@ -32,6 +32,7 @@ import { revealChipCls } from './assessment/AssessmentControls';
 import { isAclPathwayEnabled } from '@/domain/sports/aclSwitch';
 import { phaseBattery } from '@/domain/sports/batteryPlan';
 import { unlockedPacks } from '@/domain/sports/packs';
+import { ReturningPatientBar } from './ReturningPatientBar';
 import { SessionContextCard } from './SessionContextCard';
 import { SessionMeasuresCard, type SessionSportsContext } from './SessionMeasuresCard';
 import { SessionSportsStrip } from './SessionSportsStrip';
@@ -253,6 +254,10 @@ export function SessionNoteEditorView({
     picture,
     latestAssessment,
     previousSession,
+    followUp,
+    assessmentMissing,
+    returnGap,
+    startNewEpisode,
     previousReview,
     justCompleted,
     setJustCompleted,
@@ -410,6 +415,8 @@ export function SessionNoteEditorView({
       patientId={patientId}
       backTo={backTo}
       picture={picture}
+      painTrend={followUp.painTrend}
+      assessmentStarted={Boolean(assessmentMissing?.started)}
       latestAssessment={latestAssessment}
       previousSession={previousSession}
       careSetting={careSetting}
@@ -500,6 +507,19 @@ export function SessionNoteEditorView({
               className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-[var(--teal)]/40 bg-[var(--teal-mist)] px-3.5 py-2.5 text-sm text-[var(--ink)]"
             >
               <span className="font-semibold text-[var(--teal-strong)]">Session note completed</span>
+              {assessmentMissing && (
+                <span className="flex w-full flex-wrap items-center gap-2 text-xs">
+                  {assessmentMissing.started ? 'The initial assessment is not finished.' : 'No initial assessment yet.'}
+                  <Link
+                    to="/patients/$patientId/notes/new"
+                    params={{ patientId }}
+                    search={backSearch}
+                    className={pillSmAccent}
+                  >
+                    {assessmentMissing.started ? 'Continue assessment' : 'Start assessment'}
+                  </Link>
+                </span>
+              )}
               <span className="flex flex-1 flex-wrap items-center gap-2">
                 {completeVisitAppointment && (
                   <Link
@@ -592,26 +612,51 @@ export function SessionNoteEditorView({
             </div>
           )}
 
+          {!batchMode && returnGap && !readOnly && (
+            <ReturningPatientBar
+              gap={returnGap}
+              busy={busy}
+              onSame={() => update('returnCheck', 'same')}
+              onNew={() => void startNewEpisode()}
+            />
+          )}
+          {!batchMode && !readOnly && payload.returnCheck === 'new' && assessmentMissing && (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--teal)]/40 bg-[var(--teal-mist)] px-3.5 py-2 text-xs text-[var(--ink)]"
+            >
+              <span>New problem started. An initial assessment is advised.</span>
+              <Link
+                to="/patients/$patientId/notes/new"
+                params={{ patientId }}
+                search={backSearch}
+                className={pillPrimary}
+              >
+                {assessmentMissing.started ? 'Continue assessment' : 'Start assessment'}
+              </Link>
+            </div>
+          )}
+
           {/* Non-sticky top strips: Planned focus, Progress review due, Re-assessment due */}
-          {!batchMode && picture?.lastSession?.nextVisitMemo && (
+          {!batchMode && followUp.lastSession?.nextVisitMemo && (
             <div
               data-testid="planned-focus-banner"
               className="rounded-xl border border-[var(--teal-light)] border-l-4 border-l-[var(--teal)] bg-[var(--teal-mist)] px-3.5 py-2.5 text-sm text-[var(--ink)]"
             >
               <span className="mr-2 text-[11px] font-bold uppercase tracking-wider text-[var(--teal-strong)]">
-                Planned focus ({formatDateDM(picture.lastSession.date)})
+                Planned focus ({formatDateDM(followUp.lastSession.date)})
               </span>
-              <span>“{picture.lastSession.nextVisitMemo}”</span>
+              <span>“{followUp.lastSession.nextVisitMemo}”</span>
             </div>
           )}
 
-          {!batchMode && !readOnly && picture?.progressReviewDue?.due && !isProgressReview && (
+          {!batchMode && !readOnly && !returnGap && followUp.progressReviewDue.due && !isProgressReview && (
             <div
               data-testid="progress-review-due-bar"
               className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--amber)]/35 bg-[var(--amber-light)] px-3.5 py-2 text-xs text-[var(--amber-strong)]"
             >
               <span>
-                <strong>Progress review due</strong> — {picture.progressReviewDue.visitsSince} sessions since the last one
+                <strong>Progress review due</strong> — {followUp.progressReviewDue.visitsSince} sessions since the last one
               </span>
               <Button
                 type="button"
@@ -623,7 +668,7 @@ export function SessionNoteEditorView({
             </div>
           )}
 
-          {!batchMode && picture?.reassessDue && (
+          {!batchMode && !returnGap && picture?.reassessDue && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--amber)]/35 bg-[var(--amber-light)]/70 px-3.5 py-2 text-xs text-[var(--amber-strong)]">
               <span>Re-assessment due</span>
               <Link
@@ -815,9 +860,9 @@ export function SessionNoteEditorView({
                     >
                       + Pain (0–10)
                     </Button>
-                    {typeof picture?.lastSession?.painNrs === 'number' && (
+                    {typeof followUp.lastSession?.painNrs === 'number' && (
                       <span className="font-num rounded-full bg-[var(--paper)] px-2 py-0.5 text-[11px] text-[var(--muted)]">
-                        Last: {picture.lastSession.painNrs}/10
+                        Last: {followUp.lastSession.painNrs}/10
                       </span>
                     )}
                   </div>
@@ -826,9 +871,9 @@ export function SessionNoteEditorView({
                     <div className="mb-1.5 flex items-baseline justify-between gap-2">
                       <span className="text-xs font-semibold text-[var(--ink)]">Pain (NRS 0–10)</span>
                       <div className="flex items-center gap-2">
-                        {typeof picture?.lastSession?.painNrs === 'number' && (
+                        {typeof followUp.lastSession?.painNrs === 'number' && (
                           <span className="font-num rounded-full bg-[var(--surface)] px-2 py-0.5 text-[11px] text-[var(--muted)]">
-                            Last: {picture.lastSession.painNrs}/10
+                            Last: {followUp.lastSession.painNrs}/10
                           </span>
                         )}
                         {!readOnly && payload.subjective.painNrs === null && (

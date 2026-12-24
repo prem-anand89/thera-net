@@ -14,6 +14,7 @@ let mockExistingNote: ConsultationNote | undefined;
 let mockOpenDraft: ConsultationNote | undefined;
 let mockOutboxEntries: OutboxEntry[] = [];
 let mockNotes: ConsultationNote[] = [];
+let mockEpisodes: { id: string; status: string }[] = [];
 let mockPatientVisits: Visit[] = [];
 const treatmentListMock = vi.fn();
 const saveSessionNoteMock = vi.fn();
@@ -76,6 +77,9 @@ vi.mock('dexie-react-hooks', async () => {
   };
 });
 
+const askConfirmMock = vi.fn(async (..._args: unknown[]) => true);
+vi.mock('@/lib/notify', () => ({ askConfirm: (...args: unknown[]) => askConfirmMock(...args) }));
+
 vi.mock('@/services', () => ({
   repos: {
     patients: {
@@ -105,11 +109,16 @@ vi.mock('@/services', () => ({
         enrolledAt: '2026-11-01T00:00:00Z',
         updatedAt: '2026-11-01T00:00:00Z',
       }),
+      listByPatient: async () => mockEpisodes,
       put: (...args: unknown[]) => putEnrollmentMock(...args),
     },
   },
   consultationNoteService: {
     getOrCreateActiveEnrollment: async () => ({ id: 'enr-1' }),
+    startNewEpisode: async () => {
+      mockEpisodes = [{ id: 'enr-1', status: 'completed' }, { id: 'enr-2', status: 'active' }];
+      return { id: 'enr-2' };
+    },
     listByPatient: async () => mockNotes,
     saveSessionNote: (...args: unknown[]) => saveSessionNoteMock(...args),
     reopen: (...args: unknown[]) => reopenMock(...args),
@@ -185,6 +194,7 @@ describe('useSessionNoteEditor authorship & self-lockout protection', () => {
     mockOpenDraft = undefined;
     mockOutboxEntries = [];
     mockNotes = [];
+    mockEpisodes = [{ id: 'enr-1', status: 'active' }];
     mockPatientVisits = [];
     treatmentListMock.mockReset();
     treatmentListMock.mockResolvedValue([
@@ -198,6 +208,38 @@ describe('useSessionNoteEditor authorship & self-lockout protection', () => {
   afterEach(() => {
     vi.useRealTimers();
     cleanup();
+  });
+
+  const oldSession = () =>
+    ({
+      id: 'old', patientId: 'p1', enrollmentId: 'enr-1', status: 'completed', noteMode: 'session', nrsScore: 6,
+      updatedAt: '2020-01-01T10:00:00Z',
+      assessmentPayload: { subjective: { painNrs: 6, oneLiner: '' }, nextVisitMemo: 'step-downs' },
+    }) as unknown as ConsultationNote;
+
+  it('shows the last session without any assessment, and asks after a long gap', async () => {
+    mockNotes = [oldSession()];
+    render(<Harness />);
+    await waitFor(() => expect(lastEditor!.returnGap?.lastSeenOn).toBe('2020-01-01'));
+    expect(lastEditor!.picture).toBeNull();
+    expect(lastEditor!.followUp.lastSession).toMatchObject({ painNrs: 6, nextVisitMemo: 'step-downs' });
+    expect(lastEditor!.assessmentMissing).toEqual({ started: false });
+    act(() => lastEditor!.update('returnCheck', 'same'));
+    expect(lastEditor!.returnGap).toBeNull();
+  });
+
+  it('a new problem moves the note to a new episode and keeps what was typed', async () => {
+    mockNotes = [oldSession()];
+    render(<Harness />);
+    await waitFor(() => expect(lastEditor!.returnGap).not.toBeNull());
+    act(() => lastEditor!.update('objective', 'typed'));
+    askConfirmMock.mockResolvedValueOnce(false);
+    await act(async () => lastEditor!.startNewEpisode());
+    expect(lastEditor!.enrollmentId).toBe('enr-1');
+    await act(async () => lastEditor!.startNewEpisode());
+    expect(lastEditor!.enrollmentId).toBe('enr-2');
+    expect(lastEditor!.payload).toMatchObject({ enrollmentId: 'enr-2', returnCheck: 'new', objective: 'typed' });
+    expect(lastEditor!.returnGap).toBeNull();
   });
 
   it('non-admin new session note uses myTherapistId even when linked visit belongs to a colleague', async () => {

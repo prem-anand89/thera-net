@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { emptySessionPayload, type SessionNotePayload } from '@/domain/sessionNote';
 import type { ClinicalPicture } from '@/domain/assessment/clinicalPicture';
 import type { Patient } from '@/domain/types';
@@ -21,6 +21,9 @@ let mockCanReopen = true;
 let mockJustCompleted = false;
 let mockPayload: SessionNotePayload = emptySessionPayload('enr-1');
 let mockPicture: ClinicalPicture | null = null;
+let mockAssessmentMissing: SessionNoteEditor['assessmentMissing'] = null;
+let mockReturnGap: SessionNoteEditor['returnGap'] = null;
+const mockStartNewEpisode = vi.fn().mockResolvedValue(undefined);
 
 function setViewportWidth(width: number) {
   Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: width });
@@ -83,6 +86,10 @@ vi.mock('./useSessionNoteEditor', () => ({
     updateEnrollmentSettings: vi.fn().mockResolvedValue(true),
     notes: [],
     picture: mockPicture,
+    followUp: { painTrend: [], progressReviewDue: { due: false, reason: null, visitsSince: 0, daysSince: 0 } },
+    assessmentMissing: mockAssessmentMissing,
+    returnGap: mockReturnGap,
+    startNewEpisode: mockStartNewEpisode,
     latestAssessment: null,
     fmEpisode: {
       earlier: [],
@@ -130,6 +137,8 @@ describe('SessionNoteEditorPage reopen controls (Part 4)', () => {
     mockCanReopen = true;
     mockJustCompleted = false;
     mockPicture = null;
+    mockAssessmentMissing = null;
+    mockReturnGap = null;
     mockPayload = {
       ...emptySessionPayload('enr-1'),
       sinceLast: 'improved',
@@ -140,6 +149,32 @@ describe('SessionNoteEditorPage reopen controls (Part 4)', () => {
 
   afterEach(() => {
     cleanup();
+  });
+
+  it('the completed banner offers the missing assessment, or continues a started one', () => {
+    mockJustCompleted = true;
+    mockAssessmentMissing = { started: false };
+    const { rerender } = render(<SessionNoteEditorPage />);
+    const banner = () => within(screen.getByTestId('session-completed-banner'));
+    expect(banner().getByRole('link', { name: 'Start assessment' })).toHaveAttribute('href', '/patients/$patientId/notes/new');
+    mockAssessmentMissing = { started: true };
+    rerender(<SessionNoteEditorPage />);
+    expect(banner().getByRole('link', { name: 'Continue assessment' })).toBeInTheDocument();
+    mockAssessmentMissing = null;
+    rerender(<SessionNoteEditorPage />);
+    expect(banner().queryByRole('link', { name: /assessment/i })).toBeNull();
+  });
+
+  it('asks a returning patient "same problem or a new one?"', () => {
+    mockStatus = 'draft';
+    mockReadOnly = false;
+    mockReturnGap = { lastSeenOn: '2026-08-01', days: 122 };
+    render(<SessionNoteEditorPage />);
+    const bar = within(screen.getByTestId('returning-patient-bar'));
+    fireEvent.click(bar.getByRole('button', { name: 'Same problem' }));
+    expect(mockUpdate).toHaveBeenCalledWith('returnCheck', 'same');
+    fireEvent.click(bar.getByRole('button', { name: 'New problem' }));
+    expect(mockStartNewEpisode).toHaveBeenCalledTimes(1);
   });
 
   it('desktop (1280px): shows Edit when canReopen (one tap, no dialog) and hides it for a colleague', () => {

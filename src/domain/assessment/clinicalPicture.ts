@@ -227,6 +227,55 @@ export function progressReviewStatus(
   return { due: reason !== null, reason, visitsSince, daysSince };
 }
 
+/** What the notes say without an assessment: a patient who never had one still gets it. */
+export interface SessionFollowUp {
+  lastSession?: PictureLastSession;
+  painTrend: number[];
+  progressReviewDue: ProgressReviewDue;
+}
+
+export function sessionFollowUp(
+  notes: readonly ConsultationNote[],
+  today: string,
+  cadence?: ProgressReviewCadence | null,
+  visitDates?: ReadonlyMap<string, string>,
+  timeZone?: string
+): SessionFollowUp {
+  const completed = notes
+    .filter((n) => n.status === 'completed')
+    .slice()
+    .sort((a, b) => compareNotesByClinicalDateDesc(a, b, visitDates, timeZone));
+  const session = completed.find((n) => n.noteMode === 'session' && n.assessmentPayload);
+  let lastSession: PictureLastSession | undefined;
+  if (session?.assessmentPayload) {
+    const s = upcastSessionPayload(session.assessmentPayload);
+    const memo = typeof s.nextVisitMemo === 'string' ? s.nextVisitMemo.trim() : '';
+    lastSession = {
+      noteId: session.id,
+      date: clinicalDateFor(session, visitDates, timeZone),
+      therapistId: session.therapistId,
+      painNrs: s.subjective.painNrs ?? session.nrsScore ?? null,
+      response: s.assessment,
+      plan: s.plan,
+      oneLiner: s.subjective.oneLiner.trim(),
+      ...(s.sinceLast ? { sinceLast: s.sinceLast } : {}),
+      ...(memo ? { nextVisitMemo: memo } : {}),
+    };
+  }
+
+  const pain = completed
+    .filter((n) => typeof n.nrsScore === 'number' && Number.isFinite(n.nrsScore))
+    .slice(0, PICTURE_PAIN_POINTS)
+    .map((n) => n.nrsScore as number)
+    .reverse();
+
+  return {
+    ...(lastSession ? { lastSession } : {}),
+    painTrend: pain.length >= 2 ? pain : [],
+    progressReviewDue: progressReviewStatus(notes, today, cadence, visitDates, timeZone),
+  };
+}
+
 /**
  * The picture, or null when the patient has no completed assessment (the card is then hidden and the header's
  * New assessment leads). `today` is the clinic-zone date (YYYY-MM-DD).
@@ -291,21 +340,8 @@ export function clinicalPicture(
   );
 
   const session = completed.find((n) => n.noteMode === 'session' && n.assessmentPayload);
-  let lastSession: PictureLastSession | undefined;
   if (session?.assessmentPayload) {
     const s = upcastSessionPayload(session.assessmentPayload);
-    const memo = typeof s.nextVisitMemo === 'string' ? s.nextVisitMemo.trim() : '';
-    lastSession = {
-      noteId: session.id,
-      date: clinicalDateFor(session, visitDates, timeZone),
-      therapistId: session.therapistId,
-      painNrs: s.subjective.painNrs ?? session.nrsScore ?? null,
-      response: s.assessment,
-      plan: s.plan,
-      oneLiner: s.subjective.oneLiner.trim(),
-      ...(s.sinceLast ? { sinceLast: s.sinceLast } : {}),
-      ...(memo ? { nextVisitMemo: memo } : {}),
-    };
     if (
       s.measures &&
       s.measures.length > 0 &&
@@ -327,12 +363,6 @@ export function clinicalPicture(
     }
   }
 
-  const pain = completed
-    .filter((n) => typeof n.nrsScore === 'number' && Number.isFinite(n.nrsScore))
-    .slice(0, PICTURE_PAIN_POINTS)
-    .map((n) => n.nrsScore as number)
-    .reverse();
-
   const asOf = clinicalDateFor(latest, visitDates, timeZone);
   const impression = (p.impression?.workingDiagnosis ?? '').trim() || (p.chiefComplaint.presentingProblem ?? '').trim();
   const precautions = (p.impression?.precautions ?? '').trim();
@@ -353,9 +383,7 @@ export function clinicalPicture(
     goals: active.slice(0, PICTURE_MAX_GOALS),
     moreGoals: Math.max(0, active.length - PICTURE_MAX_GOALS),
     ...(p.plan?.nextReview ? { nextReview: p.plan.nextReview } : {}),
-    ...(lastSession ? { lastSession } : {}),
-    painTrend: pain.length >= 2 ? pain : [],
+    ...sessionFollowUp(notes, today, cadence, visitDates, timeZone),
     reassessDue: reassessmentDue(asOf, p.plan?.nextReview, today),
-    progressReviewDue: progressReviewStatus(notes, today, cadence, visitDates, timeZone),
   };
 }

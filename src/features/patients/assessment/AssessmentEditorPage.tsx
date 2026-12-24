@@ -51,6 +51,7 @@ import { InterventionSection } from './InterventionSection';
 import { ObjectiveSection } from './ObjectiveSection';
 import { PlanSection } from './PlanSection';
 import { SafetySection } from './SafetySection';
+import { ReturningPatientBar } from '../ReturningPatientBar';
 import { useAssessmentEditor, type AssessmentSectionKey } from './useAssessmentEditor';
 import { patientAge } from '@/domain/athleteProfile';
 
@@ -1983,6 +1984,17 @@ function AssessmentEditorInner() {
           >
             Finish editing
           </Button>
+        </div>
+      )}
+
+      {editor.returnGap && (
+        <div className="mt-3">
+          <ReturningPatientBar
+            gap={editor.returnGap}
+            busy={editor.busy}
+            onSame={() => editor.updatePayload((p) => ({ ...p, returnCheck: 'same' }))}
+            onNew={() => void editor.startNewEpisode()}
+          />
         </div>
       )}
 

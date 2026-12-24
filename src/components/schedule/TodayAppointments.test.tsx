@@ -370,6 +370,10 @@ describe('TodayAppointments arrived-appointment note button', () => {
     expect(link).toHaveAttribute('data-to', '/patients/$patientId/notes/new');
     expect(JSON.parse(link.getAttribute('data-search')!)).toEqual({ appointmentId: a.id, from: '/workspace' });
     expect(JSON.parse(link.getAttribute('data-params')!)).toEqual({ patientId: 'pat' });
+    // A busy first visit can still leave a short note.
+    const quick = screen.getByRole('link', { name: 'Quick note' });
+    expect(quick).toHaveAttribute('data-to', '/patients/$patientId/notes/new-session');
+    expect(JSON.parse(quick.getAttribute('data-search')!)).toEqual({ appointmentId: a.id, from: '/workspace' });
   });
 
   it('+ Session note once the patient has an assessment', () => {

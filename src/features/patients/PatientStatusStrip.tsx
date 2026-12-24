@@ -38,6 +38,8 @@ export interface StatusStripAttention {
   recentMissing: number;
   olderMissing: number;
   painToReview: boolean;
+  /** The patient is still coming and the open episode has no completed assessment. */
+  assessmentMissing?: { started: boolean } | null;
   batchVisitIds: string[];
   onReviewPain: () => void;
   onOpenNotesTab: () => void;
@@ -130,7 +132,7 @@ export function PatientStatusStrip({
   const showAttentionCol = Boolean(
     roles.clinical &&
       attention &&
-      (attention.recentMissing > 0 || attention.olderMissing > 0 || attention.painToReview)
+      (attention.recentMissing > 0 || attention.olderMissing > 0 || attention.painToReview || attention.assessmentMissing)
   );
 
   const visibleColCount =
@@ -448,6 +450,22 @@ export function PatientStatusStrip({
               Needs attention
             </h2>
             <ul className="space-y-2 text-xs text-[var(--ink)]">
+              {attention.assessmentMissing && (
+                <li className="flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    {attention.assessmentMissing.started ? 'Initial assessment not finished' : 'No initial assessment yet'}
+                  </span>
+                  <Link
+                    to="/patients/$patientId/notes/new"
+                    params={{ patientId }}
+                    search={backTo ? { from: backTo } : undefined}
+                    className={pillAccent}
+                  >
+                    {attention.assessmentMissing.started ? 'Continue' : 'Start assessment'}
+                  </Link>
+                </li>
+              )}
+
               {attention.recentMissing > 0 && (
                 <li className="flex flex-wrap items-center justify-between gap-2">
                   <span>
