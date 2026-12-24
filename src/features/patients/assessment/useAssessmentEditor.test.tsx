@@ -16,8 +16,6 @@ let mockPatientRow: Record<string, unknown> = {};
 let mockExistingNote: ConsultationNote | undefined;
 let mockOpenDraft: ConsultationNote | undefined;
 let mockOutboxEntries: OutboxEntry[] = [];
-let mockEpisodes: { id: string; status: string }[] = [];
-let mockHeavyMode: 'initial' | 'followup' = 'initial';
 let mockPatientNotes: ConsultationNote[] = [];
 let mockAppointments: Appointment[] = [];
 const saveAssessmentV14Mock = vi.fn();
@@ -100,8 +98,7 @@ vi.mock('@/services', () => ({
     consultationNotes: {
       get: async () => mockExistingNote,
       getOpenDraft: async () => mockOpenDraft,
-      listByPatient: async () =>
-        mockOpenDraft && !mockPatientNotes.includes(mockOpenDraft) ? [mockOpenDraft, ...mockPatientNotes] : mockPatientNotes,
+      listByPatient: async () => mockPatientNotes,
       listByClinic: async () => [],
     },
     appointments: {
@@ -111,12 +108,10 @@ vi.mock('@/services', () => ({
       get: async () => mockVisit,
       list: async () => mockVisitList,
     },
-    patientModuleEnrollments: { listByPatient: async () => mockEpisodes },
   },
   consultationNoteService: {
     getOrCreateActiveEnrollment: async () => ({ id: 'enr-1' }),
-    startNewEpisode: async () => ({ id: 'enr-2' }),
-    heavyModeFor: async () => mockHeavyMode,
+    heavyModeFor: async () => 'initial',
     saveAssessmentV14: (...args: unknown[]) => saveAssessmentV14Mock(...args),
     reopen: (...args: unknown[]) => reopenMock(...args),
   },
@@ -204,8 +199,6 @@ describe('useAssessmentEditor default therapist & self-lockout protection', () =
     mockOpenDraft = undefined;
     mockOutboxEntries = [];
     mockPatientNotes = [];
-    mockEpisodes = [];
-    mockHeavyMode = 'initial';
     mockAppointments = [];
     lastEditor = null;
     saveAssessmentV14Mock.mockReset();
@@ -429,8 +422,6 @@ describe('useAssessmentEditor review fixes', () => {
     mockOpenDraft = undefined;
     mockOutboxEntries = [];
     mockPatientNotes = [];
-    mockEpisodes = [];
-    mockHeavyMode = 'initial';
     mockAppointments = [];
     lastEditor = null;
     saveAssessmentV14Mock.mockReset();
@@ -588,36 +579,21 @@ describe('useAssessmentEditor review fixes', () => {
     expect(lastEditor!.payload.chiefComplaint.presentingProblem).toBe('typed text');
   });
 
-  const oldAssessment = () => {
+  it('opening a new assessment with carried history is not an unsaved change, and creates no draft', async () => {
+    mockIsAdmin = true;
+    mockMyTherapistId = undefined;
+    mockVisitList = [{ id: 'v-old', visitDate: '2026-11-01', therapistId: 'th-1' }] as unknown as typeof mockVisitList;
     const p = emptyPayloadV14('enr-1', 'initial');
-    p.chiefComplaint = { ...p.chiefComplaint, anatomicalRegion: 'Knee', presentingProblem: 'Old knee' };
     p.history = { ...p.history, allergies: 'Latex' };
-    return draftNote({
-      id: 'n-old', status: 'completed', noteMode: 'initial', enrollmentId: 'enr-1', updatedAt: '2020-01-01T10:00:00Z',
-      assessmentPayload: p as unknown as Record<string, unknown>,
-    });
-  };
-
-  it('a new problem after a long gap keeps the history and drops the old complaint', async () => {
-    mockHeavyMode = 'followup';
-    mockPatientNotes = [oldAssessment()];
-    render(<Harness />);
-    await waitFor(() => expect(lastEditor!.returnGap?.lastSeenOn).toBe('2020-01-01'));
-    expect(lastEditor!.payload.chiefComplaint.anatomicalRegion).toBe('Knee');
-    await act(async () => lastEditor!.startNewEpisode());
-    expect(lastEditor!.noteMode).toBe('initial');
-    expect(lastEditor!.payload.chiefComplaint.anatomicalRegion).not.toBe('Knee');
-    expect(lastEditor!.payload.history.allergies).toBe('Latex');
-    expect(lastEditor!.previous).toBeNull();
-    expect(lastEditor!.returnGap).toBeNull();
-  });
-
-  it("does not reopen a closed episode's unfinished draft", async () => {
-    mockEpisodes = [{ id: 'enr-0', status: 'completed' }, { id: 'enr-1', status: 'active' }];
-    mockPatientNotes = [draftNote({ id: 'n-stale', therapistId: 'th-1', enrollmentId: 'enr-0' })];
+    mockPatientNotes = [
+      draftNote({ id: 'n-old', status: 'completed', assessmentPayload: p as unknown as Record<string, unknown> }),
+    ];
     render(<Harness />);
     await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
-    expect(lastEditor!.persistedNoteId).toBeUndefined();
+    await waitFor(() => expect(lastEditor!.therapistId).not.toBe(''));
+    expect(lastEditor!.payload.history.allergies).toBe('Latex');
+    expect(lastEditor!.isDirty).toBe(false);
+    expect(lastEditor!.saveIndicator).toBe('saved');
   });
 
   it('a check-up note completes without a complaint area', async () => {

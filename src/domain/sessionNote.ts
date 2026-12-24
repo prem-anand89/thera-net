@@ -167,8 +167,6 @@ export interface SessionNotePayload {
     oneLiner: string;
   };
   sinceLast?: SessionSinceLast | null;
-  /** The answer to "Same problem or a new one?", asked when the patient returns after a long gap (`episodeOfCare.ts`). */
-  returnCheck?: 'same' | 'new';
   /** Tracked symptom check-ins recorded under "Since last session" (C10). */
   trackedSymptoms?: SessionTrackedSymptom[];
   hepAdherence?: SessionHepAdherence | null;

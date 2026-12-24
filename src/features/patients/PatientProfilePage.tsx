@@ -52,8 +52,7 @@ import { upcastPayload } from '@/domain/coreAssessment';
 import { PAYLOAD_VERSION_V14 } from '@/domain/assessment/payload';
 import { upcastToV14 } from '@/domain/assessment/upcast';
 import { clinicalPicture } from '@/domain/assessment/clinicalPicture';
-import { RETURN_GAP_DAYS, episodeNotes, missingAssessment } from '@/domain/episodeOfCare';
-import { firstVisitDates, hasOpenDraft, headerNoteAction, isFollowUpDate, noteSummary, noteTargetFor } from '@/domain/noteEntry';
+import { firstVisitDates, hasOpenDraft, headerNoteAction, isFollowUpDate, missingAssessment, noteSummary, noteTargetFor, STILL_COMING_DAYS } from '@/domain/noteEntry';
 import { computeVisitPaymentState, hasDue, isCollected, visitDuePaise } from '@/domain/paymentState';
 import { noteForVisit } from '@/domain/noteLinks';
 import {
@@ -183,11 +182,6 @@ export function PatientProfilePage() {
   // touched-note heuristic that could point at a stale, non-active episode.
   const activeEnrollment = useLiveQuery(
     () => repos.patientModuleEnrollments.getActive(clinic.id, patientId, 'consultation_notes'),
-    [clinic.id, patientId]
-  );
-
-  const episodes = useLiveQuery(
-    () => repos.patientModuleEnrollments.listByPatient?.(clinic.id, patientId, 'consultation_notes') ?? [],
     [clinic.id, patientId]
   );
 
@@ -415,13 +409,9 @@ export function PatientProfilePage() {
   // recently touched enrollment that actually has a completed session
   // note, rather than the old "most recently touched note of any kind"
   // heuristic, which could point at a stale, non-active episode.
-  const activeHasSessions = (notes ?? []).some(
-    (n) => n.noteMode === 'session' && n.status === 'completed' && n.enrollmentId === activeEnrollment?.id
-  );
   const sessionNotesEnrollmentId =
-    (activeHasSessions ? activeEnrollment?.id : null) ??
-    (notes ?? []).find((n) => n.noteMode === 'session' && n.status === 'completed')?.enrollmentId ??
     activeEnrollment?.id ??
+    (notes ?? []).find((n) => n.noteMode === 'session' && n.status === 'completed')?.enrollmentId ??
     null;
 
   // Which package groups have AT LEAST ONE invoiced sibling — `visits`
@@ -675,14 +665,12 @@ export function PatientProfilePage() {
     }
     return map;
   }, [visits]);
-  // Only the open episode's: an earlier problem's assessment is history, not the current picture.
-  const currentNotes = useMemo(() => episodeNotes(notes ?? [], episodes), [notes, episodes]);
   // For people still coming: an old file with no assessment is not a to-do.
   const assessmentMissing =
-    notes !== undefined && newestVisit && lastVisitDaysAgo < RETURN_GAP_DAYS ? missingAssessment(currentNotes) : null;
+    notes !== undefined && newestVisit && lastVisitDaysAgo < STILL_COMING_DAYS ? missingAssessment(notes) : null;
   const picture = useMemo(
-    () => (canViewClinicalNotes ? clinicalPicture(currentNotes, todayIso, undefined, visitDates) : null),
-    [canViewClinicalNotes, currentNotes, todayIso, visitDates]
+    () => (canViewClinicalNotes ? clinicalPicture(notes ?? [], todayIso, undefined, visitDates) : null),
+    [canViewClinicalNotes, notes, todayIso, visitDates]
   );
 
   useEffect(() => {
@@ -716,13 +704,13 @@ export function PatientProfilePage() {
     () =>
       canViewClinicalNotes
         ? headerNoteAction({
-            notes: currentNotes,
+            notes: notes ?? [],
             isAdmin,
             myTherapistId,
             reassessDue: Boolean(picture?.reassessDue),
           })
         : null,
-    [canViewClinicalNotes, currentNotes, isAdmin, myTherapistId, picture?.reassessDue]
+    [canViewClinicalNotes, notes, isAdmin, myTherapistId, picture?.reassessDue]
   );
 
   if (!patient) {

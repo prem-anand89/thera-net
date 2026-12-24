@@ -103,7 +103,7 @@ export function PendingNotesSheet({
                       )}
                     </div>
                     {v.target === 'assessment' ? (
-                      <span className="flex shrink-0 flex-col items-end gap-1">
+                      <span className="ml-auto flex shrink-0 items-center gap-1.5">
                         <Link
                           to="/patients/$patientId/notes/new"
                           params={{ patientId: v.patientId }}
@@ -117,10 +117,10 @@ export function PendingNotesSheet({
                           to="/patients/$patientId/notes/new-session"
                           params={{ patientId: v.patientId }}
                           search={{ visitId: v.visitId, from: '/workspace' }}
-                          className={linkChip}
+                          className={pillSmNeutral}
                           title="Short note for now; the assessment can be done later"
                         >
-                          Quick session note
+                          Quick note
                         </Link>
                       </span>
                     ) : (

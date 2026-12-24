@@ -7,7 +7,7 @@ import type { PatientProfileBackTarget } from '@/app/router';
 import { useClinic } from '@/app/clinicContext';
 import { Button } from '@/components/Button';
 import { ScaleWidget } from '@/components/ScaleWidget';
-import { pillAccent, pillAttention, pillPrimary, pillSmAccent, pillSmPrimary, linkChip } from '@/components/ui';
+import { pillAccent, pillAttention, pillPrimary, pillSmAccent, pillSmNeutral, pillSmPrimary } from '@/components/ui';
 import { dateInZone } from '@/domain/assessment/clinicalPicture';
 import { pinnedMeasures } from '@/domain/assessment/pins';
 import { clinicTimezone } from '@/domain/clinicRegion';
@@ -32,7 +32,6 @@ import { revealChipCls } from './assessment/AssessmentControls';
 import { isAclPathwayEnabled } from '@/domain/sports/aclSwitch';
 import { phaseBattery } from '@/domain/sports/batteryPlan';
 import { unlockedPacks } from '@/domain/sports/packs';
-import { ReturningPatientBar } from './ReturningPatientBar';
 import { SessionContextCard } from './SessionContextCard';
 import { SessionMeasuresCard, type SessionSportsContext } from './SessionMeasuresCard';
 import { SessionSportsStrip } from './SessionSportsStrip';
@@ -256,8 +255,6 @@ export function SessionNoteEditorView({
     previousSession,
     followUp,
     assessmentMissing,
-    returnGap,
-    startNewEpisode,
     previousReview,
     justCompleted,
     setJustCompleted,
@@ -292,6 +289,10 @@ export function SessionNoteEditorView({
     : undefined;
   const safetyOpen = safety !== null && !safety.ok;
   const backSearch = backTo ? { from: backTo } : undefined;
+  const assessmentSearch = {
+    ...(editor.linkedVisitId ? { visitId: editor.linkedVisitId } : {}),
+    ...(backTo ? { from: backTo } : {}),
+  };
   const todayIso = dateInZone(new Date(), clinicTimezone(clinic));
 
   function toggleTx(tx: string) {
@@ -414,6 +415,7 @@ export function SessionNoteEditorView({
     <SessionContextCard
       patientId={patientId}
       backTo={backTo}
+      visitId={editor.linkedVisitId}
       picture={picture}
       painTrend={followUp.painTrend}
       assessmentStarted={Boolean(assessmentMissing?.started)}
@@ -504,23 +506,18 @@ export function SessionNoteEditorView({
             <div
               role="status"
               data-testid="session-completed-banner"
-              className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-[var(--teal)]/40 bg-[var(--teal-mist)] px-3.5 py-2.5 text-sm text-[var(--ink)]"
+              className="relative space-y-2 rounded-xl border border-[var(--teal)]/40 bg-[var(--teal-mist)] py-2.5 pl-3.5 pr-12 text-sm text-[var(--ink)]"
             >
-              <span className="font-semibold text-[var(--teal-strong)]">Session note completed</span>
-              {assessmentMissing && (
-                <span className="flex w-full flex-wrap items-center gap-2 text-xs">
-                  {assessmentMissing.started ? 'The initial assessment is not finished.' : 'No initial assessment yet.'}
-                  <Link
-                    to="/patients/$patientId/notes/new"
-                    params={{ patientId }}
-                    search={backSearch}
-                    className={pillSmAccent}
-                  >
-                    {assessmentMissing.started ? 'Continue assessment' : 'Start assessment'}
-                  </Link>
-                </span>
-              )}
-              <span className="flex flex-1 flex-wrap items-center gap-2">
+              <p>
+                <span className="font-semibold text-[var(--teal-strong)]">Session note completed.</span>
+                {assessmentMissing && (
+                  <span className="text-xs">
+                    {' '}
+                    {assessmentMissing.started ? 'The initial assessment is not finished.' : 'No initial assessment yet.'}
+                  </span>
+                )}
+              </p>
+              <span className="flex flex-wrap items-center gap-2">
                 {completeVisitAppointment && (
                   <Link
                     to="/visits/new"
@@ -538,38 +535,48 @@ export function SessionNoteEditorView({
                     Complete visit &amp; payment
                   </Link>
                 )}
-                {canPrintNotes && enrollmentId && (
+                {assessmentMissing && (
                   <Link
-                    to="/patients/$patientId/session-log/$enrollmentId"
-                    params={{ patientId, enrollmentId }}
-                    search={backTo ? { from: backTo } : undefined}
+                    to="/patients/$patientId/notes/new"
+                    params={{ patientId }}
+                    search={assessmentSearch}
                     className={completeVisitAppointment ? pillSmAccent : pillSmPrimary}
                   >
-                    Session log / Print
+                    {assessmentMissing.started ? 'Continue assessment' : 'Start assessment'}
                   </Link>
                 )}
+                <Link
+                  to="/workspace"
+                  className={completeVisitAppointment || assessmentMissing ? pillSmAccent : pillSmPrimary}
+                >
+                  Back to Today
+                </Link>
                 {canUseExercises && (
                   <Link
                     to="/patients/$patientId"
                     params={{ patientId }}
                     search={{ view: 'home-program' }}
-                    className={pillSmAccent}
+                    className={pillSmNeutral}
                   >
                     Home program
                   </Link>
                 )}
-                <Link to="/workspace" className={linkChip}>
-                  Back to Today
-                </Link>
-                <Link to="/patients/$patientId" params={{ patientId }} className={linkChip}>
-                  View patient
-                </Link>
+                {canPrintNotes && enrollmentId && (
+                  <Link
+                    to="/patients/$patientId/session-log/$enrollmentId"
+                    params={{ patientId, enrollmentId }}
+                    search={backTo ? { from: backTo } : undefined}
+                    className={pillSmNeutral}
+                  >
+                    Print
+                  </Link>
+                )}
               </span>
               <Button
                 type="button"
                 aria-label="Dismiss"
                 onClick={() => setJustCompleted(false)}
-                className="ml-auto text-base text-[var(--muted)] hover:text-[var(--ink)]"
+                className="absolute right-0 top-0 inline-flex h-11 w-11 items-center justify-center text-base text-[var(--muted)] hover:text-[var(--ink)]"
               >
                 ×
               </Button>
@@ -612,31 +619,6 @@ export function SessionNoteEditorView({
             </div>
           )}
 
-          {!batchMode && returnGap && !readOnly && (
-            <ReturningPatientBar
-              gap={returnGap}
-              busy={busy}
-              onSame={() => update('returnCheck', 'same')}
-              onNew={() => void startNewEpisode()}
-            />
-          )}
-          {!batchMode && !readOnly && payload.returnCheck === 'new' && assessmentMissing && (
-            <div
-              role="status"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--teal)]/40 bg-[var(--teal-mist)] px-3.5 py-2 text-xs text-[var(--ink)]"
-            >
-              <span>New problem started. An initial assessment is advised.</span>
-              <Link
-                to="/patients/$patientId/notes/new"
-                params={{ patientId }}
-                search={backSearch}
-                className={pillPrimary}
-              >
-                {assessmentMissing.started ? 'Continue assessment' : 'Start assessment'}
-              </Link>
-            </div>
-          )}
-
           {/* Non-sticky top strips: Planned focus, Progress review due, Re-assessment due */}
           {!batchMode && followUp.lastSession?.nextVisitMemo && (
             <div
@@ -650,7 +632,7 @@ export function SessionNoteEditorView({
             </div>
           )}
 
-          {!batchMode && !readOnly && !returnGap && followUp.progressReviewDue.due && !isProgressReview && (
+          {!batchMode && !readOnly && followUp.progressReviewDue.due && !isProgressReview && (
             <div
               data-testid="progress-review-due-bar"
               className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--amber)]/35 bg-[var(--amber-light)] px-3.5 py-2 text-xs text-[var(--amber-strong)]"
@@ -668,7 +650,7 @@ export function SessionNoteEditorView({
             </div>
           )}
 
-          {!batchMode && !returnGap && picture?.reassessDue && (
+          {!batchMode && picture?.reassessDue && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--amber)]/35 bg-[var(--amber-light)]/70 px-3.5 py-2 text-xs text-[var(--amber-strong)]">
               <span>Re-assessment due</span>
               <Link

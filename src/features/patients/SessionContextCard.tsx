@@ -29,6 +29,7 @@ export function SessionContextCard({
   patientId,
   backTo,
   picture,
+  visitId,
   painTrend = [],
   assessmentStarted = false,
   latestAssessment,
@@ -43,6 +44,8 @@ export function SessionContextCard({
   patientId: string;
   backTo?: PatientProfileBackTarget;
   picture: ClinicalPicture | null;
+  /** The visit this note documents: an assessment started from here is linked to it. */
+  visitId?: string | null;
   /** Pain scores before this note, oldest first; shown with or without an assessment. */
   painTrend?: number[];
   /** An assessment draft is open for this patient. */
@@ -98,7 +101,7 @@ export function SessionContextCard({
           <Link
             to="/patients/$patientId/notes/new"
             params={{ patientId }}
-            search={backSearch}
+            search={{ ...(visitId ? { visitId } : {}), ...backSearch }}
             className="inline-flex min-h-8 items-center font-semibold text-[var(--teal-strong)] underline pointer-coarse:min-h-11"
           >
             {assessmentStarted ? 'Continue assessment →' : 'Start assessment →'}

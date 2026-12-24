@@ -370,7 +370,7 @@ completed notes keep theirs. **"Visit N"** in the note's header counts the patie
 (a note with no visit still counts the episode's notes). When there is no completed assessment, the Context card offers
 **Start assessment** (**Continue assessment** when one is open).
 
-**The initial assessment is suggested, never enforced (2026-12-24, no migration).** Rules in `domain/episodeOfCare.ts`.
+**The initial assessment is suggested, never enforced (2026-12-24, no migration).** Rules in `domain/noteEntry.ts`.
 - *Without an assessment* a session note still shows the planned focus, last pain, pain trend and progress-review reminder:
   they come from `sessionFollowUp` (`clinicalPicture.ts`), which reads only the completed notes dated before this one.
   `clinicalPicture` itself still needs a completed assessment.
@@ -378,14 +378,10 @@ completed notes keep theirs. **"Visit N"** in the note's header counts the patie
   Patient page's **Needs attention** (only for a patient seen in the last 90 days, in a clinic with clinical notes on) and
   on the **Session note completed** banner.
 - *Quick note*: wherever a first visit offers "+ Assessment" (visit rows, arrived appointments, the pending-notes sheet, the
-  Visit logged card) a quieter **Quick note** (**Quick session note** in the sheet) opens the light editor for the same visit.
-- *Same problem or a new one?* (`ReturningPatientBar`, both editors) is asked when the patient was away `RETURN_GAP_DAYS`
-  (90) or more since the episode's last completed note; visits without a note count as being seen (`returnGap`). **Same
-  problem** stores `returnCheck: 'same'` in the note. **New problem** asks to confirm (nothing reopens an episode), then calls `consultationNoteService.startNewEpisode`: the
-  open enrollment becomes `completed` and a new one opens. A session note moves to it with what is typed; a re-assessment
-  becomes an Initial one that keeps the patient's history but not the old complaint, goals or "last" values.
-- *Once an episode is closed*, anything that reads "the latest assessment", "last session" or an open draft must go through
-  `episodeNotes(notes, episodes)` first, so an old problem never feeds the new one. Old notes stay listed and readable.
+  Visit logged card) a quieter **Quick note** opens the light editor for the same visit.
+- An assessment started from a session note is linked to the same visit (`linkedVisitId`), so it is dated by that visit.
+- *Opening a note is not an edit.* Both editors compare against `startPayloadRef` / `pickedTherapistRef`, because the starting
+  payload and the picked therapist load in either order; without that an untouched note autosaved an empty draft.
 
 **Standalone entry point + batch editing (Phase 3).** Patient Profile's
 **Needs attention** card (top of the rail; above the tabs on phones) shows
@@ -3151,7 +3147,7 @@ patient_id      uuid NOT NULL (FOREIGN KEY → patients.id)
 module_type     text NOT NULL, CHECK in ('gut_screening', 'return_to_sport',
                  'scoliosis_screening', 'face_scale', 'facial_palsy',
                  'consultation_notes')
-status          text NOT NULL, CHECK in ('active', 'completed', 'discharged') — 'completed' is written by `startNewEpisode` when a new problem begins
+status          text NOT NULL, CHECK in ('active', 'completed', 'discharged') — episode state; the app only ever writes 'active'
 created_by, updated_by  uuid (NULLABLE)
 care_setting            text (NULLABLE, CHECK in ('clinic', 'home', 'rehab'); NO column default — NULL is read as 'clinic' in code) — migration `20261201100000_enrollment_session_settings.sql`
 progress_every          jsonb (NULLABLE, `{visits, days}` or `'off'`; NULL = default 6 sessions / 14 days) — migration `20261201100000_enrollment_session_settings.sql`
@@ -4569,7 +4565,6 @@ its own narrow in-place edit path instead.
 - **patient_module_enrollments** tracks when a patient enters/exits a clinical episode
 - **Consultation notes** linked to enrollment for follow-up context
 - **Carry-forward** logic in follow-up mode uses this enrollment
-- **New problem** after a 90-day break closes the open episode and opens another; read current-problem data through `episodeNotes` (`domain/episodeOfCare.ts`)
 
 ### 6. Role-Based Access Control (Server-Side RLS)
 - **Three roles**: admin, therapist, front_desk

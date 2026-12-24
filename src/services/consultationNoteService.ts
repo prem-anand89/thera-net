@@ -95,32 +95,6 @@ export function createConsultationNoteService(repos: Repos) {
       return enrollment;
     },
 
-    /**
-     * The patient came back with a new problem: closes the open episode and opens another, so the next assessment is an
-     * Initial one and session notes stop reading the old problem's findings. Nothing written before is changed.
-     */
-    async startNewEpisode(clinicId: UUID, patientId: UUID): Promise<PatientModuleEnrollment> {
-      const now = new Date().toISOString();
-      const open = (
-        await repos.patientModuleEnrollments.listByPatient(clinicId, patientId, CONSULTATION_NOTES_MODULE)
-      ).filter((e) => e.status === 'active');
-      for (const e of open) {
-        await repos.patientModuleEnrollments.put({ ...e, status: 'completed', updatedAt: now });
-      }
-      const next: PatientModuleEnrollment = {
-        id: crypto.randomUUID(),
-        clinicId,
-        patientId,
-        moduleType: CONSULTATION_NOTES_MODULE,
-        status: 'active',
-        enrolledAt: now,
-        updatedAt: now,
-        ...(open[0]?.careSetting ? { careSetting: open[0].careSetting } : {}),
-      };
-      await repos.patientModuleEnrollments.put(next);
-      return next;
-    },
-
     heavyModeFor,
 
     /**

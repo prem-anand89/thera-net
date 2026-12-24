@@ -120,6 +120,15 @@ export function headerNoteAction(opts: {
   return { kind: 'new' };
 }
 
+/** A patient seen within this many days is still coming; older files get no "no assessment yet" reminder. */
+export const STILL_COMING_DAYS = 90;
+
+/** Null once the patient has a completed assessment; otherwise whether one has been started. */
+export function missingAssessment(notes: readonly ConsultationNote[]): { started: boolean } | null {
+  if (notes.some((n) => isAssessment(n) && n.status === 'completed')) return null;
+  return { started: notes.some((n) => isAssessment(n) && n.status === 'draft') };
+}
+
 /** The amber dot on the Notes tab: an open draft of any kind exists (missing notes are counted in Needs attention). */
 export function hasOpenDraft(notes: readonly ConsultationNote[]): boolean {
   return notes.some((n) => n.status === 'draft');

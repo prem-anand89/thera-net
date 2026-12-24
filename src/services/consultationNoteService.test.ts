@@ -782,18 +782,3 @@ describe('consultationNoteService', () => {
     });
   });
 });
-
-describe('startNewEpisode', () => {
-  it('closes the open episode and makes the next assessment an Initial one', async () => {
-    const { repos } = makeFakeRepos();
-    const service = createConsultationNoteService(repos);
-    const first = await service.getOrCreateActiveEnrollment('c1', 'p1');
-    await repos.patientModuleEnrollments.put({ ...first, careSetting: 'home' });
-    const next = await service.startNewEpisode('c1', 'p1');
-    expect(next).toMatchObject({ status: 'active', careSetting: 'home' });
-    expect(next.id).not.toBe(first.id);
-    expect((await repos.patientModuleEnrollments.get(first.id))?.status).toBe('completed');
-    expect((await service.getOrCreateActiveEnrollment('c1', 'p1')).id).toBe(next.id);
-    expect(await service.heavyModeFor(next.id)).toBe('initial');
-  });
-});

@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { useClinic } from '@/app/clinicContext';
 import type { PatientProfileBackTarget } from '@/app/router';
 import { Button } from '@/components/Button';
-import { Pill, linkChip, pillAccent, pillSmDue, pillSmPrimary } from '@/components/ui';
+import { Pill, linkChip, pillSmAccent, pillSmDue } from '@/components/ui';
 import { formatAppointmentWhen } from '@/domain/appointmentWhen';
 import { clinicTimezone } from '@/domain/clinicRegion';
 import { formatDateDM, formatDateDMY } from '@/domain/fiscalYear';
@@ -38,7 +38,7 @@ export interface StatusStripAttention {
   recentMissing: number;
   olderMissing: number;
   painToReview: boolean;
-  /** The patient is still coming and the open episode has no completed assessment. */
+  /** The patient is still coming and has no completed assessment. */
   assessmentMissing?: { started: boolean } | null;
   batchVisitIds: string[];
   onReviewPain: () => void;
@@ -459,7 +459,7 @@ export function PatientStatusStrip({
                     to="/patients/$patientId/notes/new"
                     params={{ patientId }}
                     search={backTo ? { from: backTo } : undefined}
-                    className={pillAccent}
+                    className={pillSmAccent}
                   >
                     {attention.assessmentMissing.started ? 'Continue' : 'Start assessment'}
                   </Link>
@@ -480,7 +480,7 @@ export function PatientStatusStrip({
                       visitIds: attention.batchVisitIds,
                       ...(backTo ? { from: backTo } : {}),
                     }}
-                    className={pillSmPrimary}
+                    className={pillSmAccent}
                   >
                     Add notes
                   </Link>
@@ -506,7 +506,7 @@ export function PatientStatusStrip({
               {attention.painToReview && (
                 <li className="flex flex-wrap items-center justify-between gap-2">
                   <span>Pain reported on the home program</span>
-                  <Button type="button" className={pillAccent} onClick={attention.onReviewPain}>
+                  <Button type="button" className={pillSmAccent} onClick={attention.onReviewPain}>
                     Review
                   </Button>
                 </li>

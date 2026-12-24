@@ -634,8 +634,6 @@ export interface AssessmentPayloadV14 {
   historyCarried?: { from: string; confirmed: boolean };
   /** Re-assessment only: the Chief complaint was copied from the last assessment of `from` (see carryForward.ts). */
   chiefComplaintCarried?: { from: string; confirmed: boolean };
-  /** "Same problem" was answered when the patient returned after a long gap (`episodeOfCare.ts`). */
-  returnCheck?: 'same';
   /** Re-assessment only: the therapist removed FM, so Core | FM is not shown automatically again (see `fmShowsAutomatically`). */
   fmDismissed?: boolean;
   /** Re-assessment only: the Plan goals were copied from the last assessment of `from`; confirmed once the therapist reviews or edits any goal. */
