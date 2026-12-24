@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { useClinic } from '@/app/clinicContext';
 import type { PatientProfileBackTarget } from '@/app/router';
 import { Button } from '@/components/Button';
-import { Pill, linkChip, pillAccent, pillSmDue, pillSmPrimary } from '@/components/ui';
+import { Pill, linkChip, pillSmAccent, pillSmDue } from '@/components/ui';
 import { formatAppointmentWhen } from '@/domain/appointmentWhen';
 import { clinicTimezone } from '@/domain/clinicRegion';
 import { formatDateDM, formatDateDMY } from '@/domain/fiscalYear';
@@ -38,6 +38,8 @@ export interface StatusStripAttention {
   recentMissing: number;
   olderMissing: number;
   painToReview: boolean;
+  /** The patient is still coming and has no completed assessment. */
+  assessmentMissing?: { started: boolean } | null;
   batchVisitIds: string[];
   onReviewPain: () => void;
   onOpenNotesTab: () => void;
@@ -130,7 +132,7 @@ export function PatientStatusStrip({
   const showAttentionCol = Boolean(
     roles.clinical &&
       attention &&
-      (attention.recentMissing > 0 || attention.olderMissing > 0 || attention.painToReview)
+      (attention.recentMissing > 0 || attention.olderMissing > 0 || attention.painToReview || attention.assessmentMissing)
   );
 
   const visibleColCount =
@@ -448,6 +450,22 @@ export function PatientStatusStrip({
               Needs attention
             </h2>
             <ul className="space-y-2 text-xs text-[var(--ink)]">
+              {attention.assessmentMissing && (
+                <li className="flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    {attention.assessmentMissing.started ? 'Initial assessment not finished' : 'No initial assessment yet'}
+                  </span>
+                  <Link
+                    to="/patients/$patientId/notes/new"
+                    params={{ patientId }}
+                    search={backTo ? { from: backTo } : undefined}
+                    className={pillSmAccent}
+                  >
+                    {attention.assessmentMissing.started ? 'Continue' : 'Start assessment'}
+                  </Link>
+                </li>
+              )}
+
               {attention.recentMissing > 0 && (
                 <li className="flex flex-wrap items-center justify-between gap-2">
                   <span>
@@ -462,7 +480,7 @@ export function PatientStatusStrip({
                       visitIds: attention.batchVisitIds,
                       ...(backTo ? { from: backTo } : {}),
                     }}
-                    className={pillSmPrimary}
+                    className={pillSmAccent}
                   >
                     Add notes
                   </Link>
@@ -488,7 +506,7 @@ export function PatientStatusStrip({
               {attention.painToReview && (
                 <li className="flex flex-wrap items-center justify-between gap-2">
                   <span>Pain reported on the home program</span>
-                  <Button type="button" className={pillAccent} onClick={attention.onReviewPain}>
+                  <Button type="button" className={pillSmAccent} onClick={attention.onReviewPain}>
                     Review
                   </Button>
                 </li>

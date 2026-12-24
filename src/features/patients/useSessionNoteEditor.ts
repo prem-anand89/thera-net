@@ -10,10 +10,13 @@ import { db } from '@/lib/db';
 import { repos, consultationNoteService } from '@/services';
 import { isNoteReopened } from '@/services/consultationNoteService';
 import { toFriendlyMessage } from '@/lib/errors';
+import { missingAssessment } from '@/domain/noteEntry';
 import { visitTreatmentLabels } from '@/domain/treatmentOptions';
 import {
   clinicalDateFor,
   clinicalPicture,
+  sessionFollowUp,
+  type SessionFollowUp,
   dateInZone,
   compareNotesByClinicalDateDesc,
   type ClinicalPicture,
@@ -108,6 +111,10 @@ export interface SessionNoteEditor {
   }) => Promise<boolean>;
   notes: ConsultationNote[];
   picture: ClinicalPicture | null;
+  /** Last session, pain trend and review reminder from the notes before this one; needs no assessment. */
+  followUp: SessionFollowUp;
+  /** The patient has no completed assessment (null = it has one, or notes are loading). */
+  assessmentMissing: { started: boolean } | null;
   latestAssessment: AssessmentPayloadV14 | null;
   /** FM across this episode: earlier visits (assessments and sessions, by clinical date) and the latest FM assessment's plan. */
   fmEpisode: {
@@ -139,6 +146,7 @@ export interface SessionNoteEditor {
   startOwnDraft: () => Promise<void>;
   /** The date of the visit this note documents, for starting a home program on that day. */
   visitDate: string | null;
+  linkedVisitId: string | null;
   /** The linked visit's ticked treatments: a new note starts with them, shown as "From this visit". */
   visitTreatments: string[];
   completeVisitAppointment: Appointment | null;
@@ -226,6 +234,10 @@ export function useSessionNoteEditor({
   latestPayloadRef.current = payload;
   const latestTherapistIdRef = useRef(therapistId);
   latestTherapistIdRef.current = therapistId;
+  // What an untouched new note starts from. The starting payload and the picked therapist load in either order, so each
+  // is kept here for the other's "nothing changed yet" snapshot; otherwise just opening a note autosaves an empty draft.
+  const startPayloadRef = useRef<SessionNotePayload | null>(null);
+  const pickedTherapistRef = useRef('');
 
   const setTherapistId = useCallback(
     (id: string) => {
@@ -286,7 +298,7 @@ export function useSessionNoteEditor({
         setTherapistIdState(myTherapistId);
         if (!userEditedTherapistRef.current) {
           savedSnapshotRef.current = JSON.stringify({
-            payload: latestPayloadRef.current,
+            payload: startPayloadRef.current ?? latestPayloadRef.current,
             therapistId: myTherapistId,
           });
         }
@@ -295,9 +307,10 @@ export function useSessionNoteEditor({
     }
     if (linkedVisit) {
       setTherapistIdState(linkedVisit.therapistId);
+      pickedTherapistRef.current = linkedVisit.therapistId;
       if (!userEditedTherapistRef.current) {
         savedSnapshotRef.current = JSON.stringify({
-          payload: latestPayloadRef.current,
+          payload: startPayloadRef.current ?? latestPayloadRef.current,
           therapistId: linkedVisit.therapistId,
         });
       }
@@ -306,9 +319,10 @@ export function useSessionNoteEditor({
         myTherapistId && therapists.some((t) => t.id === myTherapistId) ? myTherapistId : null;
       const chosen = mine ?? therapists[0].id;
       setTherapistIdState(chosen);
+      pickedTherapistRef.current = chosen;
       if (!userEditedTherapistRef.current) {
         savedSnapshotRef.current = JSON.stringify({
-          payload: latestPayloadRef.current,
+          payload: startPayloadRef.current ?? latestPayloadRef.current,
           therapistId: chosen,
         });
       }
@@ -366,6 +380,8 @@ export function useSessionNoteEditor({
     isDirtyRef.current = isDirty;
     if (isDirty) {
       setSaveIndicator((prev) => (prev === 'saving' ? prev : 'unsaved'));
+    } else {
+      setSaveIndicator((prev) => (prev === 'unsaved' ? 'saved' : prev));
     }
   }, [isDirty]);
 
@@ -443,9 +459,10 @@ export function useSessionNoteEditor({
       const fresh = withTreatments(emptySessionPayload(enrollment.id), await loadVisitTreatments(clinic.id, visitId));
       if (cancelled) return;
       setPayload(fresh);
+      startPayloadRef.current = fresh;
       savedSnapshotRef.current = JSON.stringify({
         payload: fresh,
-        therapistId: !isAdmin ? (myTherapistId ?? '') : latestTherapistIdRef.current,
+        therapistId: !isAdmin ? (myTherapistId ?? '') : latestTherapistIdRef.current || pickedTherapistRef.current,
       });
       setReady(true);
     }
@@ -682,6 +699,10 @@ export function useSessionNoteEditor({
     () => (notes.length > 0 ? clinicalPicture(notes, todayIso, progressEvery, visitDates, zone) : null),
     [notes, todayIso, progressEvery, visitDates, zone]
   );
+  const assessmentMissing = useMemo(
+    () => (allNotes === undefined ? null : missingAssessment(notes)),
+    [allNotes, notes]
+  );
 
   const latestAssessment = useMemo(() => {
     const completedAssess = notes
@@ -713,6 +734,23 @@ export function useSessionNoteEditor({
         .slice()
         .sort((a, b) => compareNotesByClinicalDateDesc(a, b, visitDates, zone)),
     [notes, persistedNoteId, enrollmentId, visitDates, zone, currentClinicalDate, currentUpdatedAt]
+  );
+
+  // From the notes up to this one, never this note itself or a later one.
+  const followUp = useMemo(
+    () =>
+      sessionFollowUp(
+        notes.filter((n) => {
+          if (n.id === persistedNoteId) return false;
+          const d = clinicalDateFor(n, visitDates, zone);
+          return d < currentClinicalDate || (d === currentClinicalDate && n.updatedAt < currentUpdatedAt);
+        }),
+        currentClinicalDate,
+        progressEvery,
+        visitDates,
+        zone
+      ),
+    [notes, persistedNoteId, currentClinicalDate, currentUpdatedAt, progressEvery, visitDates, zone]
   );
 
   const previousSession = useMemo(() => {
@@ -813,6 +851,8 @@ export function useSessionNoteEditor({
     updateEnrollmentSettings,
     notes,
     picture,
+    followUp,
+    assessmentMissing,
     latestAssessment,
     fmEpisode,
     previousSession,
@@ -834,6 +874,8 @@ export function useSessionNoteEditor({
     startOwnDraft,
     /** The date of the visit this note documents, for starting a home program on that day. */
     visitDate: linkedVisit?.visitDate ?? null,
+    /** The visit this note documents, so an assessment started from here is linked to it too. */
+    linkedVisitId,
     visitTreatments,
     completeVisitAppointment,
     busy,

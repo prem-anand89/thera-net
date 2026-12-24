@@ -200,6 +200,21 @@ describe('useSessionNoteEditor authorship & self-lockout protection', () => {
     cleanup();
   });
 
+  const oldSession = () =>
+    ({
+      id: 'old', patientId: 'p1', enrollmentId: 'enr-1', status: 'completed', noteMode: 'session', nrsScore: 6,
+      updatedAt: '2020-01-01T10:00:00Z',
+      assessmentPayload: { subjective: { painNrs: 6, oneLiner: '' }, nextVisitMemo: 'step-downs' },
+    }) as unknown as ConsultationNote;
+
+  it('shows the last session without any assessment', async () => {
+    mockNotes = [oldSession()];
+    render(<Harness />);
+    await waitFor(() => expect(lastEditor!.followUp.lastSession).toMatchObject({ painNrs: 6, nextVisitMemo: 'step-downs' }));
+    expect(lastEditor!.picture).toBeNull();
+    expect(lastEditor!.assessmentMissing).toEqual({ started: false });
+  });
+
   it('non-admin new session note uses myTherapistId even when linked visit belongs to a colleague', async () => {
     mockIsAdmin = false;
     mockMyTherapistId = 'th-2';

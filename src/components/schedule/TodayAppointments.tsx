@@ -78,9 +78,20 @@ export function ArrivedNotePill({ appointment, context }: { appointment: Appoint
     );
   }
   return action.kind === 'assessment' ? (
-    <Link to="/patients/$patientId/notes/new" params={{ patientId }} search={search} className={pillSmAccent}>
-      + Assessment
-    </Link>
+    <span className="inline-flex flex-wrap items-center gap-1">
+      <Link to="/patients/$patientId/notes/new" params={{ patientId }} search={search} className={pillSmAccent}>
+        + Assessment
+      </Link>
+      <Link
+        to="/patients/$patientId/notes/new-session"
+        params={{ patientId }}
+        search={search}
+        className={pillSmNeutral}
+        title="Short note for now; the assessment can be done later"
+      >
+        Quick note
+      </Link>
+    </span>
   ) : (
     <Link to="/patients/$patientId/notes/new-session" params={{ patientId }} search={search} className={pillSmAccent}>
       + Session note

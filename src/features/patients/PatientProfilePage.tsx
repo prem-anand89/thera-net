@@ -52,7 +52,7 @@ import { upcastPayload } from '@/domain/coreAssessment';
 import { PAYLOAD_VERSION_V14 } from '@/domain/assessment/payload';
 import { upcastToV14 } from '@/domain/assessment/upcast';
 import { clinicalPicture } from '@/domain/assessment/clinicalPicture';
-import { firstVisitDates, hasOpenDraft, headerNoteAction, isFollowUpDate, noteSummary, noteTargetFor } from '@/domain/noteEntry';
+import { firstVisitDates, hasOpenDraft, headerNoteAction, isFollowUpDate, missingAssessment, noteSummary, noteTargetFor, STILL_COMING_DAYS } from '@/domain/noteEntry';
 import { computeVisitPaymentState, hasDue, isCollected, visitDuePaise } from '@/domain/paymentState';
 import { noteForVisit } from '@/domain/noteLinks';
 import {
@@ -665,6 +665,9 @@ export function PatientProfilePage() {
     }
     return map;
   }, [visits]);
+  // For people still coming: an old file with no assessment is not a to-do.
+  const assessmentMissing =
+    notes !== undefined && newestVisit && lastVisitDaysAgo < STILL_COMING_DAYS ? missingAssessment(notes) : null;
   const picture = useMemo(
     () => (canViewClinicalNotes ? clinicalPicture(notes ?? [], todayIso, undefined, visitDates) : null),
     [canViewClinicalNotes, notes, todayIso, visitDates]
@@ -895,6 +898,7 @@ export function PatientProfilePage() {
                 recentMissing: missingNotes.recentIds.length,
                 olderMissing: missingNotes.olderIds.length,
                 painToReview: homeProgramDot,
+                assessmentMissing: clinic.clinicalDocsEnabled ? assessmentMissing : null,
                 batchVisitIds: missingNotes.recentIds,
                 onReviewPain: () => setView('home-program'),
                 onOpenNotesTab: () => setView('notes'),

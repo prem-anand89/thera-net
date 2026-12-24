@@ -455,6 +455,21 @@ describe('Needs attention (in status strip)', () => {
     expect(screen.queryByRole('link', { name: 'Add notes' })).toBeNull();
   });
 
+  it('offers the initial assessment for a patient still coming, not for an old file', () => {
+    const today = new Date().toISOString().slice(0, 10);
+    Object.assign(mockClinic, { clinicalDocsEnabled: true });
+    liveVisits = [visit('v1', { clinicalStatus: 'documented', visitDate: today })];
+    const { unmount } = render(<PatientProfilePage />);
+    const col = screen.getByTestId('status-col-attention');
+    expect(col).toHaveTextContent('No initial assessment yet');
+    expect(within(col).getByRole('link', { name: 'Start assessment' })).toHaveAttribute('href', '/patients/$patientId/notes/new');
+    unmount();
+    liveVisits = [visit('v1', { clinicalStatus: 'documented', visitDate: '2020-01-01' })];
+    render(<PatientProfilePage />);
+    expect(screen.queryByText('No initial assessment yet')).toBeNull();
+    Object.assign(mockClinic, { clinicalDocsEnabled: undefined });
+  });
+
   it('pain to review opens the Home program tab', () => {
     dot = true;
     render(<PatientProfilePage />);

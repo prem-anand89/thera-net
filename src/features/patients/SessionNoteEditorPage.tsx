@@ -128,8 +128,9 @@ export function SessionNoteEditorPage() {
             ←
           </Button>
 
-          <div className="flex min-w-0 shrink items-center gap-1.5">
-            <h1 className="font-display truncate text-sm font-semibold text-[var(--ink)]">
+          {/* Phone: the name has its own line, so the chips can never push it out. */}
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5 tab:flex-nowrap">
+            <h1 className="font-display min-w-0 truncate text-sm max-tab:w-full font-semibold text-[var(--ink)]">
               {editor.patient.name}
             </h1>
             <span className="font-num shrink-0 rounded-full bg-[var(--paper)] px-2 py-0.5 text-[11px] font-medium text-[var(--muted)]">

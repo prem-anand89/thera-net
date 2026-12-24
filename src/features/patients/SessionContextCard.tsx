@@ -29,6 +29,9 @@ export function SessionContextCard({
   patientId,
   backTo,
   picture,
+  visitId,
+  painTrend = [],
+  assessmentStarted = false,
   latestAssessment,
   previousSession,
   careSetting,
@@ -41,6 +44,12 @@ export function SessionContextCard({
   patientId: string;
   backTo?: PatientProfileBackTarget;
   picture: ClinicalPicture | null;
+  /** The visit this note documents: an assessment started from here is linked to it. */
+  visitId?: string | null;
+  /** Pain scores before this note, oldest first; shown with or without an assessment. */
+  painTrend?: number[];
+  /** An assessment draft is open for this patient. */
+  assessmentStarted?: boolean;
   latestAssessment: AssessmentPayloadV14 | null;
   previousSession: { note: ConsultationNote; payload: SessionNotePayload; clinicalDate?: string } | null;
   careSetting: EpisodeCareSetting;
@@ -92,10 +101,10 @@ export function SessionContextCard({
           <Link
             to="/patients/$patientId/notes/new"
             params={{ patientId }}
-            search={backSearch}
+            search={{ ...(visitId ? { visitId } : {}), ...backSearch }}
             className="inline-flex min-h-8 items-center font-semibold text-[var(--teal-strong)] underline pointer-coarse:min-h-11"
           >
-            Start assessment →
+            {assessmentStarted ? 'Continue assessment →' : 'Start assessment →'}
           </Link>
         </div>
       )}
@@ -128,10 +137,10 @@ export function SessionContextCard({
         </div>
       )}
 
-      {picture && picture.painTrend.length >= 2 && (
+      {painTrend.length >= 2 && (
         <div>
           <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">Pain trend (last 5)</p>
-          <p className="font-num mt-0.5 font-semibold text-[var(--ink)]">{picture.painTrend.join(' → ')}</p>
+          <p className="font-num mt-0.5 font-semibold text-[var(--ink)]">{painTrend.join(' → ')}</p>
         </div>
       )}
 

@@ -70,15 +70,26 @@ export function VisitNoteLink({
   if (!data.needsNote) return null;
   if (data.noteTarget === 'assessment') {
     return (
-      <Link
-        to="/patients/$patientId/notes/new"
-        params={{ patientId: data.patientId }}
-        search={{ visitId: data.visitId, from: backTo }}
-        className={pillSmAttention}
-        title="Clinical note not started for this visit"
-      >
-        + Assessment
-      </Link>
+      <span className="inline-flex flex-wrap items-center gap-1">
+        <Link
+          to="/patients/$patientId/notes/new"
+          params={{ patientId: data.patientId }}
+          search={{ visitId: data.visitId, from: backTo }}
+          className={pillSmAttention}
+          title="Clinical note not started for this visit"
+        >
+          + Assessment
+        </Link>
+        <Link
+          to="/patients/$patientId/notes/new-session"
+          params={{ patientId: data.patientId }}
+          search={{ visitId: data.visitId, from: backTo }}
+          className={pillSmNeutral}
+          title="Short note for now; the assessment can be done later"
+        >
+          Quick note
+        </Link>
+      </span>
     );
   }
   return (

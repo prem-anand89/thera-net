@@ -198,6 +198,10 @@ export function useAssessmentEditor({
   latestPayloadRef.current = payload;
   const latestTherapistIdRef = useRef(therapistId);
   latestTherapistIdRef.current = therapistId;
+  // What an untouched new note starts from. The starting payload and the picked therapist load in either order, so each
+  // is kept here for the other's "nothing changed yet" snapshot; otherwise just opening a note autosaves an empty draft.
+  const startPayloadRef = useRef<AssessmentPayloadV14 | null>(null);
+  const pickedTherapistRef = useRef('');
 
   const setTherapistId = useCallback(
     (id: string) => {
@@ -260,9 +264,10 @@ export function useAssessmentEditor({
     if (!picked) return; // nobody sensible: the editor asks, and saving waits for a choice
     setTherapistIdState(picked.therapistId);
     setTherapistSource(picked.source);
+    pickedTherapistRef.current = picked.therapistId;
     if (!userEditedTherapistRef.current) {
       savedSnapshotRef.current = JSON.stringify({
-        payload: latestPayloadRef.current,
+        payload: startPayloadRef.current ?? latestPayloadRef.current,
         therapistId: picked.therapistId,
       });
     }
@@ -321,6 +326,8 @@ export function useAssessmentEditor({
     isDirtyRef.current = isDirty;
     if (isDirty) {
       setSaveIndicator((prev) => (prev === 'saving' ? prev : 'unsaved'));
+    } else {
+      setSaveIndicator((prev) => (prev === 'unsaved' ? 'saved' : prev));
     }
   }, [isDirty]);
 
@@ -437,9 +444,10 @@ export function useAssessmentEditor({
       setPrevious(prevPayload);
       setPreviousDate(prevDate);
       setPayload(fresh);
+      startPayloadRef.current = fresh;
       savedSnapshotRef.current = JSON.stringify({
         payload: fresh,
-        therapistId: !isAdmin ? (myTherapistId ?? '') : latestTherapistIdRef.current,
+        therapistId: !isAdmin ? (myTherapistId ?? '') : latestTherapistIdRef.current || pickedTherapistRef.current,
       });
       setLastSavedAt(null);
       setSaveIndicator('saved');

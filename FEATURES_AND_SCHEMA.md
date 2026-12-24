@@ -368,7 +368,20 @@ session's "Last" value all use that name: never add a measure with a vague name 
 "ROM" row from before then offers **Choose region** while the note can be edited (an empty one is filled by the next pick);
 completed notes keep theirs. **"Visit N"** in the note's header counts the patient's visits by date up to this one, not the notes written
 (a note with no visit still counts the episode's notes). When there is no completed assessment, the Context card offers
-**Start assessment**.
+**Start assessment** (**Continue assessment** when one is open).
+
+**The initial assessment is suggested, never enforced (2026-12-24, no migration).** Rules in `domain/noteEntry.ts`.
+- *Without an assessment* a session note still shows the planned focus, last pain, pain trend and progress-review reminder:
+  they come from `sessionFollowUp` (`clinicalPicture.ts`), which reads only the completed notes dated before this one.
+  `clinicalPicture` itself still needs a completed assessment.
+- *Reminder*: "No initial assessment yet" / "Initial assessment not finished" (`missingAssessment`) with a button, in the
+  Patient page's **Needs attention** (only for a patient seen in the last 90 days, in a clinic with clinical notes on) and
+  on the **Session note completed** banner.
+- *Quick note*: wherever a first visit offers "+ Assessment" (visit rows, arrived appointments, the pending-notes sheet, the
+  Visit logged card) a quieter **Quick note** opens the light editor for the same visit.
+- An assessment started from a session note is linked to the same visit (`linkedVisitId`), so it is dated by that visit.
+- *Opening a note is not an edit.* Both editors compare against `startPayloadRef` / `pickedTherapistRef`, because the starting
+  payload and the picked therapist load in either order; without that an untouched note autosaved an empty draft.
 
 **Standalone entry point + batch editing (Phase 3).** Patient Profile's
 **Needs attention** card (top of the rail; above the tabs on phones) shows
@@ -3134,7 +3147,7 @@ patient_id      uuid NOT NULL (FOREIGN KEY → patients.id)
 module_type     text NOT NULL, CHECK in ('gut_screening', 'return_to_sport',
                  'scoliosis_screening', 'face_scale', 'facial_palsy',
                  'consultation_notes')
-status          text NOT NULL — episode open/closed state
+status          text NOT NULL, CHECK in ('active', 'completed', 'discharged') — episode state; the app only ever writes 'active'
 created_by, updated_by  uuid (NULLABLE)
 care_setting            text (NULLABLE, CHECK in ('clinic', 'home', 'rehab'); NO column default — NULL is read as 'clinic' in code) — migration `20261201100000_enrollment_session_settings.sql`
 progress_every          jsonb (NULLABLE, `{visits, days}` or `'off'`; NULL = default 6 sessions / 14 days) — migration `20261201100000_enrollment_session_settings.sql`

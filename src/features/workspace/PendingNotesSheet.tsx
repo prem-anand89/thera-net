@@ -103,15 +103,26 @@ export function PendingNotesSheet({
                       )}
                     </div>
                     {v.target === 'assessment' ? (
-                      <Link
-                        to="/patients/$patientId/notes/new"
-                        params={{ patientId: v.patientId }}
-                        search={{ visitId: v.visitId, from: '/workspace' }}
-                        className={pillSmAccent}
-                        title={`Assessment for ${name}, visit ${formatDateDM(v.visitDate)}`}
-                      >
-                        + Assessment
-                      </Link>
+                      <span className="ml-auto flex shrink-0 items-center gap-1.5">
+                        <Link
+                          to="/patients/$patientId/notes/new"
+                          params={{ patientId: v.patientId }}
+                          search={{ visitId: v.visitId, from: '/workspace' }}
+                          className={pillSmAccent}
+                          title={`Assessment for ${name}, visit ${formatDateDM(v.visitDate)}`}
+                        >
+                          + Assessment
+                        </Link>
+                        <Link
+                          to="/patients/$patientId/notes/new-session"
+                          params={{ patientId: v.patientId }}
+                          search={{ visitId: v.visitId, from: '/workspace' }}
+                          className={pillSmNeutral}
+                          title="Short note for now; the assessment can be done later"
+                        >
+                          Quick note
+                        </Link>
+                      </span>
                     ) : (
                       <Link
                         to="/patients/$patientId/notes/new-session"
