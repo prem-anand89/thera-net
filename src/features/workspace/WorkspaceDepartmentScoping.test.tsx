@@ -424,7 +424,7 @@ describe('WorkspacePage "notes pending" (Needs you)', () => {
   it('counts my drafts plus my visits in the window, and opens the sheet', () => {
     currentDept = 'clinic';
     mockClinic.clinicalDocsEnabled = true;
-    mockNotes = [draft('n1', 'p1'), { id: 'n9', clinicId: 'c1', patientId: 'p2', therapistId: 'th-1', status: 'completed', noteMode: 'initial', updatedAt: '2026-11-01T08:00:00Z' }];
+    mockNotes = [draft('n1', 'p1'), { id: 'n9', visitId: 'v0', clinicId: 'c1', patientId: 'p2', therapistId: 'th-1', status: 'completed', noteMode: 'initial', updatedAt: '2026-11-01T08:00:00Z' }];
     mockMyVisits = [pendingVisit('v1', 'p2'), pendingVisit('v2', 'p2')];
     mockWardVisits = [...mockMyVisits] as typeof mockWardVisits;
     render(<WorkspacePage />);

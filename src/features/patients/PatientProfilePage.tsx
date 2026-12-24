@@ -33,7 +33,7 @@ import { problemList } from '@/domain/problems';
 import { PatientAdmissionBar } from './PatientAdmissionBar';
 import { PatientFollowUpLine } from '@/features/followUp/PatientFollowUpLine';
 import { splitMissingNotes } from '@/domain/missingNotes';
-import { noteDueVisitIds, noteRemindersOf } from '@/domain/noteReminders';
+import { noteDueVisitIds, reminderModeOf } from '@/domain/noteReminders';
 import { dayOfStay, openAdmissionOf } from '@/domain/admissions';
 import { useWorkspaceScope } from '@/app/useWorkspaceScope';
 import { useSession } from '@/app/useSession';
@@ -441,7 +441,7 @@ export function PatientProfilePage() {
   const noteDue = useMemo(() => {
     const cadence = episodes?.find((e) => e.status === 'active')?.progressEvery;
     return noteDueVisitIds({
-      mode: noteRemindersOf(clinic),
+      mode: reminderModeOf(clinic),
       visits: visits ?? [],
       notes,
       today: clinicToday(clinic),
@@ -453,7 +453,7 @@ export function PatientProfilePage() {
     () =>
       visitRows.map((v) => {
         const needsNote = v.clinicalStatus === 'pending';
-        const linkedNote = noteForVisit(notes ?? [], v.id, patientId, needsNote);
+        const linkedNote = noteForVisit(notes ?? [], v.id, patientId, needsNote && !isFollowUpDate(v.visitDate, firstVisitOn));
         // The visit's own note only (noteForVisit may fall back to the patient's open draft, which isn't this visit's).
         const ownNote = (notes ?? []).find((n) => n.visitId === v.id);
         return {

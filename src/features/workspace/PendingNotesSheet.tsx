@@ -17,11 +17,14 @@ export function PendingNotesSheet({
   onClose,
   pending,
   patientNameOf,
+  timeZone,
 }: {
   open: boolean;
   onClose: () => void;
   pending: PendingNotes;
   patientNameOf: (patientId: string) => string;
+  /** The clinic's zone, for the day a draft was saved. */
+  timeZone: string;
 }) {
   // Patients with 2+ visits that all want session notes: offered "Add the missing notes (N)", oldest first.
   const batches = new Map<string, string[]>();
@@ -30,6 +33,8 @@ export function PendingNotesSheet({
     batches.set(v.patientId, [...(batches.get(v.patientId) ?? []), v.visitId]);
   }
   const batchShown = new Set<string>();
+  const savedOn = (iso: string) =>
+    new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
 
   return (
     <SheetDialog
@@ -59,7 +64,7 @@ export function PendingNotesSheet({
                   <div className="min-w-0">
                     <div className="truncate text-sm font-medium text-[var(--ink)]">{patientNameOf(d.patientId)}</div>
                     <div className="text-xs text-[var(--muted)]">
-                      {d.noteMode === 'session' ? 'Session note' : 'Assessment'} · saved {formatDateDM(d.updatedAt)}
+                      {d.noteMode === 'session' ? 'Session note' : 'Assessment'} · saved {formatDateDM(savedOn(d.updatedAt))}
                     </div>
                   </div>
                   <Link

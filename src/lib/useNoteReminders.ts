@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { clinicTimezone, clinicToday } from '@/domain/clinicRegion';
 import { firstVisitDates } from '@/domain/noteEntry';
-import { noteDueVisitIds, noteRemindersOf } from '@/domain/noteReminders';
+import { noteDueVisitIds, reminderModeOf } from '@/domain/noteReminders';
 import type { Clinic, ConsultationNote, ProgressReviewCadence, UUID } from '@/domain/types';
 import { repos } from '@/services';
 
@@ -24,7 +24,7 @@ export function useNoteReminders(
     () => (enabled ? repos.patientModuleEnrollments.listByClinic(clinic.id, 'consultation_notes') : undefined),
     [clinic.id, enabled]
   );
-  const mode = noteRemindersOf(clinic);
+  const mode = reminderModeOf(clinic);
   const timeZone = clinicTimezone(clinic);
   const today = clinicToday(clinic);
   const firstVisitOn = useMemo(() => (visits ? firstVisitDates(visits) : undefined), [visits]);

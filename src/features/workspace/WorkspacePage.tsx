@@ -203,7 +203,7 @@ export function todayRowToCardData(
     consultationNotes ?? [],
     row.visitId,
     row.patientId,
-    row.needsNote
+    row.needsNote && !isFollowUpDate(row.visitDate ?? mistake?.today ?? '', firstVisitOn?.get(row.patientId))
   );
   const feedbackRequest = feedbackRequestByVisitId.get(row.visitId);
   return {
@@ -1125,6 +1125,7 @@ export function WorkspacePage() {
           open={pendingNotesOpen}
           onClose={() => setPendingNotesOpen(false)}
           pending={pendingNotes}
+          timeZone={clinicTimezone(clinic)}
           patientNameOf={(id) => directoryPatientsMap.get(id)?.name ?? 'Patient'}
         />
       )}

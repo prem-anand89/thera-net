@@ -78,12 +78,19 @@ export function pendingNotesFor(opts: {
       .filter((n) => n.status === 'draft' && n.therapistId === myTherapistId && n.visitId)
       .map((n) => n.visitId as UUID)
   );
+  // My assessment draft with no visit of its own is the first visit's note in the making: list the draft, not both.
+  const draftForFirstVisit = new Set(
+    notes
+      .filter((n) => n.status === 'draft' && n.therapistId === myTherapistId && !n.visitId && n.noteMode !== 'session')
+      .map((n) => n.patientId)
+  );
   const mine = visits.filter(
     (v) =>
       !v.deleted &&
       v.therapistId === myTherapistId &&
       v.clinicalStatus === 'pending' &&
       !draftVisitIds.has(v.id) &&
+      !(draftForFirstVisit.has(v.patientId) && firstVisitOn?.get(v.patientId) === v.visitDate) &&
       (!noteDue || noteDue.has(v.id))
   );
   const inWindow = mine.filter((v) => v.visitDate >= start && v.visitDate <= today);

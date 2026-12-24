@@ -28,7 +28,7 @@ let searchState: Record<string, string> = {};
 vi.mock('@/app/DepartmentContext', () => ({
   useDepartment: () => ({ department: currentDept, departments: deptList, canSwitch: true, setDepartment: vi.fn() }),
 }));
-const mockClinic: Record<string, unknown> = { id: 'c1', name: 'Ortho Physio', careLocations: ['clinic', 'ward'], slotDurationMinutes: 30, timezone: 'Asia/Kolkata' };
+const mockClinic: Record<string, unknown> = { id: 'c1', name: 'Ortho Physio', careLocations: ['clinic', 'ward'], slotDurationMinutes: 30, timezone: 'Asia/Kolkata', clinicalDocsEnabled: true };
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => mockClinic }));
 vi.mock('@/app/usePermissions', () => ({ usePermissions: () => perms }));
 const scopeState = {
@@ -171,6 +171,7 @@ beforeEach(() => {
   lastListProps = null;
   mockClinic.timezone = 'Asia/Kolkata';
   delete mockClinic.noteReminders;
+  mockClinic.clinicalDocsEnabled = true;
 });
 afterEach(() => {
   cleanup();
@@ -430,6 +431,7 @@ describe('Patient profile tabs and status strip', () => {
 
 describe('Needs attention (in status strip)', () => {
   it('is absent when nothing needs attention', () => {
+    mockClinic.clinicalDocsEnabled = false; // otherwise the missing assessment is offered
     render(<PatientProfilePage />);
     expect(screen.queryByTestId('status-col-attention')).toBeNull();
   });
@@ -442,7 +444,7 @@ describe('Needs attention (in status strip)', () => {
     ];
     render(<PatientProfilePage />);
     const col = screen.getByTestId('status-col-attention');
-    expect(col).toHaveTextContent('2 visits this month need a note');
+    expect(col).toHaveTextContent('2 visits in the last 30 days need a note');
     const link = within(col).getByRole('link', { name: 'Add notes' });
     expect(link).toHaveAttribute('href', '/patients/$patientId/notes/session-batch');
     expect(JSON.parse(link.getAttribute('data-search')!)).toMatchObject({ visitIds: ['v1', 'v2'] });
@@ -468,7 +470,6 @@ describe('Needs attention (in status strip)', () => {
     liveVisits = [visit('v1', { clinicalStatus: 'documented', visitDate: '2020-01-01' })];
     render(<PatientProfilePage />);
     expect(screen.queryByText('No initial assessment yet')).toBeNull();
-    Object.assign(mockClinic, { clinicalDocsEnabled: undefined });
   });
 
   it('pain to review opens the Home program tab', () => {
@@ -706,18 +707,18 @@ describe('Review fixes: collect, paging, clinic time, ward, notes, header', () =
     render(<PatientProfilePage />);
     const col = screen.getByTestId('status-col-attention');
     expect(col).toHaveTextContent('1 older needs a note');
-    expect(col).not.toHaveTextContent('this month');
+    expect(col).not.toHaveTextContent('last 30 days');
   });
 
   it('by default asks only for key visits; the other visits keep a plain note button', () => {
     const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
     liveVisits = [visit('v1', { clinicalStatus: 'pending', visitDate: day(3) }), visit('v2', { clinicalStatus: 'pending', visitDate: day(1) })];
     const { unmount } = render(<PatientProfilePage />);
-    expect(screen.getByTestId('status-col-attention')).toHaveTextContent('1 visit this month needs a note');
+    expect(screen.getByTestId('status-col-attention')).toHaveTextContent('1 visit in the last 30 days needs a note');
     unmount();
     mockClinic.noteReminders = 'every';
     render(<PatientProfilePage />);
-    expect(screen.getByTestId('status-col-attention')).toHaveTextContent('2 visits this month need a note');
+    expect(screen.getByTestId('status-col-attention')).toHaveTextContent('2 visits in the last 30 days need a note');
   });
 
   it('hides + Advance in the header on the ward, like the status strip does', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { noteDueVisitIds, noteRemindersOf, type ReminderVisit } from './noteReminders';
+import { noteDueVisitIds, noteRemindersOf, reminderModeOf, type ReminderVisit } from './noteReminders';
 import type { ConsultationNote } from './types';
 
 const visit = (id: string, visitDate: string, over: Partial<ReminderVisit> = {}): ReminderVisit =>
@@ -61,6 +61,20 @@ describe('note reminders', () => {
   it('key: one note covers two visits on the same day', () => {
     expect(key([visit('a', '2026-12-01', { clinicalStatus: 'documented' }), visit('b', '2026-12-01')], { notes: [sessionNote('n', 'a')] })).toEqual([]);
     expect(key([visit('a', '2026-12-01'), visit('b', '2026-12-01')])).toEqual(['a', 'b']);
+  });
+
+  it('off: nothing, though a synced visit of such a clinic still reads as pending', () => {
+    expect(reminderModeOf({ clinicalDocsEnabled: false, noteReminders: 'every' })).toBe('off');
+    expect(reminderModeOf({ clinicalDocsEnabled: true })).toBe('key');
+    expect([...noteDueVisitIds({ mode: 'off', visits: [visit('a', '2026-12-01')], notes: [], today: '2026-12-24' })]).toEqual([]);
+  });
+
+  it('a completed assessment with no visit of its own stands for the first visit only', () => {
+    const visits = [visit('a', '2026-12-01'), visit('b', '2026-12-03')];
+    const notes = [{ ...assessment('n', 'x'), visitId: null }];
+    expect(key(visits, { notes })).toEqual([]);
+    expect([...noteDueVisitIds({ mode: 'every', visits, notes, today: '2026-12-24' })]).toEqual(['b']);
+    expect(key(visits, { notes: [{ ...notes[0], status: 'draft' }] })).toEqual(['a']);
   });
 
   it('keeps patients apart', () => {

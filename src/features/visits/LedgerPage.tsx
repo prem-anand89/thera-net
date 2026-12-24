@@ -192,7 +192,12 @@ export function visitToCardData(
     });
   const split = splitDisplay(details, v);
   const needsNote = v.clinicalStatus === 'pending';
-  const linkedNote = noteForVisit(consultationNotes ?? [], v.id, v.patientId, needsNote);
+  const linkedNote = noteForVisit(
+    consultationNotes ?? [],
+    v.id,
+    v.patientId,
+    needsNote && !isFollowUpDate(v.visitDate, firstVisitOn?.get(v.patientId))
+  );
   const feedbackRequest = feedbackRequestByVisitId.get(v.id);
 
   return {
@@ -409,7 +414,13 @@ export function LedgerPage() {
   // A therapist landing from their own Dues sees just their visits.
   const [therapistId, setTherapistId] = useState(prefs.therapistId ?? '');
   // A therapist landing from their own Dues sees just their visits.
-  useDueLandingScope({ dueLanding: filterLanding, isClinicWideView, myTherapistId, setTherapistId });
+  useDueLandingScope({
+    dueLanding: filterLanding,
+    // The pending-notes sheet counts the viewer's own visits, so an admin who treats patients lands on theirs too.
+    isClinicWideView: isClinicWideView && !notDocumentedLanding,
+    myTherapistId,
+    setTherapistId,
+  });
   const [onlyCollectedNoReceipt, setOnlyCollectedNoReceipt] = useState(prefs.onlyCollectedNoReceipt ?? false);
   const [onlyNotCollected, setOnlyNotCollected] = useState(dueLanding || (prefs.onlyNotCollected ?? false));
   const [onlyNotDocumented, setOnlyNotDocumented] = useState(notDocumentedLanding || (prefs.onlyNotDocumented ?? false));

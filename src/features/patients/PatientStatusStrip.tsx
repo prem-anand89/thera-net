@@ -470,7 +470,7 @@ export function PatientStatusStrip({
                 <li className="flex flex-wrap items-center justify-between gap-2">
                   <span>
                     <strong className="font-num">{attention.recentMissing}</strong>{' '}
-                    {attention.recentMissing === 1 ? 'visit' : 'visits'} this month{' '}
+                    {attention.recentMissing === 1 ? 'visit' : 'visits'} in the last 30 days{' '}
                     {attention.recentMissing === 1 ? 'needs' : 'need'} a note
                   </span>
                   <Link

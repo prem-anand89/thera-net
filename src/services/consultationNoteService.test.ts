@@ -14,6 +14,7 @@ function makeFakeRepos() {
   const notes = new Map<string, ConsultationNote>();
   const enrollments = new Map<string, PatientModuleEnrollment>();
   const visits = new Map<string, Visit>();
+  const appointments: { id: string; visitId: string | null }[] = [];
   const repos = {
     consultationNotes: {
       get: async (id: string) => notes.get(id),
@@ -70,12 +71,13 @@ function makeFakeRepos() {
         ),
       put: async (e: PatientModuleEnrollment) => void enrollments.set(e.id, e),
     },
+    appointments: { listByClinic: async () => appointments },
     visits: {
       get: async (id: string) => visits.get(id),
       put: async (v: Visit) => void visits.set(v.id, v),
     },
   } as unknown as Repos;
-  return { repos, notes, enrollments, visits };
+  return { repos, notes, enrollments, visits, appointments };
 }
 
 function seedVisit(visits: Map<string, Visit>, id: string, overrides: Partial<Visit> = {}): Visit {
@@ -441,6 +443,23 @@ describe('consultationNoteService', () => {
     expect(fake.visits.get('visit-1')).toMatchObject({ clinicalStatus: 'documented', consultationNoteId: fromWalkIn.id });
     // Running it again does nothing (already linked).
     expect(await svc.linkAppointmentNotesToVisit('clinic-1', 'pat-1', 'appt-1', 'visit-1')).toBe(0);
+    // An editor opened before the link still says "no visit": its save must not undo it.
+    const saved = await svc.saveAssessment({ ...base, id: fromWalkIn.id, appointmentId: 'appt-1' }, emptyPayload(), 'completed');
+    expect(saved.visitId).toBe('visit-1');
+  });
+
+  it('completing a note from an appointment whose visit is already logged documents that visit', async () => {
+    const svc = createConsultationNoteService(fake.repos);
+    const enrollment = await svc.getOrCreateActiveEnrollment('clinic-1', 'pat-1');
+    seedVisit(fake.visits, 'visit-1');
+    fake.appointments.push({ id: 'appt-1', visitId: 'visit-1' });
+    const note = await svc.saveAssessment(
+      { clinicId: 'clinic-1', patientId: 'pat-1', therapistId: 'ther-1', visitId: null, appointmentId: 'appt-1', enrollmentId: enrollment.id, noteMode: 'initial', authorizedSessionCount: null },
+      emptyPayload(),
+      'completed'
+    );
+    expect(note.visitId).toBe('visit-1');
+    expect(fake.visits.get('visit-1')).toMatchObject({ clinicalStatus: 'documented', consultationNoteId: note.id });
   });
 
   describe('saveAssessmentV14: v1.4 Assessment editor', () => {

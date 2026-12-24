@@ -29,7 +29,7 @@ import {
   therapistsInDepartment,
 } from '@/domain/departments';
 import { firstVisitDates, isFollowUpDate, savedVisitNoteTarget } from '@/domain/noteEntry';
-import { noteDueVisitIds, noteRemindersOf } from '@/domain/noteReminders';
+import { noteDueVisitIds, reminderModeOf } from '@/domain/noteReminders';
 import { inpatientVisitBillingMode } from '@/domain/departmentMoney';
 import { VisitCapNotice } from '@/components/VisitCapNotice';
 import { packageSessionShares } from '@/domain/payBase';
@@ -709,7 +709,7 @@ export function NewVisitPage() {
     () =>
       Boolean(justSaved) &&
       noteDueVisitIds({
-        mode: noteRemindersOf(clinic),
+        mode: reminderModeOf(clinic),
         visits: patientVisits ?? [],
         // Front desk holds no notes, which would read as "never reviewed".
         notes: canWriteNotes ? savedPatientNotes : undefined,
