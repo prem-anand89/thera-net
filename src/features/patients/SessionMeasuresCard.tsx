@@ -15,6 +15,8 @@ import {
 } from '@/domain/sports/sessionMeasures';
 import { searchLibrary, testName } from '@/domain/sports/testLibrary';
 import type { Side } from '@/domain/sports/types';
+import type { MeasureKind, MeasureSide } from '@/domain/sessionMeasureNames';
+import { SessionMeasurePicker } from './SessionMeasurePicker';
 import { revealChipCls } from './assessment/AssessmentControls';
 import { AssessmentUndoProvider } from './assessment/AssessmentRefinements';
 import { OutcomeMeasuresBlock } from './assessment/OutcomeMeasuresBlock';
@@ -161,14 +163,21 @@ function SidedReadOnly({ entry }: { entry: SessionMeasureEntry }) {
 
 const FUNC_CHIPS = ['Poor', 'Fair', 'Good'] as const;
 const MMT_CHIPS = ['0', '1', '2', '3', '4', '5'] as const;
-const QUICK_MEASURE_PILLS = [
-  { name: 'ROM', unit: '°', placeholder: 'e.g. 115°' },
-  { name: 'Strength / MMT', unit: '/5', placeholder: 'e.g. 4/5 or 190 N' },
-  { name: 'Functional test', unit: '', placeholder: 'e.g. Good / 18 s' },
-  { name: 'Balance', unit: '', placeholder: 'e.g. SLS 20 s' },
-  { name: 'Tone (MAS)', unit: '', placeholder: 'e.g. 1+' },
-  { name: 'Special test', unit: '', placeholder: 'e.g. Neg / Pos' },
-] as const;
+const QUICK_MEASURE_PILLS: readonly { kind: MeasureKind; name: string }[] = [
+  { kind: 'rom', name: 'ROM' },
+  { kind: 'strength', name: 'Strength / MMT' },
+  { kind: 'functional', name: 'Functional test' },
+  { kind: 'balance', name: 'Balance' },
+  { kind: 'tone', name: 'Tone (MAS)' },
+  { kind: 'special', name: 'Special test' },
+];
+
+function valuePlaceholder(m: SessionMeasureEntry): string {
+  if (m.unit === '°') return 'e.g. 115°';
+  if (m.unit === '/5') return 'e.g. 4/5 or 190 N';
+  if (m.unit) return m.unit;
+  return m.name.startsWith('Tone (MAS)') ? 'e.g. 1+' : 'Result';
+}
 
 export function SessionMeasuresCard({
   pins,
@@ -178,6 +187,7 @@ export function SessionMeasuresCard({
   outcomes,
   baselineOutcomes,
   assessmentRegion,
+  assessmentSide = null,
   isProgressReview,
   readOnly,
   sports,
@@ -193,6 +203,8 @@ export function SessionMeasuresCard({
   /** The assessment's recorded outcome scales; a progress review offers to re-score the ones not yet entered today. */
   baselineOutcomes?: readonly OutcomeEntryV14[];
   assessmentRegion: RegionKey | '';
+  /** The complaint's side, preselected when a measure is added. */
+  assessmentSide?: MeasureSide | null;
   isProgressReview: boolean;
   readOnly: boolean;
   /** Beta sports tests (R / L entry, + Add test). Omit, or pass only when the switch is on and a pathway or sport pack exists. */
@@ -205,6 +217,7 @@ export function SessionMeasuresCard({
     () => isProgressReview || measures.length > 0 || objectiveText.trim().length > 0
   );
   const [showExamNote, setShowExamNote] = useState(() => objectiveText.trim().length > 0);
+  const [picker, setPicker] = useState<MeasureKind | null>(null);
   const [showAddCustom, setShowAddCustom] = useState(false);
   const [customMeasureName, setCustomMeasureName] = useState('');
   const [recheckOpen, setRecheckOpen] = useState<Set<string>>(() => {
@@ -752,7 +765,6 @@ export function SessionMeasuresCard({
                           return r?.value !== undefined ? String(r.value) : undefined;
                         })()
                       : undefined);
-                  const preset = QUICK_MEASURE_PILLS.find((q) => q.name === m.name);
                   const showAfter = recheckOpen.has(key);
                   if (sportsOn && sports && m.measureId && isPerLegTest(m.measureId)) {
                     return (
@@ -853,7 +865,7 @@ export function SessionMeasuresCard({
                             aria-label={m.name}
                             disabled={readOnly}
                             value={m.value}
-                            placeholder={preset?.placeholder ?? 'Value'}
+                            placeholder={valuePlaceholder(m)}
                             onChange={(e) => updateAdHocMeasure(m.name, { value: e.target.value })}
                             className="font-num min-h-8 w-36 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-sm text-[var(--ink)]"
                           />
@@ -1010,15 +1022,18 @@ export function SessionMeasuresCard({
                 </p>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {QUICK_MEASURE_PILLS.map((pill) => {
-                    const alreadyAdded = measures.some((m) => m.name === pill.name);
+                    const open = picker === pill.kind;
                     return (
                       <Button
-                        key={pill.name}
+                        key={pill.kind}
                         type="button"
-                        disabled={alreadyAdded}
-                        onClick={() => addAdHocMeasure(pill.name, pill.unit)}
+                        aria-expanded={open}
+                        onClick={() => {
+                          setPicker(open ? null : pill.kind);
+                          setShowAddCustom(false);
+                        }}
                         className={`min-h-8 rounded-full border px-3 text-xs font-medium ${
-                          alreadyAdded
+                          open
                             ? 'border-[var(--teal)] bg-[var(--teal-mist)] text-[var(--teal-strong)]'
                             : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
                         }`}
@@ -1031,12 +1046,27 @@ export function SessionMeasuresCard({
                     <Button
                       type="button"
                       className={revealChipCls}
-                      onClick={() => setShowAddCustom(true)}
+                      onClick={() => {
+                        setShowAddCustom(true);
+                        setPicker(null);
+                      }}
                     >
                       + Custom measure
                     </Button>
                   )}
                 </div>
+                {picker && (
+                  <SessionMeasurePicker
+                    key={picker}
+                    kind={picker}
+                    title={QUICK_MEASURE_PILLS.find((q) => q.kind === picker)?.name ?? 'measure'}
+                    defaultRegion={assessmentRegion}
+                    defaultSide={assessmentSide}
+                    addedNames={new Set(measures.map((m) => m.name.toLowerCase()))}
+                    onAdd={(name, unit) => addAdHocMeasure(name, unit)}
+                    onClose={() => setPicker(null)}
+                  />
+                )}
                 {showAddCustom && (
                   <div className="mt-2 flex flex-wrap items-center gap-1.5">
                     <input

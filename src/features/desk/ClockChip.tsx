@@ -57,18 +57,24 @@ function ClockChipInner() {
           onClick={() => setMenu((m) => !m)}
         >
           <span aria-hidden="true" data-state="in" className="h-2 w-2 shrink-0 rounded-full bg-[var(--teal)]" />
-          <span className="min-[400px]:hidden">In</span>
-          <span className="hidden min-[400px]:inline">In {since}</span>
+          <span className="min-[400px]:hidden group-data-[tight3]/hdr:inline">In</span>
+          <span className="hidden min-[400px]:inline group-data-[tight3]/hdr:hidden">In {since}</span>
         </button>
       ) : (
         <button
           type="button"
           className={`${chip} border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--paper)]`}
+          aria-label="Clock in"
+          title="Clock in"
           disabled={busy}
           onClick={clockIn}
         >
           <span aria-hidden="true" data-state="out" className="h-2 w-2 shrink-0 rounded-full bg-[var(--muted)]" />
-          Clock in
+          <span className="group-data-[tight3]/hdr:hidden">Clock in</span>
+          <svg aria-hidden="true" className="hidden h-4 w-4 group-data-[tight3]/hdr:block" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+            <circle cx="8" cy="8" r="6" />
+            <path d="M8 4.5V8l2.5 1.5" />
+          </svg>
         </button>
       )}
       {menu && open && (

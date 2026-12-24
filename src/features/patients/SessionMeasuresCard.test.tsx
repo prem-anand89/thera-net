@@ -46,6 +46,37 @@ function sportsCtx(over: Partial<SessionSportsContext> = {}): SessionSportsConte
 }
 
 describe('SessionMeasuresCard', () => {
+  it('asks which movement and side before adding ROM, so the note never says just "ROM"', () => {
+    const onChange = setup({ pins: [] });
+    const open = screen.queryByRole('button', { name: '+ Add measure' });
+    if (open) fireEvent.click(open);
+    fireEvent.click(screen.getByRole('button', { name: '+ ROM' }));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Region')).toHaveValue('Knee');
+    expect(screen.getByRole('button', { name: '+ Flexion' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Left' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Flexion' }));
+    expect(onChange).toHaveBeenLastCalledWith([expect.objectContaining({ name: 'Knee flexion (L)', unit: '°', value: '' })]);
+  });
+
+  it('starts on the complaint side and lets another region be measured too', () => {
+    const onChange = setup({
+      pins: [],
+      assessmentSide: 'R',
+      measures: [{ name: 'Knee flexion (R)', unit: '°', value: '110°' }],
+    });
+    fireEvent.click(screen.getByRole('button', { name: '+ ROM' }));
+    expect(screen.getByRole('button', { name: '✓ Flexion' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Region'), { target: { value: 'Hip' } });
+    fireEvent.click(screen.getByRole('button', { name: '+ Flexion' }));
+    expect(onChange.mock.lastCall![0].map((m: SessionMeasureEntry) => m.name)).toEqual(['Knee flexion (R)', 'Hip flexion (R)']);
+  });
+
+  it('still shows an older note\'s plain ROM row', () => {
+    setup({ pins: [], measures: [{ name: 'ROM', unit: '°', value: '90°' }] });
+    expect(screen.getByLabelText('ROM')).toHaveValue('90°');
+  });
+
   it('Repeat last values keeps what is already entered today (A3)', () => {
     const today: SessionMeasureEntry[] = [
       { findingId: romPin.id, name: romPin.name, value: '112°', afterValue: '120°', painful: true },

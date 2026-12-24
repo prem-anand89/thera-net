@@ -358,6 +358,17 @@ visit is continued; field absent = "+ Note" to the light editor. Patient Profile
 opens the heavy editor (C5) — the two entry points are simply independent,
 not one gating the other.
 
+**Measures added by hand (2026-12-24, no migration).** In Objective, "+ ROM", "+ Strength / MMT", "+ Functional test",
+"+ Balance", "+ Tone (MAS)" and "+ Special test" open a small picker (`SessionMeasurePicker.tsx`) that says what is being
+measured before a row is added: body region (starts on the assessment's), side (starts on the complaint's; not asked for
+the spine or face, optional for functional and balance tests), then the movement, muscle or test from the assessment's own
+region lists, or a typed one. Several of the same kind can be added. The row's `name` carries it all ("Knee flexion (R)",
+"Quadriceps strength (L)"), built only in `domain/sessionMeasureNames.ts`, because the note, the print and the next
+session's "Last" value all use that name: never add a measure with a vague name like "ROM". Older notes keep their plain
+"ROM" rows. **"Visit N"** in the note's header counts the patient's visits by date up to this one, not the notes written
+(a note with no visit still counts the episode's notes). When there is no completed assessment, the Context card offers
+**Start assessment**.
+
 **Standalone entry point + batch editing (Phase 3).** Patient Profile's
 **Needs attention** card (top of the rail; above the tabs on phones) shows
 how many visits have no note and an **"Add the missing notes"** button
@@ -4688,6 +4699,11 @@ A top-level page doesn't repeat its name as a big heading when a visible nav ite
      included. Below `desktop:` the widened badge is absolutely positioned over the fixed bell/sync slot so the
      account avatar does not shift; from `desktop:` it grows in the row. The slot is reserved only for roles that
      show a bell (admin, front desk, manager, a linked therapist), so other roles get no blank space.
+  4. What the breakpoints cannot know (six menu items, several places or clinics, the clock pill) is measured:
+     `trackHeaderFit` (`lib/headerFit.ts`) sets `data-tight1`, then `2`, then `3` on the row until it fits, and the children
+     hide their words with `group-data-[tight1]/hdr:hidden` (1 = names of the other menu items; 2 = the current item's name,
+     app name, clinic name; 3 = the clock pill's words and tighter spacing). A new header control must hide its words the
+     same way and keep an accessible name.
      `SyncStatusBanners` separately
      covers offline/failure states with a full-width banner regardless of
      breakpoint or badge state.

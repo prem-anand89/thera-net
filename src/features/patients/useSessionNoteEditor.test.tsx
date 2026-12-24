@@ -370,6 +370,20 @@ describe('useSessionNoteEditor authorship & self-lockout protection', () => {
     expect(screen.getByTestId('visit-number').textContent).toBe('2');
   });
 
+  it('numbers the visit by the visits before it, even when none of them has a note', async () => {
+    mockIsAdmin = true;
+    mockVisit = { id: 'v3', therapistId: 'th-1', visitDate: '2026-11-10' } as Visit;
+    mockPatientVisits = [
+      { id: 'v1', visitDate: '2026-11-02' } as Visit,
+      { id: 'v2', visitDate: '2026-11-05' } as Visit,
+      { id: 'v3', visitDate: '2026-11-10' } as Visit,
+      { id: 'v4', visitDate: '2026-11-25' } as Visit,
+    ];
+    mockNotes = [];
+    render(<Harness visitId="v3" />);
+    await waitFor(() => expect(screen.getByTestId('visit-number').textContent).toBe('3'));
+  });
+
   it('only a progress review counts as the previous review, not a visit note (A1)', async () => {
     mockNotes = [
       completedSession('visit', null, '2026-11-20T09:00:00Z', { noteDepth: 'visit' }),

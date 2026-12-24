@@ -66,8 +66,9 @@ const CAREGIVER_ED_OPTIONS = ['Exercises', 'Transfers', 'Precautions'] as const;
 
 function paramLabelFor(tx: string): string {
   if ((MANUAL_THERAPY_OPTIONS as readonly string[]).includes(tx)) return 'technique / grade';
-  if ((THERAPEUTIC_EXERCISE_OPTIONS as readonly string[]).includes(tx)) return 'sets × reps · load';
-  return 'parameters';
+  // A clinic's own treatment name ("Exercise Therapy") is read by its words.
+  if ((THERAPEUTIC_EXERCISE_OPTIONS as readonly string[]).includes(tx) || /exercis|strength/i.test(tx)) return 'sets × reps · load';
+  return 'dose · area · settings';
 }
 
 const KNOWN_TREATMENT_OPTIONS = new Set<string>([
@@ -1051,6 +1052,7 @@ export function SessionNoteEditorView({
             outcomes={payload.outcomes ?? []}
             baselineOutcomes={latestAssessment?.outcomes}
             assessmentRegion={latestAssessment?.chiefComplaint.anatomicalRegion ?? ''}
+            assessmentSide={complaintSide === 'Right' ? 'R' : complaintSide === 'Left' ? 'L' : null}
             isProgressReview={isProgressReview}
             readOnly={readOnly}
             sports={sports}
@@ -1219,7 +1221,7 @@ export function SessionNoteEditorView({
                     return (
                       <label key={tx} className="flex flex-wrap items-center gap-2 text-xs">
                         <span className="min-w-[8.5rem] font-medium text-[var(--ink)]">
-                          {tx} <span className="text-[var(--muted)]">({label})</span>
+                          {tx}
                         </span>
                         <input
                           type="text"
@@ -1563,7 +1565,7 @@ export function SessionNoteEditorView({
                 <span
                   data-testid="session-save-status"
                   title={syncError ?? undefined}
-                  className={`mr-auto text-xs ${
+                  className={`mr-auto min-w-0 flex-1 basis-16 text-xs ${
                     saveIndicator === 'failed'
                       ? 'font-semibold text-[var(--rust)]'
                       : saveIndicator === 'unsaved'
@@ -1603,7 +1605,7 @@ export function SessionNoteEditorView({
         </div>
 
         {/* Desktop slim Context card */}
-        {!batchMode && contextOpen && <div className="hidden desktop:block desktop:sticky desktop:top-16">{contextEl}</div>}
+        {!batchMode && contextOpen && <div className="hidden desktop:block desktop:sticky desktop:self-start desktop:top-[calc(var(--app-header-h,3.5rem)+4rem)]">{contextEl}</div>}
       </div>
     </div>
   );

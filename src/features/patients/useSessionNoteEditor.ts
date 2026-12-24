@@ -749,8 +749,11 @@ export function useSessionNoteEditor({
     [notes, enrollmentId, visitDates, zone, persistedNoteId, currentClinicalDate, currentUpdatedAt]
   );
 
-  // Ordered by clinical date, not by when the note was last edited.
-  const visitNumber = completedSessions.length + 1;
+  // Which visit of the patient's this is, by visit date: most visits have no note, so counting notes would call a
+  // tenth visit "Visit 1". Only a note with no visit falls back to counting the episode's notes.
+  const visitNumber = linkedVisit
+    ? (patientVisits ?? []).filter((v) => !v.deleted && v.visitDate < linkedVisit.visitDate).length + 1
+    : completedSessions.length + 1;
 
   // FM across the episode (read from the earlier notes, never copied). The assessment feeds the FM module's complaint
   // and history; it is the episode's latest assessment, whether or not it holds FM.
