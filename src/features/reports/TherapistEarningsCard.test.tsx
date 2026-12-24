@@ -32,6 +32,8 @@ vi.mock('dexie-react-hooks', () => ({
   },
 }));
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1', careLocations: ['clinic', 'home'] }) }));
+// CI has no Supabase settings, and without them every error reads as "needs a connection".
+vi.mock('@/lib/env', () => ({ hasSupabaseConfig: true }));
 let mockPerms = { canEditPayPlans: true, canLockPayMonth: true, isManager: false };
 let mockScope = { myTherapistId: undefined as string | undefined };
 vi.mock('@/app/usePermissions', () => ({ usePermissions: () => mockPerms }));
