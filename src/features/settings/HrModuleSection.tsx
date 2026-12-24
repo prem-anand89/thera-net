@@ -4,7 +4,6 @@ import { usePermissions } from '@/app/usePermissions';
 import { useEntitlements } from '@/app/useEntitlements';
 import { repos } from '@/services';
 import { minimumTierFor, PLAN_TIER_LABELS } from '@/domain/plans';
-import { hrAvailableForClinic } from '@/domain/hrAccess';
 import { toFriendlyMessage } from '@/lib/errors';
 import { ErrorNote, Field, inputCls, Pill, pillSmPrimary, SectionCard } from '@/components/ui';
 import { SAVED_NOTE_MS, SwitchRow } from './settingsShared';
@@ -84,8 +83,6 @@ export function HrModuleSection() {
   const allowed = entitlements.can('hr');
   const { isAdmin } = usePermissions();
   const enabled = Boolean(clinic.hrEnabled);
-  // Still being built: only the testing clinics may switch it on; any other clinic sees it as coming soon.
-  const inBeta = !hrAvailableForClinic(clinic) && !enabled;
   const [busy, setBusy] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -161,9 +158,7 @@ export function HrModuleSection() {
       id="settings-card-hr-module"
       title="HR & Expenses"
       action={
-        inBeta ? (
-          <Pill tone="slate">Coming soon</Pill>
-        ) : !allowed ? (
+        !allowed ? (
           <Pill tone="slate">{PLAN_TIER_LABELS[minimumTierFor('hr')]}</Pill>
         ) : undefined
       }
@@ -171,14 +166,12 @@ export function HrModuleSection() {
       <SwitchRow
         label="Enable HR & Expenses module"
         hint={
-          inBeta
-            ? 'Leave, shifts and attendance for your team are coming soon.'
-            : allowed
-            ? 'Enables Operations Manager HR access, clinic expenses and monthly P&L. Turning this off pauses HR access without deleting saved records.'
+          allowed
+            ? 'Turns on leave requests, attendance (clocking in and out), clinic expenses and monthly profit for your team. Attendance can be turned off for a person on their Team page. Turning this off hides it all without deleting saved records.'
             : `Included on ${PLAN_TIER_LABELS[minimumTierFor('hr')]}. Therapist pay stays available under Numbers › Payouts.`
         }
         checked={enabled}
-        disabled={busy || inBeta || (!allowed && !enabled)}
+        disabled={busy || (!allowed && !enabled)}
         saved={justSaved}
         onChange={(next) => void toggle(next)}
       />
