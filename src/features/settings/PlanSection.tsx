@@ -71,10 +71,10 @@ export function PlanSection() {
           <VisitCapNotice />
         </div>
         {!loading && <p className="mt-1 text-xs text-[var(--muted)]">{tierLimitsSummary(tier)}</p>}
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:w-fit sm:grid-cols-4">
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:w-fit">
           <StatTile label="Therapists" value={used(roster && therapistsUsed(roster), maxTherapists)} />
           <StatTile label="Front desk logins" value={used(members ? loginsUsed(members, 'front_desk') : undefined, maxFrontDesk)} />
-          <StatTile label="Other logins" value={used(members ? loginsUsed(members, 'admin') : undefined, maxMembers)} />
+          <StatTile label="Admin and therapist logins" value={used(members ? loginsUsed(members, 'admin') : undefined, maxMembers)} />
           <StatTile label="Visits this month" value={used(visitsThisMonth, visitCapPerMonth)} />
         </div>
       </SectionCard>

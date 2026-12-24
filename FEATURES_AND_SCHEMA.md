@@ -3953,7 +3953,7 @@ by direct testing before anything in production exercised the broken path.
 
 **Settings UI (Phase 3)** — the first user-visible part of the tier plan.
 `SettingsPage.tsx` gains an "Account" group with a read-only `plan` section
-(`PlanSection`): tier, status, therapists, front desk and other logins used/limit, visits this month/cap, and
+(`PlanSection`): tier, status, therapists, front desk logins, and admin and therapist logins (every login that is not front desk) used/limit, visits this month/cap, and
 a per-feature "what's included" list, all read from `useEntitlements()`.
 Every section resolves to one of three states, per the design in Part 3 of
 the tier plan:
