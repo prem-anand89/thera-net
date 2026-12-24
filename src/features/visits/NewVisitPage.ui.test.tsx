@@ -228,7 +228,7 @@ beforeEach(() => {
   searchParams = {};
   createVisitMock.mockClear();
   logPaymentMock.mockClear();
-  applyAdvanceMock.mockClear();
+  applyAdvanceMock.mockReset().mockResolvedValue(undefined);
   openAdvances = [];
   updatePatientMock.mockClear();
 });
@@ -463,6 +463,32 @@ describe('NewVisitPage — times done and repeat on other dates', () => {
     for (const call of createVisitMock.mock.calls) {
       expect((call[0] as { lines: unknown[] }).lines).toHaveLength(1);
     }
+  });
+
+  it('an advance that runs out over repeated days says so before and after saving', async () => {
+    let left = 20000;
+    const onFile = () => (left > 0 ? [{ advance: { id: 'adv', receivedDate: '2026-10-01' }, remainingPaise: left }] : []);
+    openAdvances = onFile();
+    applyAdvanceMock.mockImplementation(async (...args: unknown[]) => {
+      left -= args[3] as number;
+      openAdvances = onFile();
+    });
+    render(<NewVisitPage />);
+    await selectPatient();
+    await pickExerciseTherapy();
+    await screen.findByTestId('advance-line');
+    fireEvent.click(screen.getByRole('button', { name: 'Split or part payment' }));
+    fireEvent.change(screen.getByLabelText('Amount 1'), { target: { value: '150' } });
+    openLastMonth();
+    dragAcross(3, 3);
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.getByTestId('advance-line')).toHaveTextContent('₹0 left after these 2 visits · ₹100 still due after save');
+    expect(screen.getByTestId('repeat-payment-note')).toHaveTextContent('the same amounts for each');
+    fireEvent.click(screen.getByRole('button', { name: 'Save 2 visits' }));
+    const result = await screen.findByTestId('repeat-result');
+    expect(applyAdvanceMock.mock.calls.map((c) => c[3])).toEqual([15000, 5000]);
+    expect(result).toHaveTextContent('1 visit was not paid as entered');
+    expect(result).toHaveTextContent(/Not collected: ₹100 for 03/);
   });
 
   it('a drag starting on a chosen day takes the days off; the weekday chips filter a drag', async () => {
