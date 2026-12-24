@@ -69,6 +69,24 @@ describe('pendingNotesFor', () => {
     expect(r.total).toBe(2);
   });
 
+  it('counts a first visit and my assessment draft that has no visit once; a later visit still counts', () => {
+    const r = pendingNotesFor({
+      ...base,
+      notes: [note('d', { status: 'draft' })],
+      visits: [visit('first', '2026-11-28'), visit('second', '2026-11-30')],
+      firstVisitOn: new Map([['p1', '2026-11-28']]),
+    });
+    expect(r.drafts.map((d) => d.noteId)).toEqual(['d']);
+    expect(r.visits.map((v) => v.visitId)).toEqual(['second']);
+    expect(r.total).toBe(2);
+  });
+
+  it('lists only the visits the clinic wants a reminder for', () => {
+    const r = pendingNotesFor({ ...base, notes: [], visits: [visit('a', '2026-11-29'), visit('b', '2026-11-30'), visit('old', '2026-10-01')], noteDue: new Set(['a']) });
+    expect(r.visits.map((v) => v.visitId)).toEqual(['a']);
+    expect(r.olderCount).toBe(0);
+  });
+
   it('skips documented, deleted and other therapists\' visits', () => {
     const r = pendingNotesFor({
       ...base,

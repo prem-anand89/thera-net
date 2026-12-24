@@ -28,14 +28,14 @@ describe('noteForVisit', () => {
     expect(noteForVisit(notes, 'visit-1', 'pat-1', true)?.id).toBe('note-1');
   });
 
-  it('returns patient draft when visit needs a note but has no linked note yet', () => {
+  it('returns patient draft when visit needs an assessment but has no linked note yet', () => {
     const notes = [note({ id: 'note-draft', patientId: 'pat-1', status: 'draft', visitId: null })];
     const linked = noteForVisit(notes, 'visit-2', 'pat-1', true);
     expect(linked?.id).toBe('note-draft');
     expect(linked?.status).toBe('draft');
   });
 
-  it('does not surface a patient draft when the visit is already documented', () => {
+  it('does not surface a patient draft on a documented or follow-up visit', () => {
     const notes = [note({ id: 'note-draft', patientId: 'pat-1', status: 'draft', visitId: null })];
     expect(noteForVisit(notes, 'visit-2', 'pat-1', false)).toBeNull();
   });
@@ -76,6 +76,11 @@ describe('noteForVisit', () => {
         noteMode: 'session',
       }),
     ];
+    expect(noteForVisit(notes, 'visit-2', 'pat-1', true)).toBeNull();
+  });
+
+  it('an assessment draft of another visit does not leak into this one', () => {
+    const notes = [note({ id: 'a-1', patientId: 'pat-1', status: 'draft', visitId: 'visit-1' })];
     expect(noteForVisit(notes, 'visit-2', 'pat-1', true)).toBeNull();
   });
 

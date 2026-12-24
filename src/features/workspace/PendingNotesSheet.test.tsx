@@ -29,10 +29,15 @@ const base: PendingNotes = {
   total: 5,
 };
 const renderSheet = (pending: PendingNotes) =>
-  render(<PendingNotesSheet open onClose={() => undefined} pending={pending} patientNameOf={(id) => names[id] ?? 'Patient'} />);
+  render(<PendingNotesSheet open onClose={() => undefined} pending={pending} patientNameOf={(id) => names[id] ?? 'Patient'} timeZone="Asia/Kolkata" />);
 const search = (el: HTMLElement) => JSON.parse(el.getAttribute('data-search') ?? 'null');
 
 describe('PendingNotesSheet', () => {
+  it('shows the day a draft was saved in the clinic zone, not UTC', () => {
+    renderSheet({ ...base, drafts: [{ ...base.drafts[0], updatedAt: '2026-11-29T20:00:00Z' }], visits: [] });
+    expect(screen.getByText(/saved 30\/11/)).toBeInTheDocument();
+  });
+
   afterEach(cleanup);
 
   it('lists drafts with type, last saved and a Continue link to the note', () => {
@@ -77,7 +82,7 @@ describe('PendingNotesSheet', () => {
     expect(screen.queryByText(/older/)).toBeNull();
     unmount();
     renderSheet({ ...base, olderCount: 4 });
-    const link = screen.getByRole('link', { name: '+4 older → Ledger (Not documented)' });
+    const link = screen.getByRole('link', { name: '+4 older → Ledger (Needs a note)' });
     expect(link).toHaveAttribute('href', '/ledger');
     expect(search(link)).toEqual({ tab: 'visits', filter: 'not_documented' });
   });

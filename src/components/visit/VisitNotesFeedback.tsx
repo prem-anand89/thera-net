@@ -68,6 +68,8 @@ export function VisitNoteLink({
     );
   }
   if (!data.needsNote) return null;
+  const addCls = data.noteDue === false ? pillSmNeutral : pillSmAttention;
+  const addTitle = data.noteDue === false ? 'Add a note for this visit (optional)' : 'Clinical note not started for this visit';
   if (data.noteTarget === 'assessment') {
     return (
       <span className="inline-flex flex-wrap items-center gap-1">
@@ -75,8 +77,8 @@ export function VisitNoteLink({
           to="/patients/$patientId/notes/new"
           params={{ patientId: data.patientId }}
           search={{ visitId: data.visitId, from: backTo }}
-          className={pillSmAttention}
-          title="Clinical note not started for this visit"
+          className={addCls}
+          title={addTitle}
         >
           + Assessment
         </Link>
@@ -97,8 +99,8 @@ export function VisitNoteLink({
       to="/patients/$patientId/notes/new-session"
       params={{ patientId: data.patientId }}
       search={{ visitId: data.visitId, from: backTo }}
-      className={pillSmAttention}
-      title="Clinical note not started for this visit"
+      className={addCls}
+      title={addTitle}
     >
       {data.noteTarget === 'session' ? '+ Session note' : '+ Note'}
     </Link>

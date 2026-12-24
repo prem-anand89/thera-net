@@ -9,6 +9,7 @@ import { fmTreatmentLine } from './fm/fmPrint';
 import type { ConsultationNote, UUID, Visit } from './types';
 import { ALL_SESSION_ASSESSMENT_OPTIONS, SESSION_PLAN_OPTIONS, upcastSessionPayload } from './sessionNote';
 import { upcastToV14 } from './assessment/upcast';
+import { problemsLine } from './problems';
 
 const isAssessment = (n: ConsultationNote) => n.noteMode !== 'session';
 
@@ -29,7 +30,9 @@ export function noteSummary(note: ConsultationNote): string {
   const s = upcastSessionPayload(note.assessmentPayload);
   const parts: string[] = [];
   const pain = s.subjective.painNrs ?? note.nrsScore;
-  if (typeof pain === 'number') parts.push(`Pain ${pain}/10`);
+  const problems = problemsLine(s.problems);
+  if (problems) parts.push(problems);
+  else if (typeof pain === 'number') parts.push(`Pain ${pain}/10`);
   const response = labelOf(ALL_SESSION_ASSESSMENT_OPTIONS, s.assessment);
   if (response) parts.push(response.toLowerCase());
   const plan = labelOf(SESSION_PLAN_OPTIONS, s.plan);

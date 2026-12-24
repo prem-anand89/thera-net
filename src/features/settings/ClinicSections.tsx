@@ -10,7 +10,8 @@ import { getSupabase, publicLogoUrl } from '@/lib/supabase';
 import { type CareLocation, type Clinic } from '@/domain/types';
 import { CARE_LOCATION_LABELS, clinicCareLocations, homeCareAvailableForClinic, inpatientAvailableForClinic } from '@/domain/careLocations';
 import { validateEmail } from '@/domain/publicBookingDays';
-import { ConfirmDialog, Field, inputCls, Pill, SectionCard, InfoTip } from '@/components/ui';
+import { noteRemindersOf, type NoteReminders } from '@/domain/noteReminders';
+import { ConfirmDialog, Field, inputCls, Pill, SectionCard, Segmented, InfoTip } from '@/components/ui';
 import { OpenDaysStrip } from './OpenDaysStrip';
 import { withOpenDays } from '@/domain/operatingHours';
 import { LetterheadPreview } from './LetterheadPreview';
@@ -1004,7 +1005,7 @@ export function ClinicHoursSection({
   );
 }
 
-type AfterVisitFields = Pick<Clinic, 'clinicalDocsEnabled' | 'enablePatientComms' | 'googleReviewUrl' | 'hepRequirePin'>;
+type AfterVisitFields = Pick<Clinic, 'clinicalDocsEnabled' | 'noteReminders' | 'enablePatientComms' | 'googleReviewUrl' | 'hepRequirePin'>;
 
 /**
  * What staff are offered right after logging a visit: a prompt for the clinical note, and a feedback request (with the
@@ -1014,6 +1015,7 @@ export function AfterVisitSection({ onDirtyChange }: { onDirtyChange: (dirty: bo
   const { form, set, save, cancel, saveFieldNow, dirty, saved, savedKey, busy, error, showSaveBar } = useClinicSectionForm<AfterVisitFields>(
     (c) => ({
       clinicalDocsEnabled: c.clinicalDocsEnabled ?? false,
+      noteReminders: noteRemindersOf(c),
       enablePatientComms: c.enablePatientComms ?? false,
       googleReviewUrl: c.googleReviewUrl ?? null,
       hepRequirePin: c.hepRequirePin ?? true,
@@ -1027,12 +1029,34 @@ export function AfterVisitSection({ onDirtyChange }: { onDirtyChange: (dirty: bo
         <fieldset disabled={busy} className="contents">
           <div className="space-y-3">
             <SwitchRow
-              label="Ask for a clinical note after each visit"
+              label="Remind therapists to write clinical notes"
               hint="When off, therapists can still open a patient's notes from their profile."
               checked={form.clinicalDocsEnabled ?? false}
               saved={savedKey === 'clinicalDocsEnabled'}
               onChange={(v) => void saveFieldNow({ clinicalDocsEnabled: v }, 'clinicalDocsEnabled')}
             />
+            {form.clinicalDocsEnabled && (
+              <div className="space-y-1.5 border-l-2 border-[var(--border)] pl-3" data-testid="note-reminders">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                  <span className="text-sm">Remind about</span>
+                  <Segmented<NoteReminders>
+                    label="Remind about notes for"
+                    options={[
+                      { value: 'key', label: 'Key visits only' },
+                      { value: 'every', label: 'Every visit' },
+                    ]}
+                    value={form.noteReminders ?? 'key'}
+                    onChange={(v) => void saveFieldNow({ noteReminders: v }, 'noteReminders')}
+                  />
+                  {savedKey === 'noteReminders' && <span className="text-xs text-[var(--moss)]" role="status">Saved</span>}
+                </div>
+                <p className="text-xs text-[var(--muted)]">
+                  {(form.noteReminders ?? 'key') === 'key'
+                    ? 'First visit, first visit after 90 days away, a visit with a new condition, and when a progress review is due. A note can still be added to any visit.'
+                    : 'Every visit without a note is flagged.'}
+                </p>
+              </div>
+            )}
             <SwitchRow
               label="Require 4-digit PIN on home exercise links"
               hint="When off, opening the link shows the patient's exercises right away without a PIN."

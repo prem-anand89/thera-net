@@ -49,7 +49,7 @@ describe('One way of saving in Settings (T3)', () => {
     const onDirtyChange = vi.fn();
     render(<AfterVisitSection onDirtyChange={onDirtyChange} />);
 
-    fireEvent.click(screen.getByRole('switch', { name: /Ask for a clinical note after each visit/i }));
+    fireEvent.click(screen.getByRole('switch', { name: /Remind therapists to write clinical notes/i }));
 
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
     expect(put.mock.calls[0][0]).toMatchObject({ clinicalDocsEnabled: true });

@@ -1,3 +1,4 @@
+import { problemsLine } from '@/domain/problems';
 import { useEffect, useMemo, useState } from 'react';
 import { fmTreatmentLine } from '@/domain/fm/fmPrint';
 import { Link, useParams, useSearch } from '@tanstack/react-router';
@@ -261,9 +262,8 @@ export function SessionLogContent({
                         {therapistById.get(note.therapistId)?.name ?? '—'}
                       </td>
                       <td className="py-1 pr-2 text-[var(--ink)]">
-                        {payload.subjective.painNrs != null
-                          ? `${payload.subjective.painNrs}/10`
-                          : '—'}
+                        {problemsLine(payload.problems) ||
+                          (payload.subjective.painNrs != null ? `${payload.subjective.painNrs}/10` : '—')}
                       </td>
                       <td className="py-1 pr-2 text-[var(--ink)]">
                         {(payload.assessment && ASSESSMENT_LABEL.get(payload.assessment)) ||

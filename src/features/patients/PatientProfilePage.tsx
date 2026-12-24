@@ -28,9 +28,12 @@ import { PatientHeaderCard } from './PatientHeaderCard';
 import { PatientClinicalPicture, type HomeProgramSummary } from './PatientClinicalPicture';
 import { AthleteCard } from './AthleteCard';
 import { PatientStatusStrip } from './PatientStatusStrip';
+import { PatientProblems } from './PatientProblems';
+import { problemList } from '@/domain/problems';
 import { PatientAdmissionBar } from './PatientAdmissionBar';
 import { PatientFollowUpLine } from '@/features/followUp/PatientFollowUpLine';
 import { splitMissingNotes } from '@/domain/missingNotes';
+import { noteDueVisitIds, reminderModeOf } from '@/domain/noteReminders';
 import { dayOfStay, openAdmissionOf } from '@/domain/admissions';
 import { useWorkspaceScope } from '@/app/useWorkspaceScope';
 import { useSession } from '@/app/useSession';
@@ -430,11 +433,27 @@ export function PatientProfilePage() {
   const ageNow = patientAge(patient);
   // From every visit, not the department-filtered rows.
   const firstVisitOn = useMemo(() => firstVisitDates(visits ?? []).get(patientId), [visits, patientId]);
+  // The clinic's reminder rule over every visit of the patient, so a department filter never makes a later visit "first".
+  const episodes = useLiveQuery(
+    () => (canViewClinicalNotes ? repos.patientModuleEnrollments.listByPatient(clinic.id, patientId, 'consultation_notes') : undefined),
+    [clinic.id, patientId, canViewClinicalNotes]
+  );
+  const noteDue = useMemo(() => {
+    const cadence = episodes?.find((e) => e.status === 'active')?.progressEvery;
+    return noteDueVisitIds({
+      mode: reminderModeOf(clinic),
+      visits: visits ?? [],
+      notes,
+      today: clinicToday(clinic),
+      timeZone: clinicTimezone(clinic),
+      cadenceOf: cadence ? new Map([[patientId, cadence]]) : undefined,
+    });
+  }, [episodes, clinic, visits, notes, patientId]);
   const visitCardRows: VisitCardData[] = useMemo(
     () =>
       visitRows.map((v) => {
         const needsNote = v.clinicalStatus === 'pending';
-        const linkedNote = noteForVisit(notes ?? [], v.id, patientId, needsNote);
+        const linkedNote = noteForVisit(notes ?? [], v.id, patientId, needsNote && !isFollowUpDate(v.visitDate, firstVisitOn));
         // The visit's own note only (noteForVisit may fall back to the patient's open draft, which isn't this visit's).
         const ownNote = (notes ?? []).find((n) => n.visitId === v.id);
         return {
@@ -477,6 +496,7 @@ export function PatientProfilePage() {
           // admin can delete it.
           canDelete: !v.invoiceId && (isAdmin || v.therapistId === myTherapistId),
           needsNote,
+          noteDue: noteDue.has(v.id),
           canViewNotes: canViewClinicalNotes,
           consultationNoteId: linkedNote?.id ?? null,
           noteStatus: linkedNote?.status ?? null,
@@ -493,6 +513,7 @@ export function PatientProfilePage() {
       }),
     [
       visitRows,
+      noteDue,
       patientId,
       patient?.name,
       patient?.mrno,
@@ -636,11 +657,13 @@ export function PatientProfilePage() {
   const missingNotes = useMemo(
     () =>
       splitMissingNotes(
-        visitRows.map((v) => ({ id: v.id, visitDate: v.visitDate, clinicalStatus: v.clinicalStatus })),
+        visitRows
+          .filter((v) => noteDue.has(v.id))
+          .map((v) => ({ id: v.id, visitDate: v.visitDate, clinicalStatus: v.clinicalStatus })),
         todayIso,
         30
       ),
-    [visitRows, todayIso]
+    [visitRows, noteDue, todayIso]
   );
   const outstandingVisitRows = useMemo(
     () => selectableVisits.filter((r) => hasDue(r.paymentState)),
@@ -665,12 +688,17 @@ export function PatientProfilePage() {
     }
     return map;
   }, [visits]);
+  const visitDays = useMemo(() => (visits ?? []).filter((v) => !v.deleted).map((v) => v.visitDate), [visits]);
   // For people still coming: an old file with no assessment is not a to-do.
   const assessmentMissing =
     notes !== undefined && newestVisit && lastVisitDaysAgo < STILL_COMING_DAYS ? missingAssessment(notes) : null;
   const picture = useMemo(
-    () => (canViewClinicalNotes ? clinicalPicture(notes ?? [], todayIso, undefined, visitDates) : null),
-    [canViewClinicalNotes, notes, todayIso, visitDates]
+    () => (canViewClinicalNotes ? clinicalPicture(notes ?? [], todayIso, undefined, visitDates, undefined, visitDays) : null),
+    [canViewClinicalNotes, notes, todayIso, visitDates, visitDays]
+  );
+  const problems = useMemo(
+    () => (canViewClinicalNotes ? problemList(notes ?? [], visitDates, clinicTimezone(clinic)) : []),
+    [canViewClinicalNotes, notes, visitDates, clinic]
   );
 
   useEffect(() => {
@@ -831,6 +859,8 @@ export function PatientProfilePage() {
           onOpenHomeProgram={canUseExercises ? () => setView('home-program') : undefined}
         />
       )}
+
+      <PatientProblems problems={problems} />
 
       <PatientStatusStrip
         patientId={patientId}

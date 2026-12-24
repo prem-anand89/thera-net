@@ -10,18 +10,21 @@ const rowCls = 'flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 bo
 /**
  * Workspace → Needs you → "N notes pending". My open drafts (Continue), my recent visits without a note (a button
  * named by the editor it opens, `target`), a one-screen batch link when a patient has 2+ visits needing session notes,
- * and a footer to the Ledger's Not documented view for anything older than the window.
+ * and a footer to the Ledger's Needs a note view for anything older than the window.
  */
 export function PendingNotesSheet({
   open,
   onClose,
   pending,
   patientNameOf,
+  timeZone,
 }: {
   open: boolean;
   onClose: () => void;
   pending: PendingNotes;
   patientNameOf: (patientId: string) => string;
+  /** The clinic's zone, for the day a draft was saved. */
+  timeZone: string;
 }) {
   // Patients with 2+ visits that all want session notes: offered "Add the missing notes (N)", oldest first.
   const batches = new Map<string, string[]>();
@@ -30,6 +33,8 @@ export function PendingNotesSheet({
     batches.set(v.patientId, [...(batches.get(v.patientId) ?? []), v.visitId]);
   }
   const batchShown = new Set<string>();
+  const savedOn = (iso: string) =>
+    new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
 
   return (
     <SheetDialog
@@ -40,7 +45,7 @@ export function PendingNotesSheet({
         <>
           {pending.olderCount > 0 && (
             <Link to="/ledger" search={{ tab: 'visits', filter: 'not_documented' }} className={`${linkChip} justify-center`}>
-              +{pending.olderCount} older → Ledger (Not documented)
+              +{pending.olderCount} older → Ledger (Needs a note)
             </Link>
           )}
           <Button type="button" className={pillSmNeutral} onClick={onClose}>
@@ -59,7 +64,7 @@ export function PendingNotesSheet({
                   <div className="min-w-0">
                     <div className="truncate text-sm font-medium text-[var(--ink)]">{patientNameOf(d.patientId)}</div>
                     <div className="text-xs text-[var(--muted)]">
-                      {d.noteMode === 'session' ? 'Session note' : 'Assessment'} · saved {formatDateDM(d.updatedAt)}
+                      {d.noteMode === 'session' ? 'Session note' : 'Assessment'} · saved {formatDateDM(savedOn(d.updatedAt))}
                     </div>
                   </div>
                   <Link
