@@ -1,4 +1,3 @@
-import { featureOpenToClinic, type EarlyAccessClinic } from './earlyAccess';
 import type { CareLocation } from './types';
 
 /** Screen words for where a patient is seen. */
@@ -18,11 +17,6 @@ const ALL: readonly CareLocation[] = ['clinic', 'home', 'ward'];
 export function clinicCareLocations(clinic: { careLocations?: readonly string[] | null } | null | undefined): CareLocation[] {
   const set = ALL.filter((l) => clinic?.careLocations?.includes(l));
   return set.length > 0 ? set : ['clinic'];
-}
-
-/** Inpatient stays and rounds are still being tested: open to clinics with early access (`domain/earlyAccess.ts`). */
-export function inpatientAvailableForClinic(clinic: EarlyAccessClinic): boolean {
-  return featureOpenToClinic('inpatient', clinic);
 }
 
 /**

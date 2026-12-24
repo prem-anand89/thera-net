@@ -7,23 +7,24 @@ import { usePermissions } from '@/app/usePermissions';
 import { useEntitlements } from '@/app/useEntitlements';
 import { ConfirmDialog, LoadingRows } from '@/components/ui';
 import { CatalogSection, ReferralSourcesCard, type CatalogView } from './CatalogSection';
-import { AFTER_VISIT_CARD_ID, REFERRALS_CARD_ID, SETTINGS_TABS, SETTINGS_TAB_META, cardTabLabel, matchSettingsCards, type SettingsCard, type SettingsTab } from './sections';
+import { AFTER_VISIT_CARD_ID, REFERRALS_CARD_ID, SETTINGS_TABS, SETTINGS_TAB_META, cardTabLabel, matchSettingsCards, moduleRowId, type SettingsCard, type SettingsTab, type TeamPageTab } from './sections';
 import { useTeamHours } from '@/features/team/useTeamHours';
 import { SetupProgressBar } from '@/features/setup/SetupProgressBar';
 import { AdvancedFold, LockedCard } from './settingsShared';
 import { PlanSection } from './PlanSection';
 import { ClinicProfileSection, ClinicRegionSection, DailyAgendaSection, ClinicHoursSection, AfterVisitSection, PaymentsSection, CareLocationsSection } from './ClinicSections';
-import { HrModuleSection } from './HrModuleSection';
+import { InpatientSettingsCard } from './InpatientSettingsCard';
+import { ModulesSection } from './ModulesSection';
 import { BillingSection, IpInvoicePrefixSection, PartnerSection } from './BillingSections';
 import { PatientCommsSection } from './BookingSections';
 import { cleanDepartmentHours, DepartmentHoursSection } from './DepartmentHoursSection';
 import { clinicDepartments } from '@/domain/departments';
+import { CLINIC_MODULES, moduleState, planAllows } from '@/domain/modules';
 import { HistoricalData, DataBackup, DangerZone } from './DataSections';
-import { SportsCard } from './SportsCard';
 
 /** Sections that edit a slice of the clinic row and report unsaved edits.
  *  A tab can hold more than one (Payments & billing holds payments, invoicing and partner). */
-type FormKey = 'profile' | 'clinicHours' | 'dailyAgenda' | 'departmentHours' | 'clinicRegion' | 'afterVisit' | 'careLocations' | 'payments' | 'billing' | 'ipPrefix' | 'partner' | 'patientComms';
+type FormKey = 'profile' | 'clinicHours' | 'dailyAgenda' | 'departmentHours' | 'clinicRegion' | 'afterVisit' | 'careLocations' | 'inpatient' | 'payments' | 'billing' | 'ipPrefix' | 'partner' | 'patientComms';
 
 const FORM_TAB: Record<FormKey, SettingsTab> = {
   profile: 'general',
@@ -33,6 +34,7 @@ const FORM_TAB: Record<FormKey, SettingsTab> = {
   clinicRegion: 'general',
   afterVisit: 'notes',
   careLocations: 'general',
+  inpatient: 'general',
   payments: 'billing',
   billing: 'billing',
   ipPrefix: 'billing',
@@ -41,12 +43,13 @@ const FORM_TAB: Record<FormKey, SettingsTab> = {
 };
 
 const TAB_ICON_PATHS: Record<SettingsTab, string> = {
-  general: 'M2.5 3h11v10h-11zM5.5 6h5M5.5 8.3h5M5.5 10.6h3',
-  notes: 'M3.5 2.5h9a1 1 0 011 1v9a1 1 0 01-1 1h-9a1 1 0 01-1-1v-9a1 1 0 011-1zM5.5 6h5M5.5 8.5h5M5.5 11h3',
+  general: 'M3 13.5v-11h6v11M9 6h4v7.5M1.5 13.5h13M5 5h2M5 7.5h2M5 10h2',
+  modules: 'M2.5 2.5h4.5v4.5h-4.5zM9 2.5h4.5v4.5h-4.5zM2.5 9h4.5v4.5h-4.5zM11.2 9v4.5M9 11.2h4.5',
+  notes: 'M4 2h6l2.5 2.5V14H4zM6 7.5h4.5M6 10h4.5',
   services: 'M3 4h10M3 8h10M3 12h6',
-  booking: 'M2.5 4.5h11v6.5h-6.2L4.5 13.5V11h-2zM5 7h6M5 9h4',
-  billing: 'M2.5 6.5L8 2.8l5.5 3.7M3.7 5.8V12a1 1 0 001 1h6.6a1 1 0 001-1V5.8',
-  account: 'M3 5c0-1.1 2.2-2 5-2s5 .9 5 2-2.2 2-5 2-5-.9-5-2zM3 5v6c0 1.1 2.2 2 5 2s5-.9 5-2V5M3 8c0 1.1 2.2 2 5 2s5-.9 5-2',
+  booking: 'M2.5 3.5h11v10h-11zM2.5 6.5h11M5.5 2v3M10.5 2v3',
+  billing: 'M2 4h12v8.5H2zM2 7h12M4.5 10h2.5',
+  account: 'M8 8a2.7 2.7 0 100-5.4A2.7 2.7 0 008 8zM3 14c.4-2.8 2.3-4 5-4s4.6 1.2 5 4',
 };
 
 function TabIcon({ tab }: { tab: SettingsTab }) {
@@ -363,6 +366,7 @@ export function SettingsPage() {
   const setClinicRegionDirty = useCallback((d: boolean) => setDirtyForms((s) => toggleSet(s, 'clinicRegion', d)), []);
   const setAfterVisitDirty = useCallback((d: boolean) => setDirtyForms((s) => toggleSet(s, 'afterVisit', d)), []);
   const setCareLocationsDirty = useCallback((d: boolean) => setDirtyForms((s) => toggleSet(s, 'careLocations', d)), []);
+  const setInpatientDirty = useCallback((d: boolean) => setDirtyForms((s) => toggleSet(s, 'inpatient', d)), []);
   const setPaymentsDirty = useCallback((d: boolean) => setDirtyForms((s) => toggleSet(s, 'payments', d)), []);
   const setBillingDirty = useCallback((d: boolean) => setDirtyForms((s) => toggleSet(s, 'billing', d)), []);
   const setIpPrefixDirty = useCallback((d: boolean) => setDirtyForms((s) => toggleSet(s, 'ipPrefix', d)), []);
@@ -375,18 +379,31 @@ export function SettingsPage() {
   const hasMultipleDepts = depts.length > 1;
   const hasIp = depts.includes('ward');
   const hasDepartmentHoursOverride = cleanDepartmentHours(clinic.departmentHours) !== null;
-  const hasAdvancedBillingValues = Boolean(clinic.hasPartner || clinic.ipInvoicePrefix?.trim());
 
   function selectTab(tab: SettingsTab) {
     if (tab === activeTab) return;
     goTo({ tab });
   }
 
+  /** Attendance opens at its rules card: that is the only thing Settings sends anyone there for. */
+  function openTeam(tab: TeamPageTab) {
+    void navigate({ to: '/team', search: tab === 'attendance' ? { tab, card: 'rules' } : { tab } });
+  }
+
   function pickCard(card: SettingsCard) {
     setQuery('');
+    // A card that is only there while its module is on: otherwise its row on Modules is the place
+    // to go. (HR left on after a move to a smaller plan has no Attendance tab to open either.)
+    const owner = card.module && CLINIC_MODULES.find((m) => m.key === card.module);
+    const isThere =
+      owner && moduleState(owner, clinic, entitlements.can) === 'on' && (card.tab !== 'team' || planAllows(owner, entitlements.can));
+    if (owner && !isThere) {
+      goTo({ tab: 'modules', anchor: moduleRowId(owner.key) });
+      return;
+    }
     // Team cards live on the Team page now.
     if (card.tab === 'team') {
-      void navigate({ to: '/team', search: { tab: card.teamTab ?? 'people' } });
+      openTeam(card.teamTab ?? 'people');
       return;
     }
     goTo({ tab: card.tab, catalogView: card.catalogView, anchor: card.id });
@@ -481,7 +498,8 @@ export function SettingsPage() {
           </nav>
         </div>
 
-        <div className="mx-auto min-w-0 max-w-2xl flex-1 space-y-6 desktop:mx-0 desktop:max-w-none">
+        {/* Cards stay at most 45rem wide so a switch is never far from its words; General also has the invoice preview beside them. */}
+        <div className={`mx-auto min-w-0 max-w-2xl flex-1 space-y-6 desktop:mx-0 ${activeTab === 'general' ? 'desktop:max-w-none' : 'desktop:max-w-[45rem]'}`}>
           <div>
             <h2 className="font-display text-xl font-semibold text-[var(--ink)]">
               {SETTINGS_TAB_META[activeTab].label}
@@ -491,9 +509,15 @@ export function SettingsPage() {
           {activeTab === 'general' && (
             <ClinicProfileSection onDirtyChange={setProfileDirty} invoicing={canSeeBilling}>
               <CareLocationsSection onDirtyChange={setCareLocationsDirty} />
+              <InpatientSettingsCard onDirtyChange={setInpatientDirty} />
               <ClinicRegionSection onDirtyChange={setClinicRegionDirty} />
-              <HrModuleSection />
             </ClinicProfileSection>
+          )}
+          {activeTab === 'modules' && (
+            <ModulesSection
+              onOpen={({ tab, card }) => (tab === 'team' ? openTeam('attendance') : goTo({ tab, anchor: card }))}
+              onOpenPlan={() => goTo({ tab: 'account', anchor: 'settings-card-account-plan' })}
+            />
           )}
           {activeTab === 'notes' && (
             <>
@@ -535,28 +559,27 @@ export function SettingsPage() {
                   ) : (
                     <LockedCard id="settings-card-billing-invoicing" title="Invoicing" feature="invoicing" />
                   )}
-                  <AdvancedFold
-                    id="settings-fold-billing-advanced"
-                    title="Advanced"
-                    summary={hasIp ? 'Partner revenue share and inpatient invoice prefix' : 'Partner revenue share'}
-                    defaultOpen={hasAdvancedBillingValues}
-                    forceOpen={
-                      anchor === 'settings-card-billing-partner' || anchor === 'settings-card-billing-ip-prefix'
-                    }
-                  >
-                    <PartnerSection onDirtyChange={setPartnerDirty} allowed={canSeePartner} />
-                    {canSeeBilling && hasIp && <IpInvoicePrefixSection onDirtyChange={setIpPrefixDirty} />}
-                  </AdvancedFold>
+                  <PartnerSection onDirtyChange={setPartnerDirty} allowed={canSeePartner} />
+                  {canSeeBilling && hasIp && (
+                    <AdvancedFold
+                      id="settings-fold-billing-advanced"
+                      title="Advanced"
+                      summary="Inpatient invoice prefix"
+                      defaultOpen={Boolean(clinic.ipInvoicePrefix?.trim())}
+                      forceOpen={anchor === 'settings-card-billing-ip-prefix'}
+                    >
+                      <IpInvoicePrefixSection onDirtyChange={setIpPrefixDirty} />
+                    </AdvancedFold>
+                  )}
                 </>
               )}
             </>
           )}
           {activeTab === 'account' && (
             <>
-              <PlanSection />
+              <PlanSection onOpenModules={() => goTo({ tab: 'modules' })} />
               <DataBackup />
               <HistoricalData />
-              <SportsCard />
               <DangerZone />
             </>
           )}

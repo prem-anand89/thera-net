@@ -154,19 +154,23 @@ const myLeaveRoute = createRoute({ getParentRoute: () => rootRoute, path: '/my-l
 const teamRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/team',
-  validateSearch: (search: Record<string, unknown>): { tab?: string; filter?: string; fromSetup?: boolean; approvals?: boolean } => ({
+  validateSearch: (search: Record<string, unknown>): { tab?: string; filter?: string; fromSetup?: boolean; approvals?: boolean; card?: 'rules' } => ({
     tab: typeof search.tab === 'string' ? search.tab : undefined,
     filter: typeof search.filter === 'string' && search.filter ? search.filter : undefined,
     fromSetup: search.fromSetup === true || search.fromSetup === 'true' ? true : undefined,
     // Opens the Approvals list on arrival (the Schedule's "shift requests pending" link).
     approvals: search.approvals === true || search.approvals === 'true' ? true : undefined,
+    // Opens the leave and attendance rules on Attendance (Settings › Modules, Settings search).
+    card: search.card === 'rules' ? 'rules' : undefined,
   }),
   component: function TeamRouteComponent() {
-    const { tab, filter, fromSetup, approvals } = teamRoute.useSearch();
+    const { tab, filter, fromSetup, approvals, card } = teamRoute.useSearch();
     const navigate = teamRoute.useNavigate();
     return (
       <TeamPage
         openApprovals={approvals}
+        openRules={card === 'rules'}
+        onRulesOpened={() => void navigate({ search: (prev) => ({ ...prev, card: undefined }), replace: true })}
         onApprovalsClosed={() => void navigate({ search: (prev) => ({ ...prev, approvals: undefined }), replace: true })}
         tab={tab}
         filter={filter}

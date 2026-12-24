@@ -6,7 +6,7 @@ import type { BackupBundle, RestoreSummary } from '@/services/backupService';
 import { useClinic } from '@/app/clinicContext';
 import { getSupabase } from '@/lib/supabase';
 import { db } from '@/lib/db';
-import { btnPrimary, btnSecondary, ErrorNote, SectionCard, ConfirmDialog } from '@/components/ui';
+import { btnPrimary, btnSecondary, ErrorNote, SectionCard, ConfirmDialog, pillAccent, pillNeutral } from '@/components/ui';
 import { toFriendlyMessage } from '@/lib/errors';
 import { lastBackupMetaKey } from '@/domain/setupGuide';
 
@@ -16,8 +16,8 @@ export function HistoricalData() {
       <p className="mb-3 text-xs text-[var(--muted)]">
         One-time import of visits logged before go-live in the Excel ledger.
       </p>
-      <Link to="/settings/import-visits" className="text-sm text-[var(--teal)] hover:underline">
-        Import historical visits from Excel →
+      <Link to="/settings/import-visits" className={pillAccent}>
+        Import from Excel
       </Link>
     </SectionCard>
   );
@@ -236,8 +236,10 @@ export function DangerZone() {
     <details id="settings-card-account-danger" className="group scroll-mt-24 rounded-2xl border border-[var(--rust-light)] bg-[var(--surface)] open:pb-4">
       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-[var(--rust)] [&::-webkit-details-marker]:hidden">
         Danger zone
-        <span className="text-xs font-medium text-[var(--muted)] group-open:hidden">Show</span>
-        <span className="hidden text-xs font-medium text-[var(--muted)] group-open:inline">Hide</span>
+        <span className={pillNeutral}>
+          <span className="group-open:hidden">Show</span>
+          <span className="hidden group-open:inline">Hide</span>
+        </span>
       </summary>
       <div className="px-4">
       <p className="mb-3 text-xs text-[var(--muted)]">

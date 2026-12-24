@@ -3,7 +3,7 @@ import { repos } from '@/services';
 import { useClinic } from '@/app/clinicContext';
 import { planAndAbove, type PlanFeature } from '@/domain/plans';
 import { type Clinic } from '@/domain/types';
-import { btnPrimary, btnSecondary, SectionCard } from '@/components/ui';
+import { btnPrimary, btnSecondary, pillNeutral, SectionCard } from '@/components/ui';
 import { toFriendlyMessage } from '@/lib/errors';
 import { PRINT_BACK_TOUCH, PRINT_EARLY_RETURN_SAFE } from '@/lib/safeArea';
 
@@ -265,6 +265,33 @@ export function SavedIndicator({ show }: { show: boolean }) {
 }
 
 /**
+ * The switch itself, for a place that lays out its own label (a Modules row). Put it in a `label`, so a tap anywhere on
+ * that label works. The input stays the real control (role="switch", keyboard, screen readers); the track and thumb are
+ * its picture.
+ */
+export function SwitchControl({ label, checked, disabled = false, onChange }: { label: string; checked: boolean; disabled?: boolean; onChange: (next: boolean) => void }) {
+  return (
+    <>
+      <input
+        type="checkbox"
+        role="switch"
+        aria-label={label}
+        className="peer sr-only"
+        checked={checked}
+        disabled={disabled}
+        onChange={(e) => {
+          if (!disabled) onChange(e.target.checked);
+        }}
+      />
+      <span
+        aria-hidden="true"
+        className="relative h-6 w-11 shrink-0 rounded-full bg-[var(--border)] transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow after:transition-transform after:content-[''] peer-checked:bg-[var(--teal)] peer-checked:after:translate-x-5 peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--teal)] peer-focus-visible:ring-offset-2"
+      />
+    </>
+  );
+}
+
+/**
  * The one on/off control in Settings: the label and what it does on the left, a real switch (`role="switch"`) on the
  * right, in a 44px row. When the two states mean something specific, say so in the hint.
  */
@@ -297,22 +324,7 @@ export function SwitchRow({
       </span>
       <span className="flex shrink-0 items-center gap-2">
         <SavedIndicator show={saved} />
-        {/* The input stays the real control (role="switch", keyboard, screen readers); the track and thumb are its picture. */}
-        <input
-          type="checkbox"
-          role="switch"
-          aria-label={label}
-          className="peer sr-only"
-          checked={checked}
-          disabled={disabled}
-          onChange={(e) => {
-            if (!disabled) onChange(e.target.checked);
-          }}
-        />
-        <span
-          aria-hidden="true"
-          className="relative h-6 w-11 shrink-0 rounded-full bg-[var(--border)] transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow after:transition-transform after:content-[''] peer-checked:bg-[var(--teal)] peer-checked:after:translate-x-5 peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--teal)] peer-focus-visible:ring-offset-2"
-        />
+        <SwitchControl label={label} checked={checked} disabled={disabled} onChange={onChange} />
       </span>
     </label>
   );
@@ -361,7 +373,8 @@ export function AdvancedFold({
           </span>
           {summary && <span className="mt-0.5 block pl-5 text-xs text-[var(--muted)]">{summary}</span>}
         </span>
-        <span className="shrink-0 text-xs font-medium text-[var(--teal)]">{open ? 'Hide' : 'Show'}</span>
+        {/* The whole bar is the button; this is its picture, in the shape every other action has. */}
+        <span className={pillNeutral}>{open ? 'Hide' : 'Show'}</span>
       </button>
       {open && <div className="space-y-4">{children}</div>}
     </div>

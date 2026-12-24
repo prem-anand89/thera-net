@@ -11,6 +11,7 @@ import { ShiftTemplatesSection } from '@/features/settings/ShiftTemplatesSection
 import { Therapists } from '@/features/settings/TeamSection';
 import type { PeopleFilter } from '@/features/team/people/peopleRows';
 import { ApprovalsButton, ApprovalsPanel, ApprovalsSide } from './approvals/ApprovalsPanel';
+import { AttendanceRulesCard } from './attendance/AttendanceRulesCard';
 import { AttendanceTab } from './attendance/AttendanceTab';
 import { TEAM_TAB_LABELS, clinicOpenNow, resolveTeamTab, teamTabsFor, type TeamTab } from './teamTabs';
 import { useTeamHours } from './useTeamHours';
@@ -40,6 +41,8 @@ export function TeamPage({
   filter,
   fromSetup,
   openApprovals,
+  openRules,
+  onRulesOpened,
   onApprovalsClosed,
   onTabChange,
   onFilterChange,
@@ -52,6 +55,9 @@ export function TeamPage({
   /** Arrived from a link that asks for the Approvals list (`?approvals=true`); closing it clears the link. */
   openApprovals?: boolean;
   onApprovalsClosed?: () => void;
+  /** Arrived from Settings for the leave and attendance rules (`?card=rules`): opens that card once the page is ready. */
+  openRules?: boolean;
+  onRulesOpened?: () => void;
   onTabChange: (next: TeamTab) => void;
   onFilterChange?: (next: PeopleFilter) => void;
 }) {
@@ -69,6 +75,10 @@ export function TeamPage({
   // An older link to the Shifts tab: they are under today's table now, so bring them into view (once).
   const [toShifts, setToShifts] = useState(tab === 'hours' && !openApprovals);
   const onRevealed = useCallback(() => setToShifts(false), []);
+
+  // The rules card is at the foot of Attendance, so wait for what is above it before bringing it into view.
+  const [attendanceReady, setAttendanceReady] = useState(false);
+  const onAttendanceReady = useCallback(() => setAttendanceReady(true), []);
 
   const wide = useMediaQuery(WIDE);
   const [hidden, setHidden] = useState(readHidden);
@@ -162,7 +172,13 @@ export function TeamPage({
       {/* The tab keeps its place in the tree either way, so nothing in it resets when the list comes and goes. */}
       <div className={beside ? 'grid grid-cols-[minmax(0,1fr)_21rem] items-start gap-6' : ''}>
         <div className="min-w-0 space-y-4">
-          {active === 'attendance' && <AttendanceTab onOpenStaff={() => onTabChange('people')} shifts={showHours ? shifts(true) : undefined} />}
+          {active === 'attendance' && (
+            <>
+              <AttendanceTab onOpenStaff={() => onTabChange('people')} shifts={showHours ? shifts(true) : undefined} onReady={onAttendanceReady} />
+              {/* Outside the tab, so switching between Today and Month keeps what is typed in it. */}
+              {isAdmin && <AttendanceRulesCard startClosed reveal={Boolean(openRules) && attendanceReady} onRevealed={onRulesOpened} />}
+            </>
+          )}
           {active === 'leave' && <TeamLeavePage />}
           {active === 'people' && <Therapists canAdmin={isAdmin} canManageHr={canManageHr} filter={filter} onFilterChange={onFilterChange} />}
           {active === 'hours' && shifts(false)}

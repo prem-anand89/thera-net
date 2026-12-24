@@ -13,10 +13,6 @@ vi.mock('@/services', () => ({
   repos: { clinics: { get: async () => clinicRef.current, put: (row: Partial<Clinic>) => put(row) } },
   visitService: { recomputeUninvoicedSplits: async () => ({ updated: 0 }) },
 }));
-const inpatientOnPlan = { current: true };
-vi.mock('@/app/useEntitlements', () => ({
-  useEntitlements: () => ({ planPending: false, can: () => inpatientOnPlan.current }),
-}));
 vi.mock('@/lib/supabase', () => ({ getSupabase: () => null, publicLogoUrl: () => null }));
 
 import { CareLocationsSection } from './ClinicSections';
@@ -24,7 +20,6 @@ import { CareLocationsSection } from './ClinicSections';
 beforeEach(() => {
   clinicRef.current = { id: 'c1', name: 'Physio Clinic', earlyAccess: true };
   put.mockClear();
-  inpatientOnPlan.current = true;
 });
 afterEach(cleanup);
 
@@ -36,7 +31,8 @@ describe('Places you see patients', () => {
     expect(sw('Clinic')).toBeChecked();
     expect(sw('Home visit')).not.toBeChecked();
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
-    expect(sw('Inpatient')).not.toBeChecked();
+    // Inpatient is a module: it is turned on in Settings › Modules.
+    expect(screen.queryByRole('switch', { name: /Inpatient/ })).toBeNull();
   });
 
   it('turning Home on saves immediately and stores clinic and home', async () => {
@@ -57,31 +53,13 @@ describe('Places you see patients', () => {
     expect(sw('Home visit')).toBeDisabled();
   });
 
-  it('turning Inpatient on stores it with Clinic; a plan without it shows the plan instead of a switch', async () => {
-    const { unmount } = render(<CareLocationsSection onDirtyChange={vi.fn()} />);
-    fireEvent.click(sw('Inpatient'));
+  it('keeps Inpatient on when another place changes, and Clinic can go off while Inpatient is on', async () => {
+    clinicRef.current = { id: 'c1', name: 'Physio Clinic', careLocations: ['clinic', 'ward'] };
+    render(<CareLocationsSection onDirtyChange={vi.fn()} />);
+    expect(sw('Clinic')).toBeEnabled();
+    fireEvent.click(sw('Home visit'));
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
-    expect(put.mock.calls[0][0].careLocations).toEqual(['clinic', 'ward']);
-    unmount();
-
-    inpatientOnPlan.current = false;
-    clinicRef.current = { id: 'c1', name: 'Physio Clinic', earlyAccess: true };
-    render(<CareLocationsSection onDirtyChange={vi.fn()} />);
-    expect(screen.queryByRole('switch', { name: /Inpatient/ })).toBeNull();
-    expect(screen.getByText('Practice and above')).toBeInTheDocument();
-  });
-
-  it('disables the Inpatient toggle with Coming soon for a clinic without early access', () => {
-    clinicRef.current = { id: 'c2', name: 'Apex Physio' };
-    inpatientOnPlan.current = true;
-    render(<CareLocationsSection onDirtyChange={vi.fn()} />);
-    const inpatientSwitch = sw('Inpatient');
-    expect(inpatientSwitch).toBeDisabled();
-    expect(inpatientSwitch).not.toBeChecked();
-    // Only Inpatient is still a beta; Home visit is open to every clinic.
-    expect(screen.getAllByText('Coming soon')).toHaveLength(1);
-    fireEvent.click(inpatientSwitch);
-    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(put.mock.calls[0][0].careLocations).toEqual(['clinic', 'home', 'ward']);
   });
 
   it('the Home toggle is available to every clinic, on or off', () => {

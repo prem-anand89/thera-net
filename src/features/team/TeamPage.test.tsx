@@ -29,12 +29,18 @@ vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1', name: 'Cli
 vi.mock('@/app/usePermissions', () => ({ usePermissions: () => perms() }));
 vi.mock('@/domain/clinicRegion', () => ({ clinicToday: () => '2026-12-17', clinicCountryCode: () => '+91', clinicTimezone: () => 'UTC' }));
 vi.mock('./attendance/AttendanceTab', () => ({
-  AttendanceTab: ({ shifts }: { shifts?: React.ReactNode }) => (
+  AttendanceTab: ({ shifts, onReady }: { shifts?: React.ReactNode; onReady?: () => void }) => (
     <div>
       <p>ATTENDANCE TAB BODY</p>
       {shifts}
+      <button type="button" onClick={onReady}>
+        table loaded
+      </button>
     </div>
   ),
+}));
+vi.mock('./attendance/AttendanceRulesCard', () => ({
+  AttendanceRulesCard: ({ reveal }: { reveal?: boolean }) => <p>RULES CARD{reveal ? ' reveal' : ''}</p>,
 }));
 vi.mock('./teamTabs', async (orig) => ({ ...(await orig<typeof import('./teamTabs')>()), clinicOpenNow: () => openNow() }));
 vi.mock('@/features/leave/useTeamLeaveNav', () => ({ useTeamLeaveNav: () => leaveNav(), LEAVE_CHANGED_EVENT: 'thera:leave-changed' }));
@@ -120,6 +126,17 @@ describe('TeamPage', () => {
     render(<TeamPage tab="attendance" onTabChange={() => {}} />);
     expect(screen.queryByRole('tab', { name: /Attendance/ })).toBeNull();
     expect(screen.getByText('PEOPLE (admin)')).toBeTruthy();
+  });
+
+  it('gives an admin the leave and attendance rules under Attendance, and a manager none', () => {
+    const { rerender } = render(<TeamPage tab="attendance" openRules onTabChange={() => {}} />);
+    // Waits for the table above it, or the scroll would land short.
+    expect(screen.getByText('RULES CARD')).toBeTruthy();
+    fireEvent.click(screen.getByText('table loaded'));
+    expect(screen.getByText('RULES CARD reveal')).toBeTruthy();
+    perms.mockReturnValue({ canManageHr: true, isAdmin: false, role: 'manager', entitlementsLoading: false });
+    rerender(<TeamPage tab="attendance" onTabChange={() => {}} />);
+    expect(screen.queryByText(/RULES CARD/)).toBeNull();
   });
 
   it('changes tab from the tab bar', () => {

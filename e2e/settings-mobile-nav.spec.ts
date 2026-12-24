@@ -30,13 +30,13 @@ test.describe('settings mobile navigation', () => {
 
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test('shows six section chips and switches tabs', async ({ page }) => {
+  test('shows seven section chips and switches tabs', async ({ page }) => {
     await login(page);
     await page.goto('/settings');
 
     const nav = page.getByRole('navigation', { name: 'Settings sections' });
     await expect(nav).toBeVisible();
-    for (const label of ['General', 'Notes', 'Services', 'Hours', 'Payments', 'Account']) {
+    for (const label of ['General', 'Modules', 'Notes', 'Services', 'Hours', 'Payments', 'Account']) {
       await expect(nav.getByRole('button', { name: new RegExp(`^${label}`) })).toBeVisible();
     }
 
