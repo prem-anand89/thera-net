@@ -10,7 +10,7 @@ import { alsoAwayNames, bookedOnLeave } from './leaveImpact';
 import { toFriendlyMessage } from '@/lib/errors';
 import { repos } from '@/services';
 import { leaveService } from '@/services/leaveService';
-import { ErrorNote, LoadingRows, pillNeutral, pillPrimary, pillSmAccent, pillSmDanger, pillSmNeutral, pillSmPrimary } from '@/components/ui';
+import { ErrorNote, LoadingRows, pillPrimary, pillSmAccent, pillSmDanger, pillSmNeutral, pillSmPrimary } from '@/components/ui';
 import { downloadCsv } from '@/features/team/attendance/csv';
 import { leaveCsv, leaveFilename } from './leaveCsv';
 import { LeaveBalancesCard } from './LeaveBalancesCard';
@@ -19,8 +19,7 @@ import { PersonLink } from '@/features/team/people/PersonLink';
 import { EndLeaveEarly } from './EndLeaveEarly';
 import { LeaveHistoryCard } from './LeaveHistoryCard';
 import { LeaveMoveList } from './LeaveMoveList';
-import { LeaveStatusPill } from './LeaveStatusPill';
-import { askCancelLeave, askShortenLeave, isPastLeave, leaveChanges } from './leaveChange';
+import { askCancelLeave, askShortenLeave, leaveChanges, leavePersonKey } from './leaveChange';
 import { RowMenu } from '@/components/RowMenu';
 import { LeaveCalendar } from './calendar/LeaveCalendar';
 import { useLeavePeople } from './useLeavePeople';
@@ -32,9 +31,9 @@ import { LEAVE_CHANGED_EVENT } from './useTeamLeaveNav';
 
 /**
  * Team leave (admin and manager, when HR is on). From tablet up it is the calendar, as Month or People: a bar opens the
- * leave to decide, end, shorten or cancel it and to move its booked appointments. Under it, nothing hidden in a menu: what
- * each person has left (Leave balances), then what is over (Leave history). A phone has no room for the calendar, so there it is a list ordered by what needs attention: waiting for a
- * decision, away today, later leave, earlier leave. Record leave works for anyone, including support staff. Nobody decides
+ * leave to decide, end, shorten or cancel it and to move its booked appointments. A phone has no room for
+ * the calendar, so there it is a list ordered by what needs attention: waiting for a decision, away today, later leave.
+ * Under either: what each person has left (Leave balances), then what is over (Leave history). Record leave works for anyone, including support staff. Nobody decides
  * their own leave (the server refuses it too); nothing booked is cancelled for you.
  */
 export function TeamLeavePage() {
@@ -59,7 +58,8 @@ export function TeamLeavePage() {
       // Private mode: the choice just isn't remembered.
     }
   };
-  const [allPast, setAllPast] = useState(false);
+  // Whose leave the history shows (a balance card or its own list picks it); null is everyone.
+  const [picked, setPicked] = useState<string | null>(null);
   // Null when they could not be read, undefined while reading.
   const [balances, setBalances] = useState<LeaveBalance[] | null | undefined>(undefined);
   // The leave whose booked appointments are open under its row (opened by the count button, and after approving).
@@ -100,14 +100,14 @@ export function TeamLeavePage() {
   const nameOf = useMemo(() => {
     const map = new Map<string, string>();
     for (const p of people ?? []) map.set(p.key, p.label);
-    return (r: LeaveRequest) => map.get(r.therapistId ? `t:${r.therapistId}` : `s:${r.staffId}`) ?? r.personName ?? 'Someone';
+    return (r: LeaveRequest) => map.get(leavePersonKey(r)) ?? r.personName ?? 'Someone';
   }, [people]);
-  const colorOf = (r: LeaveRequest) => people?.find((p) => p.key === (r.therapistId ? `t:${r.therapistId}` : `s:${r.staffId}`))?.color;
+  const colorOf = (r: LeaveRequest) => people?.find((p) => p.key === leavePersonKey(r))?.color;
   // Leave whose days no longer match the person's current hours (a shift changed after it was asked for).
   const staleById = useMemo(() => new Map(staleLeave(rows ?? [], people ?? [], today).map((s) => [s.request.id, s])), [rows, people, today]);
   // Nobody decides or changes their own leave except an admin (the server enforces the same rule).
   const ownBlocked = (r: LeaveRequest) => {
-    const p = (people ?? []).find((x) => x.key === (r.therapistId ? `t:${r.therapistId}` : `s:${r.staffId}`));
+    const p = (people ?? []).find((x) => x.key === leavePersonKey(r));
     return !isAdmin && Boolean(p?.userId && p.userId === session?.user?.id);
   };
 
@@ -161,14 +161,12 @@ export function TeamLeavePage() {
   const byStart = (a: LeaveRequest, b: LeaveRequest) => a.startDate.localeCompare(b.startDate);
   const pending = (rows ?? []).filter((r) => r.status === 'pending').sort(byStart);
   const upcoming = (rows ?? []).filter((r) => r.status === 'approved' && r.endDate >= today).sort(byStart);
-  const past = (rows ?? []).filter((r) => isPastLeave(r, today)).slice(0, 30);
-  // Waiting on you first (it needs a decision), then who is away today, then later dates, then what is over. A group with
+  // Waiting on you first (it needs a decision), then who is away today, then later dates. A group with
   // nothing in it is left out, except Coming up, which says so.
-  const groups: { title: string; rows: LeaveRequest[]; none?: string; past?: boolean }[] = [
+  const groups: { title: string; rows: LeaveRequest[]; none?: string }[] = [
     { title: 'To approve', rows: pending },
     { title: 'Away today', rows: upcoming.filter(isAwayToday) },
     { title: 'Coming up', rows: upcoming.filter((r) => !isAwayToday(r)), none: 'No leave coming up.' },
-    { title: 'Earlier', rows: allPast ? past : past.slice(0, PAST_SHOWN), past: true },
   ].filter((g) => g.rows.length > 0 || g.none);
 
   /** Booked appointments of that therapist on the leave's days (nothing is cancelled for you). */
@@ -181,13 +179,6 @@ export function TeamLeavePage() {
 
   const daysText = (r: LeaveRequest) => leaveDaysLabel(r.days, r.dayList.length === 1 ? r.dayList[0].part : undefined);
   const datesText = (r: LeaveRequest) => `${leaveRangeLabel(r.startDate, r.endDate)}${r.endDate.slice(0, 4) < today.slice(0, 4) ? ` ${r.endDate.slice(0, 4)}` : ''}`;
-  /** Why they asked, and the approver's note when it was not approved. */
-  const reasonOf = (r: LeaveRequest) => (
-    <>
-      {r.reason && <p className="break-words text-label text-[var(--muted)]">{r.reason}</p>}
-      {r.status === 'rejected' && r.decisionNote && <p className="break-words text-label text-[var(--muted)]">Note: {r.decisionNote}</p>}
-    </>
-  );
   const clashNote = (r: LeaveRequest) => {
     const clash = alsoAway(r);
     return clash.length > 0 ? <p className="mt-0.5 whitespace-normal text-xs text-[var(--amber-strong)]">Also away: {clash.join(', ')}</p> : null;
@@ -282,8 +273,11 @@ export function TeamLeavePage() {
     return null;
   };
 
-  const exportAll = () => rows && downloadCsv(leaveFilename(today), leaveCsv(rows, nameOf, india));
-  // One row: the view and Record leave. A phone, which has no history card, has Export here.
+  // A balance card: only that person in the history, brought into view when it is off the screen.
+  const pickFromCard = (key: string | null) => {
+    setPicked(key);
+    if (key) window.setTimeout(() => document.getElementById(HISTORY_ID)?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }), 0);
+  };
   const pageActions = (
     <>
       {!phone && (
@@ -298,11 +292,6 @@ export function TeamLeavePage() {
       <button type="button" className={`${pillPrimary} px-4`} onClick={() => { setLogInitial(null); setLogOpen(true); }} disabled={!people}>
         Record leave
       </button>
-      {phone && rows && rows.length > 0 && (
-        <button type="button" className={pillNeutral} onClick={exportAll}>
-          Export
-        </button>
-      )}
     </>
   );
 
@@ -342,7 +331,7 @@ export function TeamLeavePage() {
                 {g.rows.map((r) => {
                   const extra = panel(r);
                   const asks = r.status === 'pending';
-                  const side = g.past ? <LeaveStatusPill status={r.status} /> : actions(r);
+                  const side = actions(r);
                   return (
                     <li key={r.id} id={`leave-card-${r.id}`} className="px-4 py-3">
                       <div className="flex items-start gap-3">
@@ -360,9 +349,9 @@ export function TeamLeavePage() {
                             {leaveTypeShortLabel(r.leaveType, india)}
                             {balanceNote(r) ? `, ${balanceNote(r)}` : ''}
                           </p>
-                          {reasonOf(r)}
+                          {r.reason && <p className="break-words text-label text-[var(--muted)]">{r.reason}</p>}
                           {r.askedAtDesk && <p className="text-xs text-[var(--muted)]">Asked at the desk</p>}
-                          {/* Approve and Decline get their own line; a lone ⋯ or a status sits beside the name. */}
+                          {/* Approve and Decline get their own line; a lone ⋯ sits beside the name. */}
                           {asks && <div className="mt-2 flex items-center gap-2">{side}</div>}
                         </div>
                         {!asks && <div className="flex shrink-0 items-center gap-2">{side}</div>}
@@ -374,22 +363,29 @@ export function TeamLeavePage() {
               </ul>
             </section>
           ))}
-          {past.length > PAST_SHOWN && (
-            <button type="button" className={`mx-4 mb-2 mt-1 ${pillSmNeutral}`} onClick={() => setAllPast((v) => !v)}>
-              {allPast ? 'Show fewer' : `Show all ${past.length}`}
-            </button>
-          )}
         </div>
       )}
-      <LeaveBalancesCard clinicId={clinic.id} people={people ?? []} balances={balances} india={india} canEditLimits={isAdmin} onSaved={() => void load()} />
-      {!phone && !(error && rows?.length === 0) && <LeaveHistoryCard rows={rows} today={today} india={india} nameOf={nameOf} colorOf={colorOf} onExport={exportAll} />}
+      <LeaveBalancesCard clinicId={clinic.id} people={people ?? []} balances={balances} year={today.slice(0, 4)} india={india} canEditLimits={isAdmin} picked={picked} onPick={pickFromCard} onSaved={() => void load()} />
+      {!(error && rows?.length === 0) && (
+        <LeaveHistoryCard
+          id={HISTORY_ID}
+          rows={rows}
+          people={people ?? []}
+          today={today}
+          india={india}
+          nameOf={nameOf}
+          colorOf={colorOf}
+          picked={picked}
+          onPick={setPicked}
+          onExport={(which) => downloadCsv(leaveFilename(today), leaveCsv([...which], nameOf, india))}
+        />
+      )}
       <LeaveSheet open={logOpen} clinic={clinic} people={people ?? []} mode="log" initial={logInitial} onClose={() => setLogOpen(false)} onSaved={() => window.dispatchEvent(new Event(LEAVE_CHANGED_EVENT))} />
     </div>
   );
 }
 
-/** Earlier leave shown before Show all. */
-const PAST_SHOWN = 8;
+const HISTORY_ID = 'leave-history';
 
 type LeaveView = 'month' | 'people';
 const VIEW_LABEL: Record<LeaveView, string> = { month: 'Month', people: 'People' };

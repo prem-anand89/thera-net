@@ -3,7 +3,7 @@ import { leaveTypeCode, leaveTypeWord, type CalendarItem } from '@/domain/leaveC
 
 /** Wording on and around the leave calendar's bars, shared by both layouts so they never disagree. */
 
-const plainDays = (n: number) => (Number.isInteger(n) ? String(n) : n < 1 ? '½' : `${Math.floor(n)}½`);
+export const plainDays = (n: number) => (Number.isInteger(n) ? String(n) : n < 1 ? '½' : `${Math.floor(n)}½`);
 
 const shortDate = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 

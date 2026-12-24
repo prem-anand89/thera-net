@@ -21,6 +21,9 @@ export function leaveChanges(r: LeaveRequest, today: string): { endEarly: boolea
   return { endEarly: false, shorten: r.dayList.length > 1, cancel: true };
 }
 
+/** The roster key of a leave's person, the same as `LeavePerson.key`. */
+export const leavePersonKey = (r: Pick<LeaveRequest, 'therapistId' | 'staffId'>) => (r.therapistId ? `t:${r.therapistId}` : `s:${r.staffId}`);
+
 /** Leave that is over, or was turned down, withdrawn or cancelled. */
 export const isPastLeave = (r: Pick<LeaveRequest, 'status' | 'endDate'>, today: string) =>
   (r.status === 'approved' && r.endDate < today) || r.status === 'rejected' || r.status === 'withdrawn' || r.status === 'cancelled';
