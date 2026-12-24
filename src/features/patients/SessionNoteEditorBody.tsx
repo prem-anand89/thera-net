@@ -19,6 +19,7 @@ import {
   SESSION_RESPONSE_OPTIONS,
   SESSION_SINCE_LAST_OPTIONS,
   type SessionNotePayload,
+  type SessionProblem,
 } from '@/domain/sessionNote';
 import {
   MANUAL_THERAPY_OPTIONS,
@@ -32,6 +33,8 @@ import { revealChipCls } from './assessment/AssessmentControls';
 import { isAclPathwayEnabled } from '@/domain/sports/aclSwitch';
 import { phaseBattery } from '@/domain/sports/batteryPlan';
 import { unlockedPacks } from '@/domain/sports/packs';
+import { withProblems } from '@/domain/problems';
+import { SessionProblems } from './SessionProblems';
 import { SessionContextCard } from './SessionContextCard';
 import { SessionMeasuresCard, type SessionSportsContext } from './SessionMeasuresCard';
 import { SessionSportsStrip } from './SessionSportsStrip';
@@ -254,6 +257,8 @@ export function SessionNoteEditorView({
     latestAssessment,
     previousSession,
     followUp,
+    problems,
+    sinceLastNote,
     assessmentMissing,
     previousReview,
     justCompleted,
@@ -270,6 +275,8 @@ export function SessionNoteEditorView({
 
   const isProgressReview = payload.noteDepth === 'progress';
   const isHomeVisit = careSetting === 'home';
+  // With a problem picked, pain and change are asked per problem and the note-wide questions step aside.
+  const treated = payload.problems ?? [];
   const pins = latestAssessment ? pinnedMeasures(latestAssessment) : [];
   const safety = payload.safety ?? null;
   // Sports tests in the Objective card: beta switch on, and the episode has a pathway or the patient a sport pack.
@@ -352,13 +359,21 @@ export function SessionNoteEditorView({
     const active = payload.sinceLast === val;
     const next = active ? null : val;
     update('sinceLast', next);
-    if (next === 'flare') {
-      const currentFlags = safety?.flags ?? [];
-      const flags = currentFlags.includes('Post-session soreness / flare')
-        ? currentFlags
-        : [...currentFlags, 'Post-session soreness / flare'];
-      update('safety', { ok: false, flags, action: safety?.action, note: safety?.note });
-    }
+    if (next === 'flare') flagFlare();
+  }
+
+  function flagFlare() {
+    const currentFlags = safety?.flags ?? [];
+    const flags = currentFlags.includes('Post-session soreness / flare')
+      ? currentFlags
+      : [...currentFlags, 'Post-session soreness / flare'];
+    update('safety', { ok: false, flags, action: safety?.action, note: safety?.note });
+  }
+
+  function handleProblems(next: SessionProblem[]) {
+    const flared = next.some((x) => x.change === 'flare') && !treated.some((x) => x.change === 'flare');
+    editor.setPayload((p) => withProblems(p, next));
+    if (flared) flagFlare();
   }
 
   function handleCompleteClick() {
@@ -418,6 +433,7 @@ export function SessionNoteEditorView({
       visitId={editor.linkedVisitId}
       picture={picture}
       painTrend={followUp.painTrend}
+      problems={problems}
       assessmentStarted={Boolean(assessmentMissing?.started)}
       latestAssessment={latestAssessment}
       previousSession={previousSession}
@@ -638,7 +654,8 @@ export function SessionNoteEditorView({
               className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--amber)]/35 bg-[var(--amber-light)] px-3.5 py-2 text-xs text-[var(--amber-strong)]"
             >
               <span>
-                <strong>Progress review due</strong> — {followUp.progressReviewDue.visitsSince} sessions since the last one
+                <strong>Progress review due</strong> — {followUp.progressReviewDue.visitsSince} visits
+                {followUp.progressReviewDue.noneYet ? ', none done yet' : ' since the last one'}
               </span>
               <Button
                 type="button"
@@ -677,34 +694,46 @@ export function SessionNoteEditorView({
             </div>
 
             <div className="space-y-3.5 p-4">
+              <SessionProblems
+                list={problems}
+                value={treated}
+                sinceLastNote={batchMode ? null : sinceLastNote}
+                readOnly={readOnly}
+                onChange={handleProblems}
+              />
+
               {/* #1: How are they doing? + Subjective note right at the top */}
               <div className="space-y-2">
-                <span className="block text-xs font-semibold text-[var(--ink)]">
-                  How are they doing? <span className="font-normal text-[var(--muted)]">(since last session)</span>
-                </span>
-                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Change since last session">
-                  {SESSION_SINCE_LAST_OPTIONS.map((opt) => {
-                    const active = payload.sinceLast === opt.value;
-                    return (
-                      <Button
-                        key={opt.value}
-                        type="button"
-                        disabled={readOnly}
-                        aria-pressed={active}
-                        onClick={() => handleSinceLast(opt.value)}
-                        className={`min-h-9 rounded-full border px-3 text-xs font-medium ${
-                          active
-                            ? opt.value === 'flare' || opt.value === 'worse'
-                              ? 'border-[var(--amber)] bg-[var(--amber)] font-semibold text-white'
-                              : 'border-[var(--teal)] bg-[var(--teal)] font-semibold text-white'
-                            : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
-                        }`}
-                      >
-                        {opt.label}
-                      </Button>
-                    );
-                  })}
-                </div>
+                {treated.length === 0 && (
+                  <>
+                    <span className="block text-xs font-semibold text-[var(--ink)]">
+                      How are they doing? <span className="font-normal text-[var(--muted)]">(since last session)</span>
+                    </span>
+                    <div className="flex flex-wrap gap-1.5" role="group" aria-label="Change since last session">
+                      {SESSION_SINCE_LAST_OPTIONS.map((opt) => {
+                        const active = payload.sinceLast === opt.value;
+                        return (
+                          <Button
+                            key={opt.value}
+                            type="button"
+                            disabled={readOnly}
+                            aria-pressed={active}
+                            onClick={() => handleSinceLast(opt.value)}
+                            className={`min-h-9 rounded-full border px-3 text-xs font-medium ${
+                              active
+                                ? opt.value === 'flare' || opt.value === 'worse'
+                                  ? 'border-[var(--amber)] bg-[var(--amber)] font-semibold text-white'
+                                  : 'border-[var(--teal)] bg-[var(--teal)] font-semibold text-white'
+                                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
+                            }`}
+                          >
+                            {opt.label}
+                          </Button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
                 <input
                   type="text"
                   aria-label="Subjective note"
@@ -832,7 +861,7 @@ export function SessionNoteEditorView({
               })()}
 
               {/* Collapsed Pain (0–10) by default across every lens */}
-              <div>
+              {treated.length === 0 && <div>
                 {!painScaleOpen && !readOnly ? (
                   <div className="flex flex-wrap items-center gap-2">
                     <Button
@@ -878,7 +907,7 @@ export function SessionNoteEditorView({
                     />
                   </div>
                 ) : null}
-              </div>
+              </div>}
 
               {canUseExercises && (
                 <div>

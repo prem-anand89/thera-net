@@ -215,6 +215,44 @@ describe('useSessionNoteEditor authorship & self-lockout protection', () => {
     expect(lastEditor!.assessmentMissing).toEqual({ started: false });
   });
 
+  it('starts a new note with the last session’s problems, still untouched, and counts visits without notes', async () => {
+    mockIsAdmin = true;
+    mockTherapists = [{ id: 'th-1', name: 'A' } as Therapist];
+    mockVisit = { id: 'v3', visitDate: '2026-12-10', therapistId: 'th-1', treatmentIds: [] } as unknown as Visit;
+    mockPatientVisits = [
+      { id: 'v1', visitDate: '2026-12-01' },
+      { id: 'v2', visitDate: '2026-12-05' },
+      { id: 'v3', visitDate: '2026-12-10' },
+    ] as unknown as Visit[];
+    const payload = {
+      version: '1.1',
+      kind: 'session',
+      enrollmentId: 'enr-1',
+      problems: [{ key: 'knee:Right', label: 'Right knee', painNrs: 7 }],
+      subjective: { painNrs: 7, oneLiner: '' },
+    };
+    mockNotes = [
+      {
+        id: 'n1',
+        patientId: 'p1',
+        visitId: 'v1',
+        enrollmentId: 'enr-1',
+        noteMode: 'session',
+        status: 'completed',
+        nrsScore: 7,
+        updatedAt: '2026-12-01T10:00:00Z',
+        assessmentPayload: payload,
+      } as unknown as ConsultationNote,
+    ];
+    render(<Harness visitId="v3" />);
+    await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
+    expect(lastEditor!.payload.problems).toEqual([{ key: 'knee:Right', label: 'Right knee' }]);
+    await waitFor(() => expect(lastEditor!.sinceLastNote).toMatchObject({ noteOn: '2026-12-01', visits: 1, daysAgo: 5 }));
+    expect(lastEditor!.problems[0].pain).toEqual([{ date: '2026-12-01', value: 7 }]);
+    expect(screen.getByTestId('save-indicator').textContent).toBe('saved');
+    expect(saveSessionNoteMock).not.toHaveBeenCalled();
+  });
+
   it('non-admin new session note uses myTherapistId even when linked visit belongs to a colleague', async () => {
     mockIsAdmin = false;
     mockMyTherapistId = 'th-2';

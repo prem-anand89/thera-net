@@ -10,6 +10,7 @@
  */
 import { cleanFm, type FmModuleV1 } from './fm/fmPayload';
 import type { OutcomeEntryV14 } from './assessment/outcomes/types';
+import type { SinceBand } from './assessment/payload';
 
 export const SESSION_PAYLOAD_VERSION = '1.1' as const;
 
@@ -155,6 +156,30 @@ export interface SessionTrackedSymptom {
   previousValue?: number;
 }
 
+export type SessionProblemOnset = 'Gradual' | 'Sudden' | 'Injury' | 'Surgery';
+
+/** A problem treated in this session (see `domain/problems.ts`). `key` is its body area + side. */
+export interface SessionProblem {
+  key: string;
+  label: string;
+  painNrs?: number;
+  /** Since the last session, for this problem only. */
+  change?: SessionSinceLast;
+  settled?: true;
+  /** Made the main problem in this note. */
+  main?: true;
+  /** Key of a problem the therapist links it to; null removes an earlier link; absent = no change. */
+  linkedTo?: string | null;
+  /** Short start of a new problem. */
+  onset?: SessionProblemOnset;
+  since?: SinceBand;
+}
+
+function cleanProblems(raw: unknown): SessionProblem[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((x): x is SessionProblem => Boolean(x) && typeof x.key === 'string' && typeof x.label === 'string');
+}
+
 export interface SessionNotePayload {
   version: '1.1';
   /** Self-tag, independent of the outer ConsultationNote.noteMode column. */
@@ -166,6 +191,8 @@ export interface SessionNotePayload {
     painNrs: number | null;
     oneLiner: string;
   };
+  /** Problems treated today. While any is set, `painNrs` and `sinceLast` are derived from them (`withProblems`). */
+  problems?: SessionProblem[];
   sinceLast?: SessionSinceLast | null;
   /** Tracked symptom check-ins recorded under "Since last session" (C10). */
   trackedSymptoms?: SessionTrackedSymptom[];
@@ -241,6 +268,9 @@ export function upcastSessionPayload(stored: Record<string, unknown>): SessionNo
       ...(rawInt as Partial<SessionNotePayload['intervention']>),
     },
   };
+  const problems = cleanProblems(stored.problems);
+  if (problems.length) merged.problems = problems;
+  else delete merged.problems;
   // FM data is read through the FM cleaner (junk is dropped, never carried).
   const fm = cleanFm(stored.fm);
   if (fm) merged.fm = fm;

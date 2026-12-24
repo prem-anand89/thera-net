@@ -166,7 +166,7 @@ export function SessionProgressReviewCard({
           </p>
           {dueInfo && (
             <p className="mt-1 text-xs text-[var(--ink)]">
-              <strong className="font-num">{dueInfo.visitsSince} sessions</strong> ·{' '}
+              <strong className="font-num">{dueInfo.visitsSince} visits</strong> ·{' '}
               <strong className="font-num">{dueInfo.daysSince} days</strong> since last review
               {picture && picture.painTrend.length >= 2 && (
                 <span className="ml-2 text-[var(--muted)]">

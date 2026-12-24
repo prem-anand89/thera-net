@@ -52,6 +52,8 @@ export interface ProgressReviewDue {
   reason: 'visits' | 'days' | 'both' | null;
   visitsSince: number;
   daysSince: number;
+  /** No completed review or assessment to count from: `visitsSince` is then the visits of the last 90 days. */
+  noneYet?: true;
 }
 
 export type ReassessReason = 'review-date-passed' | 'over-6-weeks';
@@ -184,8 +186,11 @@ export function reassessmentDue(asOf: string, nextReview: string | undefined, to
   return null;
 }
 
+/** Without any review or assessment, only visits this recent count toward a first review. */
+const NO_REVIEW_WINDOW_DAYS = 90;
+
 /**
- * How many sessions and days have elapsed since the latest completed progress review
+ * How many visits (with `visits`; else session notes) and days have elapsed since the latest completed progress review
  * (or since the latest completed assessment if none), and whether a review is due.
  */
 export function progressReviewStatus(
@@ -193,7 +198,9 @@ export function progressReviewStatus(
   today: string,
   cadence: ProgressReviewCadence | null | undefined = DEFAULT_PROGRESS_CADENCE,
   visitDates?: ReadonlyMap<string, string>,
-  timeZone?: string
+  timeZone?: string,
+  /** Dates of the logged visits. When given they are counted, not the notes: most visits have no note of their own. */
+  visits?: readonly string[]
 ): ProgressReviewDue {
   const completed = notes
     .filter((n) => n.status === 'completed')
@@ -212,19 +219,25 @@ export function progressReviewStatus(
       : latestAssessment;
   const anchorDate = anchor ? clinicalDateFor(anchor, visitDates, timeZone) : today;
 
-  const visitsSince = anchor
-    ? completedSessions.filter((n) => isStrictlyNewerClinical(n, anchor, visitDates, timeZone)).length
-    : completedSessions.length;
+  const newerSessions = anchor
+    ? completedSessions.filter((n) => isStrictlyNewerClinical(n, anchor, visitDates, timeZone))
+    : completedSessions;
+  const visitsSince = visits
+    ? visits.filter((d) => d <= today && (anchor ? d > anchorDate : daysBetween(d, today) <= NO_REVIEW_WINDOW_DAYS)).length +
+      // A note with no visit of its own counts only on a day without a logged visit.
+      newerSessions.filter((n) => !n.visitId && !visits.includes(clinicalDateFor(n, visitDates, timeZone))).length
+    : newerSessions.length;
+  const noneYet = anchor ? {} : { noneYet: true as const };
   const daysSince = anchor ? Math.max(0, daysBetween(anchorDate, today)) : 0;
 
   if (cadence === 'off') {
-    return { due: false, reason: null, visitsSince, daysSince };
+    return { due: false, reason: null, visitsSince, daysSince, ...noneYet };
   }
   const effective = cadence ?? DEFAULT_PROGRESS_CADENCE;
   const byVisits = effective.visits != null && visitsSince >= effective.visits;
   const byDays = effective.days != null && daysSince >= effective.days;
   const reason = byVisits && byDays ? 'both' : byVisits ? 'visits' : byDays ? 'days' : null;
-  return { due: reason !== null, reason, visitsSince, daysSince };
+  return { due: reason !== null, reason, visitsSince, daysSince, ...noneYet };
 }
 
 /** What the notes say without an assessment: a patient who never had one still gets it. */
@@ -239,7 +252,8 @@ export function sessionFollowUp(
   today: string,
   cadence?: ProgressReviewCadence | null,
   visitDates?: ReadonlyMap<string, string>,
-  timeZone?: string
+  timeZone?: string,
+  visits?: readonly string[]
 ): SessionFollowUp {
   const completed = notes
     .filter((n) => n.status === 'completed')
@@ -263,16 +277,23 @@ export function sessionFollowUp(
     };
   }
 
-  const pain = completed
+  const scored = completed
     .filter((n) => typeof n.nrsScore === 'number' && Number.isFinite(n.nrsScore))
-    .slice(0, PICTURE_PAIN_POINTS)
-    .map((n) => n.nrsScore as number)
-    .reverse();
+    .slice(0, PICTURE_PAIN_POINTS);
+  // Knee 7 then back 3 is not an improvement: scores of different problems never make one line (`problems.ts` has each).
+  const treated = new Set(
+    scored.flatMap((n) =>
+      n.noteMode === 'session' && n.assessmentPayload
+        ? (upcastSessionPayload(n.assessmentPayload).problems ?? []).map((x) => x.key)
+        : []
+    )
+  );
+  const pain = treated.size > 1 ? [] : scored.map((n) => n.nrsScore as number).reverse();
 
   return {
     ...(lastSession ? { lastSession } : {}),
     painTrend: pain.length >= 2 ? pain : [],
-    progressReviewDue: progressReviewStatus(notes, today, cadence, visitDates, timeZone),
+    progressReviewDue: progressReviewStatus(notes, today, cadence, visitDates, timeZone, visits),
   };
 }
 
@@ -285,7 +306,8 @@ export function clinicalPicture(
   today: string,
   cadence?: ProgressReviewCadence | null,
   visitDates?: ReadonlyMap<string, string>,
-  timeZone?: string
+  timeZone?: string,
+  visits?: readonly string[]
 ): ClinicalPicture | null {
   const completed = notes
     .filter((n) => n.status === 'completed')
@@ -383,7 +405,7 @@ export function clinicalPicture(
     goals: active.slice(0, PICTURE_MAX_GOALS),
     moreGoals: Math.max(0, active.length - PICTURE_MAX_GOALS),
     ...(p.plan?.nextReview ? { nextReview: p.plan.nextReview } : {}),
-    ...sessionFollowUp(notes, today, cadence, visitDates, timeZone),
+    ...sessionFollowUp(notes, today, cadence, visitDates, timeZone, visits),
     reassessDue: reassessmentDue(asOf, p.plan?.nextReview, today),
   };
 }

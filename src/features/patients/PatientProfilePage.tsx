@@ -28,6 +28,8 @@ import { PatientHeaderCard } from './PatientHeaderCard';
 import { PatientClinicalPicture, type HomeProgramSummary } from './PatientClinicalPicture';
 import { AthleteCard } from './AthleteCard';
 import { PatientStatusStrip } from './PatientStatusStrip';
+import { PatientProblems } from './PatientProblems';
+import { problemList } from '@/domain/problems';
 import { PatientAdmissionBar } from './PatientAdmissionBar';
 import { PatientFollowUpLine } from '@/features/followUp/PatientFollowUpLine';
 import { splitMissingNotes } from '@/domain/missingNotes';
@@ -665,12 +667,17 @@ export function PatientProfilePage() {
     }
     return map;
   }, [visits]);
+  const visitDays = useMemo(() => (visits ?? []).filter((v) => !v.deleted).map((v) => v.visitDate), [visits]);
   // For people still coming: an old file with no assessment is not a to-do.
   const assessmentMissing =
     notes !== undefined && newestVisit && lastVisitDaysAgo < STILL_COMING_DAYS ? missingAssessment(notes) : null;
   const picture = useMemo(
-    () => (canViewClinicalNotes ? clinicalPicture(notes ?? [], todayIso, undefined, visitDates) : null),
-    [canViewClinicalNotes, notes, todayIso, visitDates]
+    () => (canViewClinicalNotes ? clinicalPicture(notes ?? [], todayIso, undefined, visitDates, undefined, visitDays) : null),
+    [canViewClinicalNotes, notes, todayIso, visitDates, visitDays]
+  );
+  const problems = useMemo(
+    () => (canViewClinicalNotes ? problemList(notes ?? [], visitDates, clinicTimezone(clinic)) : []),
+    [canViewClinicalNotes, notes, visitDates, clinic]
   );
 
   useEffect(() => {
@@ -831,6 +838,8 @@ export function PatientProfilePage() {
           onOpenHomeProgram={canUseExercises ? () => setView('home-program') : undefined}
         />
       )}
+
+      <PatientProblems problems={problems} />
 
       <PatientStatusStrip
         patientId={patientId}

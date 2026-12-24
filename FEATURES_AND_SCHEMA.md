@@ -383,6 +383,21 @@ completed notes keep theirs. **"Visit N"** in the note's header counts the patie
 - *Opening a note is not an edit.* Both editors compare against `startPayloadRef` / `pickedTherapistRef`, because the starting
   payload and the picked therapist load in either order; without that an untouched note autosaved an empty draft.
 
+**Problem list (2026-12-24, no migration; `domain/problems.ts`).** Pain that moves between areas is several problems in one
+episode, not a changing chief complaint. A new area never closes another, and related / unrelated is optional.
+- *Derived, never stored:* `problemList(notes)` reads the completed notes oldest to newest. An assessment brings its chief (main)
+  and secondary complaints; a session note records what was treated (`payload.problems: SessionProblem[]`: `key`, `label`,
+  `painNrs`, `change`, `settled`, `main`, `linkedTo`, and `onset` / `since` for a new one). Correcting a note corrects the list.
+- *Identity* is area + side (`problemFor`): `knee:Right`. Spine, head and trunk have no side; the SIJ does.
+- *Session note:* **What are you treating today?** (`SessionProblems.tsx`) starts with the last session's problems, or the
+  assessment's main one; nothing after 90 days unseen. **+ New area** adds one. Settled, main and link are set here, so the
+  Patient page's **Problems** card (`PatientProblems.tsx`) is read-only.
+- *Always change them through `withProblems`:* it derives the note's `painNrs` (highest) and `sinceLast` (worst), which
+  `nrs_score`, FM and summaries read. With no problem picked the note-wide questions are asked as before.
+- *One pain trend only for one problem:* `sessionFollowUp` returns no `painTrend` when the scores span several.
+- *Visits, not notes:* `progressReviewStatus(..., visits)` counts logged visits (without any review or assessment, those of the
+  last 90 days), and the note says "Last note 14/12, 2 visits since: ..." when visits have none of their own.
+
 **Standalone entry point + batch editing (Phase 3).** Patient Profile's
 **Needs attention** card (top of the rail; above the tabs on phones) shows
 how many visits have no note and an **"Add the missing notes"** button

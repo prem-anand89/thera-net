@@ -34,7 +34,10 @@ import {
   upcastSessionPayload,
   withoutReviewFields,
   type SessionNotePayload,
+  type SessionProblem,
 } from '@/domain/sessionNote';
+import { daysApart, problemList, startingProblems, withProblems, type Problem } from '@/domain/problems';
+import type { SinceLastNote } from './SessionProblems';
 import {
   DEFAULT_PROGRESS_CADENCE,
   type Appointment,
@@ -53,6 +56,30 @@ async function loadVisitTreatments(clinicId: string, visitId: string | null): Pr
     const ids = (await repos.visits.get(visitId))?.treatmentIds ?? [];
     if (ids.length === 0) return [];
     return visitTreatmentLabels(ids, await repos.treatmentCatalog.list(clinicId, true));
+  } catch {
+    return [];
+  }
+}
+
+/** The problems a new note starts with (the last visit's). A failed read starts it with none, never blocks it. */
+async function loadStartingProblems(
+  clinicId: string,
+  patientId: string,
+  visitId: string | null,
+  zone: string
+): Promise<SessionProblem[]> {
+  try {
+    const [all, visits] = await Promise.all([
+      consultationNoteService.listByPatient(clinicId, patientId),
+      repos.visits.list({ clinicId, patientId }),
+    ]);
+    const dates = new Map(visits.map((v) => [v.id, v.visitDate]));
+    const date = (visitId && dates.get(visitId)) || dateInZone(new Date(), zone);
+    const before = all.filter((n) => clinicalDateFor(n, dates, zone) <= date);
+    const lastVisitOn = visits
+      .filter((v) => !v.deleted && v.id !== visitId && v.visitDate <= date)
+      .reduce((d, v) => (v.visitDate > d ? v.visitDate : d), '');
+    return startingProblems(problemList(before, dates, zone), date, lastVisitOn);
   } catch {
     return [];
   }
@@ -113,6 +140,10 @@ export interface SessionNoteEditor {
   picture: ClinicalPicture | null;
   /** Last session, pain trend and review reminder from the notes before this one; needs no assessment. */
   followUp: SessionFollowUp;
+  /** The patient's problems as they stood before this note. */
+  problems: Problem[];
+  /** When the patient was last seen, and the visits logged since the last note. */
+  sinceLastNote: SinceLastNote | null;
   /** The patient has no completed assessment (null = it has one, or notes are loading). */
   assessmentMissing: { started: boolean } | null;
   latestAssessment: AssessmentPayloadV14 | null;
@@ -194,6 +225,7 @@ export function useSessionNoteEditor({
   );
 
   const linkedVisitId = existingNote?.visitId ?? visitId ?? null;
+  const zone = clinicTimezone(clinic);
   const linkedVisit = useLiveQuery(
     () => (linkedVisitId ? repos.visits.get(linkedVisitId) : undefined),
     [linkedVisitId]
@@ -456,7 +488,11 @@ export function useSessionNoteEditor({
       );
       if (cancelled) return;
       setEnrollmentId(enrollment.id);
-      const fresh = withTreatments(emptySessionPayload(enrollment.id), await loadVisitTreatments(clinic.id, visitId));
+      const [treatments, problems] = await Promise.all([
+        loadVisitTreatments(clinic.id, visitId),
+        loadStartingProblems(clinic.id, patientId, visitId, zone),
+      ]);
+      const fresh = withProblems(withTreatments(emptySessionPayload(enrollment.id), treatments), problems);
       if (cancelled) return;
       setPayload(fresh);
       startPayloadRef.current = fresh;
@@ -470,7 +506,7 @@ export function useSessionNoteEditor({
     return () => {
       cancelled = true;
     };
-  }, [noteId, existingNote, clinic.id, patientId, visitId, notifyNoteId, isAdmin, myTherapistId]);
+  }, [noteId, existingNote, clinic.id, patientId, visitId, notifyNoteId, isAdmin, myTherapistId, zone]);
 
   const startOwnDraft = useCallback(async () => {
     if (!myTherapistId) return;
@@ -491,13 +527,17 @@ export function useSessionNoteEditor({
       patientId
     );
     setEnrollmentId(enrollment.id);
-    const fresh = withTreatments(emptySessionPayload(enrollment.id), await loadVisitTreatments(clinic.id, visitId));
+    const [treatments, problems] = await Promise.all([
+      loadVisitTreatments(clinic.id, visitId),
+      loadStartingProblems(clinic.id, patientId, visitId, zone),
+    ]);
+    const fresh = withProblems(withTreatments(emptySessionPayload(enrollment.id), treatments), problems);
     setPayload(fresh);
     savedSnapshotRef.current = JSON.stringify({ payload: fresh, therapistId: myTherapistId });
     isDirtyRef.current = false;
     setSaveIndicator('saved');
     setReady(true);
-  }, [clinic.id, patientId, visitId, myTherapistId]);
+  }, [clinic.id, patientId, visitId, myTherapistId, zone]);
 
   const persistDraft = useCallback(
     async (options: {
@@ -692,12 +732,16 @@ export function useSessionNoteEditor({
     return map;
   }, [patientVisits]);
 
+  const visitDays = useMemo(
+    () => (patientVisits ?? []).filter((v) => !v.deleted).map((v) => v.visitDate),
+    [patientVisits]
+  );
+
   const notes = useMemo(() => allNotes ?? [], [allNotes]);
-  const zone = clinicTimezone(clinic);
   const todayIso = dateInZone(new Date(), zone);
   const picture = useMemo(
-    () => (notes.length > 0 ? clinicalPicture(notes, todayIso, progressEvery, visitDates, zone) : null),
-    [notes, todayIso, progressEvery, visitDates, zone]
+    () => (notes.length > 0 ? clinicalPicture(notes, todayIso, progressEvery, visitDates, zone, visitDays) : null),
+    [notes, todayIso, progressEvery, visitDates, zone, visitDays]
   );
   const assessmentMissing = useMemo(
     () => (allNotes === undefined ? null : missingAssessment(notes)),
@@ -736,22 +780,60 @@ export function useSessionNoteEditor({
     [notes, persistedNoteId, enrollmentId, visitDates, zone, currentClinicalDate, currentUpdatedAt]
   );
 
-  // From the notes up to this one, never this note itself or a later one.
+  // The notes up to this one, never this note itself or a later one; and the visits before this note's own.
+  const notesBefore = useMemo(
+    () =>
+      notes.filter((n) => {
+        if (n.id === persistedNoteId) return false;
+        const d = clinicalDateFor(n, visitDates, zone);
+        return d < currentClinicalDate || (d === currentClinicalDate && n.updatedAt < currentUpdatedAt);
+      }),
+    [notes, persistedNoteId, currentClinicalDate, currentUpdatedAt, visitDates, zone]
+  );
+  const visitsBefore = useMemo(
+    () => (patientVisits ?? []).filter((v) => !v.deleted && v.id !== linkedVisitId && v.visitDate <= currentClinicalDate),
+    [patientVisits, linkedVisitId, currentClinicalDate]
+  );
   const followUp = useMemo(
     () =>
       sessionFollowUp(
-        notes.filter((n) => {
-          if (n.id === persistedNoteId) return false;
-          const d = clinicalDateFor(n, visitDates, zone);
-          return d < currentClinicalDate || (d === currentClinicalDate && n.updatedAt < currentUpdatedAt);
-        }),
+        notesBefore,
         currentClinicalDate,
         progressEvery,
         visitDates,
-        zone
+        zone,
+        visitsBefore.map((v) => v.visitDate)
       ),
-    [notes, persistedNoteId, currentClinicalDate, currentUpdatedAt, progressEvery, visitDates, zone]
+    [notesBefore, visitsBefore, currentClinicalDate, progressEvery, visitDates, zone]
   );
+  const problems = useMemo(() => problemList(notesBefore, visitDates, zone), [notesBefore, visitDates, zone]);
+  const catalog = useLiveQuery(
+    // A failed read only leaves the treatment names out of "visits since the last note".
+    async () => {
+      try {
+        return await repos.treatmentCatalog.list(clinic.id, true);
+      } catch {
+        return [];
+      }
+    },
+    [clinic.id]
+  );
+  const sinceLastNote = useMemo((): SinceLastNote | null => {
+    const later = (a: string, b: string) => (a > b ? a : b);
+    const noteOn = notesBefore
+      .filter((n) => n.status === 'completed')
+      .reduce((d, n) => later(d, clinicalDateFor(n, visitDates, zone)), '');
+    const seenOn = visitsBefore.reduce((d, v) => later(d, v.visitDate), noteOn);
+    if (!seenOn) return null;
+    const without = visitsBefore.filter((v) => v.visitDate > noteOn);
+    return {
+      ...(noteOn ? { noteOn } : {}),
+      seenOn,
+      daysAgo: daysApart(seenOn, currentClinicalDate),
+      visits: without.length,
+      treatments: visitTreatmentLabels([...new Set(without.flatMap((v) => v.treatmentIds ?? []))], catalog ?? []),
+    };
+  }, [notesBefore, visitsBefore, visitDates, zone, currentClinicalDate, catalog]);
 
   const previousSession = useMemo(() => {
     const prev = completedSessions[0];
@@ -852,6 +934,8 @@ export function useSessionNoteEditor({
     notes,
     picture,
     followUp,
+    problems,
+    sinceLastNote,
     assessmentMissing,
     latestAssessment,
     fmEpisode,

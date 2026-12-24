@@ -111,6 +111,8 @@ vi.mock('./useSessionNoteEditor', () => ({
     startOwnDraft: vi.fn().mockResolvedValue(undefined),
     visitDate: '2026-12-01',
     linkedVisitId: 'v1',
+    problems: [],
+    sinceLastNote: null,
     visitTreatments: [],
     completeVisitAppointment: null,
     busy: false,
