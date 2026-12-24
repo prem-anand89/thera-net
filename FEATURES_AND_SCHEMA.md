@@ -4067,7 +4067,10 @@ running the version it loaded, from the old precache, until it is switched:
   activates the waiting worker; the page reloads on `controllerchange`. Later
   snoozes 4 h; after 8 h of waiting the banner is sticky (no Later). Timings and
   rules are pure functions in `updateStore.ts` (`SNOOZE_MS`, `STICKY_AFTER_MS`,
-  `bannerVisible`, `isSticky`).
+  `bannerVisible`, `isSticky`). It is not shown when the page already runs the
+  version the host serves (`isAlreadyCurrent`: same start file): a page opened
+  at an inner address such as `/team` comes from the network, so after a deploy
+  it is current before the worker for that version has installed.
 - **Safe-moment apply:** a tab hidden for 2 min that has nothing unsynced and no
   open dialog or typed-in field (`isBusyDocument` heuristic) switches itself.
   A tab opened while an update is already waiting switches immediately (once per

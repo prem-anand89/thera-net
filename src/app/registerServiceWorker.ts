@@ -7,6 +7,7 @@ import {
   BACKGROUND_APPLY_MS,
   CHECK_INTERVAL_MS,
   canApplyInBackground,
+  isAlreadyCurrent,
   isBusyDocument,
   shouldCheckForUpdate,
   updateStore,
@@ -101,9 +102,21 @@ function checkNow(): void {
   registration.update().catch(() => {});
 }
 
+/** Announce a waiting version, unless this page already runs it. When that cannot be checked, announce it. */
+async function announceWaiting(): Promise<void> {
+  try {
+    // The query keeps the stored copy of the start page out of it, so this is what the host serves now.
+    const res = await fetch('/?current=1', { cache: 'no-store' });
+    if (res.ok && isAlreadyCurrent(document, await res.text())) return;
+  } catch {
+    // Offline: fall through.
+  }
+  if (registration?.waiting) updateStore.markWaiting();
+}
+
 function watchForUpdates(reg: ServiceWorkerRegistration): void {
   const noticeWaiting = (worker: ServiceWorker | null) => {
-    if (worker && navigator.serviceWorker.controller) updateStore.markWaiting();
+    if (worker && navigator.serviceWorker.controller) void announceWaiting();
   };
   reg.addEventListener('updatefound', () => {
     const installing = reg.installing;

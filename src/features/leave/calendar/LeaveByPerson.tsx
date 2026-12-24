@@ -30,6 +30,9 @@ export function LeaveByPerson({
 }: LayoutProps & { days: string[]; /** Changes when Today is pressed. */ jumps?: number; onPickDay?: (personKey: string, date: string) => void }) {
   const month = days[0]?.slice(0, 7) ?? '';
   const cols = `12rem repeat(${days.length * 2}, minmax(calc(var(--day) / 2), 1fr))`;
+  // As wide as its columns: a fixed (sticky) name only stays put inside its own container, so a narrower one lets the
+  // names slide off at the far end.
+  const minWidth = `calc(12.75rem + ${days.length} * var(--day))`;
   const lastCol = days.length * 2 + 1;
   const cover = new Map(data.cover.map((c) => [c.date, c]));
   const groups = [
@@ -47,7 +50,7 @@ export function LeaveByPerson({
   return (
     <div className="space-y-3">
     <div ref={box} className="overflow-x-auto rounded-2xl bg-[var(--surface)]">
-      <div className="grid items-stretch pb-3 pr-3 pt-3 [--day:2.25rem] desktop:[--day:2rem]" style={{ gridTemplateColumns: cols }}>
+      <div className="grid items-stretch pb-3 pr-3 pt-3 [--day:2.25rem] desktop:[--day:2rem]" style={{ gridTemplateColumns: cols, minWidth }}>
         {/* Header */}
         <div data-names className="sticky left-0 z-20 bg-[var(--surface)]" style={{ gridRow: row, gridColumn: 1 }} />
         {days.map((d, i) => {

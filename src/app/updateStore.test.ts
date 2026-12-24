@@ -6,6 +6,7 @@ import {
   MIN_CHECK_GAP_MS,
   bannerVisible,
   canApplyInBackground,
+  isAlreadyCurrent,
   isBusyDocument,
   isSticky,
   shouldCheckForUpdate,
@@ -13,6 +14,19 @@ import {
 } from './updateStore';
 
 const T0 = 1_000_000;
+
+describe('isAlreadyCurrent', () => {
+  const html = (file: string) => `<!doctype html><head><script src="/blank-recovery.js"></script><script type="module" crossorigin src="/assets/${file}"></script></head>`;
+  const page = (file: string) => new DOMParser().parseFromString(html(file), 'text/html');
+  it('is true only when the page runs the start file the host serves', () => {
+    expect(isAlreadyCurrent(page('index-new.js'), html('index-new.js'))).toBe(true);
+    expect(isAlreadyCurrent(page('index-old.js'), html('index-new.js'))).toBe(false);
+  });
+  it('is false when either has no start file, so the update is still announced', () => {
+    expect(isAlreadyCurrent(page('index-new.js'), '<p>Sign in</p>')).toBe(false);
+    expect(isAlreadyCurrent(new DOMParser().parseFromString('<p></p>', 'text/html'), '<p></p>')).toBe(false);
+  });
+});
 
 describe('update banner rules', () => {
   beforeEach(() => updateStore.reset());
