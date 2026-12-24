@@ -67,6 +67,18 @@ export function bannerVisible(s: UpdateState, now: number): boolean {
   return s.snoozedUntil === null || now >= s.snoozedUntil;
 }
 
+/** The app's own start file, whose name changes with every deploy ("/assets/index-Ab12.js"); null when there is none. */
+const startFile = (doc: Document): string | null => doc.querySelector('script[type="module"][src]')?.getAttribute('src') ?? null;
+
+/**
+ * Whether this page already runs what the host serves now. A page opened at an inner address (/team) comes from the network,
+ * so after a deploy it is on the new version while the worker for that same version still installs: nothing to announce.
+ */
+export function isAlreadyCurrent(page: Document, servedHtml: string): boolean {
+  const mine = startFile(page);
+  return mine !== null && mine === startFile(new DOMParser().parseFromString(servedHtml, 'text/html'));
+}
+
 export function shouldCheckForUpdate(input: {
   now: number;
   lastCheck: number;

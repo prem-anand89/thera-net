@@ -18,7 +18,7 @@ export function monthBarDetail(item: CalendarItem, india: boolean, runsOn = fals
 
 /**
  * By person: the bar's first line and optional second line. `halfCols` is the bar's width in half-day columns. A
- * day is about 17px wide, so the code shows up to four days and the word from five.
+ * day is at least 32px wide, so the code shows up to two days and the word from three.
  */
 export function personBarText(item: CalendarItem, india: boolean, halfCols: number): { main: string; sub: string | null } {
   if (item.kind === 'absent' || !item.request) return { main: 'A', sub: null };
@@ -28,8 +28,8 @@ export function personBarText(item: CalendarItem, india: boolean, halfCols: numb
   const word = leaveTypeWord(r.leaveType, india);
   if (half) return { main: halfCols >= 2 ? code : '½', sub: null };
   const total = `${plainDays(r.days)} ${r.days === 1 ? 'day' : 'days'}`;
-  if (halfCols >= 10) return { main: word, sub: item.waiting ? 'To approve' : total };
-  return { main: code, sub: halfCols >= 6 ? total : null };
+  if (halfCols >= 6) return { main: word, sub: item.waiting ? 'To approve' : total };
+  return { main: code, sub: null };
 }
 
 /** Screen-reader name for a bar. */
