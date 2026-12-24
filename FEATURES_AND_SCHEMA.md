@@ -370,6 +370,13 @@ completed notes keep theirs. **"Visit N"** in the note's header counts the patie
 (a note with no visit still counts the episode's notes). When there is no completed assessment, the Context card offers
 **Start assessment** (**Continue assessment** when one is open).
 
+**Short by default (2026-12-24, no migration).** The note opens with what a follow-up needs: problems and pain, safety, today's
+treatments, focus for next session. Objective is folded until used. The full treatment lists sit behind **+ Add treatment**;
+they start open only when nothing is ticked, and the first pick does not fold them. A read-only note lists only what was
+done. *Flare-up* adds the "Post-session soreness / flare" safety flag, and correcting it takes the flag back unless an
+action or detail was recorded; the safety screen then reads as unanswered, never "No concerns". **Follow-up date** is a
+reminder and books nothing. Completing scrolls to the confirmation at the top; **Save & Next** starts the next note at its top.
+
 **The initial assessment is suggested, never enforced (2026-12-24, no migration).** Rules in `domain/noteEntry.ts`.
 - *Without an assessment* a session note still shows the planned focus, last pain, pain trend and progress-review reminder:
   they come from `sessionFollowUp` (`clinicalPicture.ts`), which reads only the completed notes dated before this one.
@@ -395,6 +402,9 @@ episode, not a changing chief complaint. A new area never closes another, and re
 - *Always change them through `withProblems`:* it derives the note's `painNrs` (highest) and `sinceLast` (worst), which
   `nrs_score`, FM and summaries read. With no problem picked the note-wide questions are asked as before.
 - *One pain trend only for one problem:* `sessionFollowUp` returns no `painTrend` when the scores span several.
+- *Progress review evidence:* one pain row per problem (`problemPainRows`: first score since the latest assessment or in the
+  current spell, last, today), since the note's single score is only the highest. It reads the notes alone
+  (`sessionFollowUp`), so a patient with no assessment has a pain history too.
 - *Visits, not notes:* `progressReviewStatus(..., visits)` counts logged visits (without any review or assessment, those of the
   last 90 days), and the note says "Last note 14/12, 2 visits since: ..." when visits have none of their own.
 

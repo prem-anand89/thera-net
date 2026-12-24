@@ -497,6 +497,70 @@ describe('SessionNoteEditor review fixes', () => {
     expect(pill).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('folds the treatment lists behind + Add treatment when the visit brought its own', async () => {
+    mockTreatmentIds = ['t1'];
+    render(<SessionNoteEditorPage />);
+    await screen.findByText('From this visit');
+    expect(screen.queryByText('Manual therapy')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '+ Add treatment' }));
+    expect(screen.getByText('Manual therapy')).toBeInTheDocument();
+  });
+
+  it('with nothing ticked the lists are open, and the first pick keeps them open', async () => {
+    render(<SessionNoteEditorPage />);
+    await screen.findByText('Manual therapy');
+    fireEvent.click(screen.getByRole('button', { name: 'Taping' }));
+    expect(screen.getByText('Manual therapy')).toBeInTheDocument();
+  });
+
+  it('a corrected Flare-up takes its safety flag back, but not once an action is recorded', async () => {
+    render(<SessionNoteEditorPage />);
+    await screen.findByLabelText('S — Subjective');
+    const since = within(screen.getByRole('group', { name: 'Change since last session' }));
+    const flagged = () => screen.getByRole('button', { name: /Flag a concern/ }).getAttribute('aria-pressed');
+    fireEvent.click(since.getByRole('button', { name: 'Flare-up' }));
+    expect(flagged()).toBe('true');
+    fireEvent.click(since.getByRole('button', { name: 'Improved' }));
+    expect(flagged()).toBe('false');
+    expect(screen.getByRole('button', { name: /No concerns/ })).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(since.getByRole('button', { name: 'Flare-up' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Advised' }));
+    fireEvent.click(since.getByRole('button', { name: 'Improved' }));
+    expect(flagged()).toBe('true');
+  });
+
+  it('a focus chip toggles instead of repeating, and leaves typed text alone', async () => {
+    render(<SessionNoteEditorPage />);
+    const memo = await screen.findByPlaceholderText(/Handover note/);
+    fireEvent.change(memo, { target: { value: 'Try step-downs' } });
+    fireEvent.click(screen.getByRole('button', { name: '+ Progress load' }));
+    expect(memo).toHaveValue('Try step-downs; Progress load');
+    fireEvent.click(screen.getByRole('button', { name: '✓ Progress load' }));
+    expect(memo).toHaveValue('Try step-downs');
+  });
+
+  it('completing brings the confirmation at the top into view', async () => {
+    const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    render(<SessionNoteEditorPage />);
+    await screen.findByLabelText('S — Subjective');
+    expect(scroll).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Complete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete anyway' }));
+    await screen.findByTestId('session-completed-banner');
+    expect(scroll).toHaveBeenCalledWith(0, 0);
+    scroll.mockRestore();
+  });
+
+  it('a progress review shows the pain history of a patient with no assessment', async () => {
+    mockNotes = mockNotes.filter((n) => n.noteMode === 'session');
+    render(<SessionNoteEditorPage />);
+    await screen.findByLabelText('S — Subjective');
+    fireEvent.click(screen.getByRole('button', { name: 'More session actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add progress review' }));
+    const row = within(screen.getByTestId('progress-review-card')).getByText('Pain (NRS)').closest('tr')!;
+    expect(within(row).getAllByRole('cell')[2]).toHaveTextContent('4/10');
+  });
+
   it('Repeat last session adds to today\'s treatments instead of replacing them (A3)', async () => {
     render(<SessionNoteEditorPage />);
     await screen.findByLabelText('S — Subjective');

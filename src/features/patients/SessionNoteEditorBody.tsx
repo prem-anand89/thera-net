@@ -1,7 +1,7 @@
 import { useMediaQuery } from '@/components/useMediaQuery';
 import { SessionFmPanel } from './SessionFmPanel';
 import { fmTreatmentLine } from '@/domain/fm/fmPrint';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
 import { useClinic } from '@/app/clinicContext';
@@ -41,8 +41,9 @@ import { SessionSportsStrip } from './SessionSportsStrip';
 import { SessionProgressReviewCard } from './SessionProgressReviewCard';
 import { useSessionNoteEditor, type SessionNoteEditor } from './useSessionNoteEditor';
 
+const FLARE_FLAG = 'Post-session soreness / flare';
 const SAFETY_CLINIC_FLAGS = [
-  'Post-session soreness / flare',
+  FLARE_FLAG,
   'New precaution',
   'Red flag / medical concern',
 ] as const;
@@ -197,6 +198,8 @@ export function SessionNoteEditorView({
   const [showCustomTx, setShowCustomTx] = useState(false);
   const [customTxInput, setCustomTxInput] = useState('');
   const [showProgResp, setShowProgResp] = useState(false);
+  /** The full treatment lists: null = open only while nothing is ticked (a visit normally brings its own treatments). */
+  const [txLists, setTxLists] = useState<boolean | null>(null);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
   const [carriedTx, setCarriedTx] = useState<Set<string>>(() => new Set());
   const [checklistMissing, setChecklistMissing] = useState<string[] | null>(null);
@@ -216,6 +219,11 @@ export function SessionNoteEditorView({
   const customTreatments = payload.intervention.treatments.filter(
     (tx) => !KNOWN_TREATMENT_OPTIONS.has(tx) && !fromVisit.includes(tx)
   );
+
+  // Complete is at the bottom and its confirmation, with the next steps, at the top: bring it into view.
+  useEffect(() => {
+    if (editor.justCompleted && !batchMode) window.scrollTo?.(0, 0);
+  }, [editor.justCompleted, batchMode]);
 
   if (!ready || patient === undefined) return null;
 
@@ -302,7 +310,11 @@ export function SessionNoteEditorView({
   };
   const todayIso = dateInZone(new Date(), clinicTimezone(clinic));
 
+  const txOpen = !readOnly && (txLists ?? payload.intervention.treatments.length === 0);
+  const pickedStandard = payload.intervention.treatments.filter((tx) => KNOWN_TREATMENT_OPTIONS.has(tx));
+
   function toggleTx(tx: string) {
+    if (txOpen) setTxLists(true); // the first pick must not fold the lists away
     const current = payload.intervention.treatments;
     const exists = current.includes(tx);
     const next = exists ? current.filter((x) => x !== tx) : [...current, tx];
@@ -360,20 +372,35 @@ export function SessionNoteEditorView({
     const next = active ? null : val;
     update('sinceLast', next);
     if (next === 'flare') flagFlare();
+    else if (payload.sinceLast === 'flare') unflagFlare();
   }
 
   function flagFlare() {
     const currentFlags = safety?.flags ?? [];
-    const flags = currentFlags.includes('Post-session soreness / flare')
-      ? currentFlags
-      : [...currentFlags, 'Post-session soreness / flare'];
+    const flags = currentFlags.includes(FLARE_FLAG) ? currentFlags : [...currentFlags, FLARE_FLAG];
     update('safety', { ok: false, flags, action: safety?.action, note: safety?.note });
   }
 
+  /** "Flare-up" corrected: its flag goes too, unless an action or detail was recorded. With no flag left the safety
+   *  screen is unanswered again (never "No concerns"), so Complete still asks for it. */
+  function unflagFlare() {
+    if (!safety || safety.ok || safety.action || safety.note?.trim() || !safety.flags.includes(FLARE_FLAG)) return;
+    const flags = safety.flags.filter((f) => f !== FLARE_FLAG);
+    update('safety', flags.length ? { ...safety, flags } : null);
+  }
+
   function handleProblems(next: SessionProblem[]) {
-    const flared = next.some((x) => x.change === 'flare') && !treated.some((x) => x.change === 'flare');
+    const had = treated.some((x) => x.change === 'flare');
+    const has = next.some((x) => x.change === 'flare');
     editor.setPayload((p) => withProblems(p, next));
-    if (flared) flagFlare();
+    if (has && !had) flagFlare();
+    else if (had && !has) unflagFlare();
+  }
+
+  /** Tapping a focus chip adds it; tapping it again takes it out. */
+  const memoParts = (payload.nextVisitMemo ?? '').split(';').map((x) => x.trim()).filter(Boolean);
+  function toggleFocus(chip: string) {
+    update('nextVisitMemo', (memoParts.includes(chip) ? memoParts.filter((x) => x !== chip) : [...memoParts, chip]).join('; '));
   }
 
   function handleCompleteClick() {
@@ -1125,6 +1152,8 @@ export function SessionNoteEditorView({
               picture={picture}
               latestAssessment={latestAssessment}
               previousReview={previousReview}
+              followUp={followUp}
+              problems={problems}
               payload={payload}
               progressEvery={progressEvery}
               readOnly={readOnly}
@@ -1171,7 +1200,19 @@ export function SessionNoteEditorView({
                   () => undefined,
                   toggleTx
                 )}
-              {(
+              {!txOpen &&
+                pickedStandard.length > 0 &&
+                groupForOptions(
+                  fromVisit.length > 0 ? 'Also today' : 'Treatments',
+                  pickedStandard,
+                  payload.intervention.treatments,
+                  carriedTx,
+                  true,
+                  readOnly,
+                  () => undefined,
+                  toggleTx
+                )}
+              {txOpen && (
                 [
                   ['Manual therapy', MANUAL_THERAPY_OPTIONS],
                   ['Therapeutic exercise', THERAPEUTIC_EXERCISE_OPTIONS],
@@ -1196,7 +1237,7 @@ export function SessionNoteEditorView({
               )}
 
               {/* Custom techniques + "+ Other" */}
-              {(customTreatments.length > 0 || !readOnly) && (
+              {(customTreatments.length > 0 || txOpen) && (
                 <div>
                   {customTreatments.length > 0 && (
                     <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">
@@ -1224,7 +1265,7 @@ export function SessionNoteEditorView({
                         </Button>
                       );
                     })}
-                    {!readOnly && !showCustomTx && (
+                    {txOpen && !showCustomTx && (
                       <Button
                         type="button"
                         className={revealChipCls}
@@ -1234,7 +1275,7 @@ export function SessionNoteEditorView({
                       </Button>
                     )}
                   </div>
-                  {!readOnly && showCustomTx && (
+                  {txOpen && showCustomTx && (
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       <input
                         type="text"
@@ -1266,6 +1307,12 @@ export function SessionNoteEditorView({
                     </div>
                   )}
                 </div>
+              )}
+
+              {!txOpen && !readOnly && (
+                <Button type="button" aria-expanded={false} className={revealChipCls} onClick={() => setTxLists(true)}>
+                  + Add treatment
+                </Button>
               )}
 
               {/* Per-technique parameters */}
@@ -1329,7 +1376,9 @@ export function SessionNoteEditorView({
                 painToday={payload.subjective.painNrs}
                 lastPain={editor.fmEpisode.lastPain}
                 sinceLast={payload.sinceLast}
-                onSinceLast={(v) => (v ? handleSinceLast(v) : update('sinceLast', null))}
+                onSinceLast={(v) => {
+                  if (v !== payload.sinceLast) handleSinceLast(v ?? payload.sinceLast!);
+                }}
               />
 
               {/* Compact optional Progression / Response */}
@@ -1529,13 +1578,11 @@ export function SessionNoteEditorView({
                       key={chip}
                       type="button"
                       disabled={readOnly}
+                      aria-pressed={memoParts.includes(chip)}
                       className={revealChipCls}
-                      onClick={() => {
-                        const cur = payload.nextVisitMemo?.trim() ?? '';
-                        update('nextVisitMemo', cur ? `${cur}; ${chip}` : chip);
-                      }}
+                      onClick={() => toggleFocus(chip)}
                     >
-                      + {chip}
+                      {memoParts.includes(chip) ? '✓' : '+'} {chip}
                     </Button>
                   ))}
                 </div>
@@ -1552,7 +1599,7 @@ export function SessionNoteEditorView({
               {!batchMode && (
                 <div>
                   <span className="mb-1.5 block text-xs font-semibold text-[var(--ink)]">
-                    Next appointment <span className="font-normal text-[var(--muted)]">(updates patient follow-up)</span>
+                    Follow-up date <span className="font-normal text-[var(--muted)]">(a reminder, does not book a visit)</span>
                   </span>
                   <div className="flex flex-wrap items-center gap-1.5">
                     {(
@@ -1574,7 +1621,7 @@ export function SessionNoteEditorView({
                     ))}
                     <input
                       type="date"
-                      aria-label="Pick next appointment date"
+                      aria-label="Pick follow-up date"
                       disabled={readOnly}
                       value={patient.followUpOn ?? ''}
                       onChange={async (e) => {
