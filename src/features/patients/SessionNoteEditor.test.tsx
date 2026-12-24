@@ -775,4 +775,24 @@ describe('ACL pathway in a session note', () => {
     await waitFor(() => expect(saveSessionNoteMock).toHaveBeenCalled());
     expect(payloadOf().pathway).toMatchObject({ phase: 2, attachedAt: '2026-10-12' });
   });
+
+  it('asks the post-op signs and the morning after; a sore knee flags itself, and correcting it clears the flag', async () => {
+    render(<SessionNoteEditorPage />);
+    await screen.findByTestId('condition-card');
+    expect(screen.getByText('Safety and post-op check')).toBeInTheDocument();
+    const morning = screen.getByTestId('morning-after');
+    fireEvent.click(within(morning).getByRole('button', { name: 'Still sore or swollen' }));
+    expect(morning).toHaveTextContent('Keep today’s load the same or lower');
+    expect(screen.getByRole('button', { name: 'Post-session soreness / flare' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(within(morning).getByRole('button', { name: 'Knee was fine' }));
+    expect(screen.queryByRole('button', { name: 'Post-session soreness / flare' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /flag a concern/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Calf pain / swelling (DVT)' }));
+    expect(screen.getByTestId('calf-advice')).toHaveTextContent('Possible clot. Arrange a medical review today.');
+    fireEvent.click(screen.getByRole('button', { name: 'Contacted the surgeon' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete anyway' }));
+    await waitFor(() => expect(saveSessionNoteMock).toHaveBeenCalled());
+    expect(payloadOf()).toMatchObject({ morningAfter: 'fine', safety: { ok: false, flags: ['Calf pain / swelling (DVT)'], action: 'Contacted surgeon' } });
+  });
 });

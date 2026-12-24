@@ -52,7 +52,8 @@ export type PathwayEventType =
   | 'clearance'
   | 'reinjury'
   | 'status_change'
-  | 'joined';
+  | 'joined'
+  | 'limit';
 
 export interface PathwayEvent {
   type: PathwayEventType;
@@ -60,6 +61,23 @@ export interface PathwayEvent {
   date: string;
   phase?: PhaseNumber;
   note?: string;
+}
+
+export type LimitKind = 'weight_bearing' | 'flexion' | 'brace' | 'exercise' | 'other';
+export type LimitSetBy = 'surgeon' | 'clinic';
+
+/** Something the athlete may not do yet (see limits.ts). Lifted ones stay in the list. */
+export interface PathwayLimit {
+  id: string;
+  kind: LimitKind;
+  text: string;
+  /** The day it is due to end (YYYY-MM-DD); absent = until the surgeon reviews. */
+  until?: string;
+  setBy: LimitSetBy;
+  /** YYYY-MM-DD */
+  setOn: string;
+  /** YYYY-MM-DD */
+  liftedOn?: string;
 }
 
 /** The return-to-sport decision (spec 6.10): cleared, cleared with limits, or not yet. */
@@ -118,6 +136,8 @@ export interface Pathway {
   confirmations?: ConfirmationSnapshot[];
   /** The latest return-to-sport decision (a "not yet" stays here until a clearance replaces it). */
   clearance?: ClearanceRecord;
+  /** Post-op and other limits, in the order they were set. */
+  limits?: PathwayLimit[];
   /** Clearances closed by a re-injury, oldest first (see reinjury.ts). */
   previousClearances?: ClosedClearance[];
 }

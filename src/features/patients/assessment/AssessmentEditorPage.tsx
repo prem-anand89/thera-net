@@ -574,9 +574,9 @@ function AssessmentEditorInner() {
   // Header alerts omit Impression Precaution (usually multi-sentence patient dos/don'ts; kept in Impression,
   // Intervention risk strip, rail, and print) so true medical contraindications stay front and centre (H1).
   const alerts = useMemo(() => {
-    const all = safetyAlerts(editor.payload, { includePrecaution: false });
+    const all = safetyAlerts(editor.payload, { includePrecaution: false, onDate: editor.fmVisitDate });
     return [...all.filter((a) => a.tone === 'concern'), ...all.filter((a) => a.tone !== 'concern')];
-  }, [editor.payload]);
+  }, [editor.payload, editor.fmVisitDate]);
 
   const safetyHeaderState = useMemo<'concern' | 'clear' | undefined>(() => {
     const rf = editor.payload.screening.redFlags;

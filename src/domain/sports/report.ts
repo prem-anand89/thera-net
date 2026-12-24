@@ -13,6 +13,7 @@ import { heldElsewhere } from './overrides';
 import { buildPathwayStatus } from './pathwayStatus';
 import { aclRsiBand, BASE_PHASES, phaseDef } from './aclTemplate';
 import { lsiBasisOf, MEASURES } from './measures';
+import { limitLine, openLimits } from './limits';
 import { reinjuryLine } from './reinjury';
 import { pathwayReminders } from './reminders';
 import { MILESTONE_LABELS } from './timeline';
@@ -197,15 +198,16 @@ export function buildPhaseReport(i: {
   const weeks = weeksSinceSurgery(p.surgeryDate, i.noteDate);
   const months = weeks ? Math.round((weeks.weeks * 7 / 30.44) * 10) / 10 : null;
   const def = phaseDef(p.kind, phase);
-  const limits = i.payload.treatment?.loadManagement?.restrictions?.trim() || p.clearance?.limits || null;
+  const open = openLimits(p).map((l) => limitLine(l, i.noteDate, reportDate));
+  const limits = [...open, i.payload.treatment?.loadManagement?.restrictions?.trim() || (open.length ? '' : p.clearance?.limits)].filter(Boolean).join('; ') || null;
 
   const again = reinjuryLine(p, reportDate);
 
   const next: string[] = [];
   if (p.clearance?.outcome === 'not_yet' && p.clearance.note) next.push(p.clearance.note);
   if (p.clearance?.reviewOn) next.push(p.clearance.outcome === 'not_yet' ? `Test again on ${reportDate(p.clearance.reviewOn)}` : `Review the limits on ${reportDate(p.clearance.reviewOn)}`);
-  const open = gates.filter((g) => g.status !== 'met');
-  if (!moved && open.length) next.push(`Still to meet: ${open.map((g) => g.label).join('; ')}`);
+  const unmet = gates.filter((g) => g.status !== 'met');
+  if (!moved && unmet.length) next.push(`Still to meet: ${unmet.map((g) => g.label).join('; ')}`);
   if (moved) next.push(`Moved on to phase ${p.phase}: ${phaseDef(p.kind, p.phase).name}`);
   if (p.status === 'active') {
     const due = pathwayReminders({ pathway: p, episode: i.episode, today: i.noteDate }).find((r) => r.kind === 'phase_check');

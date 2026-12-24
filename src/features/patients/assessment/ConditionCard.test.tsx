@@ -425,3 +425,63 @@ describe('ConditionCard re-injury', () => {
     expect(screen.queryByTestId('open-reinjury')).toBeNull();
   });
 });
+
+describe('Limits on the card', () => {
+  const week2 = (over: Partial<PathwayRecord> = {}) => payloadWith(record({ phase: 1, surgeryDate: '2026-11-26', procedures: ['meniscus_repair'], ...over }));
+  const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+
+  it('a common limit is added with one tap and shows beside its goal', () => {
+    render(<Harness initial={week2()} />);
+    click('+ Knee flexion up to 90°, to week 6');
+    expect(saved().limits).toMatchObject([{ kind: 'flexion', until: '2027-01-07', setBy: 'surgeon', setOn: '2026-12-10' }]);
+    expect(saved().events).toMatchObject([{ type: 'limit' }]);
+    expect(screen.getByTestId('limit')).toHaveTextContent('Until 07/01/27, week 6 · Surgeon');
+    expect(screen.getByTestId('goal-limit-flexion')).toHaveTextContent('Knee flexion up to 90° until 07/01/27');
+    expect(screen.queryByRole('button', { name: '+ Knee flexion up to 90°, to week 6' })).toBeNull();
+  });
+
+  it('a new limit needs its words and an end, and can wait for the surgeon', () => {
+    render(<Harness initial={week2()} />);
+    fireEvent.click(screen.getByTestId('add-limit'));
+    fireEvent.change(screen.getByLabelText('Limit'), { target: { value: 'Partial, two crutches' } });
+    expect(screen.getByTestId('save-limit')).toBeDisabled();
+    click('Surgeon review');
+    fireEvent.click(screen.getByTestId('save-limit'));
+    expect(screen.getByTestId('limit')).toHaveTextContent('Weight-bearing: partial, two crutches');
+    expect(screen.getByTestId('limit')).toHaveTextContent('Until surgeon review · Surgeon');
+    expect(screen.queryByTestId('add-limit-form')).toBeNull();
+  });
+
+  it('on its last day the limit asks; lifting can be put back at the same visit', () => {
+    const limits = [{ id: 'a', kind: 'flexion' as const, text: 'Up to 90°', until: '2026-12-10', setBy: 'surgeon' as const, setOn: '2026-11-26' }];
+    render(<Harness initial={week2({ limits })} />);
+    expect(screen.getByTestId('limit')).toHaveTextContent('Ends today, week 2');
+    expect(screen.queryByTestId('goal-limit-flexion')).toBeNull();
+    click(/^Lift it/);
+    expect(screen.getByTestId('limit-lifted')).toHaveTextContent('Lifted today: Knee flexion up to 90°.');
+    click(/^Put back/);
+    click(/^Extend 2 weeks/);
+    expect(screen.getByTestId('limit')).toHaveTextContent('Until 24/12/26, week 4');
+  });
+
+  it('a signed note shows its limits and offers nothing', () => {
+    render(<Harness readOnly initial={week2({ limits: [{ id: 'a', kind: 'other', text: 'No kneeling', setBy: 'clinic', setOn: '2026-12-01' }] })} />);
+    expect(screen.getByTestId('limit')).toHaveTextContent('No kneeling');
+    expect(within(screen.getByTestId('limits')).queryByRole('button')).toBeNull();
+  });
+});
+
+describe('Return-to-sport targets on the card', () => {
+  it('are one folded line before the last phase, and gone in it', () => {
+    render(<Harness initial={payloadWith(record())} />);
+    const box = screen.getByTestId('rts-targets');
+    expect(box).toHaveTextContent('0 of 8 at target');
+    expect(screen.queryByTestId('rts-quad')).toBeNull();
+    fireEvent.click(within(box).getByRole('button'));
+    expect(screen.getByTestId('rts-quad')).toHaveTextContent('ready to test');
+    expect(screen.getByTestId('rts-fitness')).toHaveTextContent('in Return to sport');
+    cleanup();
+    render(<Harness initial={payloadWith(record({ phase: 4 }))} />);
+    expect(screen.queryByTestId('rts-targets')).toBeNull();
+  });
+});

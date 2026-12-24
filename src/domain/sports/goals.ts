@@ -3,7 +3,7 @@
  * before, and how a new result is entered. One list serves the assessment, the session note and the end of a test day.
  * Everything here is derived from the gate results; the thresholds stay in aclTemplate.ts. Pure.
  */
-import { SPORT_FITNESS } from './aclTemplate';
+import { gateForTest, SPORT_FITNESS } from './aclTemplate';
 import { lsiOf, sideOf } from './derive';
 import { latestReading, readingsOf } from './episode';
 import { effectiveGate, effusionThreshold, evaluateGate, type GateContext, type GateDef, type GateResult, type Metric } from './gates';
@@ -132,11 +132,7 @@ const measuresOf = (def: GateDef): TestRef[] => {
 
 /** The gate asked of one of its tests alone: is that test good enough already? */
 function testPasses(def: GateDef, t: TestRef, ctx: GateContext): boolean {
-  const metrics = def.metrics.map((m): Metric =>
-    m.type === 'lsi' ? { ...m, measureIds: [t.measureId], minTested: undefined }
-    : m.type === 'landing' ? { ...m, measureIds: [t.measureId] }
-    : m.type === 'fitness' ? { ...m, measureIds: [t.measureId], minCount: 1 } : m);
-  return evaluateGate({ ...def, metrics }, { ...ctx, manualTicks: [] }).status === 'met';
+  return evaluateGate(gateForTest(def, t.measureId), { ...ctx, manualTicks: [] }).status === 'met';
 }
 
 const usableFrom = (ctx: GateContext) => [ctx.sinceDate, ctx.freshFrom].filter((d): d is string => !!d).sort().at(-1);

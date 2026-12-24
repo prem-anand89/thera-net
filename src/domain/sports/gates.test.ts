@@ -86,8 +86,8 @@ describe('golden: full primary ACLR episode, pre-op to clearance', () => {
 
   it('the RTS-targets track joins tests as they become safe', () => {
     const early = rtsTargetsTrack(ctx([PRE_OP_NOTE, P1], '2026-01-26'), 1);
-    expect(early.find((t) => t.id === 'quad')).toMatchObject({ joined: false, waitingText: 'from ~week 6 to 8' });
-    expect(early.find((t) => t.id === 'fitness')!.waitingText).toBe('from phase 4');
+    expect(early.find((t) => t.id === 'quad')).toMatchObject({ joined: false, waitingText: 'from about week 6' });
+    expect(early.find((t) => t.id === 'fitness')!.waitingText).toBe('in Return to sport');
     const late = rtsTargetsTrack(ctx(FULL_EPISODE, '2026-10-24'), 4);
     expect(late.every((t) => t.joined)).toBe(true);
     const quad = late.find((t) => t.id === 'quad')!;

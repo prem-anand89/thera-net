@@ -100,6 +100,23 @@ describe('SessionProblems', () => {
   });
 });
 
+describe('a question in one problem’s row', () => {
+  it('shows only in the row it belongs to', () => {
+    render(
+      <SessionProblems
+        list={LIST}
+        value={[{ key: 'knee:Right', label: 'Right knee' }, { key: 'lowBack', label: 'Low back' }]}
+        sinceLastNote={null}
+        readOnly={false}
+        inRow={(key) => (key === 'knee:Right' ? <p>The morning after</p> : null)}
+        onChange={() => undefined}
+      />
+    );
+    expect(screen.getAllByText('The morning after')).toHaveLength(1);
+    expect(within(screen.getByRole('group', { name: 'Right knee' })).getByText('The morning after')).toBeInTheDocument();
+  });
+});
+
 describe('PatientProblems', () => {
   it('lists active problems with their own trend, and settled ones on request', () => {
     render(<PatientProblems problems={LIST} />);

@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Button } from '@/components/Button';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { formatDateDM, formatDateDMY } from '@/domain/fiscalYear';
-import { BASE_PHASES, CONFIGS } from '@/domain/sports/aclTemplate';
+import { BASE_PHASES, CONFIGS, rtsTargetsTrack } from '@/domain/sports/aclTemplate';
 import { canRecordClearance, clearanceLevelLabel, clearanceOutcomeLabel, recordClearance } from '@/domain/sports/clearance';
 import type { EpisodeNote } from '@/domain/sports/episode';
 import { testRowOf, type EntryPlace } from '@/domain/sports/goalEntry';
@@ -13,13 +13,16 @@ import { DISCHARGE_REASONS, MANUAL_STATUSES, setPathwayStatus, statusLabel, type
 import { clinicDayOf } from '@/domain/sports/readMeasure';
 import { canRecordReinjury, recordReinjury, reinjuryLine } from '@/domain/sports/reinjury';
 import { daysUntil, pathwayReminders, suggestedFollowUp, type PathwayReminder } from '@/domain/sports/reminders';
+import { flexionLimit, limitName, openLimits, untilText } from '@/domain/sports/limits';
 import { runnerTests, testComplete, type RunnerTest } from '@/domain/sports/runner';
 import { libraryEntry } from '@/domain/sports/testLibrary';
 import { weeksSinceSurgery } from '@/domain/sports/time';
-import type { DischargeReason, Graft, PathwayStatus, PhaseNumber } from '@/domain/sports/types';
+import type { DischargeReason, Graft, OtherProcedure, PathwayStatus, PhaseNumber } from '@/domain/sports/types';
 import { assessmentInputCls } from './AssessmentControls';
 import { ClearanceSheet, type ClearanceFields } from './ClearanceSheet';
 import { GoalsList } from './GoalsList';
+import { LimitsSection } from './LimitsSection';
+import { RtsTargets } from './RtsTargets';
 import { goalChoice, goalPill, goalPillAccent, goalPillPrimary } from './goalStyles';
 import { MoveOnBar } from './MoveOnBar';
 import { ReinjurySheet, type ReinjuryFields } from './ReinjurySheet';
@@ -30,6 +33,9 @@ import { usePathwayStatus } from './usePathwayStatus';
 
 const GRAFT: Record<Graft, string> = {
   bptb: 'patellar tendon graft', hamstring: 'hamstring graft', quad_tendon: 'quadriceps tendon graft', allograft: 'donor graft',
+};
+const PROCEDURE: Record<OtherProcedure, string> = {
+  meniscus_repair: 'meniscus repair', mcl: 'MCL', cartilage: 'cartilage procedure', lateral_tenodesis: 'lateral tenodesis',
 };
 
 /**
@@ -187,6 +193,13 @@ export function ConditionCard({
     });
   }
 
+  // The goal stays on the list with its limit beside it, so nobody works towards the angle before it is allowed.
+  const flexLimit = closed ? undefined : flexionLimit(pathway, today);
+  const limitTags = flexLimit ? { flexion: `${limitName(flexLimit)} ${untilText(flexLimit)}` } : undefined;
+  const showLimits = pathway.phase >= 1 || surgeryDone || openLimits(pathway).length > 0;
+  // In the last phase these are the goals themselves.
+  const targets = gates && !closed && pathway.phase >= 1 && pathway.phase <= 3 ? rtsTargetsTrack(gates.ctx, pathway.phase) : [];
+
   const phaseName = BASE_PHASES[pathway.phase]!.name;
   const movedDay = moved ? clinicDayOf(moved.at) : '';
   const stillOpen = moved?.reasonCode ? moved.gates.filter((g) => g.status !== 'met').length : 0;
@@ -236,6 +249,7 @@ export function ConditionCard({
             {[
               pathway.surgeryDate ? `surgery ${pathway.surgeryDate.length === 10 ? formatDateDMY(pathway.surgeryDate) : pathway.surgeryDate}` : null,
               pathway.graft ? GRAFT[pathway.graft] : null,
+              ...(pathway.procedures ?? []).map((x) => PROCEDURE[x]),
               pathway.surgeon || null,
             ].filter(Boolean).join(' · ') || 'No surgery details yet'}
           </p>
@@ -337,13 +351,15 @@ export function ConditionCard({
       {due.length > 0 && (
         <DueLines due={due} today={today} followUpOn={followUpOn} onSuggestFollowUp={onSuggestFollowUp} />
       )}
+      {showLimits && <LimitsSection pathway={pathway} today={today} readOnly={readOnly} onChange={change} />}
       {rows.length > 0 && !(closed && pathway.phase === 5) && (
         <div className="mt-3">
           <h3 className="mb-1.5 text-base font-semibold text-[var(--ink)]">{pathway.phase === 0 ? 'Targets before surgery' : `Goals for ${phaseName}`}</h3>
-          <GoalsList rows={rows} payload={payload} onChange={onChange} place={place} involved={pathway.side} today={today} readOnly={readOnly || closed} onTest={openTestDay} />
+          <GoalsList rows={rows} payload={payload} onChange={onChange} place={place} involved={pathway.side} today={today} readOnly={readOnly || closed} onTest={openTestDay} limitTags={limitTags} />
         </div>
       )}
       {bar(false)}
+      {targets.length > 0 && <RtsTargets targets={targets} />}
       {testDay && gates && !readOnly && (
         <TestDay
           queue={testDay.queue}

@@ -17,7 +17,7 @@ export const MILESTONE_LABELS: Record<MilestoneKind, string> = {
 };
 export const MILESTONE_KINDS: readonly MilestoneKind[] = ['return_to_running', 'return_to_training', 'first_match', 'return_to_performance'];
 
-export type TimelineKind = 'surgery' | 'phase' | 'step_back' | 'flare' | 'override' | 'status' | 'joined' | 'clearance' | 'reinjury' | 'milestone' | 'questionnaire';
+export type TimelineKind = 'surgery' | 'phase' | 'step_back' | 'flare' | 'override' | 'status' | 'joined' | 'limit' | 'clearance' | 'reinjury' | 'milestone' | 'questionnaire';
 
 export interface TimelineEntry {
   /** YYYY-MM-DD (a month-only surgery date sits on the 15th and is marked approximate). */
@@ -31,7 +31,7 @@ export interface TimelineEntry {
 }
 
 const ORDER: Record<TimelineKind, number> = {
-  surgery: 0, joined: 1, phase: 2, step_back: 2, flare: 3, override: 3, status: 4, questionnaire: 5, milestone: 6, clearance: 7, reinjury: 7,
+  surgery: 0, joined: 1, phase: 2, step_back: 2, flare: 3, override: 3, status: 4, limit: 4, questionnaire: 5, milestone: 6, clearance: 7, reinjury: 7,
 };
 
 const SCORES: { id: string; name: string }[] = [
@@ -54,6 +54,7 @@ function eventEntry(kind: PathwayKind, e: PathwayEvent): { kind: TimelineKind; l
     case 'reinjury': return { kind: 'reinjury', label: e.phase === undefined ? 'Re-injury' : `Re-injury: rehab from ${name(e.phase)}`, ...(e.note ? { detail: e.note } : {}) };
     case 'surgery': return { kind: 'surgery', label: 'Surgery', ...(e.note ? { detail: e.note } : {}) };
     case 'questionnaire': return { kind: 'questionnaire', label: e.note ?? 'Questionnaire' };
+    case 'limit': return { kind: 'limit', label: e.note ?? 'Limit changed' };
     case 'status_change': return { kind: 'status', label: e.note ?? 'Status changed' };
   }
 }

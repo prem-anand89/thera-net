@@ -17,7 +17,7 @@ import { assessmentInputCls } from './AssessmentControls';
 const chip = 'inline-flex min-h-11 items-center rounded-full border px-4 text-label font-medium';
 const DOT: Record<string, string> = {
   surgery: 'bg-[var(--ink)]', phase: 'bg-[var(--teal-mid)]', step_back: 'bg-[var(--amber-strong)]', flare: 'bg-[var(--amber-strong)]',
-  override: 'bg-[var(--amber-strong)]', status: 'bg-[var(--muted)]', joined: 'bg-[var(--muted)]', clearance: 'bg-[var(--teal-mid)]',
+  override: 'bg-[var(--amber-strong)]', status: 'bg-[var(--muted)]', limit: 'bg-[var(--amber-strong)]', joined: 'bg-[var(--muted)]', clearance: 'bg-[var(--teal-mid)]',
   reinjury: 'bg-[var(--rust)]', milestone: 'bg-[var(--teal-mid)]', questionnaire: 'bg-[var(--muted)]',
 };
 

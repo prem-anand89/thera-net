@@ -35,7 +35,10 @@ import { unlockedPacks } from '@/domain/sports/packs';
 import { applyMeasures, applyToSession, sessionAsAssessment } from '@/domain/sports/sessionPathway';
 import { FollowUpDialog } from '@/features/followUp/FollowUpDialog';
 import { ConditionCard } from './assessment/ConditionCard';
-import { withProblems } from '@/domain/problems';
+import { problemFor, withProblems } from '@/domain/problems';
+import { CALF_FLAG, CONTACTED_SURGEON, FLARE_FLAG, isMedicalFlag, safetyActionOptions, safetyFlagOptions } from '@/domain/sessionSafety';
+import { morningAfterDue, postOpCheckDue } from '@/domain/sports/postOp';
+import { MorningAfter } from './MorningAfter';
 import { SessionProblems } from './SessionProblems';
 import { SessionContextCard } from './SessionContextCard';
 import { SessionMeasuresCard, type SessionSportsContext } from './SessionMeasuresCard';
@@ -43,19 +46,6 @@ import { SessionSportsStrip } from './SessionSportsStrip';
 import { SessionProgressReviewCard } from './SessionProgressReviewCard';
 import { useSessionNoteEditor, type SessionNoteEditor } from './useSessionNoteEditor';
 
-const FLARE_FLAG = 'Post-session soreness / flare';
-const SAFETY_CLINIC_FLAGS = [
-  FLARE_FLAG,
-  'New precaution',
-  'Red flag / medical concern',
-] as const;
-const SAFETY_HOME_FLAGS = [
-  'Calf pain / swelling (DVT)',
-  'Wound concern',
-  'Fall / near-fall',
-  'Home hazard',
-] as const;
-const SAFETY_ACTIONS = ['Monitored', 'Modified', 'Advised', 'Referred', 'Stopped'] as const;
 const MOBILITY_AIDS = [
   ['frame', 'Frame'],
   ['crutches', 'Crutches'],
@@ -300,6 +290,8 @@ export function SessionNoteEditorView({
   const treated = payload.problems ?? [];
   const pins = latestAssessment ? pinnedMeasures(latestAssessment) : [];
   const safety = payload.safety ?? null;
+  const kneeSore = payload.morningAfter === 'sore';
+  const noteDate = editor.visitDate ?? editor.fmEpisode.clinicalDate;
   // Sports tests in the Objective card: the patient has a pathway, or (sports switched on) a sport pack.
   const pathway = pathwayPayload?.pathway;
   const sportsOn =
@@ -312,10 +304,23 @@ export function SessionNoteEditorView({
     ? {
         involved: pathway?.side ?? (complaintSide === 'Right' ? 'R' : complaintSide === 'Left' ? 'L' : null),
         episode: editor.earlierEpisode,
-        date: editor.visitDate ?? editor.fmEpisode.clinicalDate,
+        date: noteDate,
       }
     : undefined;
   const safetyOpen = safety !== null && !safety.ok;
+  const postOp = postOpCheckDue(pathway, noteDate);
+  const knee = problemFor('knee', pathway?.side === 'L' ? 'Left' : 'Right');
+  const kneeKey = treated.find((x) => x.key === knee.key || x.key === 'knee:Bilateral')?.key;
+  const asksMorningAfter = Boolean(payload.morningAfter) || (!readOnly && morningAfterDue(pathway, sinceLastNote?.daysAgo));
+  const morningAfter = (inRow: boolean) => (
+    <MorningAfter
+      {...(inRow ? {} : { knee: knee.label })}
+      lastVisitOn={sinceLastNote?.seenOn}
+      value={payload.morningAfter}
+      readOnly={readOnly}
+      onChange={handleMorningAfter}
+    />
+  );
   const backSearch = backTo ? { from: backTo } : undefined;
   const assessmentSearch = {
     ...(editor.linkedVisitId ? { visitId: editor.linkedVisitId } : {}),
@@ -384,8 +389,19 @@ export function SessionNoteEditorView({
     const active = payload.sinceLast === val;
     const next = active ? null : val;
     update('sinceLast', next);
-    if (next === 'flare') flagFlare();
-    else if (payload.sinceLast === 'flare') unflagFlare();
+    syncFlare(payload.sinceLast === 'flare' || kneeSore, next === 'flare' || kneeSore);
+  }
+
+  function handleMorningAfter(next: SessionNotePayload['morningAfter']) {
+    update('morningAfter', next);
+    const flare = payload.sinceLast === 'flare';
+    syncFlare(flare || kneeSore, flare || next === 'sore');
+  }
+
+  /** The soreness / flare concern follows the answers that mean it: "Flare-up", and a knee still sore the morning after. */
+  function syncFlare(had: boolean, has: boolean) {
+    if (has && !had) flagFlare();
+    else if (had && !has) unflagFlare();
   }
 
   function flagFlare() {
@@ -403,11 +419,11 @@ export function SessionNoteEditorView({
   }
 
   function handleProblems(next: SessionProblem[]) {
-    const had = treated.some((x) => x.change === 'flare');
-    const has = next.some((x) => x.change === 'flare');
     editor.setPayload((p) => withProblems(p, next));
-    if (has && !had) flagFlare();
-    else if (had && !has) unflagFlare();
+    syncFlare(
+      treated.some((x) => x.change === 'flare') || kneeSore,
+      next.some((x) => x.change === 'flare') || kneeSore,
+    );
   }
 
   /** Tapping a focus chip adds it; tapping it again takes it out. */
@@ -476,6 +492,8 @@ export function SessionNoteEditorView({
       problems={problems}
       assessmentStarted={Boolean(assessmentMissing?.started)}
       latestAssessment={latestAssessment}
+      pathway={pathway ?? null}
+      onDate={noteDate}
       previousSession={previousSession}
       careSetting={careSetting}
       progressEvery={progressEvery}
@@ -756,8 +774,10 @@ export function SessionNoteEditorView({
                 conditionOnFile={editor.conditionOnFile}
                 sinceLastNote={batchMode ? null : sinceLastNote}
                 readOnly={readOnly}
+                inRow={(key) => (asksMorningAfter && key === kneeKey ? morningAfter(true) : null)}
                 onChange={handleProblems}
               />
+              {asksMorningAfter && !kneeKey && morningAfter(false)}
 
               {/* #1: How are they doing? + Subjective note right at the top */}
               <div className="space-y-2">
@@ -1034,9 +1054,14 @@ export function SessionNoteEditorView({
               {/* Safety screen */}
               <div className="space-y-2 border-t border-dashed border-[var(--border)] pt-3">
                 <div className="flex items-baseline justify-between gap-2">
-                  <span className="text-xs font-semibold text-[var(--ink)]">Safety screen</span>
+                  <span className="text-xs font-semibold text-[var(--ink)]">{postOp ? 'Safety and post-op check' : 'Safety screen'}</span>
                   <span className="text-[11px] text-[var(--muted)]">Repeated every session</span>
                 </div>
+                {postOp && !readOnly && (
+                  <p className="text-xs text-[var(--muted)]">
+                    Ask about calf pain or swelling, the wound, fever, a stiffer knee, and locking or giving way.
+                  </p>
+                )}
                 <div className="flex flex-wrap gap-2">
                   <Button
                     type="button"
@@ -1076,9 +1101,9 @@ export function SessionNoteEditorView({
                 {safetyOpen && (
                   <div className="space-y-2.5 rounded-lg border border-[var(--border)] bg-[var(--paper)]/70 p-3 text-xs">
                     <div className="flex flex-wrap gap-1.5">
-                      {[...SAFETY_CLINIC_FLAGS, ...(isHomeVisit ? SAFETY_HOME_FLAGS : [])].map((flag) => {
+                      {safetyFlagOptions({ home: isHomeVisit, postOp, recorded: safety.flags }).map((flag) => {
                         const active = safety.flags.includes(flag);
-                        const isRed = flag === 'Red flag / medical concern' || flag === 'Calf pain / swelling (DVT)';
+                        const isRed = isMedicalFlag(flag);
                         return (
                           <Button
                             key={flag}
@@ -1104,10 +1129,15 @@ export function SessionNoteEditorView({
                         );
                       })}
                     </div>
+                    {safety.flags.includes(CALF_FLAG) && (
+                      <p data-testid="calf-advice" className="rounded-lg bg-[var(--rust-light)] px-3 py-2 font-medium text-[var(--rust-text)]">
+                        Possible clot. Arrange a medical review today.
+                      </p>
+                    )}
                     <div>
                       <span className="mb-1 block font-medium text-[var(--muted)]">Action taken</span>
                       <div className="flex flex-wrap gap-1.5">
-                        {SAFETY_ACTIONS.map((act) => {
+                        {safetyActionOptions({ postOp, recorded: safety.action }).map((act) => {
                           const active = safety.action === act;
                           return (
                             <Button
@@ -1124,7 +1154,7 @@ export function SessionNoteEditorView({
                                   : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]'
                               }`}
                             >
-                              {act}
+                              {act === CONTACTED_SURGEON ? 'Contacted the surgeon' : act}
                             </Button>
                           );
                         })}
@@ -1152,7 +1182,7 @@ export function SessionNoteEditorView({
               onChange={(u) => editor.setPayload((s) => applyToSession(s, inheritedPathway, u))}
               readOnly={readOnly}
               episode={editor.earlierEpisode}
-              today={editor.visitDate ?? editor.fmEpisode.clinicalDate}
+              today={noteDate}
               by={therapists?.find((t) => t.id === therapistId)?.name ?? 'Therapist'}
               followUpOn={patient?.followUpOn ?? null}
               onSuggestFollowUp={setFollowUpSuggestion}

@@ -16,6 +16,7 @@ import { latestParticipation, PARTICIPATION_LABELS, type ParticipationStatus } f
 import { goalSummary } from '@/domain/sports/goals';
 import { buildPathwayStatus } from '@/domain/sports/pathwayStatus';
 import type { PathwayRecord } from '@/domain/sports/pathway';
+import { limitLine, openLimits } from '@/domain/sports/limits';
 import { reinjuryLine } from '@/domain/sports/reinjury';
 import { daysUntil, pathwayReminders } from '@/domain/sports/reminders';
 import { weeksSinceSurgery } from '@/domain/sports/time';
@@ -162,7 +163,7 @@ export function AthleteCard({
       ? pathwayReminders({ pathway, episode, today }).filter((r) => daysUntil(r, today) <= 7)
       : [];
     const participation = latestParticipation(episode);
-    const restrictions = chosen?.payload.treatment.loadManagement?.restrictions?.trim() || null;
+    const restrictions = [...openLimits(pathway).map((l) => limitLine(l, today)), chosen?.payload.treatment.loadManagement?.restrictions?.trim()].filter(Boolean).join(' · ') || null;
 
     return {
       profile,

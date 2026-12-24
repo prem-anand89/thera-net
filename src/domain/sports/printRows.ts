@@ -12,6 +12,7 @@ import { compareValue, lsiOf } from './derive';
 import { measureDef } from './measures';
 import { hasNumber, readMeasure, type SideReading } from './readMeasure';
 import { reinjuryLine } from './reinjury';
+import { limitLine, limitName, openLimits } from './limits';
 import type { Side, TestRow } from './types';
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -70,7 +71,7 @@ export function batteryPrintLines(p: AssessmentPayloadV14): string[] {
 }
 
 /** What a session note adds to the session log: its tests, and a change of phase or a decision made at that visit. */
-export function sessionSportsLines(s: Pick<SessionNotePayload, 'tests' | 'testsInvolvedSide' | 'pathway'>, side: Side | null): string[] {
+export function sessionSportsLines(s: Pick<SessionNotePayload, 'tests' | 'testsInvolvedSide' | 'pathway'>, side: Side | null, onDate?: string): string[] {
   const tests = (s.tests ?? []).map((t) => testLine(t, s.pathway?.side ?? s.testsInvolvedSide ?? side)).filter((x): x is string => x !== null);
   // A session holds the pathway only when that visit changed it.
   const w = s.pathway;
@@ -79,5 +80,8 @@ export function sessionSportsLines(s: Pick<SessionNotePayload, 'tests' | 'testsI
   const change = !w ? null
     : w.clearance && c?.kind === 'clearance' ? `Return to sport: ${clearanceOutcomeLabel(w.clearance.outcome).toLowerCase()}${w.clearance.level ? `, ${clearanceLevelLabel(w.clearance.level).toLowerCase()}` : ''}${w.clearance.limits ? `, limits: ${w.clearance.limits}` : ''}`
     : `Rehabilitation pathway: ${now}`;
-  return [...(tests.length ? [`Tests: ${tests.join('; ')}`] : []), ...(change ? [change] : [])];
+  // Seen on the visits that changed the pathway: what the patient was told to keep to that day.
+  const limits = openLimits(w).map((l) => limitLine(l, onDate));
+  const lifted = (w?.limits ?? []).filter((l) => l.liftedOn && l.liftedOn === onDate).map(limitName);
+  return [...(tests.length ? [`Tests: ${tests.join('; ')}`] : []), ...(change ? [change] : []), ...(limits.length ? [`Limits: ${limits.join('; ')}`] : []), ...(lifted.length ? [`Limits lifted: ${lifted.join('; ')}`] : [])];
 }

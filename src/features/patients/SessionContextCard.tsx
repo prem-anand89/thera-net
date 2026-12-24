@@ -7,6 +7,8 @@ import type { ClinicalPicture } from '@/domain/assessment/clinicalPicture';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { safetyAlerts } from '@/domain/assessment/safetyAlerts';
 import { formatDateDM } from '@/domain/fiscalYear';
+import { limitLine, openLimits } from '@/domain/sports/limits';
+import type { PathwayRecord } from '@/domain/sports/pathway';
 import type { Problem } from '@/domain/problems';
 import { SESSION_SINCE_LAST_OPTIONS, type SessionNotePayload } from '@/domain/sessionNote';
 import type { ConsultationNote, EpisodeCareSetting, ProgressReviewCadence } from '@/domain/types';
@@ -35,6 +37,8 @@ export function SessionContextCard({
   problems = [],
   assessmentStarted = false,
   latestAssessment,
+  pathway,
+  onDate,
   previousSession,
   careSetting,
   progressEvery,
@@ -55,6 +59,10 @@ export function SessionContextCard({
   /** An assessment draft is open for this patient. */
   assessmentStarted?: boolean;
   latestAssessment: AssessmentPayloadV14 | null;
+  /** The ACL pathway as it stands at this visit. */
+  pathway?: PathwayRecord | null;
+  /** Clinic date of this note, for limits past their end date. */
+  onDate?: string;
   previousSession: { note: ConsultationNote; payload: SessionNotePayload; clinicalDate?: string } | null;
   careSetting: EpisodeCareSetting;
   progressEvery: ProgressReviewCadence;
@@ -63,7 +71,10 @@ export function SessionContextCard({
   onChangeCareSetting: (next: EpisodeCareSetting) => void;
   onChangeProgressEvery: (next: ProgressReviewCadence) => void;
 }) {
-  const alerts = latestAssessment ? safetyAlerts(latestAssessment) : [];
+  // The latest assessment may hold an older copy of the pathway, or none: its limits are read from the pathway as it stands.
+  const alerts = latestAssessment
+    ? safetyAlerts({ ...latestAssessment, pathway: pathway ?? undefined }, { onDate })
+    : openLimits(pathway).map((l) => ({ label: 'Limit' as const, text: limitLine(l, onDate) }));
   const backSearch = backTo ? { from: backTo } : undefined;
   const sinceLastLabel = previousSession?.payload.sinceLast
     ? SESSION_SINCE_LAST_OPTIONS.find((o) => o.value === previousSession.payload.sinceLast)?.label

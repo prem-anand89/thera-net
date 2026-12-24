@@ -1,5 +1,6 @@
 import { latestPathwayNote } from '@/domain/assessment/freshAssessment';
 import { sessionSportsLines } from '@/domain/sports/printRows';
+import { MORNING_AFTER_PRINT } from '@/domain/sports/postOp';
 import type { Side } from '@/domain/sports/types';
 import { problemsLine } from '@/domain/problems';
 import { useEffect, useMemo, useState } from 'react';
@@ -67,7 +68,7 @@ function isReviewSession(payload: SessionNotePayload): boolean {
 }
 
 /** One compact line of the daily charting: safety, daily measures, response, HEP, memo, home block. '' when none. */
-export function sessionDetailLine(payload: SessionNotePayload, side: Side | null = null): string {
+export function sessionDetailLine(payload: SessionNotePayload, side: Side | null = null, onDate?: string): string {
   const parts: string[] = [];
   const safety = payload.safety;
   if (safety && !safety.ok) {
@@ -76,6 +77,7 @@ export function sessionDetailLine(payload: SessionNotePayload, side: Side | null
       `Safety: ${flags || 'concern noted'}${safety.action ? ` → ${safety.action}` : ''}${safety.note ? ` (${safety.note})` : ''}`
     );
   }
+  if (payload.morningAfter) parts.push(`After previous session: ${MORNING_AFTER_PRINT[payload.morningAfter]}`);
   const measures = (payload.measures ?? []).filter((m) => m.value || m.afterValue || hasSides(m));
   if (measures.length > 0) {
     parts.push(
@@ -84,7 +86,7 @@ export function sessionDetailLine(payload: SessionNotePayload, side: Side | null
         .join('; ')}`
     );
   }
-  parts.push(...sessionSportsLines(payload, side));
+  parts.push(...sessionSportsLines(payload, side, onDate));
   const tracked = (payload.trackedSymptoms ?? []).filter(
     (t) => t.label?.trim() && typeof t.value === 'number'
   );
@@ -363,17 +365,17 @@ export function SessionLogContent({
           )}
 
           {/* Daily charting beyond the trend grid — one compact line per session. */}
-          {sessions.some(({ payload, side }) => sessionDetailLine(payload, side)) && (
+          {sessions.some(({ payload, side, clinicalDate }) => sessionDetailLine(payload, side, clinicalDate)) && (
             <section className="mt-5">
               <h2 className="border-b border-[var(--border)] pb-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
                 Session details
               </h2>
               <div className="mt-2 space-y-1.5">
                 {sessions
-                  .filter(({ payload, side }) => sessionDetailLine(payload, side))
+                  .filter(({ payload, side, clinicalDate }) => sessionDetailLine(payload, side, clinicalDate))
                   .map(({ note, payload, clinicalDate, side }) => (
                     <p key={`det-${note.id}`} className="break-inside-avoid text-xs text-[var(--ink)]">
-                      <span className="font-semibold">{formatDateDMY(clinicalDate)}</span> — {sessionDetailLine(payload, side)}
+                      <span className="font-semibold">{formatDateDMY(clinicalDate)}</span> — {sessionDetailLine(payload, side, clinicalDate)}
                     </p>
                   ))}
               </div>

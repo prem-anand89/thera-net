@@ -197,6 +197,8 @@ export interface SessionNotePayload {
   /** Tracked symptom check-ins recorded under "Since last session" (C10). */
   trackedSymptoms?: SessionTrackedSymptom[];
   hepAdherence?: SessionHepAdherence | null;
+  /** ACL pathway: how the knee was the morning after the last visit. */
+  morningAfter?: import('./sports/postOp').MorningAfter;
   safety?: SessionSafetyCheck | null;
   objective: string;
   measures?: SessionMeasureEntry[];

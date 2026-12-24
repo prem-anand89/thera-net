@@ -5,9 +5,10 @@
 import { conditionCautions } from './historyLists';
 import type { AssessmentPayloadV14 } from './payload';
 import { safetyParts } from './sentences/safety';
+import { limitLine, openLimits } from '../sports/limits';
 
 export interface SafetyAlert {
-  label: 'Precaution' | 'Allergy' | 'Blood thinner' | 'Implant' | 'Pregnancy' | 'Condition' | 'Red flag';
+  label: 'Precaution' | 'Limit' | 'Allergy' | 'Blood thinner' | 'Implant' | 'Pregnancy' | 'Condition' | 'Red flag';
   text: string;
   tone: 'caution' | 'concern';
 }
@@ -34,10 +35,11 @@ export function allergyText(p: AssessmentPayloadV14): string {
 }
 
 /**
- * Precaution, allergy, blood thinner, implant, pregnancy, then each positive red flag by its short name.
+ * Precaution, the ACL pathway's open limits, allergy, blood thinner, implant, pregnancy, then each positive red flag by its short name.
+ * `onDate` (the clinic date of the note or visit) lets a limit past its end date say so.
  * `includePrecaution: false` leaves out the precaution itself (the reminder shown beside the Precautions box).
  */
-export function safetyAlerts(p: AssessmentPayloadV14, opts: { includePrecaution?: boolean } = {}): SafetyAlert[] {
+export function safetyAlerts(p: AssessmentPayloadV14, opts: { includePrecaution?: boolean; onDate?: string } = {}): SafetyAlert[] {
   const out: SafetyAlert[] = [];
   const precParts = [
     (p.treatment?.loadManagement?.restrictions ?? '').trim(),
@@ -45,6 +47,7 @@ export function safetyAlerts(p: AssessmentPayloadV14, opts: { includePrecaution?
   ].filter(Boolean);
   const prec = [...new Set(precParts)].join('; ');
   if (prec && opts.includePrecaution !== false) out.push({ label: 'Precaution', text: prec, tone: 'caution' });
+  for (const l of openLimits(p.pathway)) out.push({ label: 'Limit', text: limitLine(l, opts.onDate), tone: 'caution' });
   const allergies = allergyText(p);
   if (allergies) out.push({ label: 'Allergy', text: allergies, tone: 'caution' });
   const bt = p.screening.bloodThinner;
