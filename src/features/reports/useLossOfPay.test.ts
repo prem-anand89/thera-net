@@ -90,6 +90,16 @@ describe('useLossOfPay', () => {
     expect(result.current.status).toBe('loading');
   });
 
+  it('a re-read asked for on the last month (a deduction still saving) reads the month now shown', async () => {
+    const { result, rerender } = renderHook(({ m }) => useLossOfPay(m), { initialProps: { m: NOV } });
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    const old = result.current.reload;
+    rerender({ m: { year: 2026, month: 12 } });
+    await act(async () => old());
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(listApproved).toHaveBeenLastCalledWith('c1', '2026-11-01', '2026-12-31');
+  });
+
   it('reads again when leave changes', async () => {
     const { result } = renderHook(() => useLossOfPay(NOV));
     await waitFor(() => expect(result.current.status).toBe('ready'));

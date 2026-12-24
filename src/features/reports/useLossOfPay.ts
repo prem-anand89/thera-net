@@ -52,7 +52,7 @@ export function useLossOfPay({ year, month }: FyMonth): LossOfPay {
   const zone = clinicTimezone(clinic);
   const key = `${clinic.id}:${year}-${month}`;
 
-  const reload = useCallback(async () => {
+  const load = useCallback(async () => {
     if (!on) return;
     const mine = ++seq.current;
     const { from, to } = monthDateRange({ year, month });
@@ -76,15 +76,21 @@ export function useLossOfPay({ year, month }: FyMonth): LossOfPay {
     if (mine === seq.current) setData(next);
   }, [on, clinic.id, year, month, zone, key]);
 
+  // A caller may still hold the last month's `reload` (a deduction saving while the month was switched): it always
+  // reads the month now shown, so an old answer can never replace the new one.
+  const latest = useRef(load);
+  const reload = useCallback(() => latest.current(), []);
+
   useEffect(() => {
-    void reload();
-    const again = () => void reload();
+    latest.current = load;
+    void load();
+    const again = () => void load();
     window.addEventListener(LEAVE_CHANGED_EVENT, again);
     return () => {
       seq.current += 1;
       window.removeEventListener(LEAVE_CHANGED_EVENT, again);
     };
-  }, [reload]);
+  }, [load]);
 
   // A month just switched to has no answer yet, whatever the last one said.
   const now = data?.key === key ? data : null;

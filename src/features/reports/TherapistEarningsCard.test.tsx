@@ -37,6 +37,12 @@ let mockScope = { myTherapistId: undefined as string | undefined };
 vi.mock('@/app/usePermissions', () => ({ usePermissions: () => mockPerms }));
 vi.mock('@/app/useWorkspaceScope', () => ({ useWorkspaceScope: () => mockScope }));
 
+// Loss of pay: off unless a test turns it on (its own reads are tested in useLossOfPay.test.ts).
+const reloadLoss = vi.fn(async () => undefined);
+const lossOff = () => ({ status: 'off', absencesRead: true, leave: [] as unknown[], absentDates: (_id: string): string[] | null => [], taken: [] as unknown[], lastMonth: null as unknown, reload: reloadLoss });
+let mockLoss = lossOff();
+vi.mock('./useLossOfPay', () => ({ useLossOfPay: () => mockLoss }));
+
 const askConfirm = vi.fn(async (_o: unknown) => true);
 vi.mock('@/lib/notify', () => ({ askConfirm: (o: unknown) => askConfirm(o) }));
 
@@ -74,6 +80,7 @@ vi.mock('@/services', () => ({
     removeAdjustment: vi.fn(),
     lockMonth: vi.fn(),
     unlockMonth: vi.fn(),
+    nextOpenMonth: async () => ({ year: 2026, month: 6 }),
     listRules: async () => mockRules,
     saveRule: (r: unknown) => saveRule(r),
     addPayment: (...a: unknown[]) => addPayment(...a),
@@ -96,6 +103,8 @@ afterEach(() => {
   addAdjustment.mockReset();
   addAdjustment.mockImplementation(async () => undefined);
   askConfirm.mockClear();
+  mockLoss = lossOff();
+  reloadLoss.mockClear();
 });
 
 describe('TherapistEarningsCard', () => {
@@ -384,5 +393,136 @@ describe('Mark all paid', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Rohan expand' }));
     const rohanRow = screen.getByTestId('earnings-t2');
     expect(within(rohanRow).queryByRole('link', { name: /WhatsApp/i })).not.toBeInTheDocument();
+  });
+});
+
+describe('Loss of pay', () => {
+  const MAY = { year: 2026, month: 5 };
+  // Fixed pay ₹30,000 in a 31-day month: a day is ₹967.74, so ₹968.
+  const unpaid = (dates: string[], over: Record<string, unknown> = {}) => ({ id: `l-${dates[0]}`, clinicId: 'c1', therapistId: 't1', staffId: null, leaveType: 'unpaid', status: 'approved', dayList: dates.map((date) => ({ date, part: 'full' })), decidedAt: '2026-05-01T00:00:00Z', updatedAt: '2026-05-01T00:00:00Z', ...over });
+  const deducted = (dates: string[], over: Record<string, unknown> = {}) => ({ id: 'a9', clinicId: 'c1', therapistId: 't1', year: 2026, month: 5, kind: 'loss_of_pay', amountPaise: 96800, note: null, days: dates.map((date) => ({ date, part: 'full', why: 'unpaid' })), deleted: false, ...over });
+  const on = (over: Partial<ReturnType<typeof lossOff>> = {}) => { mockLoss = { ...lossOff(), status: 'ready', ...over }; };
+  const openRow = async (month = MAY) => {
+    render(<TherapistEarningsCard month={month} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Asha expand' }));
+    return screen.getByTestId('earnings-t1');
+  };
+
+  it('saves one deduction with its days and reason, even on a double tap', async () => {
+    on({ leave: [unpaid(['2026-05-12', '2026-05-13'])], absentDates: () => ['2026-05-21'] });
+    await openRow();
+    expect(screen.getByText('Unpaid leave to check')).toBeInTheDocument();
+    const b = screen.getByRole('button', { name: 'Deduct ₹1,935' });
+    fireEvent.click(b);
+    fireEvent.click(b);
+    await waitFor(() => expect(reloadLoss).toHaveBeenCalled());
+    expect(addAdjustment).toHaveBeenCalledTimes(1);
+    expect(addAdjustment).toHaveBeenCalledWith('c1', 't1', 2026, 5, {
+      kind: 'loss_of_pay', amountPaise: 193500, note: '2 days unpaid leave, 12–13 May',
+      days: [{ date: '2026-05-12', part: 'full', why: 'unpaid' }, { date: '2026-05-13', part: 'full', why: 'unpaid' }],
+    });
+  });
+
+  it('shows the server’s answer when someone else deducted the day first, and reads again', async () => {
+    on({ leave: [unpaid(['2026-05-12'])] });
+    addAdjustment.mockRejectedValueOnce(new Error('12 May is already deducted.'));
+    const row = await openRow();
+    fireEvent.click(screen.getByRole('button', { name: 'Deduct ₹968' }));
+    expect(await within(row).findByText(/12 May is already deducted/)).toBeInTheDocument();
+    expect(reloadLoss).toHaveBeenCalled();
+  });
+
+  it('Skip hides it and Show loss of pay brings it back', async () => {
+    on({ leave: [unpaid(['2026-05-12'])] });
+    await openRow();
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    expect(screen.queryByText('Loss of pay to consider')).not.toBeInTheDocument();
+    expect(screen.queryByText('Unpaid leave to check')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show loss of pay' }));
+    expect(screen.getByText('Loss of pay to consider')).toBeInTheDocument();
+  });
+
+  it('stays away when nothing is open, there is no fixed pay, or it is the manager’s own row', async () => {
+    on();
+    await openRow();
+    expect(screen.queryByText('Loss of pay to consider')).not.toBeInTheDocument();
+    cleanup();
+    on({ leave: [unpaid(['2026-05-12'])] });
+    earnings.mockImplementation(async () => [{ ...defaultEarnings()[0], lines: [] }]);
+    await openRow();
+    expect(screen.queryByText('Loss of pay to consider')).not.toBeInTheDocument();
+    cleanup();
+    earnings.mockImplementation(async () => defaultEarnings());
+    mockPerms = { canEditPayPlans: false, canLockPayMonth: false, isManager: true };
+    mockScope = { myTherapistId: 't1' };
+    await openRow();
+    expect(screen.queryByText('Loss of pay to consider')).not.toBeInTheDocument();
+    expect(screen.queryByText('Unpaid leave to check')).not.toBeInTheDocument();
+  });
+
+  it('says when unpaid leave could not be read, and when locking', async () => {
+    on({ status: 'error' });
+    await openRow();
+    expect(screen.getByText('Unpaid leave couldn’t be read.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Lock month' }));
+    await waitFor(() => expect(askConfirm).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('Unpaid leave could not be checked.') })));
+  });
+
+  it('says when absences could not be read, even with no unpaid leave', async () => {
+    on({ absencesRead: false, absentDates: () => null });
+    await openRow();
+    expect(screen.getByText('Absences couldn’t be read.')).toBeInTheDocument();
+  });
+
+  it('locking names the unpaid leave not deducted', async () => {
+    on({ leave: [unpaid(['2026-05-12', '2026-05-13'])], absentDates: () => ['2026-05-21'] });
+    render(<TherapistEarningsCard month={MAY} />);
+    await screen.findByText('Unpaid leave to check');
+    fireEvent.click(screen.getByRole('button', { name: 'Lock month' }));
+    await waitFor(() => expect(askConfirm).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('Not deducted: Asha, 2 days unpaid leave.') })));
+  });
+
+  it('points out a deducted day that is no longer unpaid leave', async () => {
+    on({ taken: [deducted(['2026-05-12'])] });
+    earnings.mockImplementation(async () => [{ ...defaultEarnings()[0], adjustments: [{ id: 'a9', kind: 'loss_of_pay', amountPaise: 96800, note: '1 day unpaid leave, 12 May' }] }]);
+    await openRow();
+    expect(screen.getByText('12 May is no longer unpaid leave or an absence. Remove this and deduct again.')).toBeInTheDocument();
+  });
+
+  it('a locked month offers leave added since the lock to the next month, and not leave skipped before it', async () => {
+    mockStatus = { status: 'locked', lockedAt: '2026-06-01T00:00:00Z' };
+    on({ leave: [unpaid(['2026-05-12']), unpaid(['2026-05-27'], { updatedAt: '2026-06-02T00:00:00Z' })], absentDates: () => ['2026-05-21'] });
+    await openRow();
+    expect(screen.getByText('Changed after this month was locked')).toBeInTheDocument();
+    expect(screen.queryByText('Loss of pay to consider')).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add ₹968 to June' }));
+    await waitFor(() => expect(addAdjustment).toHaveBeenCalledWith('c1', 't1', 2026, 6, {
+      kind: 'loss_of_pay', amountPaise: 96800, note: '1 day unpaid leave, 27 May', days: [{ date: '2026-05-27', part: 'full', why: 'unpaid' }],
+    }));
+  });
+
+  it('a locked deduction whose day is no longer lost says how to pay it back', async () => {
+    mockStatus = { status: 'locked', lockedAt: '2026-06-01T00:00:00Z' };
+    on({ taken: [deducted(['2026-05-12'])] });
+    earnings.mockImplementation(async () => [{ ...defaultEarnings()[0], locked: true, adjustments: [{ id: 'a9', kind: 'loss_of_pay', amountPaise: 96800, note: 'x' }] }]);
+    await openRow();
+    expect(screen.getByText('12 May was deducted but is no longer unpaid leave or an absence. To pay it back, add a bonus next month.')).toBeInTheDocument();
+  });
+
+  it('the next month offers late leave of a locked month at that month’s rate', async () => {
+    mockRules = [{ id: 'r1', clinicId: 'c1', therapistId: 't1', effectiveFrom: '2026-01-01', monthlySalaryPaise: 3000000, components: { clinic: { kind: 'covered' }, home: { kind: 'covered' }, ward: { kind: 'covered' } }, deleted: false, updatedAt: '' }];
+    on({ leave: [unpaid(['2026-05-27'], { updatedAt: '2026-06-02T00:00:00Z' })], lastMonth: { month: MAY, lockedAt: '2026-06-01T00:00:00Z' } });
+    await openRow({ year: 2026, month: 6 });
+    expect(screen.getByRole('checkbox', { name: /27 May, added after May was locked/ })).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Deduct ₹968' }));
+    await waitFor(() => expect(addAdjustment).toHaveBeenCalledWith('c1', 't1', 2026, 6, expect.objectContaining({ days: [{ date: '2026-05-27', part: 'full', why: 'unpaid' }] })));
+  });
+
+  it('suggested tax is worked out after loss of pay', async () => {
+    mockRules = [{ id: 'r1', clinicId: 'c1', therapistId: 't1', effectiveFrom: '2026-01-01', monthlySalaryPaise: 4200000, components: { clinic: { kind: 'covered' }, home: { kind: 'covered' }, ward: { kind: 'covered' } }, defaultPtPaise: null, defaultTdsPct: 10, deleted: false, updatedAt: '' }];
+    earnings.mockImplementation(async () => [{ ...defaultEarnings()[0], totalPaise: 5740000, deductionsPaise: 280000, adjustments: [{ id: 'a9', kind: 'loss_of_pay', amountPaise: 280000, note: 'x' }] }]);
+    await openRow();
+    fireEvent.click(await screen.findByRole('button', { name: /Apply plan PT & TDS/ }));
+    await waitFor(() => expect(addAdjustment).toHaveBeenCalledWith('c1', 't1', 2026, 5, expect.objectContaining({ kind: 'tds', amountPaise: 574000 })));
   });
 });

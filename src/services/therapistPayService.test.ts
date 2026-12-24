@@ -116,6 +116,13 @@ describe('therapistPayService', () => {
     expect(saved.planText).toBe(live.planText);
   });
 
+  it('the next open month skips locked ones and crosses the year', async () => {
+    const repos = { payMonths: { getMonth: async (_c: string, year: number, month: number) => (year === 2026 && month === 12 ? { year, month, status: 'locked' } : null) } } as unknown as Repos;
+    const svc = createTherapistPayService(repos);
+    expect(await svc.nextOpenMonth('c', { year: 2026, month: 10 })).toEqual({ year: 2026, month: 11 });
+    expect(await svc.nextOpenMonth('c', { year: 2026, month: 11 })).toEqual({ year: 2027, month: 1 });
+  });
+
   it('unlocking needs a reason', async () => {
     const { svc } = setup();
     await expect(svc.unlockMonth('c', 2026, 5, '  ')).rejects.toThrow(/reason/);

@@ -1,5 +1,5 @@
 import { clinicDepartments } from '@/domain/departments';
-import { monthDateRange } from '@/domain/fiscalYear';
+import { monthDateRange, type FyMonth } from '@/domain/fiscalYear';
 import type { Paise } from '@/domain/money';
 import { deliveredVisitCounts, payBaseByTherapistAndPlace } from '@/domain/payBase';
 import { payTotals, type AdjustmentLine, type LockLineInput, type LossDay, type MyPayMonth, type PayAdjustment, type PayAdjustmentKind, type PayMonthLine, type PayMonthStatus } from '@/domain/payAdjustments';
@@ -199,6 +199,15 @@ export function createTherapistPayService(repos: Repos) {
 
     monthStatus(clinicId: UUID, year: number, month: number): Promise<PayMonthStatus | null> {
       return repos.payMonths.getMonth(clinicId, year, month);
+    },
+
+    /** The first month after `after` that is not locked (where a correction to a locked month can go). */
+    async nextOpenMonth(clinicId: UUID, after: FyMonth): Promise<FyMonth> {
+      let { year, month } = after;
+      for (;;) {
+        [year, month] = month === 12 ? [year + 1, 1] : [year, month + 1];
+        if ((await repos.payMonths.getMonth(clinicId, year, month))?.status !== 'locked') return { year, month };
+      }
     },
 
     /**
