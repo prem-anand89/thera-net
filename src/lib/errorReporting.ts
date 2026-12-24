@@ -24,6 +24,29 @@ export function sanitizeUrl(path: string): string {
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '[id]');
 }
 
+/**
+ * An error's message or stack with what could identify a patient taken out before it is emailed: phone numbers, email
+ * addresses, ids, sign-in and page tokens, web address queries, dumped records and the values a database error quotes.
+ * A best effort by shape: it cannot recognise a bare name, so never put patient details in an error message.
+ */
+export function scrubText(text: string): string {
+  // A record is dumped in the message, never in the "    at …" lines, so those are kept whatever the message holds.
+  const frames = text.search(/\n\s+at /);
+  const message = frames < 0 ? text : text.slice(0, frames);
+  const clean = message
+    .replace(/(?:\[\s*)?\{\s*"[\s\S]*\}(?:\s*\])?/g, '[data]')
+    .replace(/(?:\[\s*)?\{\s*"[\s\S]*$/, '[data]')
+    .replace(/\)=\([^)]*\)/g, ')=([value])')
+    .replace(/(invalid input [^:\n]*: )"[^"]*"/g, '$1"[value]"');
+  return (clean + (frames < 0 ? '' : text.slice(frames)))
+    .replace(/\beyJ[\w-]+\.[\w-]+(?:\.[\w-]*)?/g, '[token]')
+    .replace(/(https?:\/\/[^\s?#)"']+)[?#][^\s)"']*/g, '$1')
+    .replace(/\/(f|p)\/[^/?#\s)"']+/g, '/$1/[token]')
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '[id]')
+    .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '[email]')
+    .replace(/[+(]?\d[\d ()-]{7,}\d/g, (m) => (m.replace(/\D/g, '').length >= 10 && !/^\d{4}-\d{2}-\d{2}\b/.test(m) ? '[number]' : m));
+}
+
 export function reportError(error: unknown, context: string): void {
   console.error(`[${context}]`, error);
 
@@ -41,8 +64,8 @@ export function reportError(error: unknown, context: string): void {
 
   const payload = {
     context,
-    message: error instanceof Error ? error.message : String(error),
-    stack: error instanceof Error ? error.stack : undefined,
+    message: scrubText(error instanceof Error ? error.message : String(error)),
+    stack: error instanceof Error && error.stack ? scrubText(error.stack) : undefined,
     url: typeof location !== 'undefined' ? sanitizeUrl(location.pathname) : undefined,
     userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : undefined,
     time: new Date().toISOString(),
