@@ -91,6 +91,14 @@ describe('SessionLogContent', () => {
     expect(screen.queryByText('Plateaued')).not.toBeInTheDocument();
   });
 
+  it('prints the exercises of a session with their doses, after the treatments', () => {
+    renderLog([sessionNote('s1', '2026-11-10T09:00:00Z', {
+      ...emptySessionPayload('enr-1'),
+      intervention: { treatments: ['IFT'], exercises: [{ name: 'Single-leg press', side: 'R', sets: 3, reps: 10, load: '45 kg', effort: 7 }, { name: 'Bike', hold: 600 }] },
+    })]);
+    expect(screen.getByText('IFT, Exercises: Single-leg press (R) 3 × 10, 45 kg, RPE 7/10; Bike 10 min')).toBeInTheDocument();
+  });
+
   it('prints safety flags and daily measures (before to after) on one line per session (A6)', () => {
     const daily = {
       ...emptySessionPayload('enr-1'),
