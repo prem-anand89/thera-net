@@ -93,6 +93,7 @@ let livePackages: OpenPackageRow[] = [];
 let liveNotes: unknown[] = [];
 let liveAdvances: { id: string; remainingPaise: number }[] = [];
 let liveInvoicePayments: { invoiceId: string; status: string }[] = [];
+let livePayments: { visitId: string; amountPaise: number }[] = [];
 let liveAssisted: unknown[] = [];
 let stubVisitList = false;
 let lastListProps: { rows: unknown[]; assistedRows?: unknown[]; assistedPlacement?: string } | null = null;
@@ -123,7 +124,7 @@ vi.mock('@/services', () => ({
     invoices: { list: () => [] },
     invoicePayments: { list: () => liveInvoicePayments },
     appointments: { listByClinic: () => liveAppointments },
-    payments: { list: () => [] },
+    payments: { list: () => livePayments },
     catalog: { list: () => [{ id: 's1', name: 'Physiotherapy' }] },
     therapists: { list: () => [{ id: 'th-1', name: 'Dr. Anita' }] },
     treatmentCatalog: { list: () => [] },
@@ -166,6 +167,7 @@ beforeEach(() => {
   liveNotes = [];
   liveAdvances = [];
   liveInvoicePayments = [];
+  livePayments = [];
   liveAssisted = [];
   stubVisitList = false;
   lastListProps = null;
@@ -426,6 +428,21 @@ describe('Patient profile tabs and status strip', () => {
     expect(bar).toHaveTextContent('Billed ₹500');
     expect(bar).toHaveTextContent('Collected ₹0');
     expect(bar).toHaveTextContent('Outstanding ₹500');
+  });
+
+  it('after a part payment, Outstanding is only the rest, the same as the Collect button', () => {
+    searchState = { view: 'invoices' };
+    liveVisits = [visit('v-part', { actualBillPaise: 700000, visitDate: '2026-11-10' })];
+    livePayments = [{ visitId: 'v-part', amountPaise: 300000 }];
+    render(<PatientProfilePage />);
+    const bar = screen.getByTestId('invoices-totals-bar');
+    expect(bar).toHaveTextContent('Billed ₹7,000');
+    expect(bar).toHaveTextContent('Collected ₹3,000');
+    expect(bar).toHaveTextContent('Outstanding ₹4,000');
+    const strip = within(screen.getByTestId('status-col-payments'));
+    expect(strip.getByRole('button', { name: 'Collect ₹4,000' })).toBeInTheDocument();
+    expect(strip.getAllByText('₹4,000').length).toBeGreaterThan(0);
+    expect(strip.queryAllByText('₹7,000')).toHaveLength(1); // Billed only
   });
 });
 

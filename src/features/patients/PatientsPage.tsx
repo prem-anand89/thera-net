@@ -9,7 +9,7 @@ import { useDepartment } from '@/app/DepartmentContext';
 import { therapistsInDepartment } from '@/domain/departments';
 import { usePermissions } from '@/app/usePermissions';
 import { formatAmount } from '@/domain/money';
-import { computeVisitPaymentState, isCollected, paymentActions } from '@/domain/paymentState';
+import { computeVisitPaymentState, paymentActions, visitDuePaise } from '@/domain/paymentState';
 import { EditPatientModal } from './EditPatientModal';
 import { AddPatientSheet } from './AddPatientSheet';
 import { BookSlotSheet } from '@/components/BookSlotSheet';
@@ -212,9 +212,8 @@ export function PatientsList() {
   /**
    * Patient-level billing summary — lifetime billed + outstanding
    * balance across ALL of this patient's visits, not just the latest
-   * one. Same "non-collected, non-zero-session visits count toward
-   * outstanding" definition already trusted on PatientProfilePage's
-   * billingSummary, just keyed by patient instead of scoped to one.
+   * one. Owed is `visitDuePaise`, as on PatientProfilePage's
+   * billingSummary: a part-paid visit counts only the rest of its bill.
    */
   const billingByPatient = useMemo(() => {
     const map = new Map<string, { totalBilledPaise: number; outstandingBalancePaise: number }>();
@@ -228,8 +227,11 @@ export function PatientsList() {
         directPaymentByVisitId.get(v.id) ?? 0,
         v.invoiceId ? statusByInvoiceId.get(v.invoiceId) : undefined
       );
-      if (!isCollected(state) && state !== 'zero_session')
-        cur.outstandingBalancePaise += v.actualBillPaise;
+      cur.outstandingBalancePaise += visitDuePaise(
+        state,
+        v.actualBillPaise,
+        directPaymentByVisitId.get(v.id) ?? 0
+      );
       map.set(v.patientId, cur);
     }
     return map;
