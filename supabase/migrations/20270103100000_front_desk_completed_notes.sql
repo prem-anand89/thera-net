@@ -3,6 +3,7 @@
 -- The consultation_notes policies do not change: front desk still cannot select, sync, write or cache notes, so nothing
 -- is stored on a front-desk device. These two functions are the only way in, and they return completed notes only:
 -- never a draft, an archived note, or a completed note that is reopened for editing (it comes back when finished).
+-- The role is checked directly because is_front_desk() also counts operations managers, who are not given notes here.
 -- Psychosocial notes are the therapist's own decision for each copy, so they are removed here, not just hidden on screen.
 
 -- What the patient's Notes tab lists: no clinical content.
@@ -12,7 +13,8 @@ language sql stable security definer set search_path = pg_catalog, public as $$
   select n.id, n.enrollment_id, n.therapist_id, n.visit_id, n.note_mode, n.updated_at
     from public.consultation_notes n
    where n.patient_id = p_patient_id
-     and public.is_front_desk(n.clinic_id)
+     and exists (select 1 from public.clinic_members m
+                  where m.clinic_id = n.clinic_id and m.user_id = auth.uid() and m.role = 'front_desk')
      and n.status = 'completed' and n.reopened_at is null
    order by n.updated_at desc
 $$;
@@ -33,7 +35,8 @@ language sql stable security definer set search_path = pg_catalog, public as $$
                   then jsonb_set(n.assessment_payload #- '{chiefComplaint,psychosocial}', '{screening,yellowFlags}', '{}')
                   else n.assessment_payload #- '{chiefComplaint,psychosocial}' end)
     from public.consultation_notes n
-   where public.is_front_desk(n.clinic_id)
+   where exists (select 1 from public.clinic_members m
+                  where m.clinic_id = n.clinic_id and m.user_id = auth.uid() and m.role = 'front_desk')
      and n.status = 'completed' and n.reopened_at is null
      and (   (p_note_id is not null and n.id = p_note_id and n.note_mode is distinct from 'session')
           or (p_note_id is null and n.enrollment_id = p_enrollment_id and n.note_mode = 'session'))

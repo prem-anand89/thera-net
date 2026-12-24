@@ -5,7 +5,13 @@ create role anon; create role authenticated;
 create table consultation_notes (id uuid primary key, clinic_id uuid, patient_id uuid, therapist_id uuid, visit_id uuid, enrollment_id uuid,
   authorized_session_count int, notes_text text, assessment_payload jsonb, note_mode text, nrs_score int, psfs_mean numeric, red_flag_count int,
   status text, reopened_at timestamptz, edited_after_completion_at timestamptz, updated_at timestamptz default now());
-create function is_front_desk(p uuid) returns boolean language sql stable as $$ select p::text = current_setting('app.desk_of', true) $$;
+create schema auth; grant usage on schema auth to authenticated;
+create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('app.user', true), '')::uuid $$;
+create table clinic_members (clinic_id uuid, user_id uuid, role text);
+insert into clinic_members values
+  ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000a1', 'front_desk'),
+  ('00000000-0000-0000-0000-0000000000c2', '00000000-0000-0000-0000-0000000000a2', 'front_desk'),
+  ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000a3', 'manager');
 \ir ../migrations/20270103100000_front_desk_completed_notes.sql
 alter table consultation_notes enable row level security;
 
@@ -25,7 +31,7 @@ select ('00000000-0000-0000-0000-00000000000' || k)::uuid, :c, :p, :e, m, s, r, 
 
 grant select on consultation_notes to authenticated;
 set role authenticated;
-set app.desk_of = '00000000-0000-0000-0000-0000000000c1';
+set app.user = '00000000-0000-0000-0000-0000000000a1';
 select 'the list holds completed notes only' as name, array_agg(right(id::text, 1) order by id) = array['1','4','7','8'] as ok from front_desk_note_list(:p)
 union all select 'a completed note prints', count(*) = 1 from front_desk_notes_for_print('00000000-0000-0000-0000-000000000001')
 union all select 'a draft does not', count(*) = 0 from front_desk_notes_for_print('00000000-0000-0000-0000-000000000002')
@@ -37,10 +43,13 @@ union all select 'a note with no form still prints', count(*) = 1 from front_des
 union all select 'the session log holds completed session notes only', array_agg(right(n ->> 'id', 1)) = array['4'] from front_desk_notes_for_print(null, :e) n
 union all select 'nothing asked, nothing returned', count(*) = 0 from front_desk_notes_for_print()
 union all select 'the table itself stays closed', count(*) = 0 from consultation_notes;
-set app.desk_of = '00000000-0000-0000-0000-0000000000c2';
+set app.user = '00000000-0000-0000-0000-0000000000a2';
 select 'another clinic''s front desk gets no list' as name, count(*) = 0 as ok from front_desk_note_list(:p)
 union all select 'and no note', count(*) = 0 from front_desk_notes_for_print('00000000-0000-0000-0000-000000000001')
 union all select 'and no log', count(*) = 0 from front_desk_notes_for_print(null, :e);
+set app.user = '00000000-0000-0000-0000-0000000000a3';
+select 'an operations manager gets no list' as name, count(*) = 0 as ok from front_desk_note_list(:p)
+union all select 'and no note', count(*) = 0 from front_desk_notes_for_print('00000000-0000-0000-0000-000000000001');
 reset role;
 select 'signed-out visitors cannot call either' as name,
   not has_function_privilege('anon', 'front_desk_note_list(uuid)', 'execute') and not has_function_privilege('anon', 'front_desk_notes_for_print(uuid,uuid)', 'execute') as ok;
