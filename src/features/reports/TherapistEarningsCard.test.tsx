@@ -4,8 +4,6 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-// The app's own wording for a server refusal, whether or not this computer has the database settings (CI has none).
-vi.mock('@/lib/env', () => ({ hasSupabaseConfig: true }));
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, className }: { children: ReactNode; className?: string }) => <a className={className}>{children}</a>,
 }));
