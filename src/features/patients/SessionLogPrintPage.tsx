@@ -302,10 +302,11 @@ export function SessionLogContent({
                         {editedDate !== clinicalDate ? ` (edited ${formatDateDMY(editedDate)})` : ''} ·{' '}
                         {therapistById.get(note.therapistId)?.name ?? '—'}
                       </p>
-                      {payload.measures && payload.measures.length > 0 && (
+                      {payload.measures?.some((m) => m.value || m.afterValue || hasSides(m)) && (
                         <p className="mt-1 text-[var(--ink)]">
                           <strong>Measures:</strong>{' '}
                           {payload.measures
+                            .filter((m) => m.value || m.afterValue || hasSides(m))
                             .map((m) => `${m.name}: ${entryText(m)}`)
                             .join(' · ')}
                         </p>

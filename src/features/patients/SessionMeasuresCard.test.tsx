@@ -72,6 +72,21 @@ describe('SessionMeasuresCard', () => {
     expect(onChange.mock.lastCall![0].map((m: SessionMeasureEntry) => m.name)).toEqual(['Knee flexion (R)', 'Hip flexion (R)']);
   });
 
+  it('lets a plain ROM row be given its region, keeping its value', () => {
+    const onChange = setup({ pins: [], measures: [{ name: 'ROM', unit: '°', value: '90°' }] });
+    fireEvent.click(screen.getByRole('button', { name: 'Choose region' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Right' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Flexion' }));
+    expect(onChange).toHaveBeenLastCalledWith([{ name: 'Knee flexion (R)', unit: '°', value: '90°' }]);
+  });
+
+  it('fills an empty plain ROM row instead of leaving it beside the new one', () => {
+    const onChange = setup({ pins: [], assessmentSide: 'R', measures: [{ name: 'ROM', unit: '°', value: '' }] });
+    fireEvent.click(screen.getByRole('button', { name: '+ ROM' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Extension' }));
+    expect(onChange).toHaveBeenLastCalledWith([{ name: 'Knee extension (R)', unit: '°', value: '' }]);
+  });
+
   it('still shows an older note\'s plain ROM row', () => {
     setup({ pins: [], measures: [{ name: 'ROM', unit: '°', value: '90°' }] });
     expect(screen.getByLabelText('ROM')).toHaveValue('90°');

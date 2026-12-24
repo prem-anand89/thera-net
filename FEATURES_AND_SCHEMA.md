@@ -364,8 +364,9 @@ measured before a row is added: body region (starts on the assessment's), side (
 the spine or face, optional for functional and balance tests), then the movement, muscle or test from the assessment's own
 region lists, or a typed one. Several of the same kind can be added. The row's `name` carries it all ("Knee flexion (R)",
 "Quadriceps strength (L)"), built only in `domain/sessionMeasureNames.ts`, because the note, the print and the next
-session's "Last" value all use that name: never add a measure with a vague name like "ROM". Older notes keep their plain
-"ROM" rows. **"Visit N"** in the note's header counts the patient's visits by date up to this one, not the notes written
+session's "Last" value all use that name: never add a measure with a vague name like "ROM". A plain
+"ROM" row from before then offers **Choose region** while the note can be edited (an empty one is filled by the next pick);
+completed notes keep theirs. **"Visit N"** in the note's header counts the patient's visits by date up to this one, not the notes written
 (a note with no visit still counts the episode's notes). When there is no completed assessment, the Context card offers
 **Start assessment**.
 

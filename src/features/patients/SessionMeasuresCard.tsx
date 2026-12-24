@@ -172,6 +172,9 @@ const QUICK_MEASURE_PILLS: readonly { kind: MeasureKind; name: string }[] = [
   { kind: 'special', name: 'Special test' },
 ];
 
+/** A row added before the picker existed is named only by its kind ("ROM"): the kind it still has to be named within. */
+const vagueKind = (name: string): MeasureKind | null => QUICK_MEASURE_PILLS.find((q) => q.name === name)?.kind ?? null;
+
 function valuePlaceholder(m: SessionMeasureEntry): string {
   if (m.unit === '°') return 'e.g. 115°';
   if (m.unit === '/5') return 'e.g. 4/5 or 190 N';
@@ -218,6 +221,8 @@ export function SessionMeasuresCard({
   );
   const [showExamNote, setShowExamNote] = useState(() => objectiveText.trim().length > 0);
   const [picker, setPicker] = useState<MeasureKind | null>(null);
+  /** The plain row ("ROM") being given its region, side and movement. */
+  const [namingRow, setNamingRow] = useState<string | null>(null);
   const [showAddCustom, setShowAddCustom] = useState(false);
   const [customMeasureName, setCustomMeasureName] = useState('');
   const [recheckOpen, setRecheckOpen] = useState<Set<string>>(() => {
@@ -388,6 +393,21 @@ export function SessionMeasuresCard({
         value: '',
       },
     ]);
+  }
+
+  /** Gives a plain "ROM" row its real name; what was typed in it stays. */
+  function nameRow(oldName: string, name: string, unit: string) {
+    if (measures.some((m) => m.name.toLowerCase() === name.toLowerCase())) return;
+    onChangeMeasures(measures.map((m) => (m.name === oldName && !m.findingId ? { ...m, name, unit: unit || undefined } : m)));
+    setRecheckOpen((prev) => (prev.has(oldName) ? new Set([...prev, name]) : prev));
+    setNamingRow(null);
+  }
+
+  function addPicked(kind: MeasureKind, name: string, unit: string) {
+    // An empty plain row of this kind is the one being filled in, not a second measure.
+    const empty = measures.find((m) => !m.findingId && vagueKind(m.name) === kind && !m.value && !m.afterValue && !m.painful);
+    if (empty) nameRow(empty.name, name, unit);
+    else addAdHocMeasure(name, unit);
   }
 
   function updateAdHocMeasure(name: string, patch: Partial<SessionMeasureEntry>) {
@@ -847,6 +867,19 @@ export function SessionMeasuresCard({
                         <div>
                           <div className="flex items-center gap-1.5 text-sm font-medium text-[var(--ink)]">
                             <span>{m.name}</span>
+                            {!readOnly && !m.findingId && vagueKind(m.name) && (
+                              <Button
+                                type="button"
+                                aria-expanded={namingRow === m.name}
+                                className={revealChipCls}
+                                onClick={() => {
+                                  setNamingRow(namingRow === m.name ? null : m.name);
+                                  setPicker(null);
+                                }}
+                              >
+                                {m.name === 'Balance' ? 'Choose test' : m.name === 'Tone (MAS)' ? 'Choose muscle' : 'Choose region'}
+                              </Button>
+                            )}
                             {m.carried && (
                               <span className="rounded bg-[var(--teal-light)] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[var(--teal-strong)]">
                                 Carried
@@ -910,6 +943,17 @@ export function SessionMeasuresCard({
                           )}
                         </div>
                       </div>
+                      {namingRow === m.name && !readOnly && (
+                        <SessionMeasurePicker
+                          kind={vagueKind(m.name) ?? 'rom'}
+                          title={m.name}
+                          defaultRegion={assessmentRegion}
+                          defaultSide={assessmentSide}
+                          addedNames={new Set(measures.map((x) => x.name.toLowerCase()))}
+                          onAdd={(name, unit) => nameRow(m.name, name, unit)}
+                          onClose={() => setNamingRow(null)}
+                        />
+                      )}
                       {showAfter && (
                         <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-dashed border-[var(--border)] pt-2 text-xs">
                           <span className="font-medium text-[var(--muted)]">Post-treatment:</span>
@@ -1030,6 +1074,7 @@ export function SessionMeasuresCard({
                         aria-expanded={open}
                         onClick={() => {
                           setPicker(open ? null : pill.kind);
+                          setNamingRow(null);
                           setShowAddCustom(false);
                         }}
                         className={`min-h-8 rounded-full border px-3 text-xs font-medium ${
@@ -1063,7 +1108,7 @@ export function SessionMeasuresCard({
                     defaultRegion={assessmentRegion}
                     defaultSide={assessmentSide}
                     addedNames={new Set(measures.map((m) => m.name.toLowerCase()))}
-                    onAdd={(name, unit) => addAdHocMeasure(name, unit)}
+                    onAdd={(name, unit) => addPicked(picker, name, unit)}
                     onClose={() => setPicker(null)}
                   />
                 )}

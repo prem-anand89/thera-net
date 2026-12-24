@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Button } from '@/components/Button';
-import { pillAccent } from '@/components/ui';
+import { chipSelect, chipSelectChevron, pillAccent } from '@/components/ui';
 import type { RegionKey } from '@/domain/assessment/payload';
 import { REGION_OPTIONS } from '@/domain/assessment/regions';
 import {
@@ -81,7 +81,8 @@ export function SessionMeasurePicker({
             <select
               value={region}
               onChange={(e) => setRegion(e.target.value as RegionKey | '')}
-              className="min-h-8 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-xs text-[var(--ink)] pointer-coarse:min-h-11"
+              style={chipSelectChevron}
+              className={`${chipSelect} pointer-coarse:min-h-11`}
             >
               <option value="">Choose…</option>
               {REGION_OPTIONS.map((r) => (
@@ -144,7 +145,7 @@ export function SessionMeasurePicker({
           placeholder={OTHER_PLACEHOLDER[kind]}
           className="min-h-8 min-w-[12rem] max-w-[24rem] flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs text-[var(--ink)] pointer-coarse:min-h-11"
         />
-        <Button type="button" className={pillAccent} disabled={!other.trim() || (sideRequired && !side)} onClick={addOther}>
+        <Button type="button" className={`${pillAccent} pointer-coarse:min-h-11`} disabled={!other.trim() || (sideRequired && !side)} onClick={addOther}>
           Add
         </Button>
       </div>
