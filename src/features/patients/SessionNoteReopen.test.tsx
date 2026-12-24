@@ -112,6 +112,8 @@ vi.mock('./useSessionNoteEditor', () => ({
     visitDate: '2026-12-01',
     linkedVisitId: 'v1',
     problems: [],
+    recordedAreas: [],
+    conditionOnFile: '',
     sinceLastNote: null,
     visitTreatments: [],
     completeVisitAppointment: null,

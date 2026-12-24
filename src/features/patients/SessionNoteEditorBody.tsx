@@ -282,6 +282,8 @@ export function SessionNoteEditorView({
   } = editor;
 
   const isProgressReview = payload.noteDepth === 'progress';
+  /** A review compares with something: with no note or assessment before this one, suggest the assessment instead. */
+  const nothingToCompare = !followUp.lastSession && !latestAssessment;
   const isHomeVisit = careSetting === 'home';
   // With a problem picked, pain and change are asked per problem and the note-wide questions step aside.
   const treated = payload.problems ?? [];
@@ -675,7 +677,7 @@ export function SessionNoteEditorView({
             </div>
           )}
 
-          {!batchMode && !readOnly && followUp.progressReviewDue.due && !isProgressReview && (
+          {!batchMode && !readOnly && followUp.progressReviewDue.due && !isProgressReview && !nothingToCompare && (
             <div
               data-testid="progress-review-due-bar"
               className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--amber)]/35 bg-[var(--amber-light)] px-3.5 py-2 text-xs text-[var(--amber-strong)]"
@@ -691,6 +693,21 @@ export function SessionNoteEditorView({
               >
                 Add to this session
               </Button>
+            </div>
+          )}
+
+          {!batchMode && !readOnly && followUp.progressReviewDue.due && !isProgressReview && nothingToCompare && assessmentMissing && (
+            <div
+              data-testid="assessment-suggested-bar"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-xs text-[var(--ink)]"
+            >
+              <span>
+                {assessmentMissing.started ? 'The initial assessment is not finished.' : 'No initial assessment yet.'} It gives progress
+                reviews something to compare with.
+              </span>
+              <Link to="/patients/$patientId/notes/new" params={{ patientId }} search={assessmentSearch} className={pillSmAccent}>
+                {assessmentMissing.started ? 'Continue assessment' : 'Start assessment'}
+              </Link>
             </div>
           )}
 
@@ -724,6 +741,8 @@ export function SessionNoteEditorView({
               <SessionProblems
                 list={problems}
                 value={treated}
+                recorded={editor.recordedAreas}
+                conditionOnFile={editor.conditionOnFile}
                 sinceLastNote={batchMode ? null : sinceLastNote}
                 readOnly={readOnly}
                 onChange={handleProblems}

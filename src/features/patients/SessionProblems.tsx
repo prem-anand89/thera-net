@@ -8,6 +8,7 @@ import { linkChip } from '@/components/ui';
 import { COMPLAINT_AREA_GROUPS, COMPLAINT_AREAS, type ComplaintAreaGroup } from '@/domain/assessment/complaintAreas';
 import { COMPLAINT_AREA_KEYS, type ComplaintAreaKey, type SinceBand } from '@/domain/assessment/payload';
 import { formatDateDM } from '@/domain/fiscalYear';
+import { needsSide, type RecordedArea } from '@/domain/recordedAreas';
 import { areaHasSides, LONG_GAP_DAYS, problemFor, type Problem } from '@/domain/problems';
 import { SESSION_SINCE_LAST_OPTIONS, type SessionProblem, type SessionProblemOnset } from '@/domain/sessionNote';
 
@@ -67,6 +68,8 @@ const rowLabel = 'mb-1.5 block text-xs font-semibold text-[var(--ink)]';
 export function SessionProblems({
   list,
   value,
+  recorded = [],
+  conditionOnFile,
   sinceLastNote,
   readOnly,
   onChange,
@@ -75,6 +78,10 @@ export function SessionProblems({
   list: readonly Problem[];
   /** The ones treated today. */
   value: readonly SessionProblem[];
+  /** Areas known from unfinished notes and visit conditions: offered, never preselected. */
+  recorded?: readonly RecordedArea[];
+  /** The latest visit condition, shown while the patient has no problem list to read it from. */
+  conditionOnFile?: string;
   sinceLastNote: SinceLastNote | null;
   readOnly: boolean;
   onChange: (next: SessionProblem[]) => void;
@@ -92,6 +99,17 @@ export function SessionProblems({
     ...list.map((p) => ({ key: p.key, label: p.label, settled: p.status === 'settled' })),
     ...value.filter((x) => !known.has(x.key)).map((x) => ({ key: x.key, label: x.label, settled: false })),
   ];
+  const sameArea = (r: RecordedArea, key: string) => r.key === key || (needsSide(r) && key.startsWith(`${r.area}:`));
+  const offered = recorded.filter((r) => !options.some((o) => sameArea(r, o.key)));
+  /** Treated on an earlier visit that has no note: not a new problem, so it is asked "since last session". */
+  const ongoing = (key: string) => recorded.some((r) => r.earlier && sameArea(r, key));
+
+  function pickRecorded(r: RecordedArea) {
+    if (!needsSide(r)) return onChange([...value, { key: r.key, label: r.label }]);
+    setGroup(COMPLAINT_AREAS[r.area].group);
+    setSideFor(r.area);
+    setAdding(true);
+  }
   const patch = (key: string, change: Partial<SessionProblem>) =>
     onChange(value.map((x) => (x.key === key ? { ...x, ...change } : x)));
   const toggle = (p: { key: string; label: string }) =>
@@ -117,7 +135,7 @@ export function SessionProblems({
           )}
           {sinceLastNote.visits > 0 && (
             <>
-              {sinceLastNote.noteOn ? `Last note ${formatDateDM(sinceLastNote.noteOn)}, ` : 'No notes yet, '}
+              {sinceLastNote.noteOn ? `Last note ${formatDateDM(sinceLastNote.noteOn)}, ` : 'No completed notes yet, '}
               {sinceLastNote.visits} {sinceLastNote.visits === 1 ? 'visit' : 'visits'}{' '}
               {sinceLastNote.noteOn ? 'since' : 'logged'}
               {sinceLastNote.treatments.length > 0 ? `: ${sinceLastNote.treatments.join(', ')}` : ''}.
@@ -135,12 +153,23 @@ export function SessionProblems({
               {o.settled && !picked.has(o.key) ? ' (settled)' : ''}
             </Chip>
           ))}
+          {!readOnly &&
+            offered.map((r) => (
+              <Chip key={`file-${r.key}`} on={false} onClick={() => pickRecorded(r)}>
+                {r.label}
+              </Chip>
+            ))}
           {!readOnly && (
             <Button type="button" aria-expanded={adding} className={linkChip} onClick={() => setAdding((v) => !v)}>
               + New area
             </Button>
           )}
         </div>
+        {!readOnly && list.length === 0 && conditionOnFile && (
+          <p data-testid="condition-on-file" className="mt-1.5 text-xs text-[var(--muted)]">
+            Condition on their visits: {conditionOnFile}
+          </p>
+        )}
       </div>
 
       {adding && !readOnly && (
@@ -222,7 +251,7 @@ export function SessionProblems({
                 {x.settled ? ' (settled)' : ''}
               </span>
               <span className="font-num text-xs text-[var(--muted)]">
-                {last ? `Last pain ${last.value}/10, ${formatDateDM(last.date)}` : before ? '' : 'New'}
+                {last ? `Last pain ${last.value}/10, ${formatDateDM(last.date)}` : before || ongoing(x.key) ? '' : 'New'}
               </span>
             </div>
 
@@ -248,7 +277,7 @@ export function SessionProblems({
               </div>
             </div>
 
-            {before ? (
+            {(before || ongoing(x.key)) && (
               <div className="flex flex-wrap gap-1.5" role="group" aria-label={`${x.label} since last session`}>
                 {SESSION_SINCE_LAST_OPTIONS.map((o) => (
                   <Chip
@@ -263,7 +292,8 @@ export function SessionProblems({
                 ))}
                 {actions}
               </div>
-            ) : (
+            )}
+            {!before && (!ongoing(x.key) || x.onset || x.since) && (
               <>
                 <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={`${x.label} how it began`}>
                   <span className="w-full text-xs text-[var(--muted)]">How it began (optional)</span>
@@ -290,7 +320,7 @@ export function SessionProblems({
                     </Chip>
                   ))}
                 </div>
-                {actions && <div className="flex flex-wrap items-center gap-1.5">{actions}</div>}
+                {actions && !ongoing(x.key) && <div className="flex flex-wrap items-center gap-1.5">{actions}</div>}
                 {(x.onset === 'Injury' || x.onset === 'Surgery') && !readOnly && (
                   <p className="text-xs text-[var(--amber-strong)]">A new injury or surgery usually needs its own assessment.</p>
                 )}

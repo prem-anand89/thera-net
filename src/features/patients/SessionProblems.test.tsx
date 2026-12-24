@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Problem } from '@/domain/problems';
+import type { RecordedArea } from '@/domain/recordedAreas';
 import type { SessionProblem } from '@/domain/sessionNote';
 import { PatientProblems } from './PatientProblems';
 import { SessionProblems, type SinceLastNote } from './SessionProblems';
@@ -16,10 +18,10 @@ const LIST: Problem[] = [
 ];
 
 let value: SessionProblem[] = [];
-function Host({ start = [], list = LIST, since = null, readOnly = false }: { start?: SessionProblem[]; list?: Problem[]; since?: SinceLastNote | null; readOnly?: boolean }) {
+function Host({ start = [], list = LIST, since = null, readOnly = false, recorded = [], onFile }: { start?: SessionProblem[]; list?: Problem[]; since?: SinceLastNote | null; readOnly?: boolean; recorded?: RecordedArea[]; onFile?: string }) {
   const [v, set] = useState(start);
   value = v;
-  return <SessionProblems list={list} value={v} sinceLastNote={since} readOnly={readOnly} onChange={set} />;
+  return <SessionProblems list={list} value={v} recorded={recorded} conditionOnFile={onFile} sinceLastNote={since} readOnly={readOnly} onChange={set} />;
 }
 const btn = (name: string | RegExp) => screen.getByRole('button', { name });
 
@@ -66,6 +68,26 @@ describe('SessionProblems', () => {
     expect(screen.getByTestId('since-last-note').textContent).toBe('Last note 14/12, 2 visits since: Exercise.');
     rerender(<Host since={{ noteOn: '2026-07-14', seenOn: '2026-07-14', daysAgo: 163, visits: 0, treatments: [] }} />);
     expect(screen.getByTestId('since-last-note').textContent).toContain('Last seen 14/07, 163 days ago.');
+  });
+
+  it('offers areas known from earlier visits in one tap, as ongoing and never preselected', () => {
+    render(<Host list={[]} onFile="ORIF rt shoulder" recorded={[{ area: 'shoulder', side: 'Right', key: 'shoulder:Right', label: 'Right shoulder', earlier: true }]} />);
+    expect(screen.getByTestId('condition-on-file')).toHaveTextContent('ORIF rt shoulder');
+    expect(value).toEqual([]);
+    fireEvent.click(btn('Right shoulder'));
+    expect(value).toEqual([{ key: 'shoulder:Right', label: 'Right shoulder' }]);
+    expect(screen.getByRole('group', { name: 'Right shoulder since last session' })).toBeInTheDocument();
+    expect(screen.queryByText('New')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Right shoulder' })).toHaveLength(1);
+  });
+
+  it('asks the side when the visits do not say it', () => {
+    render(<Host list={[]} recorded={[{ area: 'shoulder', key: 'shoulder', label: 'Shoulder', earlier: true }]} />);
+    fireEvent.click(btn('Shoulder'));
+    expect(value).toEqual([]);
+    fireEvent.click(within(screen.getByRole('group', { name: 'Side' })).getByRole('button', { name: 'Left' }));
+    expect(value).toEqual([{ key: 'shoulder:Left', label: 'Left shoulder' }]);
+    expect(screen.getByRole('group', { name: 'Left shoulder since last session' })).toBeInTheDocument();
   });
 
   it('a locked note shows only what was treated; one without problems shows nothing', () => {
