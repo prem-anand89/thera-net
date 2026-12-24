@@ -25,28 +25,33 @@ afterEach(cleanup);
 
 const sw = () => screen.getByRole('switch', { name: /Enable HR & Expenses module/ });
 
-describe('HR & Expenses switch while HR is still being built', () => {
-  it('the testing clinics can switch it on', () => {
-    clinicRef.current = { id: 'c1', name: 'Beyond Mechanics', hrEnabled: false };
+describe('HR & Expenses switch', () => {
+  it('any Clinic+ clinic can switch it on, and is told attendance comes with leave', async () => {
+    clinicRef.current = { id: 'c2', name: 'Apex Physio', hrEnabled: false };
+    getClinic.mockResolvedValue({ ...clinicRef.current });
     render(<HrModuleSection />);
     expect(sw()).toBeEnabled();
     expect(screen.queryByText('Coming soon')).toBeNull();
+    expect(screen.getByText(/leave requests, attendance \(clocking in and out\)/)).toBeInTheDocument();
+    fireEvent.click(sw());
+    await waitFor(() => expect(putClinic).toHaveBeenCalledTimes(1));
+    expect(putClinic.mock.calls[0][0]).toMatchObject({ id: 'c2', hrEnabled: true });
   });
 
-  it('any other clinic sees it disabled with Coming soon', () => {
+  it('a clinic on another plan cannot switch it on', () => {
+    canHr = false;
     clinicRef.current = { id: 'c2', name: 'Apex Physio', hrEnabled: false };
     render(<HrModuleSection />);
     expect(sw()).toBeDisabled();
-    expect(sw()).not.toBeChecked();
-    expect(screen.getByText('Coming soon')).toBeInTheDocument();
+    expect(screen.getByText('Clinic+')).toBeInTheDocument();
   });
 
-  it('a clinic outside the list that already has HR on keeps it and can turn it off', () => {
+  it('a clinic that moved to another plan with it on can only turn it off', () => {
+    canHr = false;
     clinicRef.current = { id: 'c3', name: 'Apex Physio', hrEnabled: true };
     render(<HrModuleSection />);
     expect(sw()).toBeChecked();
     expect(sw()).toBeEnabled();
-    expect(screen.queryByText('Coming soon')).toBeNull();
   });
 });
 
