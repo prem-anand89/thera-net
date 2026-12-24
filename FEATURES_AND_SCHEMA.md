@@ -1067,6 +1067,8 @@ Additive optional fields on `AssessmentPayloadV14` (no version bump, no migratio
   the method chips with amount + method + reference rows. Typing the first of two fills the second with the rest; a total under
   the bill is allowed and the rest stays due; over the bill, or over the advance on file, is refused. An advance can be one part.
   Each part is its own `payments` row. The advance line says what will be left after the visit.
+  With "Log on other dates" each day gets the same parts and all days draw on the one advance: the line counts every day and
+  shows what will stay due, and after saving any day collected short of what was entered is named with the amount (`missedPaise`).
 - **How an invoice was paid** always comes from its `payments` rows, never `invoices.payment_mode` (picked at issue; only a
   fallback for a paid bill with no payment on record). One wording for lists and print: `paymentModeLabel` / `invoiceModeLabel`
   (`domain/invoicePaymentLedger.ts`): "Cash + UPI", "Advance (UPI)", "Collected by {partner}", "Insurance" (a bank transfer whose
@@ -3272,7 +3274,10 @@ consents:
   created_by, updated_by, updated_at
 ```
 `current_consents` is a **view** (not a table) over `consents` exposing the
-latest, still-in-force consent per subject (`is_in_force boolean`).
+latest, still-in-force consent per subject (`is_in_force boolean`). It runs with the
+reader's own access (`security_invoker`, `20270104100000_current_consents_access.sql`), so
+only that clinic's members see its rows and signed-out callers are refused. Any new view
+over a clinic table needs `security_invoker = true` too: without it the table's RLS is skipped.
 
 ---
 
