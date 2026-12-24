@@ -14,6 +14,7 @@ import {
 import { useClinic } from '@/app/clinicContext';
 import { PatientInvoicesList } from './PatientInvoicesList';
 import { PatientViewTabs, type PatientView } from './PatientViewTabs';
+import { FrontDeskNotesTab } from './FrontDeskNotesTab';
 import { PatientNotesTab } from './PatientNotesTab';
 import { HomeProgramTab } from '@/features/hep/HomeProgramTab';
 import { useHomeProgramDot } from '@/features/hep/useHomeProgramDot';
@@ -237,7 +238,9 @@ export function PatientProfilePage() {
   // In IP, if the hospital partner bills, the clinic does not bill stays or show invoice tabs.
   const ipCanBill = department !== 'ward' || canBillInpatientStay(clinic);
   const showInvoicesTab = invoicingOnPlan && invoiceRoleOk && ipCanBill;
-  const activeView: PatientView = canViewClinicalNotes && viewParam === 'notes' ? 'notes' : canUseExercises && viewParam === 'home-program' ? 'home-program' : showInvoicesTab && viewParam === 'invoices' ? 'invoices' : 'visits';
+  // Front desk opens and prints completed notes only; everything else about notes stays clinical.
+  const frontDeskNotesTab = isFrontDesk && canPrintNotes;
+  const activeView: PatientView = (canViewClinicalNotes || frontDeskNotesTab) && viewParam === 'notes' ? 'notes' : canUseExercises && viewParam === 'home-program' ? 'home-program' : showInvoicesTab && viewParam === 'invoices' ? 'invoices' : 'visits';
   const homeProgramDot = useHomeProgramDot(patientId, canUseExercises);
   const supersededInvoiceIds = useMemo(
     () => new Set((invoices ?? []).map((i) => i.supersedesInvoiceId).filter((id): id is string => Boolean(id))),
@@ -938,22 +941,30 @@ export function PatientProfilePage() {
       />
 
       <div className="min-w-0 space-y-4">
-          {(showInvoicesTab || canUseExercises || canViewClinicalNotes) && (
+          {(showInvoicesTab || canUseExercises || canViewClinicalNotes || frontDeskNotesTab) && (
             <PatientViewTabs
               active={activeView}
               visitCount={visitRows.length}
               invoiceCount={activeInvoiceCount}
-              notesCount={(notes ?? []).length}
+              notesCount={frontDeskNotesTab ? undefined : (notes ?? []).length}
               notesMissing={missingNotes.recentIds.length}
               showInvoices={showInvoicesTab}
-              showNotes={canViewClinicalNotes}
+              showNotes={canViewClinicalNotes || frontDeskNotesTab}
               notesDot={hasOpenDraft(notes ?? [])}
               showHomeProgram={canUseExercises}
               homeProgramDot={homeProgramDot}
               onChange={setView}
             />
           )}
-          {activeView === 'notes' ? (
+          {activeView === 'notes' && frontDeskNotesTab ? (
+            <FrontDeskNotesTab
+              patientId={patientId}
+              therapistName={nameOfTherapist}
+              visitDates={visitDates}
+              timezone={clinicTimezone(clinic)}
+              backTo={effectiveBack}
+            />
+          ) : activeView === 'notes' ? (
             <PatientNotesTab
               patientId={patientId}
               notes={notes ?? []}

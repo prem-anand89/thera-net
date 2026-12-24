@@ -30,7 +30,7 @@ export interface Permissions {
   canViewPayouts: boolean;
   /** Numbers › Payouts (therapist pay plans, month lock, payslips): an admin on a plan with a team to pay (Clinic and up). */
   canViewTeamPay: boolean;
-  /** Clinical consultation notes — reception has no clinical-documentation need. */
+  /** Clinical consultation notes: writing, summaries, drafts. Front desk only opens and prints completed ones (`services/frontDeskNotes.ts`). */
   canViewClinicalNotes: boolean;
   /** HEP (home exercise programs): clinical staff only, like clinical notes. Front desk never sees the module. Display-level; RLS and `is_hep_staff` are the real boundary. */
   canUseExercises: boolean;

@@ -3,6 +3,8 @@ import { Link, useParams, useSearch } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { PatientProfileBackTarget } from '@/app/router';
 import { repos } from '@/services';
+import { frontDeskNotes } from '@/services/frontDeskNotes';
+import { useFrontDeskNotes } from './useFrontDeskNotes';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { LockedPrintScreen } from '@/features/settings/settingsShared';
@@ -456,13 +458,17 @@ export function NoteContent({
 
 export function NotePrintPage() {
   const clinic = useClinic();
-  const { canPrintNotes, entitlementsLoading } = usePermissions();
+  const { canPrintNotes, entitlementsLoading, role } = usePermissions();
   const { noteId } = useParams({ strict: false }) as { noteId: string };
   const { from: backTo, returnToNote } = useSearch({ strict: false }) as {
     from?: PatientProfileBackTarget;
     returnToNote?: '1';
   };
-  const note = useLiveQuery(() => repos.consultationNotes.get(noteId), [noteId]);
+  const localNote = useLiveQuery(() => repos.consultationNotes.get(noteId), [noteId]);
+  // Front desk holds no notes on the device: the server hands over this one, and only while it is completed.
+  const isFrontDesk = role === 'front_desk';
+  const desk = useFrontDeskNotes(isFrontDesk && canPrintNotes ? () => frontDeskNotes.forPrint(noteId) : null, noteId);
+  const note = isFrontDesk ? desk.notes?.[0] : localNote;
   const patient = useLiveQuery(
     () => (note ? repos.patients.get(note.patientId) : undefined),
     [note?.patientId]
@@ -516,7 +522,9 @@ export function NotePrintPage() {
   if (!note || patient === undefined) {
     return (
       <div className={`${PRINT_EARLY_RETURN_SAFE} text-sm text-[var(--muted)]`}>
-        Note not found (or not yet synced).
+        {!isFrontDesk
+          ? 'Note not found (or not yet synced).'
+          : (desk.error ?? (desk.notes && !note ? 'This note is not completed yet, so only the therapist can print it.' : 'Loading the note…'))}
       </div>
     );
   }
