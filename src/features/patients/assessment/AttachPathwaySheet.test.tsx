@@ -45,13 +45,13 @@ describe('AttachPathwaySheet', () => {
     expect(pressed('Hamstring')).toBe('true');
     expect(pressed('Meniscus repair')).toBe('true');
     expect(screen.getByText('17 weeks ago')).toBeTruthy();
-    // 17 weeks after surgery with no earlier note here: the join is the default, and only the chosen phase is previewed.
-    expect(pressed('Yes, already in rehab')).toBe('true');
-    expect(within(screen.getByTestId('preview-phase-3')).getByText(/joins here/)).toBeTruthy();
-    expect(screen.queryByTestId('preview-phase-4')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /Preview all/ }));
-    expect(screen.getByTestId('preview-phase-4').textContent).toContain('later');
-    expect(screen.getByRole('button', { name: 'Confirm: start at phase 3' })).toBeTruthy();
+    // 17 weeks after surgery with no earlier note here: the join is the default; every phase is listed by name.
+    expect(pressed('Began at another clinic')).toBe('true');
+    expect(pressed('Phase 3: Running and landing')).toBe('true');
+    expect(screen.getByTestId('phase-option-3').textContent).toContain('Suggested');
+    expect(within(screen.getByTestId('phase-option-3')).getByTestId('phase-goals').textContent).toContain('Quad strength');
+    expect(within(screen.getByTestId('phase-option-4')).queryByTestId('phase-goals')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Start at phase 3' })).toBeTruthy();
     expect(screen.getByTestId('pathway-soft-note').textContent).toContain('9 months');
   });
 
@@ -61,8 +61,8 @@ describe('AttachPathwaySheet', () => {
     expect(screen.queryByRole('button', { name: 'Post-op' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Surgery date' })).toBeNull();
     expect(screen.queryByTestId('pathway-soft-note')).toBeNull();
-    expect(screen.queryByTestId('preview-phase-0')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Confirm: start at phase 1' })).toBeTruthy();
+    expect(screen.queryByTestId('phase-option-0')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Start at phase 1' })).toBeTruthy();
   });
 
   it('accepts a month-only surgery date', () => {
@@ -71,7 +71,7 @@ describe('AttachPathwaySheet', () => {
     fireEvent.change(screen.getByLabelText('Month'), { target: { value: '08' } });
     fireEvent.change(screen.getByLabelText('Year'), { target: { value: '2026' } });
     expect(screen.getByText(/about 16 weeks ago/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /Confirm: start at phase/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Start at phase/ }));
     expect(onConfirm.mock.calls[0][0].surgeryDate).toBe('2026-08');
   });
 
@@ -85,7 +85,7 @@ describe('AttachPathwaySheet', () => {
 
   it('Confirm writes the pathway record', () => {
     const { onConfirm } = setup();
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm: start at phase 3' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start at phase 3' }));
     const rec = onConfirm.mock.calls[0][0];
     expect(rec).toMatchObject({
       kind: 'aclr',
@@ -102,13 +102,14 @@ describe('AttachPathwaySheet', () => {
 
   it('join mid-rehab: marks earlier phases, records a joined event and the outside results', () => {
     const { onConfirm } = setup();
-    fireEvent.click(screen.getByRole('button', { name: 'No, started here' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Starting here' }));
     expect(screen.queryByTestId('outside-results')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, already in rehab' }));
-    fireEvent.click(screen.getByRole('button', { name: /Preview all/ }));
-    expect(within(screen.getByTestId('preview-phase-1')).getByText('not seen at this clinic')).toBeTruthy();
-    expect(within(screen.getByTestId('preview-phase-3')).getByText(/joins here/)).toBeTruthy();
-    expect(within(screen.getByTestId('preview-phase-4')).queryByText('not seen at this clinic')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Began at another clinic' }));
+    expect(within(screen.getByTestId('phase-option-1')).getByText('Not seen here')).toBeTruthy();
+    expect(within(screen.getByTestId('phase-option-4')).queryByText('Not seen here')).toBeNull();
+    // The other clinic's results stay out of the way until asked for.
+    expect(screen.queryByTestId('outside-results')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '+ Add their test results' }));
     fireEvent.change(screen.getByLabelText('Test'), { target: { value: 'acl.hop.single' } });
     // A full date is needed: month-only keeps Add disabled.
     fireEvent.change(screen.getByLabelText('Test date').querySelector('input[aria-label="Month"]')!, { target: { value: '11' } });
@@ -123,7 +124,7 @@ describe('AttachPathwaySheet', () => {
     fireEvent.change(screen.getByLabelText('Test date').querySelector('input[aria-label="Year"]')!, { target: { value: '2026' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add result' }));
     expect(within(screen.getByTestId('outside-results')).getByRole('list').textContent).toContain('Single hop for distance · 20/11/26 · R 140 · L 160');
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm: start at phase 3' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start at phase 3' }));
     const [rec, rows] = onConfirm.mock.calls[0];
     expect(rec.events).toEqual([{ type: 'joined', date: TODAY, phase: 3, note: 'Joined mid-rehab' }]);
     expect(rows).toEqual([expect.objectContaining({ measureId: 'acl.hop.single', source: 'external', date: '2026-11-20', right: { value: 140 }, left: { value: 160 } })]);
@@ -131,27 +132,41 @@ describe('AttachPathwaySheet', () => {
 
   it('a pathway begun here has no joined event and no rows; planned surgery cannot be a join', () => {
     const { onConfirm } = setup();
-    fireEvent.click(screen.getByRole('button', { name: 'No, started here' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm: start at phase 3' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Starting here' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start at phase 3' }));
     expect(onConfirm.mock.calls[0][0].events).toEqual([]);
     expect(onConfirm.mock.calls[0][1]).toBeUndefined();
     cleanup();
     setup();
     fireEvent.click(screen.getByRole('button', { name: 'Planned surgery' }));
-    expect(screen.queryByRole('button', { name: 'Yes, already in rehab' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Began at another clinic' })).toBeNull();
   });
 
-  it('the helper line follows the chosen answer, and the starting phase is a visible selector with its suggestion', () => {
+  it('a result typed but not added is still saved when the pathway starts', () => {
+    const { onConfirm } = setup();
+    fireEvent.click(screen.getByRole('button', { name: '+ Add their test results' }));
+    const date = within(screen.getByRole('group', { name: 'Test date' }));
+    fireEvent.change(date.getByLabelText('Day'), { target: { value: '20' } });
+    fireEvent.change(date.getByLabelText('Month'), { target: { value: '11' } });
+    fireEvent.change(date.getByLabelText('Year'), { target: { value: '2026' } });
+    fireEvent.change(screen.getByLabelText('Right (N)'), { target: { value: '300' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Start at phase 3' }));
+    expect(onConfirm.mock.calls[0]![1]).toEqual([expect.objectContaining({ measureId: 'strength.quad', date: '2026-11-20', right: { value: 300 } })]);
+  });
+
+  it('the joining hint follows the answer, and another phase than the suggested one says so', () => {
     setup();
-    expect(screen.getByText(/Earlier phases show as not seen at this clinic/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'No, started here' }));
-    expect(screen.queryByText(/Earlier phases show as not seen at this clinic/)).toBeNull();
-    expect(screen.getByText(/Started here: without a pre-op result/)).toBeTruthy();
-    const group = within(screen.getByRole('group', { name: 'Start phase' }));
-    expect(group.getByRole('button', { name: 'Phase 3' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByText(/Suggested phase 3 from the surgery date/)).toBeTruthy();
-    fireEvent.click(group.getByRole('button', { name: 'Phase 2' }));
-    expect(screen.getByText(/You changed this from the suggested phase 3/)).toBeTruthy();
+    expect(screen.getByText(/Earlier phases are marked as not seen here/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Starting here' }));
+    expect(screen.queryByText(/Earlier phases are marked as not seen here/)).toBeNull();
+    expect(screen.getByText(/Suggested from the surgery date/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Phase 2: Strength and control' }));
+    expect(screen.getByText('The suggested start is Running and landing.')).toBeTruthy();
+  });
+
+  it('the 9-month note goes once that time has passed', () => {
+    setup(aclPayload({ postSurgical: { procedure: 'ACL', surgeryDate: '2025-06' } }));
+    expect(screen.queryByTestId('pathway-soft-note')).toBeNull();
   });
 
   it('the day-is-optional hint stays once a date is typed; Surgeon has an example', () => {
@@ -169,8 +184,8 @@ describe('AttachPathwaySheet', () => {
 
   it('the phase picker changes the written phase', () => {
     const { onConfirm } = setup();
-    fireEvent.click(screen.getByRole('button', { name: 'Phase 2' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm: start at phase 2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Phase 2: Strength and control' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start at phase 2' }));
     expect(onConfirm.mock.calls[0][0].phase).toBe(2);
   });
 
@@ -180,7 +195,7 @@ describe('AttachPathwaySheet', () => {
     const { onConfirm } = setup(p);
     expect(pressed('Post-op')).toBe('true');
     expect((screen.getByLabelText('Year') as HTMLInputElement).value).toBe('2025');
-    fireEvent.click(screen.getByRole('button', { name: /Confirm: start at phase 1/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Start at phase 1/ }));
     expect(onConfirm.mock.calls[0][0].status).toBe('active');
   });
 
@@ -206,10 +221,10 @@ describe('AttachPathwaySheet', () => {
     fireEvent.change(screen.getByLabelText('Month'), { target: { value: '02' } });
     fireEvent.change(screen.getByLabelText('Year'), { target: { value: '2026' } });
     expect(screen.getByRole('alert').textContent).toContain('Not a valid date');
-    expect((screen.getByRole('button', { name: /Confirm: start at phase/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: /Start at phase/ }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('Day'), { target: { value: '28' } });
     expect(screen.queryByRole('alert')).toBeNull();
-    expect((screen.getByRole('button', { name: /Confirm: start at phase/ }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: /Start at phase/ }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('non-operative: an optional injury date (month or day) is written; none is fine', () => {
@@ -218,7 +233,7 @@ describe('AttachPathwaySheet', () => {
     const group = within(screen.getByRole('group', { name: 'Injury date' }));
     fireEvent.change(group.getByLabelText('Month'), { target: { value: '03' } });
     fireEvent.change(group.getByLabelText('Year'), { target: { value: '2026' } });
-    fireEvent.click(screen.getByRole('button', { name: /Confirm: start at phase 1/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Start at phase 1/ }));
     expect(onConfirm.mock.calls[0]![0]).toMatchObject({ kind: 'nonop', injuryDate: '2026-03' });
     expect(onConfirm.mock.calls[0]![0].surgeryDate).toBeUndefined();
   });
@@ -226,7 +241,7 @@ describe('AttachPathwaySheet', () => {
   it('non-operative without an injury date writes none, and an operative record never carries one', () => {
     const { onConfirm } = setup();
     fireEvent.click(screen.getByRole('button', { name: 'Non-operative' }));
-    fireEvent.click(screen.getByRole('button', { name: /Confirm: start at phase 1/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Start at phase 1/ }));
     expect(onConfirm.mock.calls[0]![0].injuryDate).toBeUndefined();
   });
 
