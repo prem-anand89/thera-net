@@ -43,7 +43,7 @@ migration history disagree, and the next person (or the next rebuild) can't
 tell what state the schema is actually in. This has been a recurring bug
 class in this repo; don't reintroduce it.
 
-The history table must agree too (checked and repaired on 2026-11-08, 174 entries matching the 174 files). The Supabase
+The history table must agree too (last checked 2026-12-24: 264 files, 265 live entries; `20270101120000_clinic_sports_enabled` is live but its file is not in git yet). The Supabase
 `apply_migration` tool records the migration under the **time it was applied**, not the file's version, and the SQL
 editor records nothing. So after applying, make `supabase_migrations.schema_migrations` hold the **file's** version and
 name (update the version, or insert the row), or a later `supabase db push` will try to run it again. To check: list the

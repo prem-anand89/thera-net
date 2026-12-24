@@ -1,7 +1,9 @@
 # Thera.Net — Patient Visit Ledger & Revenue Tracking
 
-Offline-first visit ledger, revenue-split tracker, and invoice book for
-physiotherapy clinics operating inside a partner hospital. Structured for
+Offline-first visit ledger, clinical notes, revenue-split tracker, and invoice
+book for physiotherapy clinics: standalone, inside a partner hospital, and
+visiting patients at home (home care is open to every clinic; inpatient is not
+offered yet). Structured for
 multi-clinic operations from day one, with configurable revenue-split models
 (simple or hospital partnership).
 
@@ -34,7 +36,7 @@ client-side implementation yet — no UI, no Dexie/sync integration. See
 - **Ledger** — full visit history with dense table, patient enrichment (last visit + count, treatment, condition, bill amount), therapist filter, date range search, bulk actions (invoice, repeat, split, delete). Visits/Invoices/Daybook sub-tabs are URL-addressable (`/ledger?tab=daybook`); the Invoices and Daybook sub-tabs only appear for roles with billing access. The Daybook provides an end-of-day cash reconciliation log that correctly prevents double-counting by excluding advance drawdowns, while making staff accountable for given discounts by displaying their adjustment reasons. Invoices are only ever issued against a real visit — there's no standalone "manual invoice" path.
 
 ### Clinical Assessment & Notes
-- **Clinical note status in visit tables** — the Workspace, Ledger, and Patient Profile visit tables now display note status: a "Draft" pill with an Edit link for in-progress notes, a "Completed" pill with a View link for finished notes (read-only after completion), "+ Note" for visits needing a note, and nothing when no note is needed. Completed notes are locked to prevent accidental re-editing after they've been finalized.
+- **Clinical note status in visit tables** — the Workspace, Ledger, and Patient Profile visit tables now display note status: a "Draft" pill with an Edit link for in-progress notes, a "Completed" pill with a View link for finished notes (read-only until its therapist reopens it for editing), "+ Note" for visits needing a note, and nothing when no note is needed. Reminders cover key visits only or every visit (Settings → After a visit). The initial assessment is suggested, never required. Front desk can open and print completed notes, without psychosocial notes; drafts never reach them.
 - **Assessment (v1.4 editor)** — the redesigned v1.4 Assessment editor (all seven sections, layered body chart, colour rules, phone layout) is the default editor for new notes in every clinic; older v1.3 notes still open in the legacy editor, which is scheduled for removal once no v1.3 draft remains. "Core Assessment" and "Clinical Note" are older names for Assessment. See `FEATURES_AND_SCHEMA.md` §2.
 - **Core Assessment (Initial/Follow-up)** — comprehensive consultation notes with automatic episode-of-care tracking via patient enrollments. Follow-up notes collapse read-only carry-forward sections (medical history, screening) while narrowing objective examination to new findings.
 - **Chief Complaint & History** — anatomical region selection (9 regions: Cervical/Thoracic/Lumbar Spine, Shoulder, Elbow, Wrist/Hand, Hip, Knee, Ankle/Foot), onset/mechanism/episode pattern timeline, occupation/activity context, trauma & surgical history with structured dates, and secondary complaints array.
@@ -50,6 +52,7 @@ client-side implementation yet — no UI, no Dexie/sync integration. See
 - **Invoices** — server-issued, gap-free sequential numbers per clinic per FY (`BM/26-27/0001`), immutable once issued (DB triggers), printable A4/A5 with clinic letterhead + optional partner-hospital branding. Titled "BILL" while outstanding and "BILL CUM RECEIPT" once paid, rather than "Invoice"/"Tax Invoice" — matches how insurers/TPAs expect these documents to read for GST-exempt healthcare services. TPA-facing print layout: dates-of-service and per-session rate get their own columns, a treatment period line, and a caption whenever a package's real total and its printed rate don't multiply out exactly — plus an optional "Clinical details" block (diagnosis, referring physician, place of service) pre-filled from the patient's note at issue time and then frozen with the rest of the bill. Several independently-logged visits of the same service now collapse onto one "bill by service" line instead of a package-only grouping.
 - **Payment status & HV settlement** — a three-fact payment model (Billed / Collected / Receipted) distinguishes cash collected without a receipt from an issued-but-unpaid invoice, so neither reads as the other. Display collapses to Paid / Partial / Due / Overdue (past 30 days unpaid) with a promoted `Collect ₹X` action wherever money can still be taken; a "Needs receipt" queue on the Invoices tab surfaces every visit collected but never invoiced. Monthly report shows HV settlement card for variance tracking.
 - **Billing access control** — clinics can restrict who is allowed to issue invoices ("everyone" vs. "billing staff only"), enforced server-side inside `issue_invoice()`, not just hidden in the UI.
+- **Split and part payments** — one visit can be paid in more than one way, or partly now and the rest later; the bill says how it was really paid.
 - **Advance payments** — record money received ahead of treatment from Patient Profile; draws down against real visits (oldest advance first) as ordinary payments once treatment happens, so every existing payment-state computation already handles it correctly.
 - **Monthly report** — fiscal-year-aware (Apr–Mar), per-therapist Bill / BM Share / TDS / Post-Tax / HV / unique patients + total, CSV export.
 
@@ -65,8 +68,9 @@ client-side implementation yet — no UI, no Dexie/sync integration. See
 - **Feedback** — staff ask a patient for feedback from a visit row; a one-time link takes them to a public, no-login star-rating + comment form. Admin sees every response with its rating and comment on Requests → Feedback; a 4-5★ response can be nudged toward a Google review.
 - **Re-engagement reminders** — one-click "Send reminder" on stale packages and single-visit patients, reusing the existing dashboard lists.
 - **Schedule** — the clinic calendar at `/schedule`: therapist columns with appointments sized by length, a current-time line, click-to-book free time, a mini month, closed days and holidays, and a details panel for arrive / reschedule / cancel / no-show / create visit. Phones get a Day view (cards for one therapist, a column per therapist for several) and a 3-Day view, with visible free time and a Now line. Staff start times can be every 15 or 30 minutes independent of the appointment length (online booking keeps the appointment length). Drag to move (15-minute steps; on phones and iPad press and hold, then drag, with edge auto-scroll) or resize, repeat bookings tied to packages, per-therapist working hours with breaks, WhatsApp reminders and therapist notifications, and a no-show history badge. Therapists book and manage their own schedule and set their own hours, and can view colleagues' booked slots read-only. Front desk confirms public booking requests from an inline inbox. Therapists can start notes before choosing a service (a visit in progress), and complete the visit with the service and payment later.
-- **Leave** (Clinic+, HR on) — therapists ask for leave from the account menu (full or half days); admins and managers approve or decline on the Team page's Leave tab (Team also shows who is away today), record leave for anyone including support staff, and see any booked appointments to move. Approved leave takes those times off the public booking page, shows "On leave" on the Schedule, and staff booking on a leave day asks "isn't working this day — book anyway?" like any day off; the public page learns only that the therapist is away, never why. No balances yet.
-- **Team** (`/team`, every plan) — one page for the people who run the clinic: **People** (a table of everyone, each opening a page of their own: details, this week's hours, leave, login), **Hours** (shifts and shift requests, when there is more than one therapist), and with HR on **Today** and **Leave**. Admins see the Team item on every plan; managers (Clinic+, HR on) can see the list, edit hours and decide shift requests, while inviting, roles and removing people stay with admins.
+- **Leave** (Clinic+, HR on) — therapists ask for leave from the account menu (full or half days); admins and managers approve or decline on the Team page's Leave tab (Team also shows who is away today), record leave for anyone including support staff, and see any booked appointments to move. Approved leave takes those times off the public booking page, shows "On leave" on the Schedule, and staff booking on a leave day asks "isn't working this day — book anyway?" like any day off; the public page learns only that the therapist is away, never why. Yearly limits per leave type (set by an admin, 0 = not tracked) give everyone a balance; a request over what is left is refused, and the rest can be asked for as Unpaid leave. Unpaid leave and absences are offered as loss of pay when pay is worked out.
+- **Attendance and expenses** (Clinic+, HR on) — clocking in and out with a month view per person, clinic expenses and monthly profit. One switch (Settings → HR & Expenses, open to every Clinic+ clinic since 2026-12-24) turns on leave, attendance and expenses together; attendance can be turned off for a person on their Team page.
+- **Team** (`/team`, every plan) — one page for the people who run the clinic. **Staff** lists everyone, each opening a page of their own (details, hours, leave, login). With HR on, **Attendance** (today, the month, and the weekly shifts) and **Leave** come before it; without HR, **Shifts** does when the clinic has shifts to show. Admins see the Team item on every plan; managers (Clinic+, HR on) can see the list, edit hours and decide requests, while inviting, roles and removing people stay with admins.
 - **Public booking** — a public form (`/book/$clinicSlug`) where patients pick a day and a free time (closed days and booked times are hidden); front desk confirms each request into an appointment.
 - All sends go through the staff member's own WhatsApp (copy link / share sheet) — no WhatsApp Business API integration in v1.
 
@@ -106,7 +110,7 @@ reimplementing the repository interfaces, nothing above them.
 
 ## Roles & permissions
 
-Three roles per clinic membership, enforced server-side via Postgres RLS
+Four roles per clinic membership, enforced server-side via Postgres RLS
 (not just hidden in the UI):
 
 - **admin** — full read/write on everything in the clinic: roster, service
@@ -114,7 +118,11 @@ Three roles per clinic membership, enforced server-side via Postgres RLS
 - **therapist** — clinic-wide reads, but writes (edit/delete) are scoped to
   their own visits and notes only. Cannot touch the roster or service
   catalog pricing.
-- **front_desk** — reads and visit/invoice entry, no clinical-notes access,
+- **manager** (Clinic+, HR on) — front desk's work plus leave, attendance,
+  hours, expenses and most of Numbers. No clinic settings, pay plans or month
+  lock.
+- **front_desk** — reads and visit/invoice entry; clinical notes only as
+  completed notes to open and print (never drafts, never stored on the device);
   no roster/catalog writes. Excluded from clinical dashboards (e.g. the
   therapist comparison chart) since they have no clinical work to compare.
 
