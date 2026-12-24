@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import type { AthleteProfile } from '@/domain/athleteProfile';
-import { setAclPathwayEnabled } from '@/domain/sports/aclSwitch';
+import { setClinicSports } from '@/domain/sports/aclSwitch';
 
 const updateMock = vi.fn(async (..._args: unknown[]) => ({}));
 vi.mock('@/services', () => ({ patientService: { update: (...a: unknown[]) => updateMock(...a) } }));
@@ -14,7 +14,7 @@ import { AthleteBlock } from './AthleteBlock';
 import { useShankLengthSave } from './useShankLengthSave';
 
 beforeEach(() => {
-  setAclPathwayEnabled(true);
+  setClinicSports(true);
   updateMock.mockClear();
 });
 afterEach(() => {

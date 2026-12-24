@@ -2,7 +2,6 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { isAclPathwayEnabled, setAclPathwayEnabled, setClinicSports } from '@/domain/sports/aclSwitch';
 import type { Clinic } from '@/domain/types';
 
 const put = vi.fn(async () => undefined);
@@ -12,28 +11,24 @@ vi.mock('@/services', () => ({ repos: { clinics: { get: async () => ({ ...clinic
 
 import { SportsCard } from './SportsCard';
 
-afterEach(() => { cleanup(); put.mockClear(); setClinicSports(null); setAclPathwayEnabled(false); clinic = { id: 'c1', name: 'Clinic' } as Clinic; });
+afterEach(() => { cleanup(); put.mockClear(); clinic = { id: 'c1', name: 'Clinic' } as Clinic; });
 
 describe('SportsCard', () => {
-  it('without the clinic setting it is a device switch and saves nothing to the clinic', () => {
+  it('without early access it shows Coming soon and cannot be turned on', () => {
+    clinic = { ...clinic, sportsEnabled: true };
     render(<SportsCard />);
-    expect(screen.getByText(/this device only/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('switch', { name: 'Sports pathway' }));
-    expect(isAclPathwayEnabled()).toBe(true);
+    expect(screen.getByText('Coming soon')).toBeInTheDocument();
+    const toggle = screen.getByRole('switch', { name: 'Sports pathway' });
+    expect(toggle).toBeDisabled();
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
     expect(put).not.toHaveBeenCalled();
   });
-  it('with the clinic setting it saves on the latest clinic row, for everyone', async () => {
-    clinic = { ...clinic, sportsEnabled: false };
+  it('with early access it saves on the latest clinic row, for everyone', async () => {
+    clinic = { ...clinic, earlyAccess: true, sportsEnabled: false };
     render(<SportsCard />);
-    expect(screen.getByText(/everyone in the clinic/)).toBeInTheDocument();
+    expect(screen.queryByText('Coming soon')).toBeNull();
     fireEvent.click(screen.getByRole('switch', { name: 'Sports pathway' }));
     await waitFor(() => expect(put).toHaveBeenCalledWith(expect.objectContaining({ sportsEnabled: true, phone: 'latest' })));
-  });
-  it('the clinic setting wins over the device', () => {
-    setAclPathwayEnabled(true);
-    setClinicSports(false);
-    expect(isAclPathwayEnabled()).toBe(false);
-    setClinicSports(undefined);
-    expect(isAclPathwayEnabled()).toBe(true);
   });
 });

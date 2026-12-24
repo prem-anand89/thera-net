@@ -1,13 +1,10 @@
 // HEP (home exercise programs): types and the pure rules the screens, the patient page and the tests share.
 // Plan (executed and removed): the 2026-11-09 HEP module plan; see FEATURES_AND_SCHEMA.md section 11.
+import { featureOpenToClinic, type EarlyAccessClinic } from './earlyAccess';
 
-/**
- * HEP is temporarily restricted to Beyond Mechanics and Physio Clinic while
- * mobile layout and starter-library refinements are finished.
- */
-export function hepAvailableForClinic(clinic: { name?: string | null } | null | undefined): boolean {
-  const name = (clinic?.name ?? '').trim().toLowerCase();
-  return name === 'beyond mechanics' || name === 'physio clinic';
+/** HEP is still being tested: open to clinics with early access (`domain/earlyAccess.ts`). */
+export function hepAvailableForClinic(clinic: EarlyAccessClinic): boolean {
+  return featureOpenToClinic('exercises', clinic);
 }
 
 /** Clinics allowed to publish and maintain shared TheraNet Library exercises. */

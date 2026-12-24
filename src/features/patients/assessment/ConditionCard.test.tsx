@@ -5,12 +5,12 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
-import { setAclPathwayEnabled } from '@/domain/sports/aclSwitch';
+import { setClinicSports } from '@/domain/sports/aclSwitch';
 import type { EpisodeNote } from '@/domain/sports/episode';
 import type { PathwayRecord } from '@/domain/sports/pathway';
 import { ConditionCard } from './ConditionCard';
 
-beforeEach(() => setAclPathwayEnabled(true));
+beforeEach(() => setClinicSports(true));
 afterEach(() => { cleanup(); window.localStorage.clear(); });
 
 function record(over: Partial<PathwayRecord> = {}): PathwayRecord {
@@ -153,7 +153,7 @@ describe('ConditionCard', () => {
     render(<Harness initial={payloadWith()} />);
     expect(screen.queryByTestId('condition-card')).toBeNull();
     cleanup();
-    setAclPathwayEnabled(false);
+    setClinicSports(false);
     render(<Harness initial={payloadWith(record())} />);
     expect(screen.getByTestId('condition-card')).toBeTruthy();
   });

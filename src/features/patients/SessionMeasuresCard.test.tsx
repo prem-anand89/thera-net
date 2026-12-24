@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { PinnedMeasure } from '@/domain/assessment/pins';
 import type { SessionMeasureEntry } from '@/domain/sessionNote';
-import { setAclPathwayEnabled } from '@/domain/sports/aclSwitch';
+import { setClinicSports } from '@/domain/sports/aclSwitch';
 import { loadEpisodeNotes } from '@/domain/sports/episode';
 import { note } from '@/domain/sports/__fixtures__/aclEpisode';
 import { SessionMeasuresCard, type SessionSportsContext } from './SessionMeasuresCard';
@@ -35,7 +35,7 @@ function setup(over: Partial<React.ComponentProps<typeof SessionMeasuresCard>> =
 
 afterEach(() => {
   cleanup();
-  setAclPathwayEnabled(false);
+  setClinicSports(false);
 });
 
 const hopEntry: SessionMeasureEntry = {
@@ -154,13 +154,13 @@ describe('SessionMeasuresCard', () => {
     });
 
     it('hides + Add test when there is no sports context even with the switch on', () => {
-      setAclPathwayEnabled(true);
+      setClinicSports(true);
       setup({ pins: [] });
       expect(screen.queryByRole('button', { name: '+ Add test' })).toBeNull();
     });
 
     it('adds a per-leg test from the library', () => {
-      setAclPathwayEnabled(true);
+      setClinicSports(true);
       const onChange = setup({ sports: sportsCtx(), pins: [] });
       fireEvent.click(screen.getByRole('button', { name: '+ Add test' }));
       fireEvent.change(screen.getByLabelText('Search tests'), { target: { value: 'single hop' } });
@@ -171,7 +171,7 @@ describe('SessionMeasuresCard', () => {
     });
 
     it('records right and left, keeps the involved figure as the headline value', () => {
-      setAclPathwayEnabled(true);
+      setClinicSports(true);
       const blank: SessionMeasureEntry = { measureId: 'acl.hop.single', name: 'Single hop for distance', unit: 'cm', value: '' };
       const onChange = setup({ sports: sportsCtx(), pins: [], measures: [blank] });
       fireEvent.change(screen.getByLabelText('Single hop for distance right (involved)'), { target: { value: '151' } });
@@ -179,7 +179,7 @@ describe('SessionMeasuresCard', () => {
     });
 
     it('uses the left figure as the headline when the left leg is involved', () => {
-      setAclPathwayEnabled(true);
+      setClinicSports(true);
       const blank: SessionMeasureEntry = { measureId: 'acl.hop.single', name: 'Single hop for distance', unit: 'cm', value: '' };
       const onChange = setup({ sports: sportsCtx({ involved: 'L' }), pins: [], measures: [blank] });
       fireEvent.change(screen.getByLabelText('Single hop for distance left (involved)'), { target: { value: '140' } });
@@ -187,13 +187,13 @@ describe('SessionMeasuresCard', () => {
     });
 
     it('shows the live LSI as text with the percentage', () => {
-      setAclPathwayEnabled(true);
+      setClinicSports(true);
       setup({ sports: sportsCtx(), pins: [], measures: [hopEntry] });
       expect(screen.getByText(/LSI 90%/)).toBeInTheDocument();
     });
 
     it('shows last from the latest earlier note of the episode', () => {
-      setAclPathwayEnabled(true);
+      setClinicSports(true);
       const earlier = note('s0', '2026-12-01', {
         kind: 'session', objective: 'x',
         measures: [{ name: 'Hop', measureId: 'acl.hop.single', unit: 'cm', value: '120', right: '120', left: '160' }],
@@ -206,7 +206,7 @@ describe('SessionMeasuresCard', () => {
     });
 
     it('leaves old entries and pins unchanged when sports tests are on', () => {
-      setAclPathwayEnabled(true);
+      setClinicSports(true);
       const onChange = setup({
         sports: sportsCtx(), pins: [romPin],
         measures: [{ findingId: romPin.id, name: romPin.name, value: '100°' }, { name: 'Tone', value: '1+' }],
@@ -218,7 +218,7 @@ describe('SessionMeasuresCard', () => {
     });
 
     it('turns a pinned knee strength finding into right / left entry', () => {
-      setAclPathwayEnabled(true);
+      setClinicSports(true);
       const quad: PinnedMeasure = { id: 'mmt:knee:quadriceps', kind: 'mmt', name: 'Quadriceps', value: 'R 198 N · L 268 N' };
       const onChange = setup({ sports: sportsCtx(), pins: [quad] });
       fireEvent.change(screen.getByLabelText('Quadriceps left'), { target: { value: '270' } });
@@ -228,14 +228,14 @@ describe('SessionMeasuresCard', () => {
     });
 
     it('keeps an MMT grade pin on the grade chips, not R / L dynamometry', () => {
-      setAclPathwayEnabled(true);
+      setClinicSports(true);
       setup({ sports: sportsCtx(), pins: [mmtPin] });
       expect(screen.queryByLabelText('Quadriceps left')).toBeNull();
       expect(screen.getByRole('group', { name: 'Quadriceps' })).toBeInTheDocument();
     });
 
     it('stores the pin unit from the pin value (kg, not the library N)', () => {
-      setAclPathwayEnabled(true);
+      setClinicSports(true);
       const quad: PinnedMeasure = { id: 'mmt:knee:quadriceps', kind: 'mmt', name: 'Quadriceps', value: 'R 20 kg · L 28 kg' };
       const onChange = setup({ sports: sportsCtx(), pins: [quad] });
       fireEvent.change(screen.getByLabelText('Quadriceps right (involved)'), { target: { value: '22' } });
@@ -250,7 +250,7 @@ describe('SessionMeasuresCard', () => {
     });
 
     it('bands the dot on the rounded LSI (89.6 reads 90%, green)', () => {
-      setAclPathwayEnabled(true);
+      setClinicSports(true);
       const e: SessionMeasureEntry = { measureId: 'acl.hop.single', name: 'Single hop for distance', unit: 'cm', value: '896', right: '896', left: '1000' };
       setup({ sports: sportsCtx(), pins: [], measures: [e] });
       const text = screen.getByText(/LSI 90%/);
@@ -258,7 +258,7 @@ describe('SessionMeasuresCard', () => {
     });
 
     it('re-choosing the involved leg stamps involved and moves the headline value', () => {
-      setAclPathwayEnabled(true);
+      setClinicSports(true);
       const onChange = setup({ sports: sportsCtx({ involved: null }), pins: [], measures: [hopEntry] });
       fireEvent.click(screen.getByRole('button', { name: 'Left' }));
       expect(onChange.mock.calls[0][0]).toEqual([{ ...hopEntry, involved: 'L', value: '168' }]);

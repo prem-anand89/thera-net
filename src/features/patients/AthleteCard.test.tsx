@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
-import { setAclPathwayEnabled } from '@/domain/sports/aclSwitch';
+import { setClinicSports } from '@/domain/sports/aclSwitch';
 import { upcastToV14 } from '@/domain/assessment/upcast';
 import type { ConsultationNote, Patient } from '@/domain/types';
 import { AthleteCard } from './AthleteCard';
@@ -82,12 +82,12 @@ function makeAclNote(overrides: { id?: string; date?: string; quadR?: number; qu
 
 afterEach(() => {
   cleanup();
-  setAclPathwayEnabled(false);
+  setClinicSports(false);
 });
 
 describe('AthleteCard', () => {
   it('with sports off, an athlete without a pathway has no card, and a pathway stays visible', () => {
-    setAclPathwayEnabled(false);
+    setClinicSports(false);
     const { container } = render(
       <AthleteCard
         patient={athletePatient}
@@ -105,7 +105,7 @@ describe('AthleteCard', () => {
   });
 
   it('renders nothing when the switch is on but the patient has no athlete profile or pathway', () => {
-    setAclPathwayEnabled(true);
+    setClinicSports(true);
     const { container } = render(
       <AthleteCard
         patient={{ id: 'pat-2', athleteProfile: null }}
@@ -120,7 +120,7 @@ describe('AthleteCard', () => {
   });
 
   it('renders athlete identity and target event for an athlete without a pathway', () => {
-    setAclPathwayEnabled(true);
+    setClinicSports(true);
     render(
       <AthleteCard
         patient={athletePatient}
@@ -138,7 +138,7 @@ describe('AthleteCard', () => {
   });
 
   it('renders pathway stepper, participation, due reminders, key tiles, and restrictions for an ACL athlete', () => {
-    setAclPathwayEnabled(true);
+    setClinicSports(true);
     const prev = makeAclNote({ id: 'note-0', date: '2026-11-01', quadR: 380, quadL: 500, hopR: 145, hopL: 170, rsi: 54 });
     const latest = makeAclNote({ id: 'note-1', date: '2026-12-08', quadR: 420, quadL: 500, hopR: 153, hopL: 170, rsi: 68 });
     render(
@@ -170,7 +170,7 @@ describe('AthleteCard', () => {
     expect(screen.getByText('Open phase 3 note')).toBeInTheDocument();
   });
   it('a non-operative pathway has no Pre-op step in the stepper', () => {
-    setAclPathwayEnabled(true);
+    setClinicSports(true);
     const note = makeAclNote();
     const raw = note.assessmentPayload as unknown as { pathway: { kind: string; surgeryDate?: string } };
     raw.pathway.kind = 'nonop';
@@ -182,7 +182,7 @@ describe('AthleteCard', () => {
     expect(screen.getByTestId('athlete-identity')).toHaveTextContent('Non-op ACL (Right)');
   });
   it('shows the return-to-sport decision with its level, limits and review date', () => {
-    setAclPathwayEnabled(true);
+    setClinicSports(true);
     const note = makeAclNote();
     const raw = note.assessmentPayload as unknown as { pathway: Record<string, unknown> };
     raw.pathway.status = 'cleared';
@@ -204,7 +204,7 @@ describe('AthleteCard', () => {
   });
 
   it('a session test newer than the assessment is the one shown', () => {
-    setAclPathwayEnabled(true);
+    setClinicSports(true);
     const assessment = makeAclNote({ date: '2026-11-01', quadR: 300, quadL: 500 });
     const session = {
       ...makeAclNote({ id: 'note-2', date: '2026-12-01' }), noteMode: 'session',

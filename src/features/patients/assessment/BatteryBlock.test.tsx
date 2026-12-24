@@ -5,16 +5,16 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
-import { setAclPathwayEnabled } from '@/domain/sports/aclSwitch';
+import { setClinicSports } from '@/domain/sports/aclSwitch';
 import { loadEpisodeNotes } from '@/domain/sports/episode';
 import { readMeasure } from '@/domain/sports/readMeasure';
 import { ObjectiveSection } from './ObjectiveSection';
 import { AssessmentUndoProvider } from './AssessmentRefinements';
 
-beforeEach(() => setAclPathwayEnabled(true));
+beforeEach(() => setClinicSports(true));
 afterEach(() => {
   cleanup();
-  setAclPathwayEnabled(false);
+  setClinicSports(false);
   window.localStorage.clear();
 });
 
@@ -49,7 +49,7 @@ const type = (label: string, v: string) => fireEvent.change(screen.getByLabelTex
 
 describe('Battery block visibility', () => {
   it('stays for a pathway already attached when sports is switched off', () => {
-    setAclPathwayEnabled(false);
+    setClinicSports(false);
     render(<Harness initial={aclPayload()} />);
     expect(screen.getByTestId('objective-block-battery')).toBeInTheDocument();
   });

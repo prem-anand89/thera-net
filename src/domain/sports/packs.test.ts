@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AssessmentPayloadV14 } from '../assessment/payload';
-import { setAclPathwayEnabled, isAclPathwayEnabled } from './aclSwitch';
+import { setClinicSports, isAclPathwayEnabled } from './aclSwitch';
 import { unlockedPacks, unlockedPacksDetailed, type PacksPatient } from './packs';
 import { defaultStatus, suggestedStartPhase, type PathwayRecord } from './pathway';
 
@@ -104,14 +104,15 @@ describe('unlockedPacks edge cases', () => {
     expect(r.withheldPathway?.id).toBe('pathway');
     expect(unlockedPacksDetailed(p, null, null, on).withheldPathway).toBeNull();
   });
-  it('switch defaults off and reads local storage', () => {
+  it('switch defaults off and follows the clinic', () => {
     expect(isAclPathwayEnabled()).toBe(false);
     // Off stops a suggested pathway; one already attached stays.
     expect(ids(unlockedPacks({ ...knee(), impression: { workingDiagnosis: 'ACL tear' } } as P, null))).toEqual(['region']);
     expect(ids(unlockedPacks({ ...knee(), pathway: record() }, null))).toEqual(['region', 'pathway']);
-    setAclPathwayEnabled(true);
+    setClinicSports(true);
     expect(isAclPathwayEnabled()).toBe(true);
     expect(ids(unlockedPacks({ ...knee(), pathway: record() }, null))).toEqual(['region', 'pathway']);
+    setClinicSports(false);
   });
 });
 

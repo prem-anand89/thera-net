@@ -6,12 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { assessmentPrintModel } from '@/domain/assessment/printModel';
-import { setAclPathwayEnabled } from '@/domain/sports/aclSwitch';
+import { setClinicSports } from '@/domain/sports/aclSwitch';
 import { AssessmentUndoProvider } from './AssessmentRefinements';
 import { ObjectiveSection } from './ObjectiveSection';
 
 const D = '2026-12-10';
-beforeEach(() => setAclPathwayEnabled(true));
+beforeEach(() => setClinicSports(true));
 afterEach(() => {
   cleanup();
   window.localStorage.clear();

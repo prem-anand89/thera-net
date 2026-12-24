@@ -74,6 +74,7 @@ function normalize(table: SyncedTable, obj: Record<string, unknown>) {
   }
   if (table === 'clinics') {
     obj.starterCurator = obj.starterCurator === true;
+    obj.earlyAccess = obj.earlyAccess === true;
   }
   return obj;
 }
