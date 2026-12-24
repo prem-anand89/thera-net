@@ -323,6 +323,7 @@ vi.mock('@/services', () => ({
     treatmentCatalog: {
       list: async () => [],
     },
+    patientModuleEnrollments: { listByClinic: async () => [] },
     consultationNotes: {
       listByVisitIds: async () => [],
       listByClinic: async () => [],
@@ -635,14 +636,14 @@ describe('Ledger department scoping (G4)', () => {
     expect(screen.queryByText('Ravi OP')).toBeNull();
   });
 
-  it('LedgerPage lands on Not documented when filter=not_documented', async () => {
+  it('LedgerPage lands on Needs a note when filter=not_documented', async () => {
     currentDept = 'clinic';
     (mockClinic as Record<string, unknown>).clinicalDocsEnabled = true;
     try {
       currentSearch = { tab: 'visits', filter: 'not_documented' };
       render(<LedgerPage />);
       expect(await screen.findByText('Unpaid invoices')).toBeInTheDocument();
-      expect(screen.getByRole('checkbox', { name: 'Not documented' })).toBeChecked();
+      expect(screen.getByRole('checkbox', { name: 'Needs a note' })).toBeChecked();
       expect(screen.getByRole('checkbox', { name: 'Not collected' })).not.toBeChecked();
     } finally {
       currentSearch = { tab: 'visits' };

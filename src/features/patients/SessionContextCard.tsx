@@ -7,6 +7,7 @@ import type { ClinicalPicture } from '@/domain/assessment/clinicalPicture';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { safetyAlerts } from '@/domain/assessment/safetyAlerts';
 import { formatDateDM } from '@/domain/fiscalYear';
+import type { Problem } from '@/domain/problems';
 import { SESSION_SINCE_LAST_OPTIONS, type SessionNotePayload } from '@/domain/sessionNote';
 import type { ConsultationNote, EpisodeCareSetting, ProgressReviewCadence } from '@/domain/types';
 import { HomeProgramNoteLine } from '@/features/hep/HomeProgramNoteLine';
@@ -29,6 +30,10 @@ export function SessionContextCard({
   patientId,
   backTo,
   picture,
+  visitId,
+  painTrend = [],
+  problems = [],
+  assessmentStarted = false,
   latestAssessment,
   previousSession,
   careSetting,
@@ -41,6 +46,14 @@ export function SessionContextCard({
   patientId: string;
   backTo?: PatientProfileBackTarget;
   picture: ClinicalPicture | null;
+  /** The visit this note documents: an assessment started from here is linked to it. */
+  visitId?: string | null;
+  /** Pain scores before this note, oldest first; shown with or without an assessment. */
+  painTrend?: number[];
+  /** The patient's problems before this note; two or more replace the single pain trend. */
+  problems?: readonly Problem[];
+  /** An assessment draft is open for this patient. */
+  assessmentStarted?: boolean;
   latestAssessment: AssessmentPayloadV14 | null;
   previousSession: { note: ConsultationNote; payload: SessionNotePayload; clinicalDate?: string } | null;
   careSetting: EpisodeCareSetting;
@@ -79,7 +92,7 @@ export function SessionContextCard({
                 to="/patients/$patientId/notes/new"
                 params={{ patientId }}
                 search={backSearch}
-                className="font-semibold underline"
+                className={`${linkChip} pointer-coarse:min-h-11`}
               >
                 Start re-assessment →
               </Link>
@@ -87,7 +100,17 @@ export function SessionContextCard({
           )}
         </div>
       ) : (
-        <p className="text-[var(--muted)]">No completed assessment on file yet.</p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[var(--muted)]">No completed assessment on file yet.</p>
+          <Link
+            to="/patients/$patientId/notes/new"
+            params={{ patientId }}
+            search={{ ...(visitId ? { visitId } : {}), ...backSearch }}
+            className={`${linkChip} pointer-coarse:min-h-11`}
+          >
+            {assessmentStarted ? 'Continue assessment →' : 'Start assessment →'}
+          </Link>
+        </div>
       )}
 
       {picture?.loadStatus && (
@@ -118,10 +141,27 @@ export function SessionContextCard({
         </div>
       )}
 
-      {picture && picture.painTrend.length >= 2 && (
+      {problems.length > 1 && (
+        <div data-testid="session-context-problems">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">Problems</p>
+          <ul className="mt-0.5 space-y-0.5 text-[var(--ink)]">
+            {problems.map((p) => (
+              <li key={p.key}>
+                {p.label}
+                <span className="font-num text-[var(--muted)]">
+                  {p.pain.length > 0 ? ` · pain ${p.pain.slice(-3).map((s) => s.value).join(' → ')}` : ''}
+                  {p.status === 'settled' ? ' · settled' : ''}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {problems.length < 2 && painTrend.length >= 2 && (
         <div>
           <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">Pain trend (last 5)</p>
-          <p className="font-num mt-0.5 font-semibold text-[var(--ink)]">{picture.painTrend.join(' → ')}</p>
+          <p className="font-num mt-0.5 font-semibold text-[var(--ink)]">{painTrend.join(' → ')}</p>
         </div>
       )}
 
@@ -221,7 +261,9 @@ export function SessionContextCard({
 
         {picture?.progressReviewDue && (
           <p className="text-[11px] text-[var(--muted)]">
-            {picture.progressReviewDue.visitsSince} visits · {picture.progressReviewDue.daysSince}d since last review
+            {picture.progressReviewDue.noneYet
+              ? `${picture.progressReviewDue.visitsSince} visits, no review yet`
+              : `${picture.progressReviewDue.visitsSince} visits · ${picture.progressReviewDue.daysSince}d since last review`}
           </p>
         )}
       </div>

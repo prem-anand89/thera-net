@@ -5,8 +5,9 @@ import { useEffect } from 'react';
 import type { Clinic } from '@/domain/types';
 
 let assignments: unknown[] | undefined = [];
-let leave: number | null = 0;
-let clock: number | null = 0;
+type Count = number | 'failed' | null;
+let leave: Count = 0;
+let clock: Count = 0;
 vi.mock('dexie-react-hooks', () => ({ useLiveQuery: (q: () => unknown) => q() }));
 vi.mock('@/services', () => ({
   bookingService: {},
@@ -15,19 +16,19 @@ vi.mock('@/services', () => ({
 vi.mock('@/features/leave/useLeavePeople', () => ({ useLeavePeople: () => [] }));
 vi.mock('@/features/settings/PendingShiftRequestsStrip', () => ({ PendingShiftRequestsStrip: ({ requests }: { requests: unknown[] }) => <p>SHIFTS {requests.length}</p> }));
 vi.mock('./LeaveApprovals', () => ({
-  LeaveApprovals: ({ onCount }: { onCount: (n: number) => void }) => {
+  LeaveApprovals: ({ onCount }: { onCount: (n: number | 'failed') => void }) => {
     useEffect(() => void (leave !== null && onCount(leave)), [onCount]);
     return <p>LEAVE PART</p>;
   },
 }));
 vi.mock('./AttendanceApprovals', () => ({
-  AttendanceApprovals: ({ onCount }: { onCount: (n: number) => void }) => {
+  AttendanceApprovals: ({ onCount }: { onCount: (n: number | 'failed') => void }) => {
     useEffect(() => void (clock !== null && onCount(clock)), [onCount]);
     return <p>CLOCK PART</p>;
   },
 }));
 
-import { ApprovalsPanel } from './ApprovalsPanel';
+import { ApprovalsPanel, ApprovalsSide } from './ApprovalsPanel';
 
 const clinic = { id: 'c1' } as Clinic;
 const EMPTY = 'Nothing is waiting for you.';
@@ -55,6 +56,13 @@ describe('ApprovalsPanel', () => {
     expect(screen.queryByText(EMPTY)).toBeNull();
   });
 
+  it('does not say so when a part could not be read', () => {
+    leave = 'failed';
+    render(<ApprovalsPanel clinic={clinic} hr onClose={vi.fn()} />);
+    expect(screen.queryByText(EMPTY)).toBeNull();
+    expect(screen.queryByLabelText('Loading approvals')).toBeNull();
+  });
+
   it('without HR shows shift requests only, and only the ones still waiting', () => {
     assignments = [{ id: 'a', status: 'pending' }, { id: 'b', status: 'approved' }];
     render(<ApprovalsPanel clinic={clinic} hr={false} onClose={vi.fn()} />);
@@ -69,5 +77,31 @@ describe('ApprovalsPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('ApprovalsSide', () => {
+  const side = (onEmpty = vi.fn(), onHide = vi.fn()) => {
+    render(<ApprovalsSide clinic={clinic} hr count={2} onEmpty={onEmpty} onHide={onHide} />);
+    return { onEmpty, onHide };
+  };
+
+  it('is part of the page (no dialog, no focus taken) and can be hidden', () => {
+    leave = 2;
+    const { onEmpty, onHide } = side();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+    expect(onEmpty).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide approvals' }));
+    expect(onHide).toHaveBeenCalled();
+  });
+
+  it('reports empty only when everything was read and nothing waits', () => {
+    leave = 'failed';
+    const first = side();
+    expect(first.onEmpty).not.toHaveBeenCalled();
+    cleanup();
+    leave = 0;
+    expect(side().onEmpty).toHaveBeenCalled();
   });
 });

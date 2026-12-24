@@ -64,7 +64,7 @@ export function LeaveMonthCalendar({ data, india, today, min, selectedId, onSele
               const c = cover.get(date);
               const short = c && date >= today ? shortText(c, min) : null;
               return (
-                <div key={`hd-${date}`} data-testid={`day-${date}`} className="relative z-10 flex items-center justify-between gap-1 px-3 pb-1.5 pt-2" style={{ gridColumn: `${di + 1}`, gridRow: '1' }}>
+                <div key={`hd-${date}`} data-testid={`day-${date}`} className="@container relative z-10 flex min-w-0 items-center justify-between gap-1 px-3 pb-1.5 pt-2" style={{ gridColumn: `${di + 1}`, gridRow: '1' }}>
                   <span
                     className={`text-sm ${date === today ? '-ml-1.5 grid h-6 w-6 place-items-center rounded-full bg-[var(--teal)] font-medium text-white' : closed ? 'text-[var(--muted)]' : 'text-[var(--ink)]'}`}
                   >
@@ -74,9 +74,9 @@ export function LeaveMonthCalendar({ data, india, today, min, selectedId, onSele
                     <span className="truncate text-xs text-[var(--muted)]">{holidays?.get(date) ?? 'Closed'}</span>
                   ) : short ? (
                     <span data-testid={`cover-${date}`} title={`${short}. The clinic's minimum is ${min}.`} className="truncate text-xs font-medium text-[var(--amber-strong)]">
-                      {/* A tablet's day is narrow: the number alone, in the same amber. */}
-                      <span className="hidden desktop:inline">{short}</span>
-                      <span className="desktop:hidden" aria-hidden="true">
+                      {/* A narrow day (a tablet, or Approvals open beside): the number alone, in the same amber. */}
+                      <span className="hidden @[8.25rem]:inline">{short}</span>
+                      <span className="@[8.25rem]:hidden" aria-hidden="true">
                         {short.replace(/^Only /, '').replace(/ if approved$/, '')}
                       </span>
                     </span>

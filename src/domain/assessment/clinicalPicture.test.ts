@@ -11,6 +11,7 @@ import {
   PICTURE_MAX_GOALS,
   progressReviewStatus,
   reassessmentDue,
+  sessionFollowUp,
 } from './clinicalPicture';
 import type { AssessmentPayloadV14 } from './payload';
 
@@ -43,6 +44,22 @@ function session(id: string, updatedAt: string, pain: number | null, over: Parti
   s.subjective = { painNrs: pain, oneLiner: over.subjective?.oneLiner ?? '' };
   return note(id, updatedAt, s, { noteMode: 'session', nrsScore: pain });
 }
+
+describe('sessionFollowUp', () => {
+  it('gives the planned focus, pain trend and review reminder with no assessment at all', () => {
+    const notes = ['01', '03', '05', '07', '09', '11'].map((d, i) =>
+      session(`s${i}`, `2026-11-${d}T10:00:00Z`, 8 - i, { nextVisitMemo: `focus ${i}` })
+    );
+    const f = sessionFollowUp(notes, TODAY);
+    expect(f.lastSession).toMatchObject({ noteId: 's5', painNrs: 3, nextVisitMemo: 'focus 5' });
+    expect(f.painTrend).toEqual([7, 6, 5, 4, 3]);
+    expect(f.progressReviewDue).toMatchObject({ due: true, visitsSince: 6 });
+  });
+
+  it('is empty without completed notes', () => {
+    expect(sessionFollowUp([], TODAY)).toMatchObject({ painTrend: [], progressReviewDue: { due: false } });
+  });
+});
 
 describe('clinicalPicture', () => {
   it('is null without a completed assessment (drafts and session notes alone do not count)', () => {

@@ -105,6 +105,14 @@ describe('attendanceRows', () => {
     expect(came).toMatchObject({ status: 'in', lateMin: 0 });
   });
 
+  it('a half day follows the working minutes, so a split shift is expected back at its second half', () => {
+    const split = { ...person('a', 'A'), workingOn: () => [{ start: 9 * 60, end: 13 * 60 }, { start: 17 * 60, end: 21 * 60 }] };
+    const [am] = run([split], [], { leaveOn: () => ({ part: 'am', label: 'Casual (CL)' }) });
+    expect(am).toMatchObject({ dueAt: '2026-12-21T11:30:00.000Z', dueEnd: '2026-12-21T15:30:00.000Z' }); // 5 PM to 9 PM
+    const [pm] = run([split], [], { leaveOn: () => ({ part: 'pm', label: 'Casual (CL)' }) });
+    expect(pm).toMatchObject({ dueAt: '2026-12-21T03:30:00.000Z', dueEnd: '2026-12-21T07:30:00.000Z', leaveNote: 'Afternoon off' }); // 9 AM to 1 PM
+  });
+
   it('groups: still to come until the grace runs out, then not in yet', () => {
     const [r] = run([person('a', 'A')], []);
     expect(dayGroup(r, new Date('2026-12-21T03:00:00Z'), 10)).toBe('soon');

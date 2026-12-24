@@ -59,6 +59,7 @@ import {
 import { requestPersistentStorage } from '@/lib/persistStorage';
 import { UpdateBanner } from '@/components/UpdateBanner';
 import { trackAppHeaderHeight } from '@/lib/appHeaderHeight';
+import { trackHeaderFit } from '@/lib/headerFit';
 import { MAIN_SAFE_HORIZONTAL, mainContentTopPadding } from '@/lib/safeArea';
 import { DepartmentSwitch } from '@/components/DepartmentSwitch';
 import { AppLoading, BrandMark } from '@/components/BrandMark';
@@ -444,12 +445,14 @@ export function Shell() {
                    it has a message it shows text at every width, but below
                    desktop: it overlays the bell slot so the account avatar
                    does not shift; from desktop: it can grow in the row.
-                4. The account trigger's name shows from wide: (1280px) only; the
+                4. Whatever still does not fit (more places, clinics, the clock
+                   pill) is dropped by measuring: see `lib/headerFit.ts`.
+                5. The account trigger's name shows from wide: (1280px) only; the
                    dropdown repeats it anyway. */}
-            <div className="group/hdr flex w-full items-center gap-2 px-3 py-2 sm:gap-3 sm:px-4 tab:gap-4 desktop:px-6">
+            <div ref={trackHeaderFit} className="group/hdr flex w-full items-center gap-2 px-3 py-2 sm:gap-3 sm:px-4 tab:gap-4 data-[tight3]:gap-2 desktop:px-6">
               {/* The logo shows on every phone that has the room; it steps aside only below 340px. */}
               <Link to="/workspace" aria-label="Thera.Net — Workspace" className="flex min-h-11 shrink-0 items-center rounded-lg max-[340px]:hidden">
-                <BrandMark size={30} wordmark wordmarkClassName="hidden text-base desktop:inline" />
+                <BrandMark size={30} wordmark wordmarkClassName="hidden text-base desktop:inline group-data-[tight2]/hdr:hidden" />
               </Link>
               {shouldShowDesktopNav(pathname) && (
                 <DesktopNav
@@ -461,7 +464,7 @@ export function Shell() {
                   hepComingSoon={!hepAvailable}
                 />
               )}
-              <div className="ml-auto flex min-w-0 max-w-full items-center gap-1 min-[400px]:gap-1.5 sm:gap-2 tab:gap-3">
+              <div className="ml-auto flex min-w-0 max-w-full items-center gap-1 min-[400px]:gap-1.5 sm:gap-2 tab:gap-3 group-data-[tight3]/hdr:gap-1.5">
                 <ClinicSwitcher
                   clinic={clinic}
                   clinics={clinics ?? []}
@@ -469,7 +472,7 @@ export function Shell() {
                   isAdmin={role === 'admin'}
                 />
                 <DepartmentSwitch />
-                <div className="flex shrink-0 items-center gap-1 tab:gap-2">
+                <div className="flex shrink-0 items-center gap-1 tab:gap-2 group-data-[tight3]/hdr:gap-1">
                   {/* Phones and tablets: the bell and the sync badge share one fixed-width slot. While the badge has a
                       message it overlays the bell (which goes invisible but keeps its space), so the account avatar
                       never moves; desktop has room for the badge to grow in-flow instead. */}
@@ -597,7 +600,7 @@ export function DesktopNav({
   hepComingSoon?: boolean;
 }) {
   return (
-    <nav className="hidden shrink-0 gap-1 sm:flex">
+    <nav className="hidden shrink-0 gap-1 group-data-[tight3]/hdr:gap-0 sm:flex">
       {nav.map((item) => {
         if (item.to === '/hep' && hepComingSoon) {
           return (
@@ -606,11 +609,11 @@ export function DesktopNav({
               aria-disabled="true"
               aria-label={`${item.label} (Coming soon)`}
               title={`${item.label} — Coming soon`}
-              className="flex min-h-10 cursor-not-allowed items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm text-[var(--muted)] opacity-75 desktop:px-3"
+              className="flex min-h-10 cursor-not-allowed items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm text-[var(--muted)] opacity-75 desktop:px-3 group-data-[tight3]/hdr:px-1.5"
             >
               <item.Icon className="shrink-0" />
-              <span className="hidden desktop:inline">{item.label}</span>
-              <span className="hidden wide:inline-flex">
+              <span className="hidden desktop:inline group-data-[tight1]/hdr:hidden">{item.label}</span>
+              <span className="hidden wide:inline-flex group-data-[tight1]/hdr:hidden">
                 <Pill tone="slate">Coming soon</Pill>
               </span>
             </span>
@@ -628,13 +631,13 @@ export function DesktopNav({
             aria-current={isNavActive(pathname, item.to) ? 'page' : undefined}
             title={item.label}
             activeProps={{}}
-            className={`flex min-h-10 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm transition-colors motion-reduce:transition-none desktop:px-3 ${isNavActive(pathname, item.to)
+            className={`flex min-h-10 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm transition-colors motion-reduce:transition-none desktop:px-3 group-data-[tight3]/hdr:px-1.5 ${isNavActive(pathname, item.to)
               ? 'bg-[var(--teal-light)] font-semibold text-[var(--teal-strong)]'
               : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
               }`}
           >
             <item.Icon className={`shrink-0 ${isNavActive(pathname, item.to) ? '[&_path]:stroke-[2.1]' : ''}`} />
-            <span className={`${isNavActive(pathname, item.to) ? 'hidden tab:inline' : 'hidden desktop:inline'}`}>{item.label}</span>
+            <span className={`${isNavActive(pathname, item.to) ? 'hidden tab:inline group-data-[tight2]/hdr:hidden' : 'hidden desktop:inline group-data-[tight1]/hdr:hidden'}`}>{item.label}</span>
             {item.to === '/schedule' && pendingRequestsCount > 0 && (
               <span
                 title={`${pendingRequestsCount} open ${pendingRequestsCount === 1 ? 'enquiry' : 'enquiries'}`}

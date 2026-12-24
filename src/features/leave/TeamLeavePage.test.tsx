@@ -1,19 +1,24 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { LeaveRequest } from '@/domain/leave';
 
 const list = vi.fn();
 const recount = vi.fn();
 const decide = vi.fn();
 const shorten = vi.fn();
+const balances = vi.fn();
+const setLimits = vi.fn();
+const download = vi.fn();
+vi.mock('@/features/team/attendance/csv', async (orig) => ({ ...(await orig<typeof import('@/features/team/attendance/csv')>()), downloadCsv: (...a: unknown[]) => download(...a) }));
+const section = (name: string) => screen.findByRole('region', { name });
 const appointments = vi.fn();
 
 vi.mock('@tanstack/react-router', () => ({ Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a> }));
 vi.mock('dexie-react-hooks', () => ({ useLiveQuery: () => appointments() }));
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1', name: 'Clinic', country: 'IN', timezone: 'Asia/Kolkata', phone: null }) }));
 vi.mock('@/app/useSession', () => ({ useSession: () => ({ session: { user: { id: 'admin-user' } } }) }));
-vi.mock('@/app/usePermissions', () => ({ usePermissions: () => ({ canManageHr: true, isAdmin: true }) }));
+vi.mock('@/app/usePermissions', () => ({ usePermissions: () => ({ canManageHr: true, isAdmin: admin }) }));
 vi.mock('@/domain/clinicRegion', () => ({ clinicCountryCode: () => '+91', clinicToday: () => '2026-12-17', clinicTimezone: () => 'Asia/Kolkata' }));
 vi.mock('./useLeavePeople', () => ({
   useLeavePeople: () => [
@@ -22,15 +27,16 @@ vi.mock('./useLeavePeople', () => ({
   ],
 }));
 vi.mock('@/services', () => ({ repos: { appointments: { listByClinic: vi.fn() } } }));
-vi.mock('@/services/leaveService', () => ({ leaveService: { list: (...a: unknown[]) => list(...a), decide: (...a: unknown[]) => decide(...a), cancel: vi.fn(), balances: vi.fn().mockResolvedValue([]), limits: vi.fn().mockResolvedValue({ casual: 12, sick: 6, earned: 0 }), shorten: (...a: unknown[]) => shorten(...a), recount: (...a: unknown[]) => recount(...a) } }));
+vi.mock('@/services/leaveService', () => ({ leaveService: { list: (...a: unknown[]) => list(...a), decide: (...a: unknown[]) => decide(...a), cancel: vi.fn(), balances: (...a: unknown[]) => balances(...a), setLimits: (...a: unknown[]) => setLimits(...a), limits: vi.fn().mockResolvedValue({ casual: 12, sick: 6, earned: 0 }), shorten: (...a: unknown[]) => shorten(...a), recount: (...a: unknown[]) => recount(...a) } }));
 let phone = false;
+let admin = true;
 vi.mock('@/features/schedule/useIsPhone', () => ({ useIsPhone: () => phone }));
 vi.mock('./LeaveSheet', () => ({ LeaveSheet: () => null }));
 vi.mock('./calendar/LeaveCalendar', () => ({
-  LeaveCalendar: ({ layout, actions }: { layout: string; actions: (menu: { label: string; onSelect: () => void }[]) => React.ReactNode }) => (
+  LeaveCalendar: ({ layout, actions }: { layout: string; actions: React.ReactNode }) => (
     <div>
       <p>CALENDAR {layout}</p>
-      {actions([{ label: 'Show therapists only', onSelect: () => undefined }])}
+      {actions}
     </div>
   ),
 }));
@@ -43,14 +49,20 @@ const base: LeaveRequest = {
 };
 
 beforeEach(() => {
-  phone = false;
+  // Most checks are on the phone's list; the calendar has its own tests.
+  phone = true;
   list.mockReset();
   decide.mockReset();
   decide.mockResolvedValue(undefined);
-  // Most checks are on the List view (Month is the first-time default).
-  window.localStorage.setItem('thera.leave.view', 'list');
+  window.localStorage.clear();
   recount.mockReset();
   recount.mockResolvedValue(undefined);
+  admin = true;
+  balances.mockReset();
+  balances.mockResolvedValue([]);
+  setLimits.mockReset();
+  setLimits.mockResolvedValue(undefined);
+  download.mockReset();
   shorten.mockReset();
   shorten.mockResolvedValue(undefined);
   appointments.mockReset();
@@ -59,17 +71,23 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('TeamLeavePage', () => {
-  it('says so when nothing waits and no leave is coming up', async () => {
-    list.mockResolvedValue([]);
+  it('says so when there is no leave at all, and when none is coming up', async () => {
+    list.mockResolvedValueOnce([]);
+    const first = render(<TeamLeavePage />);
+    await screen.findByText(/^No leave yet\./);
+    first.unmount();
+    list.mockResolvedValue([{ ...base, status: 'approved', startDate: '2026-12-01', endDate: '2026-12-01', dayList: [{ date: '2026-12-01', part: 'full' }] }]);
     render(<TeamLeavePage />);
-    await screen.findByText('Nothing waiting and no leave coming up.');
+    expect((await screen.findAllByText('No leave coming up.')).length).toBeGreaterThan(0);
+    // Leave that is over is in the history card, in view without opening anything.
+    expect(within(await section('December')).getByText('Asha')).toBeTruthy();
+    expect(screen.queryByText('Earlier')).toBeNull();
     expect(screen.queryByText('To approve')).toBeNull();
   });
 
   it('shows the short type and the reason separately', async () => {
     list.mockResolvedValue([base]);
     render(<TeamLeavePage />);
-    // Table (tablet up) and card (phone) both render in tests.
     expect((await screen.findAllByText('Casual (CL)')).length).toBeGreaterThan(0);
     expect(screen.getAllByText('Sick').length).toBeGreaterThan(0);
   });
@@ -94,12 +112,9 @@ describe('TeamLeavePage', () => {
       { ...base, id: 'wait', startDate: '2027-01-12', endDate: '2027-01-12', dayList: [{ date: '2027-01-12', part: 'full' }] },
     ]);
     render(<TeamLeavePage />);
-    await screen.findAllByText('Away today');
-    const table = screen.getByRole('table');
-    const statuses = [...table.querySelectorAll('tbody tr')].map((tr) => tr.textContent ?? '');
-    expect(statuses[0]).toContain('To approve');
-    expect(statuses[1]).toContain('Away today');
-    expect(statuses[2]).toContain('Coming up');
+    await section('Away today');
+    const groups = screen.getAllByRole('region').filter((g) => g.getAttribute('aria-label') !== 'Leave balances').map((g) => [g.getAttribute('aria-label'), g.querySelectorAll('li').length]);
+    expect(groups).toEqual([['To approve', 1], ['Away today', 1], ['Coming up', 1]]);
   });
 
   it('declines with an optional note', async () => {
@@ -147,7 +162,7 @@ describe('TeamLeavePage', () => {
     expect(screen.queryAllByText(/morning/)).toHaveLength(0);
   });
 
-  it('opens the row menu as a floating list (not clipped by the table) with Shorten and Cancel', async () => {
+  it('opens the row menu as a floating list with Shorten and Cancel', async () => {
     list.mockResolvedValue([{ ...base, status: 'approved', endDate: '2026-12-22', dayList: [{ date: '2026-12-21', part: 'full' }, { date: '2026-12-22', part: 'full' }] }]);
     render(<TeamLeavePage />);
     fireEvent.click((await screen.findAllByRole('button', { name: 'More actions' }))[0]);
@@ -188,31 +203,139 @@ describe('TeamLeavePage', () => {
   });
 });
 
-describe('Month, People and List', () => {
-  it('starts on Month, switches, and remembers the choice on this device', async () => {
-    window.localStorage.removeItem('thera.leave.view');
+describe('Month and By person, and the phone’s list', () => {
+  it('starts on Month, switches to People, and remembers the choice on this device', () => {
+    phone = false;
     list.mockResolvedValue([]);
     const { unmount } = render(<TeamLeavePage />);
     expect(screen.getByText('CALENDAR month')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Month', pressed: true })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'People' }));
+    expect(within(screen.getByRole('group', { name: 'Leave view' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['Month', 'By person']);
+    fireEvent.click(screen.getByRole('button', { name: 'By person' }));
     expect(screen.getByText('CALENDAR person')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'List' }));
-    expect(screen.queryByText(/CALENDAR/)).toBeNull();
-    expect(window.localStorage.getItem('thera.leave.view')).toBe('list');
+    expect(window.localStorage.getItem('thera.leave.view')).toBe('people');
     unmount();
     render(<TeamLeavePage />);
-    expect(screen.getByRole('button', { name: 'List', pressed: true })).toBeTruthy();
-    await screen.findByText('Nothing waiting and no leave coming up.');
+    expect(screen.getByRole('button', { name: 'By person', pressed: true })).toBeTruthy();
   });
-  it('the older saved choice "calendar" opens Month', () => {
-    window.localStorage.setItem('thera.leave.view', 'calendar');
+  it('the older saved choices "list" and "calendar" open Month', () => {
+    phone = false;
     list.mockResolvedValue([]);
+    for (const old of ['list', 'calendar']) {
+      window.localStorage.setItem('thera.leave.view', old);
+      const { unmount } = render(<TeamLeavePage />);
+      expect(screen.getByText('CALENDAR month')).toBeTruthy();
+      unmount();
+    }
+  });
+  it('Leave history lists what is over or was not approved by month, latest first, and labels only what was not approved', async () => {
+    phone = false;
+    const one = (id: string, date: string, o: Partial<LeaveRequest>) => ({ ...base, id, startDate: date, endDate: date, dayList: [{ date, part: 'full' as const }], ...o });
+    list.mockResolvedValue([
+      one('old', '2026-11-03', { status: 'approved', reason: 'Wedding' }),
+      one('no', '2026-12-29', { status: 'rejected', reason: 'Trip', decisionNote: 'Two others are away', therapistId: 't2' }),
+      one('next', '2026-12-30', { status: 'approved', reason: 'Still to come' }),
+    ]);
     render(<TeamLeavePage />);
-    expect(screen.getByText('CALENDAR month')).toBeTruthy();
+    await section('December');
+    const items = screen.getAllByRole('list', { name: /^Leave in/ }).flatMap((l) => within(l).getAllByRole('listitem'));
+    expect(items).toHaveLength(2);
+    expect(screen.getAllByRole('list', { name: /^Leave in/ }).map((l) => l.getAttribute('aria-label'))).toEqual(['Leave in December', 'Leave in November']);
+    expect(items[0].textContent).toContain('Not approved');
+    expect(items[1].textContent).not.toContain('Approved');
+    expect(items[0].textContent).toContain('Ben');
+    expect(items[0].textContent).toContain('Note: Two others are away');
+    expect(items[1].textContent).toContain('Wedding');
+    // Nothing is in a ⋯ menu any more; Export has all leave, not only what is listed.
+    expect(screen.queryByRole('button', { name: /More/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    expect(download.mock.calls[0][1]).toContain('Still to come');
+  });
+  it('history shows six, then more, and names the year of an older month', async () => {
+    phone = false;
+    list.mockResolvedValue(Array.from({ length: 9 }, (_, i) => ({ ...base, id: `p${i}`, status: 'approved', startDate: `2025-11-1${i}`, endDate: `2025-11-1${i}`, dayList: [{ date: `2025-11-1${i}`, part: 'full' }] })));
+    render(<TeamLeavePage />);
+    const past = await screen.findByRole('list', { name: 'Leave in November 2025' });
+    expect(within(past).getAllByRole('listitem')).toHaveLength(6);
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    expect(within(past).getAllByRole('listitem')).toHaveLength(9);
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+  });
+  it('leave that cannot be read is never shown as no past leave', async () => {
+    phone = false;
+    list.mockRejectedValue(new Error('offline'));
+    render(<TeamLeavePage />);
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.queryByText('No past leave yet.')).toBeNull();
+    expect(screen.getByText(/Balances couldn’t be read/)).toBeTruthy();
+  });
+  it('Leave balances shows what each person has left, and an admin sets the yearly days there', async () => {
+    phone = false;
+    balances.mockResolvedValue([{ therapistId: 't1', staffId: null, leaveType: 'casual', entitled: 12, used: 3, pending: 1 }]);
+    list.mockResolvedValue([]);
+    const first = render(<TeamLeavePage />);
+    const cards = within(await screen.findByRole('list', { name: 'Days left' })).getAllByRole('button');
+    // Ben has nothing tracked, so has no card; types nobody has are left out.
+    expect(cards).toHaveLength(1);
+    expect(cards[0].textContent).toContain('Asha');
+    expect(cards[0].textContent).toContain('8 of 12 Casual');
+    expect(cards[0].textContent).toContain('1 casual day to approve');
+    expect(cards[0].textContent).not.toContain('Sick');
+    fireEvent.click(screen.getByRole('button', { name: 'Yearly days' }));
+    fireEvent.change(await screen.findByLabelText(/Casual/), { target: { value: '10' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save yearly days' }));
+    await waitFor(() => expect(setLimits).toHaveBeenCalledWith('c1', { casual: 10, sick: 6, earned: 0 }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(balances).toHaveBeenCalledTimes(2);
+    first.unmount();
+    admin = false;
+    render(<TeamLeavePage />);
+    await screen.findByRole('list', { name: 'Days left' });
+    expect(screen.queryByRole('button', { name: 'Yearly days' })).toBeNull();
+  });
+  it('pressing a balance card shows only that person’s leave with their total for the year, and Export follows it', async () => {
+    phone = false;
+    balances.mockResolvedValue(['t1', 't2'].map((therapistId) => ({ therapistId, staffId: null, leaveType: 'casual', entitled: 12, used: 1.5, pending: 0 })));
+    const one = (id: string, date: string, o: Partial<LeaveRequest>) => ({ ...base, id, status: 'approved' as const, startDate: date, endDate: date, dayList: [{ date, part: 'full' as const }], ...o });
+    list.mockResolvedValue([
+      one('a', '2026-11-03', { reason: 'Wedding' }),
+      one('half', '2026-12-28', { reason: 'Booked', days: 0.5, dayList: [{ date: '2026-12-28', part: 'am' }] }),
+      one('lastYear', '2025-11-03', { reason: 'Long ago' }),
+      one('no', '2026-10-06', { status: 'rejected', reason: 'Refused' }),
+      one('b', '2026-11-04', { therapistId: 't2', reason: 'Exam' }),
+      one('gone', '2026-09-04', { therapistId: 'x', personName: 'Reception' }),
+    ]);
+    render(<TeamLeavePage />);
+    const card = within(await screen.findByRole('list', { name: 'Days left' })).getByRole('button', { name: /Asha/ });
+    fireEvent.click(card);
+    expect(card.getAttribute('aria-pressed')).toBe('true');
+    // 1 taken + ½ booked; last year's and the refused one are listed but not counted.
+    expect(screen.getByText(/taken or booked in 2026/).textContent).toBe('Asha, taken or booked in 2026: casual 1½');
+    expect(screen.getByText(/Long ago/)).toBeTruthy();
+    expect(screen.queryByText(/Exam/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    expect(download.mock.calls[0][1]).toContain('Booked');
+    expect(download.mock.calls[0][1]).not.toContain('Exam');
+    // The same choice from the history's own list, which also has people no longer on the roster.
+    const who = screen.getByLabelText('Whose leave') as HTMLSelectElement;
+    expect(who.value).toBe('t:t1');
+    expect([...who.options].map((o) => o.text)).toEqual(['Everyone', 'Asha', 'Ben', 'Reception']);
+    fireEvent.change(who, { target: { value: 't:t2' } });
+    expect(card.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByText(/Exam/)).toBeTruthy();
+    fireEvent.click(card);
+    fireEvent.click(card);
+    expect(who.value).toBe('');
+    expect(screen.getByText(/Exam/)).toBeTruthy();
+  });
+  it('balances that could not be read say so, not that nothing is tracked', async () => {
+    phone = false;
+    list.mockResolvedValue([]);
+    balances.mockRejectedValue(new Error('offline'));
+    render(<TeamLeavePage />);
+    expect(await screen.findByText(/Balances couldn’t be read/)).toBeTruthy();
+    expect(screen.queryByText(/nothing is tracked/)).toBeNull();
   });
   it('a phone always shows the list, with no switch, and keeps the saved choice', async () => {
-    phone = true;
     window.localStorage.setItem('thera.leave.view', 'month');
     list.mockResolvedValue([base]);
     render(<TeamLeavePage />);
@@ -221,21 +344,14 @@ describe('Month, People and List', () => {
     expect(screen.queryByRole('group', { name: 'Leave view' })).toBeNull();
     expect(window.localStorage.getItem('thera.leave.view')).toBe('month');
   });
-  it('a calendar view adds its own choices to the one ⋯ menu', async () => {
-    window.localStorage.setItem('thera.leave.view', 'month');
-    list.mockResolvedValue([]);
-    render(<TeamLeavePage />);
-    fireEvent.click(screen.getByRole('button', { name: 'More leave actions' }));
-    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Show therapists only', 'Balances']);
-  });
-  it('Export leave and Balances sit in the menu beside Record leave', async () => {
+  it('a phone has the same balances and history under its list, with Export in the history', async () => {
     list.mockResolvedValue([{ ...base, status: 'approved' }]);
     render(<TeamLeavePage />);
     await screen.findAllByText('Asha');
-    expect(screen.queryByRole('button', { name: 'Export leave' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'More leave actions' }));
-    expect(screen.getByRole('menuitem', { name: 'Export leave' })).toBeTruthy();
-    expect(screen.getByRole('menuitem', { name: 'Balances' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    expect(download).toHaveBeenCalled();
+    expect(screen.getByText('Leave history')).toBeTruthy();
+    expect(screen.getByText('Leave balances')).toBeTruthy();
   });
   it('leave of someone no longer on the roster shows their name', async () => {
     list.mockResolvedValue([{ ...base, therapistId: 'gone', personName: 'Reception', status: 'approved' }]);

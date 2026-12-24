@@ -53,6 +53,15 @@ describe('SectionCard collapse', () => {
     expect(screen.getByText('body')).toBeInTheDocument();
   });
 
+  it('can start collapsed at every width, until opened', () => {
+    const { unmount } = render(<SectionCard title="T" collapsible startCollapsed storageKey="r">body</SectionCard>);
+    fireEvent.click(screen.getByRole('button', { name: 'Expand T' }));
+    expect(screen.getByText('body')).toBeInTheDocument();
+    unmount();
+    render(<SectionCard title="T" collapsible startCollapsed storageKey="r">body</SectionCard>);
+    expect(screen.getByText('body')).toBeInTheDocument();
+  });
+
   it('expands when the outside signal changes', () => {
     window.localStorage.setItem('s', 'collapsed');
     const { rerender } = render(<SectionCard title="T" collapsible storageKey="s" expandSignal={0}>body</SectionCard>);

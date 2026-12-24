@@ -1,3 +1,4 @@
+import type { NoteTarget } from '@/domain/noteEntry';
 import { Link } from '@tanstack/react-router';
 import { formatAmount, currencySymbol } from '@/domain/money';
 import { ErrorNote } from '@/components/ui';
@@ -46,6 +47,10 @@ export interface VisitLoggedCardProps {
   /** Extra row between the receipt and the actions (the follow-up picker); the card itself stays free of data hooks. */
   followUpSlot?: React.ReactNode;
   clinicalDocsEnabled?: boolean;
+  /** The clinic wants a reminder for this visit (`domain/noteReminders.ts`): the note is the main button, else a tile. */
+  noteDue?: boolean;
+  /** Which note the visit needs (`savedVisitNoteTarget`): session note for a follow-up, else the full assessment. */
+  noteTarget?: NoteTarget;
   enablePatientComms?: boolean;
   feedbackRequested: boolean;
   onRequestFeedback: () => void;
@@ -156,6 +161,8 @@ export function VisitLoggedCard({
   canBill: canBillProp,
   followUpSlot,
   clinicalDocsEnabled,
+  noteDue = true,
+  noteTarget = 'assessment',
   enablePatientComms,
   feedbackRequested,
   onRequestFeedback,
@@ -173,15 +180,18 @@ export function VisitLoggedCard({
 
   // Primary hero action: what is owed > clinical note > bill
   const primaryHero: 'payment' | 'note' | 'bill' | null =
-    paymentDue > 0 ? 'payment' : clinicalDocsEnabled ? 'note' : canBill ? 'bill' : null;
+    paymentDue > 0 ? 'payment' : clinicalDocsEnabled && noteDue ? 'note' : canBill ? 'bill' : null;
 
+  // A first visit asks for the full assessment; a busy one can still leave a short note.
+  const offerQuickNote = Boolean(clinicalDocsEnabled) && noteTarget === 'assessment';
   const tileCount =
     (primaryHero !== 'note' && clinicalDocsEnabled ? 1 : 0) +
+    (offerQuickNote ? 1 : 0) +
     (primaryHero !== 'bill' && canBill ? 1 : 0) +
     (enablePatientComms ? 1 : 0) +
     1;
   const tileColumns =
-    tileCount === 4 ? 'grid-cols-2 sm:grid-cols-4' : tileCount === 3 ? 'grid-cols-3' : tileCount === 2 ? 'grid-cols-2' : 'grid-cols-1';
+    tileCount === 4 ? 'grid-cols-2 sm:grid-cols-4' : tileCount === 3 || tileCount === 5 ? 'grid-cols-3' : tileCount === 2 ? 'grid-cols-2' : 'grid-cols-1';
 
   return (
     <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5 shadow-2xs space-y-4">
@@ -338,14 +348,14 @@ export function VisitLoggedCard({
 
         {primaryHero === 'note' && (
           <Link
-            to="/patients/$patientId/notes/new"
+            to={noteTarget === 'session' ? '/patients/$patientId/notes/new-session' : '/patients/$patientId/notes/new'}
             params={{ patientId: justSaved.patientId }}
             search={{ visitId: justSaved.visitId }}
             className="w-full inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[var(--teal)] px-4 py-2.5 text-sm font-semibold text-white hover:opacity-95 transition-colors shadow-xs"
             data-testid="clinical-note-link"
           >
             <NoteIcon />
-            <span>Add clinical note</span>
+            <span>{noteTarget === 'session' ? 'Add session note' : 'Add clinical note'}</span>
           </Link>
         )}
 
@@ -365,14 +375,28 @@ export function VisitLoggedCard({
           {/* If Note was NOT the primary hero, show it in the grid */}
           {primaryHero !== 'note' && clinicalDocsEnabled && (
             <Link
-              to="/patients/$patientId/notes/new"
+              to={noteTarget === 'session' ? '/patients/$patientId/notes/new-session' : '/patients/$patientId/notes/new'}
               params={{ patientId: justSaved.patientId }}
               search={{ visitId: justSaved.visitId }}
               className="py-2.5 px-2 rounded-xl bg-[var(--surface)] hover:bg-[var(--paper)] border border-[var(--border)] text-[var(--ink)] transition flex flex-col items-center justify-center gap-1 shadow-2xs min-h-[4.25rem]"
               data-testid="clinical-note-link"
             >
               <span className="text-[var(--teal-strong)]"><NoteIcon /></span>
-              <span className="text-[11px] sm:text-xs font-semibold">Add note</span>
+              <span className="text-[11px] sm:text-xs font-semibold">{offerQuickNote ? 'Assessment' : 'Add note'}</span>
+            </Link>
+          )}
+
+          {offerQuickNote && (
+            <Link
+              to="/patients/$patientId/notes/new-session"
+              params={{ patientId: justSaved.patientId }}
+              search={{ visitId: justSaved.visitId }}
+              className="py-2.5 px-2 rounded-xl bg-[var(--surface)] hover:bg-[var(--paper)] border border-[var(--border)] text-[var(--ink)] transition flex flex-col items-center justify-center gap-1 shadow-2xs min-h-[4.25rem]"
+              data-testid="quick-note-link"
+              title="Short note for now; the assessment can be done later"
+            >
+              <span className="text-[var(--teal-strong)]"><NoteIcon /></span>
+              <span className="text-[11px] sm:text-xs font-semibold">Quick note</span>
             </Link>
           )}
 

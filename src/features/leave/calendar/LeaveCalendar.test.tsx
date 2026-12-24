@@ -6,7 +6,6 @@ import type { LeaveDay, LeaveRequest, LeaveType } from '@/domain/leave';
 import { absenceItems, itemsFromRequests } from '@/domain/leaveCalendar';
 import type { Clinic } from '@/domain/types';
 import type { LeavePerson } from '../useLeavePeople';
-import type { MenuEntry } from './LeaveCalendar';
 import type { LeaveCalendarData } from './useLeaveCalendarData';
 
 vi.mock('dexie-react-hooks', () => ({ useLiveQuery: () => [] }));
@@ -50,14 +49,8 @@ const make = (o: Partial<LeaveCalendarData> = {}): LeaveCalendarData => ({
   ...o,
 });
 const clinic = { id: 'c1', name: 'C', timezone: 'Asia/Kolkata', minTherapistsIn: 3 } as unknown as Clinic;
-/** Stands in for the page's own controls: the ⋯ choices as plain buttons. */
-const actions = (menu: MenuEntry[]) => menu.map((m) => (
-  <button key={m.label} type="button" onClick={m.onSelect}>
-    {m.label}
-  </button>
-));
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
-const props = { clinic, layout: 'month' as const, actions, appointments: [], ownBlocked: () => false, onRecordLeave: vi.fn(), onOpenInList: vi.fn() };
+const props = { clinic, layout: 'month' as const, actions: <p>PAGE CONTROLS</p>, appointments: [], ownBlocked: () => false, onRecordLeave: vi.fn() };
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -88,35 +81,16 @@ describe('LeaveCalendar', () => {
     render(<LeaveCalendar {...props} />);
     expect(screen.getByRole('button', { name: 'Reception, absent with no leave, 17 Dec' })).toHaveTextContent('Absent');
   });
-  it('‹ goes to November and Today comes back; 2 weeks starts on Monday', () => {
+  it('‹ goes to November and Today comes back; People shows the whole month too', () => {
     const { rerender } = render(<LeaveCalendar {...props} />);
     expect(screen.getByRole('heading', { name: 'December 2026' })).toBeInTheDocument();
+    expect(screen.getByText('PAGE CONTROLS')).toBeInTheDocument();
     press('Previous');
     expect(screen.getByRole('heading', { name: 'November 2026' })).toBeInTheDocument();
     expect(daysAsked[daysAsked.length - 1][0]).toBe('2026-11-01');
     press('Today');
     expect(screen.getByRole('heading', { name: 'December 2026' })).toBeInTheDocument();
     rerender(<LeaveCalendar {...props} layout="person" />);
-    press('Show 2 weeks');
-    const last = daysAsked[daysAsked.length - 1];
-    expect([last[0], last[last.length - 1], last.length]).toEqual(['2026-12-21', '2027-01-03', 14]);
-    press('Show the whole month');
     expect(daysAsked[daysAsked.length - 1]).toHaveLength(31);
-  });
-  it('Therapists only leaves out support staff, and shows as a chip that turns it off', () => {
-    render(<LeaveCalendar {...props} />);
-    press('Show therapists only');
-    expect(screen.queryByRole('button', { name: /^Reception, absent/ })).toBeNull();
-    press('Therapists only , show everyone');
-    expect(screen.getByRole('button', { name: /^Reception, absent/ })).toBeInTheDocument();
-  });
-  it('People can hide those with no leave', () => {
-    current = make({ people: [...people, p('zed', 'Zed')] });
-    render(<LeaveCalendar {...props} layout="person" />);
-    expect(screen.getByText('Zed')).toBeInTheDocument();
-    press('Hide people with no leave');
-    expect(screen.queryByText('Zed')).toBeNull();
-    press('With leave only , show everyone');
-    expect(screen.getByText('Zed')).toBeInTheDocument();
   });
 });

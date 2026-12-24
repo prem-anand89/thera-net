@@ -1,5 +1,6 @@
 /**
- * Visits without a note, split by age, for the Patient Profile ("3 visits this month have no note" + "21 older").
+ * Visits that need a note, split by age, for the Patient Profile ("3 visits in the last 30 days need a note" + "21 older"). The
+ * caller passes only the visits the clinic wants a reminder for (`noteReminders.ts`).
  * Only the last `windowDays` days (today counted) are "missing"; older ones are a quiet link, so a patient with old
  * imported visits is not flagged forever (owner, 2026-12-01). Pure. (Claude)
  */

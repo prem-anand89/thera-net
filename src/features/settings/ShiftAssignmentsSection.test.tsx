@@ -296,4 +296,21 @@ describe('ShiftAssignmentsSection', () => {
     expect(screen.getByText('Weekly shifts')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Working hours' })).toBeNull();
   });
+
+  it('under today’s table the cards fold, and a link to the shifts opens them once and scrolls there', async () => {
+    window.localStorage.setItem('thera.shifts.weekly', 'collapsed');
+    therapists = [{ id: 't1', name: 'Asha', active: true }, { id: 't2', name: 'Ben', active: true }] as Therapist[];
+    templates = [];
+    assignments = [];
+    const { unmount } = render(<ShiftAssignmentsSection folding />);
+    expect(screen.queryByRole('grid')).toBeNull();
+    unmount();
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    const onRevealed = vi.fn();
+    render(<ShiftAssignmentsSection folding reveal onRevealed={onRevealed} />);
+    expect(await screen.findByRole('grid')).toBeInTheDocument();
+    await vi.waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+    expect(onRevealed).toHaveBeenCalledTimes(1);
+  });
 });

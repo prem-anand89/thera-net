@@ -61,7 +61,7 @@ export function ClinicSwitcher({
   const identity = (
     <>
       <ClinicAvatar name={clinic.name} logoUrl={logoUrl} />
-      <span className="hidden min-w-0 max-w-[8rem] truncate text-xs font-semibold text-[var(--ink)] desktop:inline">
+      <span className="hidden min-w-0 max-w-[8rem] truncate text-xs font-semibold text-[var(--ink)] desktop:inline group-data-[tight2]/hdr:hidden">
         {shortName}
       </span>
       {hasMenu && (

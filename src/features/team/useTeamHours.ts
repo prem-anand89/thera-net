@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { repos } from '@/services';
 import { hasCustomShifts, shouldShowWorkingHours } from '@/features/settings/sections';
 
-/** Whether this clinic shows the Hours tab (2+ active therapists, or custom shifts already set) and how many shift requests wait. */
+/** Whether this clinic shows its weekly shifts (2+ active therapists, or custom shifts already set) and how many shift requests wait. */
 export function useTeamHours(clinicId: string): { showHours: boolean; pendingShifts: number } {
   const therapists = useLiveQuery(() => repos.therapists.list(clinicId, true), [clinicId]);
   const assignments = useLiveQuery(() => repos.therapistShiftAssignments.listByClinic(clinicId), [clinicId]);

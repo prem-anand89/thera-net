@@ -7,6 +7,7 @@ import { closedForPerson, staffWorkingOn, therapistWorkingOn } from '@/domain/le
 import type { Interval } from '@/domain/schedule';
 import type { ClinicStaff } from '@/domain/clinicStaff';
 import type { Clinic } from '@/domain/types';
+import { CLINIC_STAFF_CHANGED_EVENT } from '@/services/clinicStaffService';
 
 /** Someone leave can be recorded for, with what is needed to count their leave days. */
 export interface LeavePerson {
@@ -35,6 +36,14 @@ export function useLeavePeople(clinic: Clinic, canReadStaff: boolean, opts?: { i
   const closedDates = useLiveQuery(() => repos.clinicClosedDates.listByClinic(clinic.id), [clinic.id]);
   const [staff, setStaff] = useState<ClinicStaff[] | undefined>(canReadStaff || includeOwnStaff ? undefined : []);
 
+  // Their hours can be changed on the same page (Team › Attendance), so read them again when they are.
+  const [staffRev, setStaffRev] = useState(0);
+  useEffect(() => {
+    const again = () => setStaffRev((n) => n + 1);
+    window.addEventListener(CLINIC_STAFF_CHANGED_EVENT, again);
+    return () => window.removeEventListener(CLINIC_STAFF_CHANGED_EVENT, again);
+  }, []);
+
   useEffect(() => {
     if (!canReadStaff && !includeOwnStaff) {
       setStaff([]);
@@ -52,7 +61,7 @@ export function useLeavePeople(clinic: Clinic, canReadStaff: boolean, opts?: { i
     return () => {
       cancelled = true;
     };
-  }, [clinic.id, canReadStaff, includeOwnStaff]);
+  }, [clinic.id, canReadStaff, includeOwnStaff, staffRev]);
 
   return useMemo(() => {
     if (!therapists || !templates || !closedDates || !staff) return undefined;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { useSession } from '@/app/useSession';
@@ -11,6 +11,7 @@ import { useLeavePeople } from '@/features/leave/useLeavePeople';
 import { LEAVE_CHANGED_EVENT } from '@/features/leave/useTeamLeaveNav';
 import { PersonLink } from '@/features/team/people/PersonLink';
 import { PersonAvatar } from '@/features/team/PersonAvatar';
+import { notify } from '@/lib/notify';
 import { attendanceService, type AttendanceSession, type TrackingEntry } from '@/services/attendanceService';
 import { leaveService } from '@/services/leaveService';
 import { DAY_GROUPS, attendanceRows, dayGroup, type AttendanceRow, type LeaveToday } from './attendanceRows';
@@ -31,7 +32,10 @@ function leaveToday(requests: readonly LeaveRequest[], today: string, india: boo
     const day = r.dayList.find((d) => d.date === today);
     if (!day) continue;
     const key = r.therapistId ? `t:${r.therapistId}` : r.staffId ? `s:${r.staffId}` : '';
-    if (key) byKey.set(key, { part: day.part, label: leaveTypeShortLabel(r.leaveType, india) });
+    if (!key) continue;
+    // A morning and an afternoon asked for separately make a full day.
+    const other = byKey.get(key);
+    byKey.set(key, { part: other && other.part !== day.part ? 'full' : day.part, label: leaveTypeShortLabel(r.leaveType, india) });
   }
   return (key) => byKey.get(key) ?? null;
 }
@@ -57,10 +61,10 @@ function StatusLine({ row, zone, missing }: { row: AttendanceRow; zone: string; 
 
 /**
  * Attendance: today's people grouped by where they are (not in yet, here now, still to come, left, not working), each with
- * their day as a bar from tablet up; or the month register. What waits on a decision is in Approvals, not here. Reads
+ * their day as a bar from tablet up, with the usual week's shifts (`shifts`) underneath; or the month register. What waits on a decision is in Approvals, not here. Reads
  * through `attendance_day` (HR managers). A manager's own ⋯ is disabled ("Ask an admin"), as the server refuses it.
  */
-export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
+export function AttendanceTab({ onOpenStaff, shifts }: { onOpenStaff?: () => void; shifts?: ReactNode }) {
   const clinic = useClinic();
   const { isAdmin, canManageHr } = usePermissions();
   const { session: auth } = useSession();
@@ -72,6 +76,7 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
   const [untrackedOpen, setUntrackedOpen] = useState(false);
+  const [startingKey, setStartingKey] = useState<string | null>(null);
   const [view, setView] = useState<'today' | 'month'>('today');
   const [fix, setFix] = useState<FixTarget | null>(null);
   const alive = useRef(true);
@@ -123,14 +128,29 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
   );
   const byKey = useMemo(() => new Map((people ?? []).map((p) => [p.key, p])), [people]);
 
+  /** Admin only, as on the person's page. */
+  async function startTracking(r: AttendanceRow) {
+    setStartingKey(r.key);
+    try {
+      await attendanceService.setTrack(clinic.id, r.kind === 'therapist' ? { therapistId: r.personId } : { staffId: r.personId }, true);
+      notify.info(`${r.name} can now clock in and out.`);
+      await load();
+    } catch (e) {
+      notify.error(serverMessage(e));
+    } finally {
+      if (alive.current) setStartingKey(null);
+    }
+  }
+
   /** A manager cannot fix their own times (the server refuses; an admin can). */
   const isOwn = (key: string) => !isAdmin && Boolean(auth?.user?.id) && byKey.get(key)?.userId === auth?.user?.id;
 
   if (!rows) {
     return (
-      <div className="space-y-3">
+      <div className="space-y-4">
         <ErrorNote message={error} />
-        {!error && <LoadingRows rows={4} label="Loading attendance" />}
+        {/* The shifts are on the device, so they still show when attendance cannot be read. */}
+        {error ? shifts : <LoadingRows rows={4} label="Loading attendance" />}
       </div>
     );
   }
@@ -183,22 +203,23 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-display text-xl font-semibold text-[var(--ink)]">{dateTitle}</h2>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <h2 className="font-display text-xl font-semibold text-[var(--ink)]">{dateTitle}</h2>
+          {nobodyScheduled && <p className="text-sm text-[var(--muted)]">Nobody is scheduled today.</p>}
+          {nobodyClockedIn && (
+            <div className="flex items-center gap-3 text-sm text-[var(--muted)]">
+              <span>Nobody has clocked in yet.</span>
+              {onOpenStaff && (
+                <button type="button" className={pillSmAccent} onClick={onOpenStaff}>
+                  Open Staff
+                </button>
+              )}
+            </div>
+          )}
+        </div>
         {switcher}
       </div>
       <ErrorNote message={error} />
-
-      {nobodyScheduled && <p className="text-sm text-[var(--muted)]">Nobody is scheduled today.</p>}
-      {nobodyClockedIn && (
-        <div className="flex flex-wrap items-center gap-3 text-sm text-[var(--muted)]">
-          <span>Nobody has clocked in yet.</span>
-          {onOpenStaff && (
-            <button type="button" className={pillSmAccent} onClick={onOpenStaff}>
-              Open Staff
-            </button>
-          )}
-        </div>
-      )}
 
       {!nobodyScheduled && (
         <div className="rounded-2xl bg-[var(--surface)] pb-3 pt-3">
@@ -230,19 +251,38 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
       )}
 
       {untracked.length > 0 && (
-        <div className="px-4">
-          <button type="button" aria-expanded={untrackedOpen} className="text-label text-[var(--muted)] hover:text-[var(--ink)]" onClick={() => setUntrackedOpen((v) => !v)}>
-            Not tracked ({untracked.length}) <span aria-hidden="true">{untrackedOpen ? '▴' : '▾'}</span>
+        <div className="overflow-hidden rounded-2xl bg-[var(--surface)]">
+          <button
+            type="button"
+            aria-expanded={untrackedOpen}
+            className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-label text-[var(--muted)] hover:text-[var(--ink)]"
+            onClick={() => setUntrackedOpen((v) => !v)}
+          >
+            <span>Not tracked ({untracked.length})</span>
+            <span aria-hidden="true">{untrackedOpen ? '▴' : '▾'}</span>
           </button>
           {untrackedOpen && (
-            <ul className="mt-2 space-y-1 text-sm">
+            <ul aria-label="Not tracked" className="pb-3">
               {untracked.map((r) => (
-                <li key={r.key}>{nameOf(r)}</li>
+                <li key={r.key} className="flex items-center gap-3 px-4 py-1.5">
+                  <PersonAvatar name={r.name} color={byKey.get(r.key)?.color} />
+                  <div className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium text-[var(--ink)]">{nameOf(r)}</span>
+                    <span className="block text-label text-[var(--muted)]">Doesn’t clock in or out</span>
+                  </div>
+                  {isAdmin && (
+                    <button type="button" className={pillSmAccent} aria-label={`Start tracking ${r.name}`} disabled={startingKey !== null} onClick={() => void startTracking(r)}>
+                      Start tracking
+                    </button>
+                  )}
+                </li>
               ))}
             </ul>
           )}
         </div>
       )}
+
+      {shifts}
 
       <FixTimesSheet open={fix !== null} clinic={clinic} target={fix} onClose={() => setFix(null)} onSaved={() => window.dispatchEvent(new Event(LEAVE_CHANGED_EVENT))} />
     </div>

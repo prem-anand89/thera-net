@@ -224,6 +224,7 @@ describe('in a session note', () => {
     });
     expect(s.pathway).toBeUndefined();
     expect(s.tests).toHaveLength(4);
+    expect(s.testsInvolvedSide).toBe('R');
     expect(goalCount(gates(sessionAsAssessment(s, inherited)!)).all).toBe(true);
     // The saved session is read back the same way by a later note.
     const later = goalRows(gates(payload(inherited), [ep('2026-06-18', s as never)]));
@@ -250,6 +251,7 @@ describe('in a session note', () => {
     expect(s.measures![0]!.right).toBeUndefined();
     const again = applyMeasures(s, [{ ...s.measures![0]!, value: '38', right: '38', left: '40' }]);
     expect(again.tests).toBeUndefined();
+    expect(again.testsInvolvedSide).toBeUndefined();
   });
 
   it('a questionnaire score in an ordinary session is kept as a test row (a review keeps it with its outcomes)', () => {

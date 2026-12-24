@@ -14,6 +14,7 @@ import {
 import { useClinic } from '@/app/clinicContext';
 import { PatientInvoicesList } from './PatientInvoicesList';
 import { PatientViewTabs, type PatientView } from './PatientViewTabs';
+import { FrontDeskNotesTab } from './FrontDeskNotesTab';
 import { PatientNotesTab } from './PatientNotesTab';
 import { HomeProgramTab } from '@/features/hep/HomeProgramTab';
 import { useHomeProgramDot } from '@/features/hep/useHomeProgramDot';
@@ -28,9 +29,12 @@ import { PatientHeaderCard } from './PatientHeaderCard';
 import { PatientClinicalPicture, type HomeProgramSummary } from './PatientClinicalPicture';
 import { AthleteCard } from './AthleteCard';
 import { PatientStatusStrip } from './PatientStatusStrip';
+import { PatientProblems } from './PatientProblems';
+import { problemList } from '@/domain/problems';
 import { PatientAdmissionBar } from './PatientAdmissionBar';
 import { PatientFollowUpLine } from '@/features/followUp/PatientFollowUpLine';
 import { splitMissingNotes } from '@/domain/missingNotes';
+import { noteDueVisitIds, reminderModeOf } from '@/domain/noteReminders';
 import { dayOfStay, openAdmissionOf } from '@/domain/admissions';
 import { useWorkspaceScope } from '@/app/useWorkspaceScope';
 import { useSession } from '@/app/useSession';
@@ -52,7 +56,7 @@ import { upcastPayload } from '@/domain/coreAssessment';
 import { PAYLOAD_VERSION_V14 } from '@/domain/assessment/payload';
 import { upcastToV14 } from '@/domain/assessment/upcast';
 import { clinicalPicture } from '@/domain/assessment/clinicalPicture';
-import { hasOpenDraft, headerNoteAction, noteSummary, noteTargetFor } from '@/domain/noteEntry';
+import { firstVisitDates, hasOpenDraft, headerNoteAction, isFollowUpDate, missingAssessment, noteSummary, noteTargetFor, STILL_COMING_DAYS } from '@/domain/noteEntry';
 import { computeVisitPaymentState, hasDue, isCollected, visitDuePaise } from '@/domain/paymentState';
 import { noteForVisit } from '@/domain/noteLinks';
 import {
@@ -234,7 +238,9 @@ export function PatientProfilePage() {
   // In IP, if the hospital partner bills, the clinic does not bill stays or show invoice tabs.
   const ipCanBill = department !== 'ward' || canBillInpatientStay(clinic);
   const showInvoicesTab = invoicingOnPlan && invoiceRoleOk && ipCanBill;
-  const activeView: PatientView = canViewClinicalNotes && viewParam === 'notes' ? 'notes' : canUseExercises && viewParam === 'home-program' ? 'home-program' : showInvoicesTab && viewParam === 'invoices' ? 'invoices' : 'visits';
+  // Front desk opens and prints completed notes only; everything else about notes stays clinical.
+  const frontDeskNotesTab = isFrontDesk && canPrintNotes;
+  const activeView: PatientView = (canViewClinicalNotes || frontDeskNotesTab) && viewParam === 'notes' ? 'notes' : canUseExercises && viewParam === 'home-program' ? 'home-program' : showInvoicesTab && viewParam === 'invoices' ? 'invoices' : 'visits';
   const homeProgramDot = useHomeProgramDot(patientId, canUseExercises);
   const supersededInvoiceIds = useMemo(
     () => new Set((invoices ?? []).map((i) => i.supersedesInvoiceId).filter((id): id is string => Boolean(id))),
@@ -428,11 +434,29 @@ export function PatientProfilePage() {
   }, [visits]);
 
   const ageNow = patientAge(patient);
+  // From every visit, not the department-filtered rows.
+  const firstVisitOn = useMemo(() => firstVisitDates(visits ?? []).get(patientId), [visits, patientId]);
+  // The clinic's reminder rule over every visit of the patient, so a department filter never makes a later visit "first".
+  const episodes = useLiveQuery(
+    () => (canViewClinicalNotes ? repos.patientModuleEnrollments.listByPatient(clinic.id, patientId, 'consultation_notes') : undefined),
+    [clinic.id, patientId, canViewClinicalNotes]
+  );
+  const noteDue = useMemo(() => {
+    const cadence = episodes?.find((e) => e.status === 'active')?.progressEvery;
+    return noteDueVisitIds({
+      mode: reminderModeOf(clinic),
+      visits: visits ?? [],
+      notes,
+      today: clinicToday(clinic),
+      timeZone: clinicTimezone(clinic),
+      cadenceOf: cadence ? new Map([[patientId, cadence]]) : undefined,
+    });
+  }, [episodes, clinic, visits, notes, patientId]);
   const visitCardRows: VisitCardData[] = useMemo(
     () =>
       visitRows.map((v) => {
         const needsNote = v.clinicalStatus === 'pending';
-        const linkedNote = noteForVisit(notes ?? [], v.id, patientId, needsNote);
+        const linkedNote = noteForVisit(notes ?? [], v.id, patientId, needsNote && !isFollowUpDate(v.visitDate, firstVisitOn));
         // The visit's own note only (noteForVisit may fall back to the patient's open draft, which isn't this visit's).
         const ownNote = (notes ?? []).find((n) => n.visitId === v.id);
         return {
@@ -475,10 +499,11 @@ export function PatientProfilePage() {
           // admin can delete it.
           canDelete: !v.invoiceId && (isAdmin || v.therapistId === myTherapistId),
           needsNote,
+          noteDue: noteDue.has(v.id),
           canViewNotes: canViewClinicalNotes,
           consultationNoteId: linkedNote?.id ?? null,
           noteStatus: linkedNote?.status ?? null,
-          noteTarget: noteTargetFor(notes ?? []),
+          noteTarget: noteTargetFor(notes ?? [], isFollowUpDate(v.visitDate, firstVisitOn)),
           notePreview: canViewClinicalNotes && ownNote ? noteSummary(ownNote) || null : null,
           packageInvoicePending:
             v.actualBillPaise === 0 &&
@@ -491,6 +516,7 @@ export function PatientProfilePage() {
       }),
     [
       visitRows,
+      noteDue,
       patientId,
       patient?.name,
       patient?.mrno,
@@ -509,6 +535,7 @@ export function PatientProfilePage() {
       canViewClinicalNotes,
       invoicedPackageGroupIds,
       notes,
+      firstVisitOn,
       visitDetails,
       clinic,
       showInvoicesTab,
@@ -633,11 +660,13 @@ export function PatientProfilePage() {
   const missingNotes = useMemo(
     () =>
       splitMissingNotes(
-        visitRows.map((v) => ({ id: v.id, visitDate: v.visitDate, clinicalStatus: v.clinicalStatus })),
+        visitRows
+          .filter((v) => noteDue.has(v.id))
+          .map((v) => ({ id: v.id, visitDate: v.visitDate, clinicalStatus: v.clinicalStatus })),
         todayIso,
         30
       ),
-    [visitRows, todayIso]
+    [visitRows, noteDue, todayIso]
   );
   const outstandingVisitRows = useMemo(
     () => selectableVisits.filter((r) => hasDue(r.paymentState)),
@@ -662,9 +691,17 @@ export function PatientProfilePage() {
     }
     return map;
   }, [visits]);
+  const visitDays = useMemo(() => (visits ?? []).filter((v) => !v.deleted).map((v) => v.visitDate), [visits]);
+  // For people still coming: an old file with no assessment is not a to-do.
+  const assessmentMissing =
+    notes !== undefined && newestVisit && lastVisitDaysAgo < STILL_COMING_DAYS ? missingAssessment(notes) : null;
   const picture = useMemo(
-    () => (canViewClinicalNotes ? clinicalPicture(notes ?? [], todayIso, undefined, visitDates) : null),
-    [canViewClinicalNotes, notes, todayIso, visitDates]
+    () => (canViewClinicalNotes ? clinicalPicture(notes ?? [], todayIso, undefined, visitDates, undefined, visitDays) : null),
+    [canViewClinicalNotes, notes, todayIso, visitDates, visitDays]
+  );
+  const problems = useMemo(
+    () => (canViewClinicalNotes ? problemList(notes ?? [], visitDates, clinicTimezone(clinic)) : []),
+    [canViewClinicalNotes, notes, visitDates, clinic]
   );
 
   useEffect(() => {
@@ -826,6 +863,8 @@ export function PatientProfilePage() {
         />
       )}
 
+      <PatientProblems problems={problems} />
+
       <PatientStatusStrip
         patientId={patientId}
         backTo={effectiveBack}
@@ -892,6 +931,7 @@ export function PatientProfilePage() {
                 recentMissing: missingNotes.recentIds.length,
                 olderMissing: missingNotes.olderIds.length,
                 painToReview: homeProgramDot,
+                assessmentMissing: clinic.clinicalDocsEnabled ? assessmentMissing : null,
                 batchVisitIds: missingNotes.recentIds,
                 onReviewPain: () => setView('home-program'),
                 onOpenNotesTab: () => setView('notes'),
@@ -901,22 +941,30 @@ export function PatientProfilePage() {
       />
 
       <div className="min-w-0 space-y-4">
-          {(showInvoicesTab || canUseExercises || canViewClinicalNotes) && (
+          {(showInvoicesTab || canUseExercises || canViewClinicalNotes || frontDeskNotesTab) && (
             <PatientViewTabs
               active={activeView}
               visitCount={visitRows.length}
               invoiceCount={activeInvoiceCount}
-              notesCount={(notes ?? []).length}
+              notesCount={frontDeskNotesTab ? undefined : (notes ?? []).length}
               notesMissing={missingNotes.recentIds.length}
               showInvoices={showInvoicesTab}
-              showNotes={canViewClinicalNotes}
+              showNotes={canViewClinicalNotes || frontDeskNotesTab}
               notesDot={hasOpenDraft(notes ?? [])}
               showHomeProgram={canUseExercises}
               homeProgramDot={homeProgramDot}
               onChange={setView}
             />
           )}
-          {activeView === 'notes' ? (
+          {activeView === 'notes' && frontDeskNotesTab ? (
+            <FrontDeskNotesTab
+              patientId={patientId}
+              therapistName={nameOfTherapist}
+              visitDates={visitDates}
+              timezone={clinicTimezone(clinic)}
+              backTo={effectiveBack}
+            />
+          ) : activeView === 'notes' ? (
             <PatientNotesTab
               patientId={patientId}
               notes={notes ?? []}

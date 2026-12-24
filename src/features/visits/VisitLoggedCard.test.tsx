@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { VisitLoggedCard, type VisitLoggedCardProps } from './VisitLoggedCard';
 
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ to, children, className }: { to: string; children: React.ReactNode; className?: string }) => (
-    <a href={to} className={className} data-testid="clinical-note-link">
+  Link: ({ to, children, className, ...rest }: { to: string; children: React.ReactNode; className?: string; 'data-testid'?: string }) => (
+    <a href={to} className={className} data-testid={rest['data-testid']}>
       {children}
     </a>
   ),
@@ -113,6 +113,33 @@ describe('VisitLoggedCard', () => {
 
     rerender(<VisitLoggedCard {...props} clinicalDocsEnabled={false} />);
     expect(screen.queryByTestId('clinical-note-link')).not.toBeInTheDocument();
+  });
+
+  it('opens a session note for a follow-up and the full assessment otherwise, as the main button or a tile', () => {
+    const { rerender, props } = renderCard({ clinicalDocsEnabled: true, noteTarget: 'session' });
+    const link = () => screen.getByTestId('clinical-note-link');
+    expect(link()).toHaveTextContent('Add session note');
+    expect(link()).toHaveAttribute('href', '/patients/$patientId/notes/new-session');
+    rerender(<VisitLoggedCard {...props} noteTarget="session" paymentDue={5000} canBill />);
+    expect(link()).toHaveTextContent('Add note');
+    expect(link()).toHaveAttribute('href', '/patients/$patientId/notes/new-session');
+    rerender(<VisitLoggedCard {...props} noteTarget="assessment" />);
+    expect(link()).toHaveAttribute('href', '/patients/$patientId/notes/new');
+    rerender(<VisitLoggedCard {...props} noteTarget="assessment" paymentDue={5000} />);
+    expect(link()).toHaveTextContent('Assessment');
+  });
+
+  it('a visit the clinic wants no reminder for keeps the note as a tile, so the bill leads', () => {
+    renderCard({ clinicalDocsEnabled: true, noteTarget: 'session', noteDue: false, canBill: true });
+    expect(screen.getByTestId('clinical-note-link')).toHaveTextContent('Add note');
+    expect(screen.getAllByRole('button', { name: 'Give bill' })).toHaveLength(1);
+  });
+
+  it('a first visit also offers a quick note; a follow-up does not', () => {
+    const { rerender, props } = renderCard({ clinicalDocsEnabled: true, noteTarget: 'assessment' });
+    expect(screen.getByTestId('quick-note-link')).toHaveAttribute('href', '/patients/$patientId/notes/new-session');
+    rerender(<VisitLoggedCard {...props} noteTarget="session" />);
+    expect(screen.queryByTestId('quick-note-link')).toBeNull();
   });
 
   it('no Give bill for a free visit', () => {
@@ -224,17 +251,21 @@ describe('VisitLoggedCard', () => {
   it('sizes the action tiles to how many there are, so none sits alone on a second row', () => {
     const grid = () => screen.getByRole('button', { name: 'Another visit for Eeshaan' }).parentElement!;
     // note is the hero (docs on, nothing owed): bill + review + another visit = 3
-    renderCard();
+    renderCard({ noteTarget: 'session' });
     expect(grid().className).toContain('grid-cols-3');
     cleanup();
     // without the review request: bill + another visit = 2
-    renderCard({ enablePatientComms: false });
+    renderCard({ enablePatientComms: false, noteTarget: 'session' });
     expect(grid().className).toContain('grid-cols-2');
     cleanup();
     // payment hero: note + bill + review + another = 4 -> two by two on a phone
-    renderCard({ paymentDue: 50000 });
+    renderCard({ paymentDue: 50000, noteTarget: 'session' });
     expect(grid().className).toContain('grid-cols-2');
     expect(grid().className).toContain('sm:grid-cols-4');
+    cleanup();
+    // first visit: the quick note makes 5 -> three and two
+    renderCard({ paymentDue: 50000 });
+    expect(grid().className).toContain('grid-cols-3');
   });
 
   it('calls onEdit when the Edit button is clicked', () => {

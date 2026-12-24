@@ -12,7 +12,7 @@ export interface DayAxis {
 export function dayAxis(rows: readonly AttendanceRow[], now: Date): DayAxis {
   const at: number[] = [now.getTime()];
   for (const r of rows) {
-    for (const t of [r.shiftStart, r.shiftEnd]) if (t && r.status !== 'on_leave' && r.status !== 'off') at.push(Date.parse(t));
+    for (const t of [r.dueAt, r.dueEnd]) if (t && r.status !== 'on_leave' && r.status !== 'off') at.push(Date.parse(t));
     // A night shift begun yesterday starts at the left edge rather than stretching the day.
     for (const s of r.spans) for (const t of [s.start, s.end]) if (t && now.getTime() - Date.parse(t) < 16 * HOUR) at.push(Date.parse(t));
   }
@@ -34,7 +34,7 @@ export function TimelineHours({ axis, zone }: { axis: DayAxis; zone: string }) {
   const step = axis.to - axis.from > 10 * HOUR ? 3 : 2;
   const marks: number[] = [];
   for (let t = Math.ceil(axis.from / 900_000) * 900_000; t <= axis.to; t += 900_000) {
-    if (minuteOf(t) === 0 && hourOf(t) % step === 0 && Math.abs(pct(axis, t) - pct(axis, axis.now)) > 7) marks.push(t);
+    if (minuteOf(t) === 0 && hourOf(t) % step === 0 && Math.abs(pct(axis, t) - pct(axis, axis.now)) > 11) marks.push(t);
   }
   const text = (t: number, o: Intl.DateTimeFormatOptions) => new Date(t).toLocaleTimeString('en-US', { timeZone: zone, ...o });
   return (
@@ -51,13 +51,13 @@ export function TimelineHours({ axis, zone }: { axis: DayAxis; zone: string }) {
   );
 }
 
-/** One person's day: the shift as a pale bar, time in as teal, coming in late as amber, and a hairline at now. Decorative: the words beside it say the same. */
+/** One person's day: the shift (less a half day of leave) as a pale bar, time in as teal, coming in late as amber, and a hairline at now. Decorative: the words beside it say the same. */
 export function TimelineBar({ row, axis }: { row: AttendanceRow; axis: DayAxis }) {
   const bar = 'absolute top-1/2 h-2.5 -translate-y-1/2';
   const away = row.status === 'on_leave' || row.status === 'off';
   return (
     <div aria-hidden="true" className="relative h-9">
-      {!away && row.shiftStart && row.shiftEnd && <span className={`${bar} rounded-full bg-[var(--teal-light)]`} style={span(axis, Date.parse(row.shiftStart), Date.parse(row.shiftEnd))} />}
+      {!away && row.dueAt && row.dueEnd && <span className={`${bar} rounded-full bg-[var(--teal-light)]`} style={span(axis, Date.parse(row.dueAt), Date.parse(row.dueEnd))} />}
       {row.lateMin > 0 && row.dueAt && row.inAt && <span className={`${bar} rounded-l-full bg-[var(--amber)] opacity-60`} style={span(axis, Date.parse(row.dueAt), Date.parse(row.inAt))} />}
       {row.spans.map((s, i) => (
         <span

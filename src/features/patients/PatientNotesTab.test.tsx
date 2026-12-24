@@ -174,7 +174,7 @@ describe('PatientNotesTab: dates and older notes', () => {
   it('offers older missing notes on their own line, separate from the main button', () => {
     render(<PatientNotesTab {...base} needsNoteVisitIds={['v1']} olderNeedsNoteVisitIds={['o1', 'o2']} />);
     expect(JSON.parse(screen.getByRole('link', { name: 'Add the missing note' }).getAttribute('data-search') ?? '{}').visitIds).toEqual(['v1']);
-    const older = screen.getByRole('link', { name: '2 older without a note' });
+    const older = screen.getByRole('link', { name: '2 older need a note' });
     expect(JSON.parse(older.getAttribute('data-search') ?? '{}').visitIds).toEqual(['o1', 'o2']);
   });
 });

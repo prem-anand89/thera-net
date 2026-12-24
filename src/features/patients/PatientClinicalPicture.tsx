@@ -220,7 +220,7 @@ export function PatientClinicalPicture({
 
           {picture.progressReviewDue?.due && (
             <span
-              title={`${picture.progressReviewDue.visitsSince} sessions · ${picture.progressReviewDue.daysSince} days since last review`}
+              title={`${picture.progressReviewDue.visitsSince} visits · ${picture.progressReviewDue.daysSince} days since last review`}
               className="inline-flex items-center rounded-full border border-[var(--amber)]/50 bg-[var(--amber-light)] px-2.5 py-0.5 text-xs font-medium text-[var(--amber-strong)]"
             >
               Progress review due

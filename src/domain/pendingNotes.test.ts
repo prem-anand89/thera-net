@@ -69,6 +69,24 @@ describe('pendingNotesFor', () => {
     expect(r.total).toBe(2);
   });
 
+  it('counts a first visit and my assessment draft that has no visit once; a later visit still counts', () => {
+    const r = pendingNotesFor({
+      ...base,
+      notes: [note('d', { status: 'draft' })],
+      visits: [visit('first', '2026-11-28'), visit('second', '2026-11-30')],
+      firstVisitOn: new Map([['p1', '2026-11-28']]),
+    });
+    expect(r.drafts.map((d) => d.noteId)).toEqual(['d']);
+    expect(r.visits.map((v) => v.visitId)).toEqual(['second']);
+    expect(r.total).toBe(2);
+  });
+
+  it('lists only the visits the clinic wants a reminder for', () => {
+    const r = pendingNotesFor({ ...base, notes: [], visits: [visit('a', '2026-11-29'), visit('b', '2026-11-30'), visit('old', '2026-10-01')], noteDue: new Set(['a']) });
+    expect(r.visits.map((v) => v.visitId)).toEqual(['a']);
+    expect(r.olderCount).toBe(0);
+  });
+
   it('skips documented, deleted and other therapists\' visits', () => {
     const r = pendingNotesFor({
       ...base,
@@ -82,6 +100,16 @@ describe('pendingNotesFor', () => {
     });
     expect(r.visits.map((v) => v.visitId)).toEqual(['d']);
     expect(r.olderCount).toBe(0);
+  });
+
+  it('a follow-up visit targets a session note, using the clinic-wide first date', () => {
+    const r = pendingNotesFor({
+      ...base,
+      notes: [],
+      visits: [visit('v1', '2026-11-30'), visit('v2', '2026-11-29', { patientId: 'p2' })],
+      firstVisitOn: new Map([['p1', '2026-11-20'], ['p2', '2026-11-29']]),
+    });
+    expect(r.visits.map((v) => [v.visitId, v.target])).toEqual([['v1', 'session'], ['v2', 'assessment']]);
   });
 
   it('target is per patient and total adds drafts and visits', () => {
@@ -107,6 +135,7 @@ describe('arrivedNoteAction', () => {
   });
   it('assessment until one exists, then session', () => {
     expect(arrivedNoteAction({ ...me, notes: [] })).toEqual({ kind: 'assessment' });
+    expect(arrivedNoteAction({ ...me, notes: [], followUp: true })).toEqual({ kind: 'session' });
     expect(arrivedNoteAction({ ...me, notes: [note('a')] })).toEqual({ kind: 'session' });
   });
 });

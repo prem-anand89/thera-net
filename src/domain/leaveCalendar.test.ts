@@ -127,7 +127,7 @@ describe('month summary', () => {
     expect(s).toEqual({ byType: [{ code: 'EL', days: 2 }], waitingDays: 0.5, absentDays: 1 });
   });
   it('text', () => {
-    expect(summaryText({ byType: [{ code: 'CL', days: 2 }, { code: 'SL', days: 0.5 }], waitingDays: 1, absentDays: 0 })).toEqual({ main: 'CL 2 · SL ½', waiting: '+1 waiting', absent: null });
+    expect(summaryText({ byType: [{ code: 'CL', days: 2 }, { code: 'SL', days: 0.5 }], waitingDays: 1, absentDays: 0 })).toEqual({ main: 'CL 2 · SL ½', waiting: '+1 to approve', absent: null });
     expect(summaryText({ byType: [], waitingDays: 0, absentDays: 1 })).toEqual({ main: 'No leave', waiting: null, absent: '1 absent' });
     expect(summaryText({ byType: [{ code: 'CL', days: 2.5 }], waitingDays: 0, absentDays: 0 }).main).toBe('CL 2½');
   });

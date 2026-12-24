@@ -31,13 +31,14 @@ vi.mock('@/app/clinicContext', () => ({
 }));
 
 let mockRole: 'admin' | 'front_desk' = 'admin';
+let mockCanWriteNotes = true;
 vi.mock('@/app/usePermissions', () => ({
   usePermissions: () => ({
     canBill: true,
     canCollectPayment: true,
     role: mockRole,
     isAdmin: mockRole === 'admin',
-    canViewClinicalNotes: true,
+    canViewClinicalNotes: mockCanWriteNotes,
     therapistId: 't1',
   }),
 }));
@@ -131,7 +132,12 @@ const lastVisit: Visit = {
   updatedAt: '2026-10-01T10:00:00Z',
 } as unknown as Visit;
 
+let mockVisits: Visit[] = [lastVisit];
+let mockEpisodes: unknown[] = [];
 const createVisitMock = vi.fn().mockResolvedValue({ id: 'v-new', billPaise: 100000 });
+const logPaymentMock = vi.fn().mockResolvedValue({});
+const applyAdvanceMock = vi.fn().mockResolvedValue(undefined);
+let openAdvances: unknown[] = [];
 const updatePatientMock = vi.fn().mockResolvedValue({});
 
 vi.mock('@/services', () => ({
@@ -145,7 +151,7 @@ vi.mock('@/services', () => ({
     catalog: { list: () => mockCatalog },
     treatmentCatalog: { list: () => mockTreatments },
     visits: {
-      list: () => [lastVisit],
+      list: () => mockVisits,
       get: () => undefined,
       listByPackageGroup: () => [],
     },
@@ -158,6 +164,8 @@ vi.mock('@/services', () => ({
       listByVisit: () => [],
     },
     invoicePayments: { list: () => [] },
+    consultationNotes: { listByPatient: () => [] },
+    patientModuleEnrollments: { listByPatient: () => mockEpisodes },
     invoices: { get: () => undefined },
     appointments: {
       listByClinic: () => [],
@@ -175,7 +183,7 @@ vi.mock('@/services', () => ({
   patientService: {
     update: (...args: unknown[]) => updatePatientMock(...args),
   },
-  directPaymentService: { save: vi.fn(), logPayment: vi.fn().mockResolvedValue({}) },
+  directPaymentService: { save: vi.fn(), logPayment: (...args: unknown[]) => logPaymentMock(...args) },
   dashboardService: {
     treatmentUsageCounts: () => [],
     serviceUsageCounts: () => [],
@@ -185,7 +193,8 @@ vi.mock('@/services', () => ({
   bookingService: { markArrived: vi.fn() },
   consultationNoteService: { linkAppointmentNotesToVisit: vi.fn() },
   advanceService: {
-    openAdvancesWithBalance: () => Promise.resolve([]),
+    openAdvancesWithBalance: () => Promise.resolve(openAdvances),
+    applyAdvance: (...args: unknown[]) => applyAdvanceMock(...args),
   },
 }));
 
@@ -221,8 +230,15 @@ import { NewVisitPage } from './NewVisitPage';
 
 beforeEach(() => {
   mockRole = 'admin';
+  mockCanWriteNotes = true;
+  mockVisits = [lastVisit];
+  mockEpisodes = [];
+  delete (mockClinic as { clinicalDocsEnabled?: boolean }).clinicalDocsEnabled;
   searchParams = {};
   createVisitMock.mockClear();
+  logPaymentMock.mockClear();
+  applyAdvanceMock.mockReset().mockResolvedValue(undefined);
+  openAdvances = [];
   updatePatientMock.mockClear();
 });
 
@@ -234,6 +250,12 @@ async function selectPatient() {
   fireEvent.change(screen.getByPlaceholderText('Search ID, name or phone…'), { target: { value: 'Anita' } });
   const opt = await screen.findByText('Anita Roy');
   fireEvent.click(opt);
+}
+
+async function pickExerciseTherapy() {
+  const combobox = screen.getByRole('combobox', { name: 'Service' });
+  fireEvent.focus(combobox);
+  fireEvent.mouseDown(screen.getByRole('option', { name: /Exercise Therapy/ }));
 }
 
 describe('NewVisitPage — Brief A (always-open Treatments + unified + Share)', () => {
@@ -343,12 +365,6 @@ describe('NewVisitPage — Brief A (always-open Treatments + unified + Share)', 
 });
 
 describe('NewVisitPage — times done and repeat on other dates', () => {
-  async function pickExerciseTherapy() {
-    const combobox = screen.getByRole('combobox', { name: 'Service' });
-    fireEvent.focus(combobox);
-    fireEvent.mouseDown(screen.getByRole('option', { name: /Exercise Therapy/ }));
-  }
-
   it('a row done twice saves two identical lines and doubles the bill', async () => {
     render(<NewVisitPage />);
     await selectPatient();
@@ -367,6 +383,54 @@ describe('NewVisitPage — times done and repeat on other dates', () => {
     await waitFor(() => expect(createVisitMock).toHaveBeenCalledTimes(1));
     const payload = createVisitMock.mock.calls[0]![0] as { lines: Array<{ serviceCatalogId: string }> };
     expect(payload.lines.map((l) => l.serviceCatalogId)).toEqual(['s1', 's1']);
+  });
+
+  const amounts = () => screen.getAllByLabelText(/^Amount \d/).map((e) => (e as HTMLInputElement).value);
+
+  it('splits one collection across methods, filling the rest in', async () => {
+    render(<NewVisitPage />);
+    await selectPatient();
+    await pickExerciseTherapy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Split or part payment' }));
+    fireEvent.change(screen.getByLabelText('Amount 1'), { target: { value: '300' } });
+    const [, rest] = amounts();
+    expect(Number(rest)).toBeGreaterThan(0);
+    fireEvent.change(screen.getByLabelText('Method 1'), { target: { value: 'cash' } });
+    fireEvent.change(screen.getByLabelText('Method 2'), { target: { value: 'upi' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
+    await waitFor(() => expect(logPaymentMock).toHaveBeenCalledTimes(2));
+    expect(logPaymentMock.mock.calls.map((c) => [c[2], c[3]])).toEqual([[30000, 'cash'], [Number(rest) * 100, 'upi']]);
+  });
+
+  it('records a part payment and leaves the rest due; more than the bill is refused', async () => {
+    render(<NewVisitPage />);
+    await selectPatient();
+    await pickExerciseTherapy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Split or part payment' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove payment 2' }));
+    fireEvent.change(screen.getByLabelText('Amount 1'), { target: { value: '999999' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
+    expect(createVisitMock).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Amount 1'), { target: { value: '300' } });
+    expect(screen.getByTestId('split-payment')).toHaveTextContent('stays due');
+    fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
+    await waitFor(() => expect(logPaymentMock).toHaveBeenCalledTimes(1));
+    expect(logPaymentMock.mock.calls[0][2]).toBe(30000);
+  });
+
+  it('an advance that falls short is used up, with the rest offered to another method', async () => {
+    openAdvances = [{ advance: { id: 'adv', receivedDate: '2026-10-01' }, remainingPaise: 20000 }];
+    render(<NewVisitPage />);
+    await selectPatient();
+    await pickExerciseTherapy();
+    await waitFor(() => expect(screen.getByTestId('advance-line')).toHaveTextContent('₹200 advance on file · ₹0 left after this visit'));
+    fireEvent.click(screen.getByRole('button', { name: 'Split or part payment' }));
+    const [advance, rest] = amounts();
+    expect(advance).toBe('200');
+    fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
+    await waitFor(() => expect(logPaymentMock).toHaveBeenCalledTimes(1));
+    expect(applyAdvanceMock.mock.calls[0][3]).toBe(20000);
+    expect(logPaymentMock.mock.calls[0][2]).toBe(Number(rest) * 100);
   });
 
   /** A day of the month on show (always last month here, so every day is in the past). */
@@ -410,6 +474,32 @@ describe('NewVisitPage — times done and repeat on other dates', () => {
     }
   });
 
+  it('an advance that runs out over repeated days says so before and after saving', async () => {
+    let left = 20000;
+    const onFile = () => (left > 0 ? [{ advance: { id: 'adv', receivedDate: '2026-10-01' }, remainingPaise: left }] : []);
+    openAdvances = onFile();
+    applyAdvanceMock.mockImplementation(async (...args: unknown[]) => {
+      left -= args[3] as number;
+      openAdvances = onFile();
+    });
+    render(<NewVisitPage />);
+    await selectPatient();
+    await pickExerciseTherapy();
+    await screen.findByTestId('advance-line');
+    fireEvent.click(screen.getByRole('button', { name: 'Split or part payment' }));
+    fireEvent.change(screen.getByLabelText('Amount 1'), { target: { value: '150' } });
+    openLastMonth();
+    dragAcross(3, 3);
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.getByTestId('advance-line')).toHaveTextContent('₹0 left after these 2 visits · ₹100 still due after save');
+    expect(screen.getByTestId('repeat-payment-note')).toHaveTextContent('the same amounts for each');
+    fireEvent.click(screen.getByRole('button', { name: 'Save 2 visits' }));
+    const result = await screen.findByTestId('repeat-result');
+    expect(applyAdvanceMock.mock.calls.map((c) => c[3])).toEqual([15000, 5000]);
+    expect(result).toHaveTextContent('1 visit was not paid as entered');
+    expect(result).toHaveTextContent(/Not collected: ₹100 for 03/);
+  });
+
   it('a drag starting on a chosen day takes the days off; the weekday chips filter a drag', async () => {
     render(<NewVisitPage />);
     await selectPatient();
@@ -450,6 +540,41 @@ describe('NewVisitPage — times done and repeat on other dates', () => {
     fireEvent.click(chip('Treatment C'));
     expect(chip('Treatment A')).toHaveAttribute('aria-pressed', 'true');
     expect(chip('Treatment C')).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('NewVisitPage — note buttons after saving', () => {
+  const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+  const save = async () => {
+    Object.assign(mockClinic, { clinicalDocsEnabled: true });
+    render(<NewVisitPage />);
+    await selectPatient();
+    await pickExerciseTherapy();
+    fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
+    await screen.findByText('Visit logged');
+  };
+
+  it('front desk, who cannot write notes, is offered none', async () => {
+    mockRole = 'front_desk';
+    mockCanWriteNotes = false;
+    mockVisits = [{ ...lastVisit, visitDate: daysAgo(0) }]; // names the therapist, and today is still their first day
+    await save();
+    expect(screen.queryByText('Quick note')).toBeNull();
+    expect(screen.queryByText(/clinical note|session note|^Add note$|^Assessment$/i)).toBeNull();
+  });
+
+  it("asks for the note by the patient's own review schedule", async () => {
+    mockVisits = [
+      { ...lastVisit, id: 'v1', visitDate: daysAgo(8) },
+      { ...lastVisit, id: 'v2', visitDate: daysAgo(4) },
+      { ...lastVisit, id: 'v-new', visitDate: daysAgo(0), clinicalStatus: 'pending' } as Visit,
+    ];
+    await save();
+    expect(screen.getByText('Add note')).toBeInTheDocument(); // the standard schedule is not due yet: a quiet tile
+    cleanup();
+    mockEpisodes = [{ status: 'active', progressEvery: { visits: 3, days: null } }];
+    await save();
+    expect(await screen.findByText('Add session note')).toBeInTheDocument();
   });
 });
 

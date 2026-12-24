@@ -22,6 +22,7 @@ import { clinicTimezone } from '@/domain/clinicRegion';
 import { formatClinicTime } from '@/features/desk/deskTime';
 import { pillSmAccent, pillSmDanger, pillSmNeutral, pillSmPrimary } from '@/components/ui';
 import { usePermissions } from './usePermissions';
+import { useMyLeaveLine } from '@/features/leave/useMyLeaveLine';
 import { publicTherapistPhotoUrl } from '@/lib/supabase';
 import { HelpFeedbackDialog } from '@/components/HelpFeedbackDialog';
 import { IconBell, IconCalendar, IconSettings, IconUser } from '@/components/NavIcons';
@@ -103,15 +104,16 @@ export function AccountMenu({
   const [deskLeaveOpen, setDeskLeaveOpen] = useState(false);
   // A support-staff login (no therapist row) still has leave of its own; read the record once, only when HR is on.
   const hasTherapist = Boolean(myTherapist);
-  const [hasStaffRecord, setHasStaffRecord] = useState(false);
+  const [staffRecordId, setStaffRecordId] = useState<string | null>(null);
+  const hasStaffRecord = staffRecordId !== null;
   useEffect(() => {
     if (!hrOn || hasTherapist) {
-      setHasStaffRecord(false);
+      setStaffRecordId(null);
       return;
     }
     let cancelled = false;
     void clinicStaffService.mine(clinicId).then((r) => {
-      if (!cancelled) setHasStaffRecord(r !== null);
+      if (!cancelled) setStaffRecordId(r?.id ?? null);
     });
     return () => {
       cancelled = true;
@@ -146,6 +148,7 @@ export function AccountMenu({
   const clockActions = useClockActions();
   const showHours = Boolean(myTherapist);
   const showLeave = Boolean((myTherapist || hasStaffRecord) && hrOn);
+  const leaveLine = useMyLeaveLine(clinic, open && showLeave, { therapistId: myTherapist?.id, staffId: staffRecordId });
   const showDeskLeave = Boolean(isSharedDesk && hrOn);
   let clockText = 'Not in yet';
   if (selfClock.open) clockText = `In since ${formatClinicTime(selfClock.open.startedAt, clinicTimezone(clinic))}`;
@@ -339,6 +342,7 @@ export function AccountMenu({
                   <Link to="/my-leave" role="menuitem" className={tileCls} onClick={closeMenu}>
                     <IconCalendar className={tileIcon} />
                     <span className="text-sm font-semibold leading-tight">Leave</span>
+                    {leaveLine && <span className="block max-w-full text-hint text-[var(--muted)]">{leaveLine}</span>}
                   </Link>
                 )}
                 {showDeskLeave && (

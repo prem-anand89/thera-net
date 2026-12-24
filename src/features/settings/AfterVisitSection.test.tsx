@@ -30,14 +30,14 @@ describe('After a visit', () => {
   it('holds the clinical notes prompt and the feedback request as two switches', () => {
     render(<AfterVisitSection onDirtyChange={vi.fn()} />);
     expect(screen.getByRole('heading', { name: 'After a visit' })).toBeInTheDocument();
-    expect(screen.getByRole('switch', { name: 'Ask for a clinical note after each visit' })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Remind therapists to write clinical notes' })).not.toBeChecked();
     expect(screen.getByRole('switch', { name: 'Ask patients for feedback' })).not.toBeChecked();
     expect(screen.queryByPlaceholderText('https://g.page/r/…/review')).toBeNull();
   });
 
   it('saves switches immediately and saves the Google review link on Save, showing it only while feedback is on', async () => {
     render(<AfterVisitSection onDirtyChange={vi.fn()} />);
-    fireEvent.click(screen.getByRole('switch', { name: 'Ask for a clinical note after each visit' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Remind therapists to write clinical notes' }));
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
     expect(put.mock.calls[0][0]).toMatchObject({ clinicalDocsEnabled: true });
 
@@ -53,6 +53,19 @@ describe('After a visit', () => {
       enablePatientComms: true,
       googleReviewUrl: 'https://g.page/r/abc/review',
     });
+  });
+
+  it('offers which visits to remind about only while reminders are on, starting at key visits', async () => {
+    const view = render(<AfterVisitSection onDirtyChange={vi.fn()} />);
+    expect(screen.queryByRole('radiogroup', { name: 'Remind about notes for' })).toBeNull();
+    view.unmount();
+    clinicRef.current = { ...clinicRef.current, clinicalDocsEnabled: true };
+    render(<AfterVisitSection onDirtyChange={vi.fn()} />);
+    expect(screen.getByRole('radio', { name: 'Key visits only' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Every visit' }));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0][0]).toMatchObject({ noteReminders: 'every' });
+    expect(screen.getByText('Every visit without a note is flagged.')).toBeInTheDocument();
   });
 
   it('keeps a saved review link when feedback is switched off, and shows it again when switched back on', async () => {

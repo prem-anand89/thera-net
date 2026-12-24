@@ -78,6 +78,9 @@ export interface VisitCardData {
   removeAsMistakenLog?: boolean;
   /** True when this visit is flagged for a clinical note that hasn't been completed yet. */
   needsNote?: boolean;
+  /** The clinic wants a reminder for this visit (`domain/noteReminders.ts`). False: its note button is shown plain,
+   *  not amber. Absent = true. */
+  noteDue?: boolean;
   /**
    * Whether this viewer can open the note editor for this visit's patient
    * at all (mirrors `usePermissions().canViewClinicalNotes` — false for

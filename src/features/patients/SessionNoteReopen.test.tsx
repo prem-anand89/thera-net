@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { emptySessionPayload, type SessionNotePayload } from '@/domain/sessionNote';
 import type { ClinicalPicture } from '@/domain/assessment/clinicalPicture';
 import type { Patient } from '@/domain/types';
@@ -21,6 +21,7 @@ let mockCanReopen = true;
 let mockJustCompleted = false;
 let mockPayload: SessionNotePayload = emptySessionPayload('enr-1');
 let mockPicture: ClinicalPicture | null = null;
+let mockAssessmentMissing: SessionNoteEditor['assessmentMissing'] = null;
 
 function setViewportWidth(width: number) {
   Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: width });
@@ -44,8 +45,8 @@ function setViewportWidth(width: number) {
 }
 
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children, to, className }: { children: React.ReactNode; to?: string; className?: string }) => (
-    <a href={to ?? '#'} className={className}>
+  Link: ({ children, to, className, search }: { children: React.ReactNode; to?: string; className?: string; search?: unknown }) => (
+    <a href={to ?? '#'} className={className} data-search={JSON.stringify(search ?? {})}>
       {children}
     </a>
   ),
@@ -83,6 +84,8 @@ vi.mock('./useSessionNoteEditor', () => ({
     updateEnrollmentSettings: vi.fn().mockResolvedValue(true),
     notes: [],
     picture: mockPicture,
+    followUp: { painTrend: [], progressReviewDue: { due: false, reason: null, visitsSince: 0, daysSince: 0 } },
+    assessmentMissing: mockAssessmentMissing,
     latestAssessment: null,
     fmEpisode: {
       earlier: [],
@@ -108,6 +111,12 @@ vi.mock('./useSessionNoteEditor', () => ({
     canStartOwnDraft: false,
     startOwnDraft: vi.fn().mockResolvedValue(undefined),
     visitDate: '2026-12-01',
+    linkedVisitId: 'v1',
+    problems: [],
+    recordedAreas: [],
+    conditionOnFile: '',
+    sinceLastNote: null,
+    visitTreatments: [],
     completeVisitAppointment: null,
     busy: false,
     error: null,
@@ -130,6 +139,7 @@ describe('SessionNoteEditorPage reopen controls (Part 4)', () => {
     mockCanReopen = true;
     mockJustCompleted = false;
     mockPicture = null;
+    mockAssessmentMissing = null;
     mockPayload = {
       ...emptySessionPayload('enr-1'),
       sinceLast: 'improved',
@@ -140,6 +150,22 @@ describe('SessionNoteEditorPage reopen controls (Part 4)', () => {
 
   afterEach(() => {
     cleanup();
+  });
+
+  it('the completed banner offers the missing assessment, or continues a started one', () => {
+    mockJustCompleted = true;
+    mockAssessmentMissing = { started: false };
+    const { rerender } = render(<SessionNoteEditorPage />);
+    const banner = () => within(screen.getByTestId('session-completed-banner'));
+    expect(banner().getByRole('link', { name: 'Start assessment' })).toHaveAttribute('href', '/patients/$patientId/notes/new');
+    // Linked to the same visit, so the assessment is dated by it.
+    expect(JSON.parse(banner().getByRole('link', { name: 'Start assessment' }).getAttribute('data-search')!)).toMatchObject({ visitId: 'v1' });
+    mockAssessmentMissing = { started: true };
+    rerender(<SessionNoteEditorPage />);
+    expect(banner().getByRole('link', { name: 'Continue assessment' })).toBeInTheDocument();
+    mockAssessmentMissing = null;
+    rerender(<SessionNoteEditorPage />);
+    expect(banner().queryByRole('link', { name: /assessment/i })).toBeNull();
   });
 
   it('desktop (1280px): shows Edit when canReopen (one tap, no dialog) and hides it for a colleague', () => {

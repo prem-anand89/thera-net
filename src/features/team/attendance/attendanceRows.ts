@@ -1,6 +1,6 @@
 import { clinicTimezone, clinicToday } from '@/domain/clinicRegion';
 import { shiftTimesToday, zonedInstant } from '@/domain/shiftTimes';
-import type { LeavePart } from '@/domain/schedule';
+import { subtractLeave, type LeavePart } from '@/domain/schedule';
 import type { Clinic } from '@/domain/types';
 import type { LeavePerson } from '@/features/leave/useLeavePeople';
 import type { AttendanceSession, TrackingEntry } from '@/services/attendanceService';
@@ -18,11 +18,10 @@ export interface AttendanceRow {
   /** First start today, and last end (null while still clocked in or when nothing was recorded). */
   inAt: string | null;
   outAt: string | null;
-  /** Today's first shift start and last end. */
   shiftStart: string | null;
-  shiftEnd: string | null;
-  /** When they are expected: the shift start, or the middle of the shift when the morning is approved leave. */
+  /** When they are expected and until when: the shift, less an approved half day (its half of the working minutes, as Schedule counts it). */
   dueAt: string | null;
+  dueEnd: string | null;
   /** Minutes past `dueAt` they came in, when that is more than the clinic's grace; else 0. Kept after they leave. */
   lateMin: number;
   /** Approved half-day leave today ("Morning off"), if any. */
@@ -86,10 +85,11 @@ export function attendanceRows(input: {
       .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
     const shift = shiftTimesToday(p, clinic, now);
     const leave = leaveOn(p.key);
-    const dueAt =
-      leave?.part === 'am' && shift.start && shift.end ? new Date((Date.parse(shift.start) + Date.parse(shift.end)) / 2).toISOString() : shift.start;
+    const left = shift.start && (leave?.part === 'am' || leave?.part === 'pm') ? subtractLeave(p.workingOn(today), [leave.part]) : [];
+    const dueAt = left.length > 0 ? zonedInstant(today, Math.min(...left.map((i) => i.start)), zone).toISOString() : shift.start;
+    const dueEnd = left.length > 0 ? zonedInstant(today, Math.max(...left.map((i) => i.end)), zone).toISOString() : shift.end;
     const base = {
-      key: p.key, kind, personId, name: p.label, tracked, shiftStart: shift.start, shiftEnd: shift.end, dueAt, lateMin: 0,
+      key: p.key, kind, personId, name: p.label, tracked, shiftStart: shift.start, dueAt, dueEnd, lateMin: 0,
       leaveNote: leave?.part === 'am' ? 'Morning off' : leave?.part === 'pm' ? 'Afternoon off' : null,
       spans: mine.map((x) => ({ start: x.startedAt, end: x.endedAt })),
     };

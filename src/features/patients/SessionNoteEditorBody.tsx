@@ -1,13 +1,13 @@
 import { useMediaQuery } from '@/components/useMediaQuery';
 import { SessionFmPanel } from './SessionFmPanel';
 import { fmTreatmentLine } from '@/domain/fm/fmPrint';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
 import { useClinic } from '@/app/clinicContext';
 import { Button } from '@/components/Button';
 import { ScaleWidget } from '@/components/ScaleWidget';
-import { pillAccent, pillAttention, pillPrimary, pillSmAccent, pillSmPrimary, linkChip } from '@/components/ui';
+import { pillAccent, pillAttention, pillPrimary, pillSmAccent, pillSmNeutral, pillSmPrimary } from '@/components/ui';
 import { dateInZone } from '@/domain/assessment/clinicalPicture';
 import { pinnedMeasures } from '@/domain/assessment/pins';
 import { clinicTimezone } from '@/domain/clinicRegion';
@@ -19,6 +19,7 @@ import {
   SESSION_RESPONSE_OPTIONS,
   SESSION_SINCE_LAST_OPTIONS,
   type SessionNotePayload,
+  type SessionProblem,
 } from '@/domain/sessionNote';
 import {
   MANUAL_THERAPY_OPTIONS,
@@ -34,14 +35,17 @@ import { unlockedPacks } from '@/domain/sports/packs';
 import { applyMeasures, applyToSession, sessionAsAssessment } from '@/domain/sports/sessionPathway';
 import { FollowUpDialog } from '@/features/followUp/FollowUpDialog';
 import { ConditionCard } from './assessment/ConditionCard';
+import { withProblems } from '@/domain/problems';
+import { SessionProblems } from './SessionProblems';
 import { SessionContextCard } from './SessionContextCard';
 import { SessionMeasuresCard, type SessionSportsContext } from './SessionMeasuresCard';
 import { SessionSportsStrip } from './SessionSportsStrip';
 import { SessionProgressReviewCard } from './SessionProgressReviewCard';
 import { useSessionNoteEditor, type SessionNoteEditor } from './useSessionNoteEditor';
 
+const FLARE_FLAG = 'Post-session soreness / flare';
 const SAFETY_CLINIC_FLAGS = [
-  'Post-session soreness / flare',
+  FLARE_FLAG,
   'New precaution',
   'Red flag / medical concern',
 ] as const;
@@ -68,8 +72,9 @@ const CAREGIVER_ED_OPTIONS = ['Exercises', 'Transfers', 'Precautions'] as const;
 
 function paramLabelFor(tx: string): string {
   if ((MANUAL_THERAPY_OPTIONS as readonly string[]).includes(tx)) return 'technique / grade';
-  if ((THERAPEUTIC_EXERCISE_OPTIONS as readonly string[]).includes(tx)) return 'sets × reps · load';
-  return 'parameters';
+  // A clinic's own treatment name ("Exercise Therapy") is read by its words.
+  if ((THERAPEUTIC_EXERCISE_OPTIONS as readonly string[]).includes(tx) || /exercis|strength/i.test(tx)) return 'sets × reps · load';
+  return 'dose · area · settings';
 }
 
 const KNOWN_TREATMENT_OPTIONS = new Set<string>([
@@ -195,6 +200,8 @@ export function SessionNoteEditorView({
   const [showCustomTx, setShowCustomTx] = useState(false);
   const [customTxInput, setCustomTxInput] = useState('');
   const [showProgResp, setShowProgResp] = useState(false);
+  /** The full treatment lists: null = open only while nothing is ticked (a visit normally brings its own treatments). */
+  const [txLists, setTxLists] = useState<boolean | null>(null);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
   const [carriedTx, setCarriedTx] = useState<Set<string>>(() => new Set());
   const [checklistMissing, setChecklistMissing] = useState<string[] | null>(null);
@@ -214,9 +221,20 @@ export function SessionNoteEditorView({
   const painScaleOpen = showPainScale || payload.subjective.painNrs !== null;
   const progRespOpen =
     showProgResp || Boolean(payload.intervention.progression) || Boolean(payload.sessionResponse);
-  const customTreatments = payload.intervention.treatments.filter(
-    (tx) => !KNOWN_TREATMENT_OPTIONS.has(tx)
+  // The visit's own treatments get a group at the top; ones named like a standard pill light up that pill instead.
+  // Tapping one off keeps the pill, so it can be put back. A read-only note shows only what was recorded.
+  const fromVisit = editor.visitTreatments.filter(
+    (tx) =>
+      !KNOWN_TREATMENT_OPTIONS.has(tx) && (!editor.readOnly || payload.intervention.treatments.includes(tx))
   );
+  const customTreatments = payload.intervention.treatments.filter(
+    (tx) => !KNOWN_TREATMENT_OPTIONS.has(tx) && !fromVisit.includes(tx)
+  );
+
+  // Complete is at the bottom and its confirmation, with the next steps, at the top: bring it into view.
+  useEffect(() => {
+    if (editor.justCompleted && !batchMode) window.scrollTo?.(0, 0);
+  }, [editor.justCompleted, batchMode]);
 
   if (!ready || patient === undefined) return null;
 
@@ -257,6 +275,10 @@ export function SessionNoteEditorView({
     picture,
     latestAssessment,
     previousSession,
+    followUp,
+    problems,
+    sinceLastNote,
+    assessmentMissing,
     previousReview,
     justCompleted,
     setJustCompleted,
@@ -271,7 +293,11 @@ export function SessionNoteEditorView({
   } = editor;
 
   const isProgressReview = payload.noteDepth === 'progress';
+  /** A review compares with something: with no note or assessment before this one, suggest the assessment instead. */
+  const nothingToCompare = !followUp.lastSession && !latestAssessment;
   const isHomeVisit = careSetting === 'home';
+  // With a problem picked, pain and change are asked per problem and the note-wide questions step aside.
+  const treated = payload.problems ?? [];
   const pins = latestAssessment ? pinnedMeasures(latestAssessment) : [];
   const safety = payload.safety ?? null;
   // Sports tests in the Objective card: the patient has a pathway, or (sports switched on) a sport pack.
@@ -291,9 +317,17 @@ export function SessionNoteEditorView({
     : undefined;
   const safetyOpen = safety !== null && !safety.ok;
   const backSearch = backTo ? { from: backTo } : undefined;
+  const assessmentSearch = {
+    ...(editor.linkedVisitId ? { visitId: editor.linkedVisitId } : {}),
+    ...(backTo ? { from: backTo } : {}),
+  };
   const todayIso = dateInZone(new Date(), clinicTimezone(clinic));
 
+  const txOpen = !readOnly && (txLists ?? payload.intervention.treatments.length === 0);
+  const pickedStandard = payload.intervention.treatments.filter((tx) => KNOWN_TREATMENT_OPTIONS.has(tx));
+
   function toggleTx(tx: string) {
+    if (txOpen) setTxLists(true); // the first pick must not fold the lists away
     const current = payload.intervention.treatments;
     const exists = current.includes(tx);
     const next = exists ? current.filter((x) => x !== tx) : [...current, tx];
@@ -350,13 +384,36 @@ export function SessionNoteEditorView({
     const active = payload.sinceLast === val;
     const next = active ? null : val;
     update('sinceLast', next);
-    if (next === 'flare') {
-      const currentFlags = safety?.flags ?? [];
-      const flags = currentFlags.includes('Post-session soreness / flare')
-        ? currentFlags
-        : [...currentFlags, 'Post-session soreness / flare'];
-      update('safety', { ok: false, flags, action: safety?.action, note: safety?.note });
-    }
+    if (next === 'flare') flagFlare();
+    else if (payload.sinceLast === 'flare') unflagFlare();
+  }
+
+  function flagFlare() {
+    const currentFlags = safety?.flags ?? [];
+    const flags = currentFlags.includes(FLARE_FLAG) ? currentFlags : [...currentFlags, FLARE_FLAG];
+    update('safety', { ok: false, flags, action: safety?.action, note: safety?.note });
+  }
+
+  /** "Flare-up" corrected: its flag goes too, unless an action or detail was recorded. With no flag left the safety
+   *  screen is unanswered again (never "No concerns"), so Complete still asks for it. */
+  function unflagFlare() {
+    if (!safety || safety.ok || safety.action || safety.note?.trim() || !safety.flags.includes(FLARE_FLAG)) return;
+    const flags = safety.flags.filter((f) => f !== FLARE_FLAG);
+    update('safety', flags.length ? { ...safety, flags } : null);
+  }
+
+  function handleProblems(next: SessionProblem[]) {
+    const had = treated.some((x) => x.change === 'flare');
+    const has = next.some((x) => x.change === 'flare');
+    editor.setPayload((p) => withProblems(p, next));
+    if (has && !had) flagFlare();
+    else if (had && !has) unflagFlare();
+  }
+
+  /** Tapping a focus chip adds it; tapping it again takes it out. */
+  const memoParts = (payload.nextVisitMemo ?? '').split(';').map((x) => x.trim()).filter(Boolean);
+  function toggleFocus(chip: string) {
+    update('nextVisitMemo', (memoParts.includes(chip) ? memoParts.filter((x) => x !== chip) : [...memoParts, chip]).join('; '));
   }
 
   function handleCompleteClick() {
@@ -413,7 +470,11 @@ export function SessionNoteEditorView({
     <SessionContextCard
       patientId={patientId}
       backTo={backTo}
+      visitId={editor.linkedVisitId}
       picture={picture}
+      painTrend={followUp.painTrend}
+      problems={problems}
+      assessmentStarted={Boolean(assessmentMissing?.started)}
       latestAssessment={latestAssessment}
       previousSession={previousSession}
       careSetting={careSetting}
@@ -501,10 +562,18 @@ export function SessionNoteEditorView({
             <div
               role="status"
               data-testid="session-completed-banner"
-              className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-[var(--teal)]/40 bg-[var(--teal-mist)] px-3.5 py-2.5 text-sm text-[var(--ink)]"
+              className="relative space-y-2 rounded-xl border border-[var(--teal)]/40 bg-[var(--teal-mist)] py-2.5 pl-3.5 pr-12 text-sm text-[var(--ink)]"
             >
-              <span className="font-semibold text-[var(--teal-strong)]">Session note completed</span>
-              <span className="flex flex-1 flex-wrap items-center gap-2">
+              <p>
+                <span className="font-semibold text-[var(--teal-strong)]">Session note completed.</span>
+                {assessmentMissing && (
+                  <span className="text-xs">
+                    {' '}
+                    {assessmentMissing.started ? 'The initial assessment is not finished.' : 'No initial assessment yet.'}
+                  </span>
+                )}
+              </p>
+              <span className="flex flex-wrap items-center gap-2">
                 {completeVisitAppointment && (
                   <Link
                     to="/visits/new"
@@ -522,38 +591,48 @@ export function SessionNoteEditorView({
                     Complete visit &amp; payment
                   </Link>
                 )}
-                {canPrintNotes && enrollmentId && (
+                {assessmentMissing && (
                   <Link
-                    to="/patients/$patientId/session-log/$enrollmentId"
-                    params={{ patientId, enrollmentId }}
-                    search={backTo ? { from: backTo } : undefined}
+                    to="/patients/$patientId/notes/new"
+                    params={{ patientId }}
+                    search={assessmentSearch}
                     className={completeVisitAppointment ? pillSmAccent : pillSmPrimary}
                   >
-                    Session log / Print
+                    {assessmentMissing.started ? 'Continue assessment' : 'Start assessment'}
                   </Link>
                 )}
+                <Link
+                  to="/workspace"
+                  className={completeVisitAppointment || assessmentMissing ? pillSmAccent : pillSmPrimary}
+                >
+                  Back to Today
+                </Link>
                 {canUseExercises && (
                   <Link
                     to="/patients/$patientId"
                     params={{ patientId }}
                     search={{ view: 'home-program' }}
-                    className={pillSmAccent}
+                    className={pillSmNeutral}
                   >
                     Home program
                   </Link>
                 )}
-                <Link to="/workspace" className={linkChip}>
-                  Back to Today
-                </Link>
-                <Link to="/patients/$patientId" params={{ patientId }} className={linkChip}>
-                  View patient
-                </Link>
+                {canPrintNotes && enrollmentId && (
+                  <Link
+                    to="/patients/$patientId/session-log/$enrollmentId"
+                    params={{ patientId, enrollmentId }}
+                    search={backTo ? { from: backTo } : undefined}
+                    className={pillSmNeutral}
+                  >
+                    Print
+                  </Link>
+                )}
               </span>
               <Button
                 type="button"
                 aria-label="Dismiss"
                 onClick={() => setJustCompleted(false)}
-                className="ml-auto text-base text-[var(--muted)] hover:text-[var(--ink)]"
+                className="absolute right-0 top-0 inline-flex h-11 w-11 items-center justify-center text-base text-[var(--muted)] hover:text-[var(--ink)]"
               >
                 ×
               </Button>
@@ -597,25 +676,26 @@ export function SessionNoteEditorView({
           )}
 
           {/* Non-sticky top strips: Planned focus, Progress review due, Re-assessment due */}
-          {!batchMode && picture?.lastSession?.nextVisitMemo && (
+          {!batchMode && followUp.lastSession?.nextVisitMemo && (
             <div
               data-testid="planned-focus-banner"
               className="rounded-xl border border-[var(--teal-light)] border-l-4 border-l-[var(--teal)] bg-[var(--teal-mist)] px-3.5 py-2.5 text-sm text-[var(--ink)]"
             >
               <span className="mr-2 text-[11px] font-bold uppercase tracking-wider text-[var(--teal-strong)]">
-                Planned focus ({formatDateDM(picture.lastSession.date)})
+                Planned focus ({formatDateDM(followUp.lastSession.date)})
               </span>
-              <span>“{picture.lastSession.nextVisitMemo}”</span>
+              <span>“{followUp.lastSession.nextVisitMemo}”</span>
             </div>
           )}
 
-          {!batchMode && !readOnly && picture?.progressReviewDue?.due && !isProgressReview && (
+          {!batchMode && !readOnly && followUp.progressReviewDue.due && !isProgressReview && !nothingToCompare && (
             <div
               data-testid="progress-review-due-bar"
               className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--amber)]/35 bg-[var(--amber-light)] px-3.5 py-2 text-xs text-[var(--amber-strong)]"
             >
               <span>
-                <strong>Progress review due</strong> — {picture.progressReviewDue.visitsSince} sessions since the last one
+                <strong>Progress review due</strong> — {followUp.progressReviewDue.visitsSince} visits
+                {followUp.progressReviewDue.noneYet ? ', none done yet' : ' since the last one'}
               </span>
               <Button
                 type="button"
@@ -624,6 +704,21 @@ export function SessionNoteEditorView({
               >
                 Add to this session
               </Button>
+            </div>
+          )}
+
+          {!batchMode && !readOnly && followUp.progressReviewDue.due && !isProgressReview && nothingToCompare && assessmentMissing && (
+            <div
+              data-testid="assessment-suggested-bar"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-xs text-[var(--ink)]"
+            >
+              <span>
+                {assessmentMissing.started ? 'The initial assessment is not finished.' : 'No initial assessment yet.'} It gives progress
+                reviews something to compare with.
+              </span>
+              <Link to="/patients/$patientId/notes/new" params={{ patientId }} search={assessmentSearch} className={pillSmAccent}>
+                {assessmentMissing.started ? 'Continue assessment' : 'Start assessment'}
+              </Link>
             </div>
           )}
 
@@ -654,34 +749,48 @@ export function SessionNoteEditorView({
             </div>
 
             <div className="space-y-3.5 p-4">
+              <SessionProblems
+                list={problems}
+                value={treated}
+                recorded={editor.recordedAreas}
+                conditionOnFile={editor.conditionOnFile}
+                sinceLastNote={batchMode ? null : sinceLastNote}
+                readOnly={readOnly}
+                onChange={handleProblems}
+              />
+
               {/* #1: How are they doing? + Subjective note right at the top */}
               <div className="space-y-2">
-                <span className="block text-xs font-semibold text-[var(--ink)]">
-                  How are they doing? <span className="font-normal text-[var(--muted)]">(since last session)</span>
-                </span>
-                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Change since last session">
-                  {SESSION_SINCE_LAST_OPTIONS.map((opt) => {
-                    const active = payload.sinceLast === opt.value;
-                    return (
-                      <Button
-                        key={opt.value}
-                        type="button"
-                        disabled={readOnly}
-                        aria-pressed={active}
-                        onClick={() => handleSinceLast(opt.value)}
-                        className={`min-h-9 rounded-full border px-3 text-xs font-medium ${
-                          active
-                            ? opt.value === 'flare' || opt.value === 'worse'
-                              ? 'border-[var(--amber)] bg-[var(--amber)] font-semibold text-white'
-                              : 'border-[var(--teal)] bg-[var(--teal)] font-semibold text-white'
-                            : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
-                        }`}
-                      >
-                        {opt.label}
-                      </Button>
-                    );
-                  })}
-                </div>
+                {treated.length === 0 && (
+                  <>
+                    <span className="block text-xs font-semibold text-[var(--ink)]">
+                      How are they doing? <span className="font-normal text-[var(--muted)]">(since last session)</span>
+                    </span>
+                    <div className="flex flex-wrap gap-1.5" role="group" aria-label="Change since last session">
+                      {SESSION_SINCE_LAST_OPTIONS.map((opt) => {
+                        const active = payload.sinceLast === opt.value;
+                        return (
+                          <Button
+                            key={opt.value}
+                            type="button"
+                            disabled={readOnly}
+                            aria-pressed={active}
+                            onClick={() => handleSinceLast(opt.value)}
+                            className={`min-h-9 rounded-full border px-3 text-xs font-medium ${
+                              active
+                                ? opt.value === 'flare' || opt.value === 'worse'
+                                  ? 'border-[var(--amber)] bg-[var(--amber)] font-semibold text-white'
+                                  : 'border-[var(--teal)] bg-[var(--teal)] font-semibold text-white'
+                                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
+                            }`}
+                          >
+                            {opt.label}
+                          </Button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
                 <input
                   type="text"
                   aria-label="Subjective note"
@@ -809,7 +918,7 @@ export function SessionNoteEditorView({
               })()}
 
               {/* Collapsed Pain (0–10) by default across every lens */}
-              <div>
+              {treated.length === 0 && <div>
                 {!painScaleOpen && !readOnly ? (
                   <div className="flex flex-wrap items-center gap-2">
                     <Button
@@ -819,9 +928,9 @@ export function SessionNoteEditorView({
                     >
                       + Pain (0–10)
                     </Button>
-                    {typeof picture?.lastSession?.painNrs === 'number' && (
+                    {typeof followUp.lastSession?.painNrs === 'number' && (
                       <span className="font-num rounded-full bg-[var(--paper)] px-2 py-0.5 text-[11px] text-[var(--muted)]">
-                        Last: {picture.lastSession.painNrs}/10
+                        Last: {followUp.lastSession.painNrs}/10
                       </span>
                     )}
                   </div>
@@ -830,9 +939,9 @@ export function SessionNoteEditorView({
                     <div className="mb-1.5 flex items-baseline justify-between gap-2">
                       <span className="text-xs font-semibold text-[var(--ink)]">Pain (NRS 0–10)</span>
                       <div className="flex items-center gap-2">
-                        {typeof picture?.lastSession?.painNrs === 'number' && (
+                        {typeof followUp.lastSession?.painNrs === 'number' && (
                           <span className="font-num rounded-full bg-[var(--surface)] px-2 py-0.5 text-[11px] text-[var(--muted)]">
-                            Last: {picture.lastSession.painNrs}/10
+                            Last: {followUp.lastSession.painNrs}/10
                           </span>
                         )}
                         {!readOnly && payload.subjective.painNrs === null && (
@@ -855,7 +964,7 @@ export function SessionNoteEditorView({
                     />
                   </div>
                 ) : null}
-              </div>
+              </div>}
 
               {canUseExercises && (
                 <div>
@@ -1090,6 +1199,7 @@ export function SessionNoteEditorView({
             outcomes={payload.outcomes ?? []}
             baselineOutcomes={latestAssessment?.outcomes}
             assessmentRegion={latestAssessment?.chiefComplaint.anatomicalRegion ?? ''}
+            assessmentSide={complaintSide === 'Right' ? 'R' : complaintSide === 'Left' ? 'L' : null}
             isProgressReview={isProgressReview}
             readOnly={readOnly}
             sports={sports}
@@ -1106,6 +1216,8 @@ export function SessionNoteEditorView({
               picture={picture}
               latestAssessment={latestAssessment}
               previousReview={previousReview}
+              followUp={followUp}
+              problems={problems}
               payload={payload}
               progressEvery={progressEvery}
               readOnly={readOnly}
@@ -1141,7 +1253,30 @@ export function SessionNoteEditorView({
             </div>
 
             <div className="space-y-3 p-4">
-              {(
+              {fromVisit.length > 0 &&
+                groupForOptions(
+                  'From this visit',
+                  fromVisit,
+                  payload.intervention.treatments,
+                  carriedTx,
+                  true,
+                  readOnly,
+                  () => undefined,
+                  toggleTx
+                )}
+              {!txOpen &&
+                pickedStandard.length > 0 &&
+                groupForOptions(
+                  fromVisit.length > 0 ? 'Also today' : 'Treatments',
+                  pickedStandard,
+                  payload.intervention.treatments,
+                  carriedTx,
+                  true,
+                  readOnly,
+                  () => undefined,
+                  toggleTx
+                )}
+              {txOpen && (
                 [
                   ['Manual therapy', MANUAL_THERAPY_OPTIONS],
                   ['Therapeutic exercise', THERAPEUTIC_EXERCISE_OPTIONS],
@@ -1166,7 +1301,7 @@ export function SessionNoteEditorView({
               )}
 
               {/* Custom techniques + "+ Other" */}
-              {(customTreatments.length > 0 || !readOnly) && (
+              {(customTreatments.length > 0 || txOpen) && (
                 <div>
                   {customTreatments.length > 0 && (
                     <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">
@@ -1194,7 +1329,7 @@ export function SessionNoteEditorView({
                         </Button>
                       );
                     })}
-                    {!readOnly && !showCustomTx && (
+                    {txOpen && !showCustomTx && (
                       <Button
                         type="button"
                         className={revealChipCls}
@@ -1204,7 +1339,7 @@ export function SessionNoteEditorView({
                       </Button>
                     )}
                   </div>
-                  {!readOnly && showCustomTx && (
+                  {txOpen && showCustomTx && (
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       <input
                         type="text"
@@ -1238,6 +1373,12 @@ export function SessionNoteEditorView({
                 </div>
               )}
 
+              {!txOpen && !readOnly && (
+                <Button type="button" aria-expanded={false} className={revealChipCls} onClick={() => setTxLists(true)}>
+                  + Add treatment
+                </Button>
+              )}
+
               {/* Per-technique parameters */}
               {payload.intervention.treatments.length > 0 && (
                 <div className="space-y-1.5 rounded-lg border border-[var(--border)] bg-[var(--paper)]/60 p-3">
@@ -1247,7 +1388,7 @@ export function SessionNoteEditorView({
                     return (
                       <label key={tx} className="flex flex-wrap items-center gap-2 text-xs">
                         <span className="min-w-[8.5rem] font-medium text-[var(--ink)]">
-                          {tx} <span className="text-[var(--muted)]">({label})</span>
+                          {tx}
                         </span>
                         <input
                           type="text"
@@ -1299,7 +1440,9 @@ export function SessionNoteEditorView({
                 painToday={payload.subjective.painNrs}
                 lastPain={editor.fmEpisode.lastPain}
                 sinceLast={payload.sinceLast}
-                onSinceLast={(v) => (v ? handleSinceLast(v) : update('sinceLast', null))}
+                onSinceLast={(v) => {
+                  if (v !== payload.sinceLast) handleSinceLast(v ?? payload.sinceLast!);
+                }}
               />
 
               {/* Compact optional Progression / Response */}
@@ -1499,13 +1642,11 @@ export function SessionNoteEditorView({
                       key={chip}
                       type="button"
                       disabled={readOnly}
+                      aria-pressed={memoParts.includes(chip)}
                       className={revealChipCls}
-                      onClick={() => {
-                        const cur = payload.nextVisitMemo?.trim() ?? '';
-                        update('nextVisitMemo', cur ? `${cur}; ${chip}` : chip);
-                      }}
+                      onClick={() => toggleFocus(chip)}
                     >
-                      + {chip}
+                      {memoParts.includes(chip) ? '✓' : '+'} {chip}
                     </Button>
                   ))}
                 </div>
@@ -1522,7 +1663,7 @@ export function SessionNoteEditorView({
               {!batchMode && (
                 <div>
                   <span className="mb-1.5 block text-xs font-semibold text-[var(--ink)]">
-                    Next appointment <span className="font-normal text-[var(--muted)]">(updates patient follow-up)</span>
+                    Follow-up date <span className="font-normal text-[var(--muted)]">(a reminder, does not book a visit)</span>
                   </span>
                   <div className="flex flex-wrap items-center gap-1.5">
                     {(
@@ -1544,7 +1685,7 @@ export function SessionNoteEditorView({
                     ))}
                     <input
                       type="date"
-                      aria-label="Pick next appointment date"
+                      aria-label="Pick follow-up date"
                       disabled={readOnly}
                       value={patient.followUpOn ?? ''}
                       onChange={async (e) => {
@@ -1591,7 +1732,7 @@ export function SessionNoteEditorView({
                 <span
                   data-testid="session-save-status"
                   title={syncError ?? undefined}
-                  className={`mr-auto text-xs ${
+                  className={`mr-auto min-w-0 flex-1 basis-16 text-xs ${
                     saveIndicator === 'failed'
                       ? 'font-semibold text-[var(--rust)]'
                       : saveIndicator === 'unsaved'
@@ -1631,7 +1772,7 @@ export function SessionNoteEditorView({
         </div>
 
         {/* Desktop slim Context card */}
-        {!batchMode && contextOpen && <div className="hidden desktop:block desktop:sticky desktop:top-16">{contextEl}</div>}
+        {!batchMode && contextOpen && <div className="hidden desktop:block desktop:sticky desktop:self-start desktop:top-[calc(var(--app-header-h,3.5rem)+4rem)]">{contextEl}</div>}
       </div>
     </div>
   );

@@ -3,7 +3,7 @@ import { leaveTypeCode, leaveTypeWord, type CalendarItem } from '@/domain/leaveC
 
 /** Wording on and around the leave calendar's bars, shared by both layouts so they never disagree. */
 
-const plainDays = (n: number) => (Number.isInteger(n) ? String(n) : n < 1 ? '½' : `${Math.floor(n)}½`);
+export const plainDays = (n: number) => (Number.isInteger(n) ? String(n) : n < 1 ? '½' : `${Math.floor(n)}½`);
 
 const shortDate = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
@@ -16,19 +16,19 @@ export function monthBarDetail(item: CalendarItem, india: boolean, runsOn = fals
   return `${word}${half}${runsOn ? `, to ${shortDate(item.request.endDate)}` : ''}`;
 }
 
-/** By person: the bar's first line and optional second line. `halfCols` is the bar's width in half-day columns. */
-export function personBarText(item: CalendarItem, india: boolean, range: '2w' | 'm', halfCols: number): { main: string; sub: string | null } {
-  if (item.kind === 'absent' || !item.request) return range === '2w' ? { main: 'Absent', sub: null } : { main: 'A', sub: null };
+/**
+ * By person: the bar's first line and optional second line. `halfCols` is the bar's width in half-day columns. A
+ * day is at least 32px wide, so the code shows up to two days and the word from three.
+ */
+export function personBarText(item: CalendarItem, india: boolean, halfCols: number): { main: string; sub: string | null } {
+  if (item.kind === 'absent' || !item.request) return { main: 'A', sub: null };
   const r = item.request;
   const half = item.part === 'am' || item.part === 'pm';
   const code = leaveTypeCode(r.leaveType, india);
   const word = leaveTypeWord(r.leaveType, india);
-  if (range === '2w') {
-    if (half) return { main: code, sub: item.part.toUpperCase() };
-    return { main: halfCols <= 1 || (halfCols <= 2 && word.length > 6) ? code : word, sub: item.waiting ? 'To approve' : `${plainDays(r.days)} ${r.days === 1 ? 'day' : 'days'}` };
-  }
-  if (half) return { main: '½', sub: null };
-  if (halfCols >= 6) return { main: word, sub: item.waiting ? 'To approve' : `${plainDays(r.days)} ${r.days === 1 ? 'day' : 'days'}` };
+  if (half) return { main: halfCols >= 2 ? code : '½', sub: null };
+  const total = `${plainDays(r.days)} ${r.days === 1 ? 'day' : 'days'}`;
+  if (halfCols >= 6) return { main: word, sub: item.waiting ? 'To approve' : total };
   return { main: code, sub: null };
 }
 
@@ -37,7 +37,7 @@ export function barAriaLabel(item: CalendarItem, name: string, india: boolean): 
   if (item.kind === 'absent' || !item.request) return `${name}, absent with no leave, ${leaveRangeLabel(item.start, item.start)}`;
   const r = item.request;
   const part = item.part === 'am' ? ', morning' : item.part === 'pm' ? ', afternoon' : '';
-  return `${name}, ${leaveTypeLabel(r.leaveType, india)}, ${leaveRangeLabel(r.startDate, r.endDate)}${part}, ${item.waiting ? 'waiting' : 'approved'}`;
+  return `${name}, ${leaveTypeLabel(r.leaveType, india)}, ${leaveRangeLabel(r.startDate, r.endDate)}${part}, ${item.waiting ? 'to approve' : 'approved'}`;
 }
 
 /** "4" or "5→2" (now → if everything waiting is approved). */
@@ -57,4 +57,14 @@ export function barStyle(item: CalendarItem, color: string): { className: string
   const text = `color-mix(in srgb, ${color} 60%, black)`;
   if (item.waiting) return { className: 'border-[1.5px] border-dashed bg-[var(--surface)]', style: { borderColor: color, color: text } };
   return { className: '', style: { backgroundColor: `color-mix(in srgb, ${color} 18%, white)`, color: text } };
+}
+
+/** A half day drawn across its whole day (By person, month): only its own half is filled, inside an outline. */
+export function halfDayStyle(item: CalendarItem, color: string): Record<string, string> {
+  const tint = `color-mix(in srgb, ${color} ${item.waiting ? 8 : 22}%, white)`;
+  return {
+    background: `linear-gradient(to ${item.part === 'am' ? 'right' : 'left'}, ${tint} 50%, white 50%)`,
+    border: `1px ${item.waiting ? 'dashed' : 'solid'} color-mix(in srgb, ${color} ${item.waiting ? 100 : 45}%, white)`,
+    color: `color-mix(in srgb, ${color} 60%, black)`,
+  };
 }

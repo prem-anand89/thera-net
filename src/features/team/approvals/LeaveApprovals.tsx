@@ -32,7 +32,7 @@ export function shortWarning(r: LeaveRequest, rows: readonly LeaveRequest[], peo
 }
 
 /** Leave requests waiting, soonest first. Nobody decides their own leave except an admin (the server enforces it too). */
-export function LeaveApprovals({ clinic, people, onCount }: { clinic: Clinic; people: readonly LeavePerson[]; onCount: (n: number) => void }) {
+export function LeaveApprovals({ clinic, people, onCount }: { clinic: Clinic; people: readonly LeavePerson[]; onCount: (n: number | 'failed') => void }) {
   const { isAdmin } = usePermissions();
   const { session } = useSession();
   const india = clinicCountryCode(clinic) === '+91';
@@ -48,22 +48,33 @@ export function LeaveApprovals({ clinic, people, onCount }: { clinic: Clinic; pe
 
   const load = useCallback(async () => {
     try {
-      setRows(await leaveService.list(clinic.id));
+      const list = await leaveService.list(clinic.id);
+      setRows(list);
       setError(null);
       leaveService.balances(clinic.id).then(setBalances).catch(() => setBalances([]));
+      return list;
     } catch (e) {
       setRows((cur) => cur ?? []);
       setError(toFriendlyMessage(e));
+      return null;
     }
   }, [clinic.id]);
   useEffect(() => {
     void load();
+    // Leave recorded from another row here, or decided on another screen.
+    const again = () => void load();
+    window.addEventListener(LEAVE_CHANGED_EVENT, again);
+    window.addEventListener('focus', again);
+    return () => {
+      window.removeEventListener(LEAVE_CHANGED_EVENT, again);
+      window.removeEventListener('focus', again);
+    };
   }, [load]);
 
   const pending = useMemo(() => (rows ?? []).filter((r) => r.status === 'pending').sort((a, b) => a.startDate.localeCompare(b.startDate)), [rows]);
   useEffect(() => {
-    if (rows) onCount(pending.length);
-  }, [rows, pending.length, onCount]);
+    if (rows) onCount(error ? 'failed' : pending.length);
+  }, [rows, error, pending.length, onCount]);
 
   const personOf = (r: LeaveRequest) => people.find((p) => p.key === keyOf(r));
   const nameOf = (r: LeaveRequest) => personOf(r)?.label ?? r.personName ?? 'Someone';
@@ -73,15 +84,21 @@ export function LeaveApprovals({ clinic, people, onCount }: { clinic: Clinic; pe
     setBusy(r.id);
     setErrors((e) => ({ ...e, [r.id]: '' }));
     const toMove = approve ? bookedFor(r) : 0;
+    let refused: string | null = null;
     try {
       await leaveService.decide(r.id, approve, approve ? undefined : note, r.updatedAt);
       setDeclining(null);
       setNote('');
       if (toMove > 0) notify.info(`Leave approved. ${toMove} ${toMove === 1 ? 'appointment' : 'appointments'} to move: open Leave, then List.`);
     } catch (e) {
-      setErrors((cur) => ({ ...cur, [r.id]: toFriendlyMessage(e) }));
+      refused = toFriendlyMessage(e);
     }
-    await load();
+    const list = await load();
+    if (refused) {
+      // Someone else decided it meanwhile: its row is gone, so say why somewhere that stays.
+      if (list && !list.some((x) => x.id === r.id && x.status === 'pending')) notify.error(refused);
+      else setErrors((cur) => ({ ...cur, [r.id]: refused as string }));
+    }
     window.dispatchEvent(new Event(LEAVE_CHANGED_EVENT));
     setBusy(null);
   }
@@ -90,6 +107,7 @@ export function LeaveApprovals({ clinic, people, onCount }: { clinic: Clinic; pe
   if (pending.length === 0) return null;
   return (
     <ApprovalGroup title="Leave requests">
+      <ErrorNote message={error} />
       <ul>
         {pending.map((r) => {
           const p = personOf(r);

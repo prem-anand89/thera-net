@@ -42,6 +42,22 @@ export function isNoteReopened(
  */
 export function createConsultationNoteService(repos: Repos) {
   /**
+   * A note started from an appointment has no visit yet. The visit may be logged while the editor is still open (or on
+   * another device), so a save never drops a link made since, and picks up the appointment's visit once there is one.
+   */
+  async function visitIdFor(
+    note: { clinicId: UUID; visitId: UUID | null; appointmentId?: UUID | null },
+    existing: ConsultationNote | undefined
+  ): Promise<UUID | null> {
+    const known = note.visitId ?? existing?.visitId;
+    if (known) return known;
+    const appointmentId = note.appointmentId ?? existing?.appointmentId;
+    if (!appointmentId) return null;
+    const appointments = await repos.appointments.listByClinic(note.clinicId);
+    return appointments.find((a) => a.id === appointmentId)?.visitId ?? null;
+  }
+
+  /**
    * Initial vs. follow-up for the HEAVY editor only — tightened to require
    * a *completed* heavy note, not just "any note exists" (the old, looser
    * check). An abandoned draft no longer counts as "the episode has
@@ -190,7 +206,7 @@ export function createConsultationNoteService(repos: Repos) {
         clinicId: note.clinicId,
         patientId: note.patientId,
         therapistId: note.therapistId,
-        visitId: note.visitId,
+        visitId: await visitIdFor(note, existing),
         appointmentId: note.appointmentId ?? null,
         enrollmentId: note.enrollmentId,
         authorizedSessionCount: note.authorizedSessionCount,
@@ -268,7 +284,7 @@ export function createConsultationNoteService(repos: Repos) {
         clinicId: note.clinicId,
         patientId: note.patientId,
         therapistId: note.therapistId,
-        visitId: note.visitId,
+        visitId: await visitIdFor(note, existing),
         appointmentId: note.appointmentId ?? null,
         enrollmentId: note.enrollmentId,
         authorizedSessionCount: note.authorizedSessionCount,
@@ -343,7 +359,7 @@ export function createConsultationNoteService(repos: Repos) {
         clinicId: note.clinicId,
         patientId: note.patientId,
         therapistId: note.therapistId,
-        visitId: note.visitId,
+        visitId: await visitIdFor(note, existing),
         appointmentId: note.appointmentId ?? null,
         enrollmentId: note.enrollmentId,
         authorizedSessionCount: note.authorizedSessionCount,

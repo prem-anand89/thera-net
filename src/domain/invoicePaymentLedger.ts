@@ -1,6 +1,7 @@
-import { Invoice, Payment, InvoicePayment, Visit, PaymentMethod, PatientAdvance } from './types';
+import { Invoice, Payment, InvoicePayment, Visit, PatientAdvance, PaymentStatus } from './types';
 import { advanceReceiptLabel } from './advanceReceipt';
 import { formatDateDMY } from './fiscalYear';
+import { paymentMethodLabel, type PartnerNames } from './paymentMethods';
 
 export interface LedgerRow {
   date: string;
@@ -74,16 +75,46 @@ export interface InvoiceLedger {
   balancePaise: number;
   /** Received beyond the bill (never negative). The balance is capped at 0, so this is the only place it shows. */
   excessPaise: number;
+  /** Only on a bill that used an advance: what the patient still has on file in that department, and on which day. */
+  advanceLeft?: { amountPaise: number; asOf: string };
 }
 
-const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
-  cash: 'Cash',
-  upi: 'UPI',
-  card: 'Card',
-  bank_transfer: 'Bank Transfer',
-  cheque: 'Cheque',
-  partner: 'Collected by partner',
-};
+/** Saved as the note of the transfer that settles an Insurance bill, so it can be told from a patient's own transfer. */
+export const INSURANCE_PAYMENT_NOTE = 'Insurance';
+
+const isInsurancePayment = (p: Pick<Payment, 'method' | 'notes' | 'advanceId'>) =>
+  !p.advanceId && p.method === 'bank_transfer' && p.notes?.trim() === INSURANCE_PAYMENT_NOTE;
+
+/** How one payment was made, as staff and patients read it: "Cash", "Advance (UPI)", "Collected by City Hospital". */
+export function paymentModeLabel(p: Pick<Payment, 'method' | 'notes' | 'advanceId'>, clinic: PartnerNames = {}): string {
+  if (p.advanceId) return `Advance (${paymentMethodLabel(p.method, clinic)})`;
+  return isInsurancePayment(p) ? 'Insurance' : paymentMethodLabel(p.method, clinic);
+}
+
+/** The status a bill prints, by the money on it and never the stored flag, so it cannot say PAID above a balance due. */
+export function printedBillStatus(
+  ledger: Pick<InvoiceLedger, 'balancePaise' | 'paidPaise'> | undefined,
+  isVoid: boolean
+): 'void' | 'paid' | 'partial' | 'due' {
+  if (isVoid) return 'void';
+  if (ledger?.balancePaise === 0) return 'paid';
+  return ledger && ledger.paidPaise > 0 ? 'partial' : 'due';
+}
+
+/**
+ * How an invoice was paid, for lists: every way money came in, in date order. With no payment recorded, a paid bill
+ * falls back to the mode picked when it was issued (as the print does); an unpaid one has none.
+ */
+export function invoiceModeLabel(
+  payments: readonly Pick<Payment, 'method' | 'notes' | 'advanceId' | 'receivedDate'>[],
+  invoice: Pick<Invoice, 'paymentMode'>,
+  status: PaymentStatus,
+  clinic: PartnerNames = {}
+): string {
+  if (payments.length === 0) return status === 'paid' ? invoice.paymentMode : '—';
+  const ordered = [...payments].sort((a, b) => a.receivedDate.localeCompare(b.receivedDate));
+  return [...new Set(ordered.map((p) => paymentModeLabel(p, clinic)))].join(' + ');
+}
 
 /**
  * Builds the formal payment ledger and computes the balance for an invoice printout.
@@ -96,7 +127,9 @@ export function buildInvoicePaymentLedger(
   payments: Payment[],
   invoicePayment?: InvoicePayment,
   /** The advances any payment was drawn from, so its row can name the receipt. */
-  advancesById: Map<string, Pick<PatientAdvance, 'receivedDate' | 'id'>> = new Map()
+  advancesById: Map<string, Pick<PatientAdvance, 'receivedDate' | 'id'>> = new Map(),
+  /** Names the partner on a payment it collected. */
+  clinic: PartnerNames = {}
 ): InvoiceLedger {
   const grossPaise = invoice.totalPaise;
   let paidPaise = 0;
@@ -107,9 +140,9 @@ export function buildInvoicePaymentLedger(
     const advance = p.advanceId ? advancesById.get(p.advanceId) : undefined;
     return {
       date: p.receivedDate,
-      mode: p.advanceId ? 'Advance' : PAYMENT_METHOD_LABELS[p.method] || p.method,
+      mode: paymentModeLabel(p, clinic),
       // An advance's own note ("Applied from advance received …") is the system's wording, not a reference.
-      reference: p.advanceId ? (advance ? advanceReceiptLabel(advance) : null) : p.notes?.trim() || null,
+      reference: p.advanceId ? (advance ? advanceReceiptLabel(advance) : null) : isInsurancePayment(p) ? null : p.notes?.trim() || null,
       amountPaise: p.amountPaise,
     };
   });

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { SectionCard, btnPrimary } from '@/components/ui';
+import { SectionCard, pillAccent } from '@/components/ui';
+import { PersonAvatar } from '@/features/team/PersonAvatar';
 import {
   WEEKDAY_META,
   WEEKDAY_ORDER,
@@ -8,7 +9,7 @@ import {
   calculateWeeklyTotal,
   describeSchedule,
   formatDayRanges,
-  getTemplatePalette,
+  templatePalettes,
   uncoveredSessions,
 } from './shiftUtils';
 import { ShiftSheet } from './ShiftSheet';
@@ -19,15 +20,20 @@ export type ShiftCoverageGridProps = {
   templates: ShiftTemplate[];
   approvedAssignments: TherapistShiftAssignment[];
   clinic: Clinic;
+  /** On a page with something above it: the card folds, and starts folded on a phone. */
+  folding?: boolean;
+  /** Change this number to open the card. */
+  expandSignal?: number;
 };
 
 /**
  * "Weekly shifts": who works which days. A table from the tablet width (`tab:`), one card per therapist below it.
  * Tapping a therapist (row or card) opens their hours sheet; "+ Assign shift" assigns one shift type to several people.
  */
-export function ShiftCoverageGrid({ therapists, templates, approvedAssignments, clinic }: ShiftCoverageGridProps) {
+export function ShiftCoverageGrid({ therapists, templates, approvedAssignments, clinic, folding, expandSignal }: ShiftCoverageGridProps) {
   const activeTherapists = useMemo(() => therapists.filter((t) => t.active !== false), [therapists]);
   const [sheet, setSheet] = useState<{ therapistId: string | null } | null>(null);
+  const paletteOf = useMemo(() => templatePalettes(templates), [templates]);
   const closedDays = useMemo(() => new Set(clinic.closedWeekdays ?? []), [clinic.closedWeekdays]);
 
   const coverageMap = useMemo(
@@ -56,11 +62,15 @@ export function ShiftCoverageGrid({ therapists, templates, approvedAssignments, 
     <SectionCard
       id="settings-card-team-weekly-shifts"
       title="Weekly shifts"
+      plain
+      collapsible={folding}
+      storageKey={folding ? 'thera.shifts.weekly' : undefined}
+      expandSignal={expandSignal}
       action={
         <button
           type="button"
           onClick={() => setSheet({ therapistId: null })}
-          className={`${btnPrimary} min-h-9 px-3 text-sm`}
+          className={pillAccent}
           disabled={activeTherapists.length === 0}
         >
           + Assign shift
@@ -68,27 +78,27 @@ export function ShiftCoverageGrid({ therapists, templates, approvedAssignments, 
       }
     >
       <div data-testid="shift-coverage-grid">
-        <p className="mb-3 text-xs text-[var(--muted)]">Who works which days. Tap a therapist to change their shifts.</p>
+        <p className="mb-1 text-label text-[var(--muted)]">Who works which days. Tap a therapist to change their shifts.</p>
 
         {activeTherapists.length === 0 ? (
           <p className="py-4 text-sm text-[var(--muted)]">No active team members yet.</p>
         ) : (
           <>
             {/* Tablet and up: a table, the whole row opens the therapist's sheet. */}
-            <div className="hidden overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] tab:block">
+            <div className="hidden overflow-x-auto tab:block">
               <table className="w-full table-fixed border-collapse text-left text-xs" role="grid">
                 <thead>
-                  <tr className="border-b border-[var(--border)] bg-[var(--paper)]">
-                    <th className="sticky left-0 top-0 z-30 w-[24%] min-w-[150px] border-r border-[var(--border)] bg-[var(--paper)] px-3 py-2 font-semibold text-[var(--ink)]">
+                  <tr className="border-b border-[var(--border)] text-[var(--muted)]">
+                    <th className="sticky left-0 top-0 z-30 w-[26%] min-w-[150px] bg-[var(--surface)] py-2 pr-2 font-normal">
                       Therapist
                     </th>
                     {WEEKDAY_ORDER.map((day) => (
-                      <th key={day} className="sticky top-0 z-10 w-[9%] min-w-[50px] bg-[var(--paper)] px-1 py-1.5 text-center font-semibold text-[var(--ink)]">
+                      <th key={day} className="sticky top-0 z-10 w-[9%] min-w-[50px] bg-[var(--surface)] px-1 py-1.5 text-center font-normal">
                         <div className="text-hint leading-tight">{WEEKDAY_META[day].short}</div>
                         {closedDays.has(day) && <div className="text-caption font-normal leading-tight text-[var(--muted)]">Closed</div>}
                       </th>
                     ))}
-                    <th className="sticky right-0 top-0 z-30 w-[8%] min-w-[60px] border-l border-[var(--border)] bg-[var(--paper)] px-2.5 py-2 text-right font-semibold text-[var(--ink)]">
+                    <th className="sticky right-0 top-0 z-30 w-[11%] min-w-[60px] bg-[var(--surface)] py-2 text-right font-normal">
                       <div className="text-hint leading-tight">Total</div>
                     </th>
                   </tr>
@@ -103,7 +113,7 @@ export function ShiftCoverageGrid({ therapists, templates, approvedAssignments, 
                         className="group cursor-pointer transition-colors hover:bg-[var(--paper)]/60"
                         onClick={() => setSheet({ therapistId: therapist.id })}
                       >
-                        <td className="sticky left-0 z-20 border-r border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 group-hover:bg-[var(--paper)]">
+                        <td className="sticky left-0 z-20 bg-[var(--surface)] py-1.5 pr-2 group-hover:bg-[var(--paper)]">
                           <button
                             type="button"
                             onClick={(e) => {
@@ -111,10 +121,10 @@ export function ShiftCoverageGrid({ therapists, templates, approvedAssignments, 
                               setSheet({ therapistId: therapist.id });
                             }}
                             aria-label={`Edit ${therapist.name}'s schedule`}
-                            className="flex w-full items-center gap-1.5 text-left"
+                            className="flex w-full items-center gap-3 text-left"
                           >
-                            <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: therapist.color ?? 'var(--teal)' }} aria-hidden />
-                            <span className="min-w-0 flex-1 break-words text-hint font-medium text-[var(--ink)]">{therapist.name}</span>
+                            <PersonAvatar name={therapist.name} color={therapist.color ?? undefined} />
+                            <span className="min-w-0 flex-1 break-words text-sm font-medium text-[var(--ink)]">{therapist.name}</span>
                             <span aria-hidden className="hidden shrink-0 text-caption text-[var(--muted)] opacity-0 transition-opacity group-hover:opacity-100 desktop:inline">
                               Edit ›
                             </span>
@@ -133,11 +143,11 @@ export function ShiftCoverageGrid({ therapists, templates, approvedAssignments, 
                                 {cell.type === 'template' && (
                                   <div className="flex w-full flex-col items-center gap-0.5">
                                     {cell.templates.map(({ template }) => {
-                                      const pal = getTemplatePalette(template.id);
+                                      const pal = paletteOf(template.id);
                                       return (
                                         <span
                                           key={template.id}
-                                          className={`inline-block w-full break-words rounded border px-1 py-0.5 text-center text-caption font-semibold leading-tight ${pal.bg} ${pal.text} ${pal.border}`}
+                                          className={`inline-block w-full break-words rounded-md px-1 py-1 text-center text-caption font-medium leading-tight ${pal.bg} ${pal.text}`}
                                         >
                                           {template.name}
                                         </span>
@@ -146,22 +156,22 @@ export function ShiftCoverageGrid({ therapists, templates, approvedAssignments, 
                                   </div>
                                 )}
                                 {cell.type === 'custom' && (
-                                  <span className="inline-block w-full truncate whitespace-nowrap rounded border border-[var(--border)] bg-[var(--paper)] px-1 py-0.5 text-center text-caption font-medium text-[var(--ink)]">
+                                  <span className="inline-block w-full truncate whitespace-nowrap rounded-md bg-[var(--paper)] px-1 py-1 text-center text-caption font-medium text-[var(--ink)]">
                                     {cell.label}
                                   </span>
                                 )}
                                 {cell.type === 'off' && (
-                                  <span className="inline-block w-full truncate rounded border border-dashed border-[var(--border)] px-1 py-0.5 text-center text-caption font-medium text-[var(--muted)]">
+                                  <span className="inline-block w-full truncate px-1 text-center text-caption text-[var(--muted)]">
                                     Off
                                   </span>
                                 )}
                                 {cell.type === 'clinic_closed' && (
-                                  <span className="inline-block w-full truncate rounded border border-dashed border-[var(--border)]/70 bg-[var(--paper)]/30 px-1 py-0.5 text-center text-caption font-medium text-[var(--muted)]/60">
+                                  <span className="inline-block w-full truncate px-1 text-center text-caption text-[var(--muted)]">
                                     Closed
                                   </span>
                                 )}
                                 {cell.type === 'clinic_default' && (
-                                  <span className="inline-block w-full truncate rounded px-1 py-0.5 text-center text-caption font-medium text-[var(--muted)]">
+                                  <span className="inline-block w-full truncate px-1 text-center text-caption text-[var(--muted)]">
                                     {cell.label}
                                   </span>
                                 )}
@@ -169,9 +179,9 @@ export function ShiftCoverageGrid({ therapists, templates, approvedAssignments, 
                             </td>
                           );
                         })}
-                        <td className="sticky right-0 z-20 border-l border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-right group-hover:bg-[var(--paper)]">
+                        <td className="sticky right-0 z-20 bg-[var(--surface)] py-1.5 text-right group-hover:bg-[var(--paper)]">
                           <div className="flex flex-col items-end leading-tight">
-                            <span className="text-xs font-semibold text-[var(--ink)]">{weekly.totalHours}h</span>
+                            <span className="text-sm text-[var(--ink)]">{weekly.totalHours}h</span>
                             <span className="text-caption text-[var(--muted)]">{weekly.isAllDefault ? 'Clinic hours' : `${weekly.shiftsCount} days`}</span>
                           </div>
                         </td>
@@ -180,8 +190,8 @@ export function ShiftCoverageGrid({ therapists, templates, approvedAssignments, 
                   })}
                 </tbody>
                 <tfoot>
-                  <tr className="border-t-2 border-[var(--border)] bg-[var(--paper)]/90 text-xs font-semibold text-[var(--ink)]">
-                    <td className="sticky left-0 z-20 border-r border-[var(--border)] bg-[var(--paper)] px-3 py-1.5 text-caption font-medium text-[var(--muted)]">
+                  <tr className="border-t border-[var(--border)] text-xs text-[var(--ink)]">
+                    <td className="sticky left-0 z-20 bg-[var(--surface)] py-2 text-label text-[var(--muted)]">
                       On shift
                     </td>
                     {WEEKDAY_ORDER.map((weekday) => {
@@ -198,7 +208,7 @@ export function ShiftCoverageGrid({ therapists, templates, approvedAssignments, 
                             </span>
                           ) : (
                             <div className="flex flex-col items-center leading-tight">
-                              <span className="text-caption font-semibold text-[var(--teal)]">
+                              <span className="text-caption font-medium text-[var(--ink)]">
                                 {daily.staffCount} staff
                               </span>
                               <span className="text-caption text-[var(--muted)]">{daily.capacityHours}h total</span>
@@ -212,14 +222,14 @@ export function ShiftCoverageGrid({ therapists, templates, approvedAssignments, 
                         </td>
                       );
                     })}
-                    <td className="sticky right-0 z-20 border-l border-[var(--border)] bg-[var(--paper)] px-2.5 py-1.5 text-right text-hint font-normal text-[var(--muted)]">—</td>
+                    <td className="sticky right-0 z-20 bg-[var(--surface)]" />
                   </tr>
                 </tfoot>
               </table>
             </div>
 
             {/* Phones: one card per therapist, the whole card opens the sheet. */}
-            <div className="space-y-2.5 tab:hidden">
+            <div className="divide-y divide-[var(--border)] tab:hidden">
               {gaps.length > 0 && (
                 <p className="rounded-lg bg-[var(--amber-light)]/50 px-3 py-2 text-xs text-[var(--amber-strong)]" data-testid="gap-note">
                   No one on shift: {gapSummary}.
@@ -240,14 +250,14 @@ export function ShiftCoverageGrid({ therapists, templates, approvedAssignments, 
                     type="button"
                     aria-label={`Edit ${therapist.name}'s schedule`}
                     onClick={() => setSheet({ therapistId: therapist.id })}
-                    className="block w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-left active:bg-[var(--paper)]"
+                    className="block w-full py-3 text-left active:bg-[var(--paper)]"
                   >
                     <span className="flex items-start justify-between gap-2">
                       <span className="flex min-w-0 items-center gap-2">
                         <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: therapist.color ?? 'var(--teal)' }} aria-hidden />
-                        <span className="break-words text-sm font-semibold text-[var(--ink)]">{therapist.name}</span>
+                        <span className="break-words text-sm font-medium text-[var(--ink)]">{therapist.name}</span>
                       </span>
-                      <span className="shrink-0 text-xs font-semibold text-[var(--ink)]">{weekly.totalHours}h / wk</span>
+                      <span className="shrink-0 text-label text-[var(--ink)]">{weekly.totalHours}h a week</span>
                     </span>
                     <span className="mt-0.5 block text-xs text-[var(--muted)]">{desc.summary}</span>
                     <span className="mt-2 grid grid-cols-7 gap-1" aria-hidden="true">

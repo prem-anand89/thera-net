@@ -18,7 +18,7 @@ vi.mock('@/app/usePermissions', () => ({ usePermissions: () => perms() }));
 vi.mock('@/app/useSession', () => ({ useSession: () => ({ session: { user: { id: 'me' } } }) }));
 vi.mock('@/features/team/people/PersonLink', () => ({ PersonLink: ({ children }: { children: React.ReactNode }) => <span>{children}</span> }));
 vi.mock('./FixTimesSheet', () => ({
-  FixTimesSheet: ({ target }: { target: { mode: string; session?: { sessionId: string } } | null }) => (target ? <p>FIX SHEET {target.session?.sessionId}</p> : null),
+  FixTimesSheet: ({ target, onClose }: { target: { mode: string; session?: { sessionId: string } } | null; onClose: () => void }) => (target ? <p onClick={onClose}>FIX SHEET {target.session?.sessionId}</p> : null),
 }));
 vi.mock('./csv', async (orig) => ({ ...(await orig<typeof import('./csv')>()), downloadCsv: (...a: unknown[]) => download(...a) }));
 vi.mock('@/features/leave/useLeavePeople', () => {
@@ -88,7 +88,9 @@ describe('Month register', () => {
     const cell = await screen.findByRole('button', { name: /Sama, 15 Dec, P/ });
     expect(cell.textContent).toBe('');
     expect(screen.getByLabelText(/Sama, 16 Dec, A/).textContent).toBe('A');
-    expect(screen.getByLabelText(/Sama, 20 Dec, no entry/)).toBeTruthy();
+    expect(screen.queryByLabelText(/Sama, 20 Dec/)).toBeNull();
+    // Totals are under the name: 15 in, the other workdays before the 19th absent.
+    expect(screen.getByRole('button', { name: /Sama, all times/ }).textContent).toMatch(/1 in · \d+ absent/);
     expect(screen.getByText('8h')).toBeTruthy();
   });
 
@@ -96,7 +98,8 @@ describe('Month register', () => {
     tracking.mockResolvedValue([{ kind: 'therapist', personId: 'a', tracked: true, explicit: false, firstSessionDay: '2026-12-15' }]);
     await openMonth();
     await screen.findByRole('button', { name: /Sama, 15 Dec, P/ });
-    expect(screen.getByLabelText(/Sama, 14 Dec, no entry/)).toBeTruthy();
+    expect(screen.queryByLabelText(/Sama, 14 Dec/)).toBeNull();
+    expect(screen.getByText('Started 15 Dec')).toBeTruthy();
     expect(screen.getByLabelText(/Sama, 16 Dec, A/).textContent).toBe('A');
   });
 
@@ -119,6 +122,54 @@ describe('Month register', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Sama, 15 Dec, P/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Fix times' }));
     expect(await screen.findByText('FIX SHEET s1')).toBeTruthy();
+  });
+
+  it('says so when someone has never clocked in, instead of zeros', async () => {
+    day.mockResolvedValue([]);
+    tracking.mockResolvedValue([{ kind: 'therapist', personId: 'a', tracked: true, explicit: false, firstSessionDay: null }]);
+    await openMonth();
+    expect((await screen.findByRole('button', { name: /Sama, all times/ })).textContent).toContain('Hasn’t clocked in yet');
+    expect(screen.getByText('Nothing to count yet')).toBeTruthy();
+    expect(screen.queryByText('0m')).toBeNull();
+  });
+
+  it('claims nothing about a start that is not known', async () => {
+    day.mockResolvedValue([]);
+    tracking.mockResolvedValue([]);
+    await openMonth();
+    expect((await screen.findByRole('button', { name: /Sama, all times/ })).textContent).toContain('0 in');
+    expect(screen.queryByText(/clocked in yet|Started/)).toBeNull();
+  });
+
+  it('puts a day that needs a check above the table, and opens it', async () => {
+    day.mockResolvedValue([sess({ needsCheck: true })]);
+    await openMonth();
+    expect(await screen.findByText('1 day needs a check')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Check times' }));
+    expect(within(screen.getByRole('dialog')).getByText('Auto-closed, please check')).toBeTruthy();
+  });
+
+  it('shows approved leave still to come without counting it', async () => {
+    leaveApproved.mockResolvedValue([{ id: 'l1', status: 'approved', leaveType: 'casual', therapistId: 'a', staffId: null, dayList: [{ date: '2026-12-29', part: 'full' }] }]);
+    await openMonth();
+    expect((await screen.findByRole('img', { name: 'Sama, 29 Dec, CL approved' })).textContent).toBe('CL');
+    expect(screen.getByRole('button', { name: /Sama, all times/ }).textContent).not.toContain('leave');
+    expect(screen.getByText(/CL: casual\./)).toBeTruthy();
+  });
+
+  it("lists a person's whole month from their name, and comes back to it after fixing a time", async () => {
+    leaveApproved.mockResolvedValue([{ id: 'l1', status: 'approved', leaveType: 'casual', therapistId: 'a', staffId: null, dayList: [{ date: '2026-12-17', part: 'full' }] }]);
+    await openMonth();
+    fireEvent.click(await screen.findByRole('button', { name: /Sama, all times/ }));
+    const list = within(screen.getByRole('dialog', { name: 'Sama, December 2026' }));
+    const items = list.getAllByRole('listitem').map((li) => li.textContent);
+    expect(items[0]).toContain('18 Dec');
+    expect(items[1]).toContain('Casual leave');
+    expect(items[2]).toContain('Absent, no leave');
+    expect(items[3]).toMatch(/9:00 AM to 5:00 PM · 8h/);
+    fireEvent.click(list.getByRole('button', { name: 'Fix times' }));
+    fireEvent.click(await screen.findByText('FIX SHEET s1'));
+    expect(screen.getByRole('dialog', { name: 'Sama, December 2026' })).toBeTruthy();
   });
 
   it('goes to the previous month and reloads, and never past this month', async () => {
@@ -172,6 +223,15 @@ describe('Month register', () => {
     expect(screen.getByRole('button', { name: /Sama, 15 Dec, P/ })).toBeTruthy();
   });
 
+  it('a quiet read that works clears an earlier error', async () => {
+    day.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('boom'));
+    await openMonth();
+    expect(await screen.findByText("Couldn't load the month.")).toBeTruthy();
+    fireEvent(window, new Event('thera:leave-changed'));
+    expect(await screen.findByRole('button', { name: /Sama, 15 Dec, P/ })).toBeTruthy();
+    expect(screen.queryByText("Couldn't load the month.")).toBeNull();
+  });
+
   it('shows an error with a retry', async () => {
     await openMonth();
     await screen.findByRole('button', { name: /Sama, 15 Dec, P/ });
@@ -179,7 +239,7 @@ describe('Month register', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Previous month' }));
     expect(await screen.findByText("Couldn't load the month.")).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByLabelText(/Sama, 15 Nov/)).toBeTruthy();
+    expect(await screen.findByText('Started 1 Dec')).toBeTruthy();
   });
 
   it('says it needs a connection when offline', async () => {

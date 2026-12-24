@@ -63,7 +63,7 @@ function SelfClockBannerInner({ allowClockIn }: { allowClockIn: boolean }) {
   }
 
   if (!kind || !tone) return null;
-  const pill = 'min-h-[44px] desktop:min-h-0';
+  const pill = 'min-h-[44px] px-5 desktop:min-h-0';
   return (
     <>
     <div className={`border-b ${tone === 'amber' ? 'border-[var(--amber)] bg-[var(--amber-light)]' : 'border-[var(--teal)] bg-[var(--teal-light)]'}`}>

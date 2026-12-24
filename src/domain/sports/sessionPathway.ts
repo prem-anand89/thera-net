@@ -50,8 +50,13 @@ export function applyToSession(
   const next: SessionNotePayload = { ...s };
   if (after.pathway && !same(after.pathway, inherited)) next.pathway = after.pathway;
   else delete next.pathway;
-  if (after.objective.tests?.length) next.tests = after.objective.tests;
-  else delete next.tests;
+  if (after.objective.tests?.length) {
+    next.tests = after.objective.tests;
+    if (after.pathway) next.testsInvolvedSide = after.pathway.side;
+  } else {
+    delete next.tests;
+    delete next.testsInvolvedSide;
+  }
   if (after.outcomes !== before.outcomes) {
     if (after.outcomes?.length) next.outcomes = after.outcomes;
     else delete next.outcomes;
@@ -70,7 +75,10 @@ export function applyMeasures(s: SessionNotePayload, measures: SessionMeasureEnt
   const tests = (s.tests ?? []).filter((t) => t.fatigued || !typed.has(t.measureId));
   const next: SessionNotePayload = { ...s, measures };
   if (tests.length) next.tests = tests;
-  else delete next.tests;
+  else {
+    delete next.tests;
+    delete next.testsInvolvedSide;
+  }
   return next;
 }
 

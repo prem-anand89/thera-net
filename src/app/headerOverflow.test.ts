@@ -10,10 +10,14 @@ describe('header fits an iPad landscape width', () => {
   });
 
   it('shows the HEP "Coming soon" pill and the account name block only from wide:', () => {
-    expect(read('./Shell.tsx')).toMatch(/className="hidden wide:inline-flex">\s*<Pill tone="slate">Coming soon<\/Pill>/);
+    expect(read('./Shell.tsx')).toMatch(/className="hidden wide:inline-flex(?: group-data-\[tight1\]\/hdr:hidden)?">\s*<Pill tone="slate">Coming soon<\/Pill>/);
     const account = read('./AccountMenu.tsx');
     expect(account).toContain('hidden shrink-0 flex-col text-left wide:flex wide:max-w-[9rem]');
     expect(account).not.toContain('desktop:flex desktop:max-w-[9rem]');
+  });
+
+  it('measures the row, so a longer menu or the clock pill cannot push it past the screen', () => {
+    expect(read('./Shell.tsx')).toMatch(/ref=\{trackHeaderFit\} className="group\/hdr /);
   });
 
   it('mounts the clock chip before the account menu and keeps it to a dot and a word on narrow phones', () => {

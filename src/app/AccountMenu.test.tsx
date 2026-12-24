@@ -32,6 +32,8 @@ vi.mock('./SelfAttendance', () => ({
 }));
 let setupState: unknown = undefined;
 vi.mock('@/services', () => ({ clinicStaffService: { mine: vi.fn().mockResolvedValue({ id: 's1' }) } }));
+const balances = vi.fn().mockRejectedValue(new Error('offline'));
+vi.mock('@/services/leaveService', () => ({ leaveService: { balances: (...a: unknown[]) => balances(...a) } }));
 vi.mock('@/features/me/useMySchedule', () => ({ useMySchedule: () => mySchedule }));
 vi.mock('@/features/setup/SetupProgressBar', () => ({ SetupProgressBar: () => null }));
 vi.mock('@/features/setup/useSetupProgress', () => ({
@@ -373,6 +375,18 @@ describe('Tiles strip by login kind', () => {
     expect(screen.getByRole('menuitem', { name: /hours/i })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Leave' })).toHaveAttribute('href', '/my-leave');
     expect(screen.queryByRole('menuitem', { name: /payslips/i })).not.toBeInTheDocument();
+  });
+
+  it('the Leave tile says what the person has left, their own only, read when the menu opens', async () => {
+    const row = therapistRow();
+    myTherapist = row;
+    perms = { hrOn: true, isSharedDesk: false };
+    const b = (therapistId: string, leaveType: string, entitled: number, used: number) => ({ therapistId, staffId: null, leaveType, entitled, used, pending: 0 });
+    balances.mockClear();
+    balances.mockResolvedValueOnce([b('someone-else', 'casual', 12, 0), b(row.id, 'casual', 12, 2.5), b(row.id, 'sick', 6, 1), b(row.id, 'earned', 12, 0)]);
+    openMenu('admin');
+    expect(await screen.findByRole('menuitem', { name: /9½ (casual|personal), 5 sick left/ })).toHaveAttribute('href', '/my-leave');
+    expect(balances).toHaveBeenCalledTimes(1);
   });
 
   it('therapist with HR off gets Hours only', () => {

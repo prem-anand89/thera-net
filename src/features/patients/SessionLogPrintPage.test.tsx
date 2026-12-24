@@ -185,5 +185,7 @@ describe('sports tests in the session log', () => {
     void _pathway;
     expect(sessionDetailLine(ordinary as never, 'R')).toMatch(/LSI 80%/);
     expect(sessionDetailLine(ordinary as never, 'R')).not.toContain('pathway');
+    // Front desk holds no assessment, so the side comes from the note itself.
+    expect(sessionDetailLine({ ...ordinary, testsInvolvedSide: 'R' } as never)).toMatch(/LSI 80%/);
   });
 });

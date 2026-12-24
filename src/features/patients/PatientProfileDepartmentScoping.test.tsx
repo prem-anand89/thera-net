@@ -245,6 +245,7 @@ vi.mock('@/services', () => ({
       listByVisitIds: () => [],
     },
     patientModuleEnrollments: {
+      listByPatient: () => [],
       getActive: () => undefined,
     },
     invoices: {

@@ -78,7 +78,7 @@ export interface Clinic {
    * Four surfaces read this flag:
    *  - `visitService.ts` — auto-flags a new visit `clinicalStatus:'pending'`
    *  - `NewVisitPage.tsx` — the "Add clinical note" CTA after saving a visit
-   *  - `LedgerPage.tsx` — the "Not documented" filter checkbox
+   *  - `LedgerPage.tsx` — the "Needs a note" filter checkbox
    *  - `ReportsOverviewPage.tsx` — the modality-usage chart
    *
    * One surface deliberately does NOT: Patient Profile's
@@ -90,6 +90,11 @@ export interface Clinic {
    * for the full rule before adding a new notes entry point.
    */
   clinicalDocsEnabled?: boolean;
+  /**
+   * Which visits the app reminds therapists to write a note for, while `clinicalDocsEnabled` is on
+   * (`clinics.note_reminders`; the rule is `domain/noteReminders.ts`). Absent on older cached rows = 'key'.
+   */
+  noteReminders?: 'key' | 'every';
   /** Opt-in HR & Expenses module (Clinic+ only; `clinics.hr_enabled`). Optional so older cached rows default to false. */
   hrEnabled?: boolean;
   /** Attendance: minutes either side of a shift in which the desk may sign in (`clinics.attendance_buffer_min`). */

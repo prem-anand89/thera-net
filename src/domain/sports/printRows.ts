@@ -70,8 +70,8 @@ export function batteryPrintLines(p: AssessmentPayloadV14): string[] {
 }
 
 /** What a session note adds to the session log: its tests, and a change of phase or a decision made at that visit. */
-export function sessionSportsLines(s: Pick<SessionNotePayload, 'tests' | 'pathway'>, side: Side | null): string[] {
-  const tests = (s.tests ?? []).map((t) => testLine(t, s.pathway?.side ?? side)).filter((x): x is string => x !== null);
+export function sessionSportsLines(s: Pick<SessionNotePayload, 'tests' | 'testsInvolvedSide' | 'pathway'>, side: Side | null): string[] {
+  const tests = (s.tests ?? []).map((t) => testLine(t, s.pathway?.side ?? s.testsInvolvedSide ?? side)).filter((x): x is string => x !== null);
   // A session holds the pathway only when that visit changed it.
   const w = s.pathway;
   const c = w?.confirmations?.at(-1);

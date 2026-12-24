@@ -1,12 +1,15 @@
 import { latestPathwayNote } from '@/domain/assessment/freshAssessment';
 import { sessionSportsLines } from '@/domain/sports/printRows';
 import type { Side } from '@/domain/sports/types';
+import { problemsLine } from '@/domain/problems';
 import { useEffect, useMemo, useState } from 'react';
 import { fmTreatmentLine } from '@/domain/fm/fmPrint';
 import { Link, useParams, useSearch } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { PatientProfileBackTarget } from '@/app/router';
 import { repos } from '@/services';
+import { frontDeskNotes } from '@/services/frontDeskNotes';
+import { useFrontDeskNotes } from './useFrontDeskNotes';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { LockedPrintScreen } from '@/features/settings/settingsShared';
@@ -269,9 +272,8 @@ export function SessionLogContent({
                         {therapistById.get(note.therapistId)?.name ?? '—'}
                       </td>
                       <td className="py-1 pr-2 text-[var(--ink)]">
-                        {payload.subjective.painNrs != null
-                          ? `${payload.subjective.painNrs}/10`
-                          : '—'}
+                        {problemsLine(payload.problems) ||
+                          (payload.subjective.painNrs != null ? `${payload.subjective.painNrs}/10` : '—')}
                       </td>
                       <td className="py-1 pr-2 text-[var(--ink)]">
                         {(payload.assessment && ASSESSMENT_LABEL.get(payload.assessment)) ||
@@ -310,10 +312,11 @@ export function SessionLogContent({
                         {editedDate !== clinicalDate ? ` (edited ${formatDateDMY(editedDate)})` : ''} ·{' '}
                         {therapistById.get(note.therapistId)?.name ?? '—'}
                       </p>
-                      {payload.measures && payload.measures.length > 0 && (
+                      {payload.measures?.some((m) => m.value || m.afterValue || hasSides(m)) && (
                         <p className="mt-1 text-[var(--ink)]">
                           <strong>Measures:</strong>{' '}
                           {payload.measures
+                            .filter((m) => m.value || m.afterValue || hasSides(m))
                             .map((m) => `${m.name}: ${entryText(m)}`)
                             .join(' · ')}
                         </p>
@@ -453,7 +456,7 @@ export function SessionLogContent({
  */
 export function SessionLogPrintPage() {
   const clinic = useClinic();
-  const { canPrintNotes, entitlementsLoading } = usePermissions();
+  const { canPrintNotes, entitlementsLoading, role } = usePermissions();
   const { patientId, enrollmentId } = useParams({ strict: false }) as {
     patientId: string;
     enrollmentId: string;
@@ -461,10 +464,14 @@ export function SessionLogPrintPage() {
   const { from: backTo } = useSearch({ strict: false }) as { from?: PatientProfileBackTarget };
   const patient = useLiveQuery(() => repos.patients.get(patientId), [patientId]);
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
-  const enrollmentNotes = useLiveQuery(
+  const localNotes = useLiveQuery(
     () => repos.consultationNotes.listByEnrollment(enrollmentId),
     [enrollmentId]
   );
+  // Front desk holds no notes on the device: the server hands over the completed ones.
+  const isFrontDesk = role === 'front_desk';
+  const desk = useFrontDeskNotes(isFrontDesk && canPrintNotes ? () => frontDeskNotes.sessionLog(enrollmentId) : null, enrollmentId);
+  const enrollmentNotes = isFrontDesk ? desk.notes : localNotes;
   const patientVisits = useLiveQuery(
     () => (repos.visits?.list ? repos.visits.list({ clinicId: clinic.id, patientId }) : Promise.resolve([])),
     [clinic.id, patientId]
@@ -507,6 +514,11 @@ export function SessionLogPrintPage() {
     return (
       <div className={`${PRINT_EARLY_RETURN_SAFE} text-sm text-[var(--muted)]`}>Patient not found (or not yet synced).</div>
     );
+  }
+
+  // The log certifies its session count, so it must not show (or print) before the notes are in.
+  if (isFrontDesk && !desk.notes) {
+    return <div className={`${PRINT_EARLY_RETURN_SAFE} text-sm text-[var(--muted)]`}>{desk.error ?? 'Loading the session log…'}</div>;
   }
 
   return (

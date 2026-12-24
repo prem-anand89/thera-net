@@ -207,12 +207,13 @@ export function monthSummary(personKey: string, month: string, items: readonly C
   return { byType: LEAVE_TYPES.filter((t) => totals.has(t)).map((t) => ({ code: leaveTypeCode(t, india), days: totals.get(t) as number })), waitingDays, absentDays };
 }
 
-const dayText = (n: number) => (Number.isInteger(n) ? String(n) : n < 1 ? '½' : `${Math.floor(n)}½`);
+/** Days in words: 1, ½, 17½. */
+export const dayText = (n: number) => (Number.isInteger(n) ? String(n) : n < 1 ? '½' : `${Math.floor(n)}½`);
 
 export function summaryText(s: MonthSummary): { main: string; waiting: string | null; absent: string | null } {
   return {
     main: s.byType.length > 0 ? s.byType.map((t) => `${t.code} ${dayText(t.days)}`).join(' · ') : 'No leave',
-    waiting: s.waitingDays > 0 ? `+${dayText(s.waitingDays)} waiting` : null,
+    waiting: s.waitingDays > 0 ? `+${dayText(s.waitingDays)} to approve` : null,
     absent: s.absentDays > 0 ? `${s.absentDays} absent` : null,
   };
 }

@@ -7,6 +7,7 @@ const perms = vi.fn();
 const day = vi.fn();
 const tracking = vi.fn();
 const leaveList = vi.fn();
+const setTrack = vi.fn();
 
 const clinic = { id: 'c1', name: 'Clinic', timezone: 'Asia/Kolkata', bookingStartHour: 9, bookingEndHour: 17 };
 /** Opens the ⋯ menu on someone's row. */
@@ -32,6 +33,7 @@ vi.mock('@/services/attendanceService', () => ({
   attendanceService: {
     day: (...a: unknown[]) => day(...a),
     tracking: (...a: unknown[]) => tracking(...a),
+    setTrack: (...a: unknown[]) => setTrack(...a),
   },
 }));
 
@@ -51,6 +53,8 @@ beforeEach(() => {
   day.mockResolvedValue([sess({ personId: 'a', startedAt: '2026-12-21T03:30:00Z', name: 'Sama' })]);
   tracking.mockReset();
   tracking.mockResolvedValue([] as TrackingEntry[]);
+  setTrack.mockReset();
+  setTrack.mockResolvedValue(undefined);
   leaveList.mockReset();
   leaveList.mockResolvedValue([]);
 });
@@ -81,6 +85,23 @@ describe('AttendanceTab', () => {
     day.mockResolvedValue([sess({ personId: 'a', name: 'Sama', startedAt: '2026-12-21T03:55:00Z', endedAt: '2026-12-21T04:30:00Z' })]);
     render(<AttendanceTab />);
     expect((await group('Left')).textContent).toContain('9:25 AM to 10:00 AM, 25 min late');
+  });
+
+  it('a morning and an afternoon off asked for separately are a day of leave', async () => {
+    day.mockResolvedValue([]);
+    const half = (part: string) => ({ id: part, status: 'approved', therapistId: 'a', staffId: null, leaveType: 'casual', dayList: [{ date: '2026-12-21', part }] });
+    leaveList.mockResolvedValue([half('am'), half('pm')]);
+    render(<AttendanceTab />);
+    expect(within(await group('Not working today')).getByText('Sama')).toBeTruthy();
+  });
+
+  it('the ⋯ menu closes on Escape', async () => {
+    render(<AttendanceTab />);
+    await group('Here now');
+    openMenu('Sama');
+    expect(screen.getByRole('menu')).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 
   it('the ⋯ menu fixes the latest session or adds one', async () => {
@@ -115,6 +136,20 @@ describe('AttendanceTab', () => {
     expect(screen.getByText('Zed')).toBeTruthy();
   });
 
+  it('an admin can start tracking someone from that row; a manager is not offered it', async () => {
+    tracking.mockResolvedValue([{ kind: 'therapist', personId: 'z', tracked: false, explicit: true, firstSessionDay: null }]);
+    const first = render(<AttendanceTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Not tracked (1)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start tracking Zed' }));
+    await waitFor(() => expect(setTrack).toHaveBeenCalledWith('c1', { therapistId: 'z' }, true));
+    first.unmount();
+    perms.mockReturnValue({ isAdmin: false, canManageHr: true });
+    render(<AttendanceTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Not tracked (1)' }));
+    expect(screen.getByText('Zed')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Start tracking/ })).toBeNull();
+  });
+
   it('a manager cannot change their own times: the menu is off and says Ask an admin', async () => {
     perms.mockReturnValue({ isAdmin: false, canManageHr: true });
     render(<AttendanceTab />);
@@ -145,5 +180,15 @@ describe('AttendanceTab', () => {
     day.mockRejectedValue(new Error('Not authorized.'));
     render(<AttendanceTab />);
     expect(await screen.findByText('Not authorized.')).toBeTruthy();
+  });
+
+  it('the week’s shifts are under today’s people, not in the month, and still show when attendance cannot be read', async () => {
+    const { unmount } = render(<AttendanceTab shifts={<p>WEEKLY SHIFTS</p>} />);
+    const here = await group('Here now');
+    expect(here.compareDocumentPosition(screen.getByText('WEEKLY SHIFTS')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    unmount();
+    day.mockRejectedValue(new Error('offline'));
+    render(<AttendanceTab shifts={<p>WEEKLY SHIFTS</p>} />);
+    expect(await screen.findByText('WEEKLY SHIFTS')).toBeTruthy();
   });
 });

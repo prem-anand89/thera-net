@@ -579,6 +579,23 @@ describe('useAssessmentEditor review fixes', () => {
     expect(lastEditor!.payload.chiefComplaint.presentingProblem).toBe('typed text');
   });
 
+  it('opening a new assessment with carried history is not an unsaved change, and creates no draft', async () => {
+    mockIsAdmin = true;
+    mockMyTherapistId = undefined;
+    mockVisitList = [{ id: 'v-old', visitDate: '2026-11-01', therapistId: 'th-1' }] as unknown as typeof mockVisitList;
+    const p = emptyPayloadV14('enr-1', 'initial');
+    p.history = { ...p.history, allergies: 'Latex' };
+    mockPatientNotes = [
+      draftNote({ id: 'n-old', status: 'completed', assessmentPayload: p as unknown as Record<string, unknown> }),
+    ];
+    render(<Harness />);
+    await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
+    await waitFor(() => expect(lastEditor!.therapistId).not.toBe(''));
+    expect(lastEditor!.payload.history.allergies).toBe('Latex');
+    expect(lastEditor!.isDirty).toBe(false);
+    expect(lastEditor!.saveIndicator).toBe('saved');
+  });
+
   it('a check-up note completes without a complaint area', async () => {
     render(<Harness />);
     await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));

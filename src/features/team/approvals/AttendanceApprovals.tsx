@@ -26,7 +26,7 @@ const announce = () => window.dispatchEvent(new Event(LEAVE_CHANGED_EVENT));
  * match the clock-ins. "Comp-off": days off worked, and credits whose day was changed after approval. A manager's own
  * items are disabled ("Ask an admin"), as the server refuses them.
  */
-export function AttendanceApprovals({ clinic, people, onCount }: { clinic: Clinic; people: readonly LeavePerson[]; onCount: (n: number) => void }) {
+export function AttendanceApprovals({ clinic, people, onCount }: { clinic: Clinic; people: readonly LeavePerson[]; onCount: (n: number | 'failed') => void }) {
   const { isAdmin } = usePermissions();
   const { session: auth } = useSession();
   const zone = clinicTimezone(clinic);
@@ -37,6 +37,8 @@ export function AttendanceApprovals({ clinic, people, onCount }: { clinic: Clini
   const [compOff, setCompOff] = useState<CompOffCandidate[]>([]);
   const [compOffFailed, setCompOffFailed] = useState(false);
   const [compReview, setCompReview] = useState<CompOffReview[]>([]);
+  /** The closed-by-itself list or the credits to review could not be read (they have no line of their own). */
+  const [partFailed, setPartFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [fix, setFix] = useState<FixTarget | null>(null);
@@ -47,12 +49,14 @@ export function AttendanceApprovals({ clinic, people, onCount }: { clinic: Clini
   const seq = useRef(0);
   const dismissed = useRef(new Set<string>());
   const compOffDecided = useRef(new Set<string>());
+  const reviewed = useRef(new Set<string>());
 
   const load = useCallback(async () => {
     // Each part loads on its own, so one failure never hides the rest. Only the latest read counts, and something decided
     // here stays gone even if an older read brings it back.
     const mine = ++seq.current;
     const current = () => alive.current && mine === seq.current;
+    let quietFail = false;
     const parts = [
       attendanceService
         .mismatches(clinic.id)
@@ -72,8 +76,10 @@ export function AttendanceApprovals({ clinic, people, onCount }: { clinic: Clini
         .catch(() => current() && setCompOffFailed(true)),
       compOffService
         .reviewList(clinic.id)
-        .then((c) => current() && setCompReview(c))
-        .catch(() => undefined),
+        .then((c) => current() && setCompReview(c.filter((x) => !reviewed.current.has(x.creditId))))
+        .catch(() => {
+          quietFail = true;
+        }),
       // The 60-day list; when it cannot be read, the last week's sessions still show theirs.
       attendanceService
         .needsCheck(clinic.id)
@@ -83,7 +89,9 @@ export function AttendanceApprovals({ clinic, people, onCount }: { clinic: Clini
           return week.filter((s) => s.needsCheck);
         })
         .then((c) => current() && setChecks([...c].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))))
-        .catch(() => undefined),
+        .catch(() => {
+          quietFail = true;
+        }),
     ];
     let open: FixRequest[] = [];
     let failed: string | null = null;
@@ -96,6 +104,7 @@ export function AttendanceApprovals({ clinic, people, onCount }: { clinic: Clini
     if (!current()) return;
     setRequests((cur) => (failed ? (cur ?? []) : open));
     setError(failed);
+    setPartFailed(quietFail);
   }, [clinic, zone]);
 
   useEffect(() => {
@@ -103,9 +112,12 @@ export function AttendanceApprovals({ clinic, people, onCount }: { clinic: Clini
     void load();
     const onFocus = () => void load();
     window.addEventListener('focus', onFocus);
+    // A leave decided in the same list can settle a day here.
+    window.addEventListener(LEAVE_CHANGED_EVENT, onFocus);
     return () => {
       alive.current = false;
       window.removeEventListener('focus', onFocus);
+      window.removeEventListener(LEAVE_CHANGED_EVENT, onFocus);
     };
   }, [load]);
 
@@ -114,9 +126,10 @@ export function AttendanceApprovals({ clinic, people, onCount }: { clinic: Clini
   const shownMismatches = sortMismatches(mismatches.filter((m) => byKey.has(`t:${m.therapistId}`)));
   const clockCount = (requests?.length ?? 0) + checks.length + shownMismatches.length;
   const compCount = compOff.length + compReview.length;
+  const failed = error !== null || mismatchFailed || compOffFailed || partFailed;
   useEffect(() => {
-    if (requests) onCount(clockCount + compCount);
-  }, [requests, clockCount, compCount, onCount]);
+    if (requests) onCount(failed ? 'failed' : clockCount + compCount);
+  }, [requests, failed, clockCount, compCount, onCount]);
 
   /** A manager cannot change their own times (the server refuses; an admin can). */
   const isOwn = (key: string) => !isAdmin && Boolean(auth?.user?.id) && byKey.get(key)?.userId === auth?.user?.id;
@@ -143,7 +156,7 @@ export function AttendanceApprovals({ clinic, people, onCount }: { clinic: Clini
 
   return (
     <>
-      <ErrorNote message={error} />
+      <ErrorNote message={error ?? (partFailed ? "Couldn't load everything here. Close and open it again." : null)} />
       {(clockCount > 0 || (mismatchFailed && mismatches.length === 0)) && (
         <ApprovalGroup title="Clock times">
           {requests && requests.length > 0 && (
@@ -271,11 +284,13 @@ export function AttendanceApprovals({ clinic, people, onCount }: { clinic: Clini
             personOf={personOf}
             onKeep={async (c) => {
               await compOffService.keep(c.creditId);
+              reviewed.current.add(c.creditId);
               setCompReview((cur) => cur.filter((x) => x.creditId !== c.creditId));
               announce();
             }}
             onRevoke={async (c) => {
               await compOffService.revoke(c.creditId);
+              reviewed.current.add(c.creditId);
               setCompReview((cur) => cur.filter((x) => x.creditId !== c.creditId));
               announce();
             }}

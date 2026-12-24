@@ -209,7 +209,8 @@ export function GridFrame({
       }`}
       data-schedule-grid
     >
-      <div className="grid" style={{ gridTemplateColumns: template }}>
+      {/* As wide as its columns, or the fixed time column slides away at the far end (it only stays put inside its own container). */}
+      <div className="grid" style={{ gridTemplateColumns: template, minWidth: (railMode ? 0 : phone ? 52 : 56) + columns.length * minColumnWidth }}>
         {!railMode && <div className="sticky left-0 top-0 z-[5] border-b border-[var(--border)] bg-[var(--surface)]" style={stickyTop} />}
         {columns.map((column) => (
           <div

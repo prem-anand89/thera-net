@@ -15,6 +15,7 @@ let mockOpenDraft: ConsultationNote | undefined;
 let mockOutboxEntries: OutboxEntry[] = [];
 let mockNotes: ConsultationNote[] = [];
 let mockPatientVisits: Visit[] = [];
+const treatmentListMock = vi.fn();
 const saveSessionNoteMock = vi.fn();
 const reopenMock = vi.fn();
 const putEnrollmentMock = vi.fn();
@@ -92,6 +93,7 @@ vi.mock('@/services', () => ({
       get: async () => mockVisit,
       list: async () => mockPatientVisits,
     },
+    treatmentCatalog: { list: (...args: unknown[]) => treatmentListMock(...args) },
     patientModuleEnrollments: {
       get: async (id: string) => ({
         id,
@@ -184,6 +186,11 @@ describe('useSessionNoteEditor authorship & self-lockout protection', () => {
     mockOutboxEntries = [];
     mockNotes = [];
     mockPatientVisits = [];
+    treatmentListMock.mockReset();
+    treatmentListMock.mockResolvedValue([
+      { id: 't1', name: 'Exercise Therapy' },
+      { id: 't2', name: 'mfr' },
+    ]);
     saveSessionNoteMock.mockReset();
     saveSessionNoteMock.mockResolvedValue({ id: 'sn-1' });
   });
@@ -191,6 +198,59 @@ describe('useSessionNoteEditor authorship & self-lockout protection', () => {
   afterEach(() => {
     vi.useRealTimers();
     cleanup();
+  });
+
+  const oldSession = () =>
+    ({
+      id: 'old', patientId: 'p1', enrollmentId: 'enr-1', status: 'completed', noteMode: 'session', nrsScore: 6,
+      updatedAt: '2020-01-01T10:00:00Z',
+      assessmentPayload: { subjective: { painNrs: 6, oneLiner: '' }, nextVisitMemo: 'step-downs' },
+    }) as unknown as ConsultationNote;
+
+  it('shows the last session without any assessment', async () => {
+    mockNotes = [oldSession()];
+    render(<Harness />);
+    await waitFor(() => expect(lastEditor!.followUp.lastSession).toMatchObject({ painNrs: 6, nextVisitMemo: 'step-downs' }));
+    expect(lastEditor!.picture).toBeNull();
+    expect(lastEditor!.assessmentMissing).toEqual({ started: false });
+  });
+
+  it('starts a new note with the last session’s problems, still untouched, and counts visits without notes', async () => {
+    mockIsAdmin = true;
+    mockTherapists = [{ id: 'th-1', name: 'A' } as Therapist];
+    mockVisit = { id: 'v3', visitDate: '2026-12-10', therapistId: 'th-1', treatmentIds: [] } as unknown as Visit;
+    mockPatientVisits = [
+      { id: 'v1', visitDate: '2026-12-01' },
+      { id: 'v2', visitDate: '2026-12-05' },
+      { id: 'v3', visitDate: '2026-12-10' },
+    ] as unknown as Visit[];
+    const payload = {
+      version: '1.1',
+      kind: 'session',
+      enrollmentId: 'enr-1',
+      problems: [{ key: 'knee:Right', label: 'Right knee', painNrs: 7 }],
+      subjective: { painNrs: 7, oneLiner: '' },
+    };
+    mockNotes = [
+      {
+        id: 'n1',
+        patientId: 'p1',
+        visitId: 'v1',
+        enrollmentId: 'enr-1',
+        noteMode: 'session',
+        status: 'completed',
+        nrsScore: 7,
+        updatedAt: '2026-12-01T10:00:00Z',
+        assessmentPayload: payload,
+      } as unknown as ConsultationNote,
+    ];
+    render(<Harness visitId="v3" />);
+    await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
+    expect(lastEditor!.payload.problems).toEqual([{ key: 'knee:Right', label: 'Right knee' }]);
+    await waitFor(() => expect(lastEditor!.sinceLastNote).toMatchObject({ noteOn: '2026-12-01', visits: 1, daysAgo: 5 }));
+    expect(lastEditor!.problems[0].pain).toEqual([{ date: '2026-12-01', value: 7 }]);
+    expect(screen.getByTestId('save-indicator').textContent).toBe('saved');
+    expect(saveSessionNoteMock).not.toHaveBeenCalled();
   });
 
   it('non-admin new session note uses myTherapistId even when linked visit belongs to a colleague', async () => {
@@ -202,6 +262,38 @@ describe('useSessionNoteEditor authorship & self-lockout protection', () => {
     expect(await screen.findByText('th-2')).toBeInTheDocument();
     expect(screen.getByTestId('can-change-therapist').textContent).toBe('false');
     expect(screen.getByLabelText('Attending therapist')).toBeDisabled();
+  });
+
+  it("starts a new note with the visit's treatments only, not dirty, and saves them", async () => {
+    mockVisit = { id: 'v1', therapistId: 'th-1', treatmentIds: ['t1', 't2', 'gone'] } as Visit;
+    render(<Harness visitId="v1" />);
+    await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
+    await waitFor(() => expect(screen.getByTestId('therapist-id').textContent).toBe('th-1'));
+    expect(lastEditor!.payload.intervention.treatments).toEqual(['Exercise Therapy', 'MFR']);
+    await waitFor(() => expect(lastEditor!.visitTreatments).toEqual(['Exercise Therapy', 'MFR']));
+    expect(lastEditor!.payload.sinceLast ?? null).toBeNull();
+    expect(lastEditor!.payload.safety ?? null).toBeNull();
+    expect(screen.getByTestId('save-indicator').textContent).toBe('saved');
+    fireEvent.click(screen.getByRole('button', { name: 'Save now' }));
+    await waitFor(() => expect(saveSessionNoteMock).toHaveBeenCalledTimes(1));
+    expect(JSON.stringify(saveSessionNoteMock.mock.calls[0])).toContain('Exercise Therapy');
+  });
+
+  it('keeps what an existing draft recorded', async () => {
+    mockVisit = { id: 'v1', therapistId: 'th-1', treatmentIds: ['t1'] } as Visit;
+    mockOpenDraft = completedSession('d1', 'v1', '2026-11-29T09:00:00Z', { intervention: { treatments: ['TENS'] } });
+    mockOpenDraft = { ...mockOpenDraft, status: 'draft' };
+    render(<Harness visitId="v1" />);
+    await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
+    expect(lastEditor!.payload.intervention.treatments).toEqual(['TENS']);
+  });
+
+  it('opens blank when the treatments cannot be read', async () => {
+    mockVisit = { id: 'v1', therapistId: 'th-1', treatmentIds: ['t1'] } as Visit;
+    treatmentListMock.mockRejectedValue(new Error('db closed'));
+    render(<Harness visitId="v1" />);
+    await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
+    expect(lastEditor!.payload.intervention.treatments).toEqual([]);
   });
 
   it('non-admin landing on a colleague open session draft sees read-only banner + "Start my own session note" (A1)', async () => {
@@ -329,6 +421,20 @@ describe('useSessionNoteEditor authorship & self-lockout protection', () => {
     await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
     await waitFor(() => expect(screen.getByTestId('previous-session').textContent).toBe('early'));
     expect(screen.getByTestId('visit-number').textContent).toBe('2');
+  });
+
+  it('numbers the visit by the visits before it, even when none of them has a note', async () => {
+    mockIsAdmin = true;
+    mockVisit = { id: 'v3', therapistId: 'th-1', visitDate: '2026-11-10' } as Visit;
+    mockPatientVisits = [
+      { id: 'v1', visitDate: '2026-11-02' } as Visit,
+      { id: 'v2', visitDate: '2026-11-05' } as Visit,
+      { id: 'v3', visitDate: '2026-11-10' } as Visit,
+      { id: 'v4', visitDate: '2026-11-25' } as Visit,
+    ];
+    mockNotes = [];
+    render(<Harness visitId="v3" />);
+    await waitFor(() => expect(screen.getByTestId('visit-number').textContent).toBe('3'));
   });
 
   it('only a progress review counts as the previous review, not a visit note (A1)', async () => {
