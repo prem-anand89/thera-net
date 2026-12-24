@@ -24,6 +24,29 @@ describe('toFriendlyMessage', () => {
     ).toMatch(/read-only, so patients cannot be admitted/);
   });
 
+  it('gives plan limits a plain message, in the old and the new server wording', () => {
+    const msg = (text: string) => toFriendlyMessage(postgrestError(text, 'P0001'));
+    const therapists = "Your plan's therapists are all in use. To add another, upgrade or stop treating patients for someone.";
+    expect(msg('Your plan includes 1 team member(s) without a login, and they are all in use. Switch one off, or upgrade, to add another.')).toBe(therapists);
+    expect(msg('Your plan includes 5 therapists, and they are all in use.')).toBe(therapists);
+    const logins = "Your plan's logins are all in use. Upgrade, or remove one, to add another.";
+    expect(msg("This clinic's plan allows up to 1 team login. Upgrade to add more.")).toBe(logins);
+    expect(msg('Your plan includes 8 logins, and they are all in use.')).toBe(logins);
+    const desk = 'Your plan has no front desk login left. Upgrade to add another.';
+    expect(msg('Your plan includes 2 front desk logins, and they are all in use.')).toBe(desk);
+    expect(msg('Your plan does not include front desk logins.')).toBe(desk);
+  });
+
+  it('names the plan a missing feature comes with, whatever the server calls the plan', () => {
+    for (const text of ['invoicing is not included in the Lite plan -- upgrade to Solo or above', 'invoicing is not included in the Starter plan -- it comes with Solo and above']) {
+      expect(toFriendlyMessage(postgrestError(text, 'P0001'))).toBe("Bills are not included in this clinic's plan. They come with Solo and above.");
+    }
+    for (const text of ['inpatient admissions are not included in the Solo plan -- upgrade to Clinic or above', 'inpatient admissions are not included in the Solo plan -- they come with Practice and above']) {
+      expect(toFriendlyMessage(postgrestError(text, '42501'))).toMatch(/They come with Practice and above/);
+    }
+    expect(toFriendlyMessage(postgrestError('Locking a pay month is not included in the Solo plan; upgrade to Clinic or above.', '42501'))).toMatch(/comes with Practice and above/);
+  });
+
   it('distinguishes the two "visit is on issued invoice" variants with an interpolated id', () => {
     const invoiceId = '3f2b6c1a-000-000-000-abcdef123456';
     expect(

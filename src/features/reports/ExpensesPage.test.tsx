@@ -396,10 +396,10 @@ describe('ExpensesPage', () => {
     });
   });
 
-  it('shows Clinic+ gate message when HR is not enabled', () => {
+  it('names the plan it comes with when HR is not enabled', () => {
     mockPerms = { isAdmin: false, canManageHr: false, canViewPnl: false };
     render(<ExpensesPage selectedMonth={{ year: 2026, month: 12 }} />);
-    expect(screen.getByText(/available on Clinic\+/i)).toBeInTheDocument();
+    expect(screen.getByText(/available on Practice Pro/i)).toBeInTheDocument();
   });
 
   it('preserves recurringId and recurringMonth when editing a posted recurring expense', async () => {

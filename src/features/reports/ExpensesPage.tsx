@@ -54,11 +54,12 @@ import {
 } from '@/components/ui';
 import { useInFlight } from './useInFlight';
 import { formatMonthPickerLabel, useCompactMonth } from './useCompactMonth';
+import { planAndAbove } from '@/domain/plans';
 
 const signed = (p: number) => (p < 0 ? `−${formatAmount(-p as Paise)}` : formatAmount(p as Paise));
 
 /**
- * Numbers › Expenses & P&L (HR Phase 1 + 1.5, Clinic+ with `clinics.hr_enabled`).
+ * Numbers › Expenses & P&L (HR Phase 1 + 1.5, Practice Pro with `clinics.hr_enabled`).
  * Server-only: expenses and recurring templates are never cached in Dexie or backup exports.
  * Admin sees the Monthly P&L card (with unified Team & salaries vs Clinic overheads, Provisional vs
  * Paid-so-far toggle on open months, and CSV export) plus Admin-only `Staff salaries`;
@@ -318,7 +319,7 @@ export function ExpensesPage({
   if (!canManageHr) {
     return (
       <p className="text-sm text-[var(--muted)]">
-        Expenses &amp; P&amp;L is available on Clinic+ when HR &amp; Expenses is enabled in Settings.
+        Expenses &amp; P&amp;L is available on {planAndAbove('hr')} when HR &amp; Expenses is enabled in Settings.
       </p>
     );
   }

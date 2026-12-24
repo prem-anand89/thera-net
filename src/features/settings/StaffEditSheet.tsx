@@ -22,7 +22,7 @@ export interface LinkableStaffMember {
 }
 
 /**
- * The window that adds or edits one support-staff member (Clinic+ HR, server-only roster). Support staff never touch
+ * The window that adds or edits one support-staff member (Practice Pro HR, server-only roster). Support staff never touch
  * `therapists`, the Schedule, online booking or seat caps. Only an admin may link a login; a manager keeps what is set.
  */
 export function StaffEditSheet({

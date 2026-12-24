@@ -553,7 +553,7 @@ export function ReportsOverviewPage() {
   }
 
   const showTherapistComparison = useShowTherapistComparison();
-  // When HR is off (or plan lacks Clinic+ HR), treat Manager like Front Desk: operational trends only.
+  // When HR is off (or plan lacks Practice Pro HR), treat Manager like Front Desk: operational trends only.
   const treatAsFrontDesk = scope.isFrontDesk || (scope.isManager && !canManageHr);
   const showRevenue = !treatAsFrontDesk;
   const showUtilisation = scope.isAdmin || (scope.isManager && canManageHr);

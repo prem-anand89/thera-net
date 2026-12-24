@@ -8,6 +8,7 @@ import { usePermissions } from '@/app/usePermissions';
 import { fiscalYearOf, monthName, monthsOfFiscalYear, type FyMonth } from '@/domain/fiscalYear';
 import { clinicBillingConfig, clinicShareLabels } from '@/domain/types';
 import { clinicToday } from '@/domain/clinicRegion';
+import { planAndAbove } from '@/domain/plans';
 import { chipSelect, chipSelectChevron as chevron, SectionCard } from '@/components/ui';
 import { PartnerSettlementPanel } from './PartnerSettlement';
 import { PayoutsOverview, type PayoutsSection } from './PayoutsOverview';
@@ -19,7 +20,7 @@ import { formatMonthPickerLabel, useCompactMonth } from './useCompactMonth';
 /**
  * Payouts (plan 2026-12-11): what the hospital partner and the therapists are owed and what was paid, one month at
  * a time. The settlement and the therapist pay used to sit at the bottom of the Monthly statement; they live here so
- * the statement is about revenue. Admins only; the partner section needs the partner (revenue split) feature.
+ * the statement is about revenue. Admins only. Therapist pay needs `teamPay` (Practice and up); the partner section needs a partner and `revenueSplit` (Solo and up).
  */
 export function PayoutsPage({
   selectedMonth,
@@ -96,19 +97,20 @@ export function PayoutsPage({
     onSelectMonth?.(pick);
   }
 
+  // Without therapist pay on the plan (Solo) there is one section, the partner settlement, so no tabs and no Summary.
   const tabs: { key: PayoutsSection; label: string }[] = [
-    { key: 'therapists', label: 'Therapist pay' },
+    ...(canViewTeamPay ? [{ key: 'therapists' as const, label: 'Therapist pay' }] : []),
     ...(showPartner ? [{ key: 'partner' as const, label: `${labels.partner} settlement` }] : []),
-    { key: 'overview', label: 'Summary' },
+    ...(canViewTeamPay ? [{ key: 'overview' as const, label: 'Summary' }] : []),
   ];
-  const active = tabs.some((t) => t.key === section) ? section : tabs[0].key;
+  const active = tabs.some((t) => t.key === section) ? section : tabs[0]?.key;
   const isWholeYearView = active === 'overview';
 
   useEffect(() => {
     onPeriodScopeChange?.(isWholeYearView ? 'year' : 'month');
   }, [isWholeYearView, onPeriodScopeChange]);
 
-  if (!canViewTeamPay) return <p className="text-sm text-[var(--muted)]">Payouts are visible to admins on the Clinic plan and above.</p>;
+  if (tabs.length === 0) return <p className="text-sm text-[var(--muted)]">Payouts are visible to admins on {planAndAbove('teamPay')}.</p>;
 
   const elapsed = months.filter((m) => m.year < now.year || (m.year === now.year && m.month <= now.month));
   const open = (m: FyMonth, to: Exclude<PayoutsSection, 'overview'>) => {
@@ -160,7 +162,7 @@ export function PayoutsPage({
           )}
         </div>
       )}
-      <div className="border-b border-[var(--border)]">
+      {tabs.length > 1 && <div className="border-b border-[var(--border)]">
         <nav
           aria-label="Payouts sections"
           className="flex flex-nowrap gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
@@ -177,7 +179,7 @@ export function PayoutsPage({
             </button>
           ))}
         </nav>
-      </div>
+      </div>}
       {active === 'overview' && (
         <div className="space-y-4">
           <PayoutsOverview months={elapsed} showPartner={showPartner} selectedMonth={selected} onOpen={open} />

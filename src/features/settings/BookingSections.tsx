@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useClinic } from '@/app/clinicContext';
 import { type Clinic, type UUID } from '@/domain/types';
 import { ConfirmDialog, Field, inputCls, SectionCard, InfoTip, pillSmAccent } from '@/components/ui';
-import { useClinicSectionForm, SectionSaveBar, SwitchRow } from './settingsShared';
+import { LockedCard, useClinicSectionForm, SectionSaveBar, SwitchRow } from './settingsShared';
 
 type PatientCommsFields = Pick<Clinic, 'bookingSlug' | 'onlineBookingEnabled'>;
 
@@ -28,8 +28,11 @@ function suggestBookingSlug(name: string): string | null {
 export function PatientCommsSection({
   onDirtyChange: _onDirtyChange,
   clinicName,
+  allowed = true,
 }: {
   onDirtyChange: (dirty: boolean) => void;
+  /** The plan includes online booking. Without it the card says which plan has it; the server refuses the page too. */
+  allowed?: boolean;
   /** Optional live clinic name when edited alongside this section; defaults to the saved clinic name. */
   clinicName?: string;
 }) {
@@ -62,6 +65,15 @@ export function PatientCommsSection({
     } catch {
       setSlugCopied(false);
     }
+  }
+
+  if (!allowed) {
+    return (
+      <>
+        <LockedCard id="settings-card-booking-online" title="Online booking page" feature="booking" />
+        <WhatsAppBusinessSubsection clinicId={clinic.id} />
+      </>
+    );
   }
 
   return (

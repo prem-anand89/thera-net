@@ -509,7 +509,7 @@ export function SettingsPage() {
                 onOpenWorkingHours={showWorkingHours ? () => void navigate({ to: '/team', search: { tab: 'hours' } }) : undefined}
               />
               <DailyAgendaSection onDirtyChange={setDailyAgendaDirty} />
-              <PatientCommsSection onDirtyChange={setPatientCommsDirty} />
+              <PatientCommsSection onDirtyChange={setPatientCommsDirty} allowed={entitlements.planPending || entitlements.can('booking')} />
               {hasMultipleDepts && (
                 <AdvancedFold
                   id="settings-fold-department-hours"

@@ -1,65 +1,51 @@
 import { describe, expect, it } from 'vitest';
-import { visitCapStatus, tierIncludes, PLAN_TIER_LABELS, currentMonthRange, minimumTierFor, nextTierWithMore, tierLimitsSummary, TIER_LIMITS, type PlanFeature } from './plans';
+import {
+  PLAN_TIER_LABELS,
+  TIER_LIMITS,
+  currentMonthRange,
+  minimumTierFor,
+  moreOnNextPlan,
+  nextTierWithMore,
+  planAndAbove,
+  tierIncludes,
+  tierLimitsSummary,
+  visitCapStatus,
+  type PlanFeature,
+} from './plans';
 import type { PlanTier } from './types';
 
 const TIERS: PlanTier[] = ['lite', 'solo', 'clinic', 'clinic_plus'];
-const FEATURES: PlanFeature[] = ['invoicing', 'revenueSplit', 'advancedModules', 'notePrinting', 'inpatient', 'teamPay', 'hr'];
 
-describe('tierIncludes', () => {
-  it('every tier × feature cell is defined (no accidental undefined)', () => {
-    for (const tier of TIERS) {
-      for (const feature of FEATURES) {
-        expect(typeof tierIncludes(tier, feature)).toBe('boolean');
-      }
-    }
-  });
+/** The plan table agreed on 25 Dec 2026: the tier each feature starts at. */
+const STARTS_AT: Record<PlanFeature, PlanTier> = {
+  invoicing: 'solo',
+  notePrinting: 'solo',
+  booking: 'solo',
+  sports: 'solo',
+  revenueSplit: 'solo',
+  inpatient: 'clinic',
+  teamPay: 'clinic',
+  hr: 'clinic_plus',
+};
 
-  it('lite has nothing above the free baseline', () => {
-    for (const feature of FEATURES) {
-      expect(tierIncludes('lite', feature)).toBe(false);
-    }
-  });
+describe('which plan includes which feature', () => {
+  for (const [feature, start] of Object.entries(STARTS_AT) as [PlanFeature, PlanTier][]) {
+    it(`${feature} starts at ${start} and stays on every bigger plan`, () => {
+      expect(TIERS.map((t) => tierIncludes(t, feature))).toEqual(TIERS.map((_, i) => i >= TIERS.indexOf(start)));
+      expect(minimumTierFor(feature)).toBe(start);
+    });
+  }
 
-  it('solo gets invoicing and note printing but not revenueSplit/advancedModules', () => {
-    expect(tierIncludes('solo', 'invoicing')).toBe(true);
-    expect(tierIncludes('solo', 'notePrinting')).toBe(true);
-    expect(tierIncludes('solo', 'revenueSplit')).toBe(false);
-    expect(tierIncludes('solo', 'advancedModules')).toBe(false);
-  });
-
-  it('clinic adds the revenue split; only clinic_plus has advanced modules', () => {
-    expect(tierIncludes('clinic', 'revenueSplit')).toBe(true);
-    expect(tierIncludes('clinic', 'advancedModules')).toBe(false);
-    for (const feature of FEATURES) expect(tierIncludes('clinic_plus', feature)).toBe(true);
+  it('says where a feature starts in words', () => {
+    expect(planAndAbove('booking')).toBe('Solo and above');
+    expect(planAndAbove('inpatient')).toBe('Practice and above');
+    expect(planAndAbove('hr')).toBe('Practice Pro');
   });
 });
 
 describe('PLAN_TIER_LABELS', () => {
-  it('has a label for every tier', () => {
-    for (const tier of TIERS) {
-      expect(PLAN_TIER_LABELS[tier]).toBeTruthy();
-    }
-  });
-});
-
-describe('minimumTierFor', () => {
-  it('note printing is included from Solo', () => {
-    expect(minimumTierFor('notePrinting')).toBe('solo');
-  });
-
-  it('invoicing is included from Solo', () => {
-    expect(minimumTierFor('invoicing')).toBe('solo');
-  });
-
-  it('inpatient admissions are included from Clinic, not Lite or Solo', () => {
-    expect(minimumTierFor('inpatient')).toBe('clinic');
-    expect(tierIncludes('solo', 'inpatient')).toBe(false);
-    expect(tierIncludes('clinic', 'inpatient')).toBe(true);
-  });
-
-  it('revenueSplit is included from Clinic, advancedModules from Clinic+', () => {
-    expect(minimumTierFor('revenueSplit')).toBe('clinic');
-    expect(minimumTierFor('advancedModules')).toBe('clinic_plus');
+  it('uses the names people see', () => {
+    expect(TIERS.map((t) => PLAN_TIER_LABELS[t])).toEqual(['Starter', 'Solo', 'Practice', 'Practice Pro']);
   });
 });
 
@@ -91,28 +77,41 @@ describe('visitCapStatus', () => {
 });
 
 describe('TIER_LIMITS and its helpers', () => {
+  it('has the agreed numbers', () => {
+    const row = (t: PlanTier) => [TIER_LIMITS[t].therapists, TIER_LIMITS[t].frontDesk, TIER_LIMITS[t].otherLogins, TIER_LIMITS[t].visitsPerMonth, TIER_LIMITS[t].exercises, TIER_LIMITS[t].activePrograms];
+    expect(row('lite')).toEqual([1, 0, 1, 50, 10, 5]);
+    expect(row('solo')).toEqual([1, 2, 1, null, null, null]);
+    expect(row('clinic')).toEqual([5, null, 8, null, null, null]);
+    expect(row('clinic_plus')).toEqual([10, null, 15, null, null, null]);
+  });
+
   it('summarises a tier from the numbers', () => {
-    expect(tierLimitsSummary('lite')).toBe('1 login · 50 visits a month · 1 team member without a login');
-    expect(tierLimitsSummary('clinic')).toBe('5 logins · unlimited visits · 3 team members without a login');
+    expect(tierLimitsSummary('lite')).toBe('1 therapist · 50 visits a month');
+    expect(tierLimitsSummary('solo')).toBe('1 therapist · 2 front desk logins · unlimited visits');
+    expect(tierLimitsSummary('clinic')).toBe('5 therapists · unlimited front desk logins · unlimited visits');
   });
 
   it('finds the next tier that includes more of something', () => {
-    expect(nextTierWithMore('lite', 'seats')).toBe('clinic'); // Solo has the same 1 login
+    expect(nextTierWithMore('lite', 'therapists')).toBe('clinic'); // Solo also has 1
     expect(nextTierWithMore('lite', 'visitsPerMonth')).toBe('solo');
-    expect(nextTierWithMore('solo', 'visitsPerMonth')).toBe('clinic'); // unlimited
-    expect(nextTierWithMore('clinic', 'seats')).toBe('clinic_plus');
-    expect(nextTierWithMore('clinic', 'visitsPerMonth')).toBeNull(); // already unlimited
-    expect(nextTierWithMore('clinic_plus', 'seats')).toBeNull();
+    expect(nextTierWithMore('solo', 'frontDesk')).toBe('clinic'); // unlimited
+    expect(nextTierWithMore('clinic', 'visitsPerMonth')).toBeNull();
+    expect(nextTierWithMore('clinic_plus', 'therapists')).toBeNull();
+  });
+
+  it('words what the next plan adds', () => {
+    expect(moreOnNextPlan('lite', 'frontDesk')).toBe('Solo includes 2 front desk logins');
+    expect(moreOnNextPlan('solo', 'frontDesk')).toBe('Practice includes unlimited front desk logins');
+    expect(moreOnNextPlan('solo', 'therapists')).toBe('Practice includes 5 therapists');
+    expect(moreOnNextPlan('clinic_plus', 'otherLogins')).toBe('');
   });
 
   it('never has fewer of anything on a higher tier', () => {
-    const order: PlanTier[] = ['lite', 'solo', 'clinic', 'clinic_plus'];
-    for (let i = 1; i < order.length; i++) {
-      const lower = TIER_LIMITS[order[i - 1]];
-      const higher = TIER_LIMITS[order[i]];
-      expect(higher.seats).toBeGreaterThanOrEqual(lower.seats);
-      expect(higher.rosterWithoutLogin).toBeGreaterThanOrEqual(lower.rosterWithoutLogin);
-      expect(higher.visitsPerMonth === null || (lower.visitsPerMonth !== null && higher.visitsPerMonth >= lower.visitsPerMonth)).toBe(true);
+    const size = (n: number | null) => n ?? Infinity;
+    for (let i = 1; i < TIERS.length; i++) {
+      for (const key of Object.keys(TIER_LIMITS.lite) as (keyof (typeof TIER_LIMITS)['lite'])[]) {
+        expect(size(TIER_LIMITS[TIERS[i]][key])).toBeGreaterThanOrEqual(size(TIER_LIMITS[TIERS[i - 1]][key]));
+      }
     }
   });
 });

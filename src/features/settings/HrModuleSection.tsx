@@ -73,7 +73,7 @@ function parseMinutes(text: string, max: number, fallback: number): number | nul
 }
 
 /**
- * Opt-in toggle for the Clinic+ HR & Expenses module (`clinics.hr_enabled`).
+ * Opt-in toggle for the Practice Pro HR & Expenses module (`clinics.hr_enabled`).
  * Re-fetches the latest clinic row before saving so concurrent edits in other Settings cards aren't clobbered.
  * Turning it off hides HR/Expenses UI and blocks HR RLS server-side without deleting data.
  */

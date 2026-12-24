@@ -4,6 +4,7 @@ import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { useWorkspaceScope } from '@/app/useWorkspaceScope';
 import { clinicToday } from '@/domain/clinicRegion';
+import { clinicBillingConfig } from '@/domain/types';
 import { clinicDepartments } from '@/domain/departments';
 import { fiscalYearOf, monthsOfFiscalYear, type FyMonth } from '@/domain/fiscalYear';
 import { chipSelect, chipSelectChevron as chevron } from '@/components/ui';
@@ -28,7 +29,9 @@ function stepFyMonth(m: FyMonth, delta: -1 | 1): FyMonth {
 export function ReportsPage() {
   const clinic = useClinic();
   const compactMonth = useCompactMonth();
-  const { canViewMonthlyStatement, canViewTeamPay, canManageHr, canViewPnl, role, entitlementsLoading } = usePermissions();
+  const { canViewMonthlyStatement, canViewTeamPay, canViewPayouts, canManageHr, canViewPnl, role, entitlementsLoading } = usePermissions();
+  // Solo has no therapist pay, but a Solo clinic with a partner hospital still settles its share here.
+  const canOpenPayouts = canViewTeamPay || (canViewPayouts && clinicBillingConfig(clinic).partnerSplit);
   const { isClinicWideView } = useWorkspaceScope();
   const navigate = useNavigate();
   const search = useSearch({ from: '/insights' });
@@ -129,9 +132,9 @@ export function ReportsPage() {
   useEffect(() => {
     if (entitlementsLoading) return;
     if (view === 'monthly' && role !== 'unknown' && !canViewMonthlyStatement) setView('overview');
-    if (view === 'payouts' && role !== 'unknown' && !canViewTeamPay) setView('overview');
+    if (view === 'payouts' && role !== 'unknown' && !canOpenPayouts) setView('overview');
     if (view === 'expenses' && role !== 'unknown' && !canManageHr) setView('overview');
-  }, [view, canViewMonthlyStatement, canViewTeamPay, canManageHr, role, entitlementsLoading, setView]);
+  }, [view, canViewMonthlyStatement, canOpenPayouts, canManageHr, role, entitlementsLoading, setView]);
 
   if (!isClinicWideView) {
     return (
@@ -179,7 +182,7 @@ export function ReportsPage() {
               (v) =>
                 v.key === 'overview' ||
                 (v.key === 'payouts'
-                  ? canViewTeamPay
+                  ? canOpenPayouts
                   : v.key === 'expenses'
                     ? canManageHr
                     : entitlementsLoading || canViewMonthlyStatement)
@@ -282,7 +285,7 @@ export function ReportsPage() {
           hidePeriodControls
         />
       )}
-      {view === 'payouts' && canViewTeamPay && (
+      {view === 'payouts' && canOpenPayouts && (
         <PayoutsPage
           selectedMonth={activeMonth}
           onSelectMonth={setUrlMonth}

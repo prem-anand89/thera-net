@@ -5,7 +5,7 @@ import { useClinic } from '@/app/clinicContext';
 import { useEntitlements } from '@/app/useEntitlements';
 import { Button } from '@/components/Button';
 import { ErrorNote, LoadingRows, btnPrimary, btnSecondary } from '@/components/ui';
-import { TIER_LIMITS } from '@/domain/plans';
+import { PLAN_TIER_LABELS, TIER_LIMITS } from '@/domain/plans';
 import { db } from '@/lib/db';
 import { hepService } from '@/services/hepService';
 import type { Exercise } from '@/domain/hep';
@@ -57,7 +57,7 @@ export function LibraryTab({ onStarter }: { onStarter?: () => void }) {
       <div className="flex flex-wrap items-center gap-3">
         <p className="text-sm text-[var(--muted)]" aria-live="polite">
           {count} {count === 1 ? 'exercise' : 'exercises'}
-          {cap != null && <> · free plan allows {cap}</>}
+          {cap != null && <> · {PLAN_TIER_LABELS[ent.tier]} includes {cap}</>}
         </p>
         <div className="flex-1" />
         {archivedCount > 0 && (

@@ -352,25 +352,25 @@ describe('ProgramSheet: layout, plan meter and preview', () => {
     expect(screen.queryByRole('button', { name: 'Edit settings' })).toBeNull();
   });
 
-  it('a new program on the free plan shows "Free plan · n of 5 active programs"; none on an edit or an unlimited plan', async () => {
+  it('a new program on the free plan shows "Starter plan · n of 5 active programs"; none on an edit or an unlimited plan', async () => {
     const { unmount } = renderSheet({ patientId: 'pt1' });
-    expect(await screen.findByText('Free plan · 3 of 5 active programs')).toBeInTheDocument();
+    expect(await screen.findByText('Starter plan · 3 of 5 active programs')).toBeInTheDocument();
     expect(countActivePrograms).toHaveBeenCalledWith('c1');
     unmount();
     const edit = renderSheet({ mode: 'edit', bundle: bundle() });
     await screen.findByText('Quad Sets');
-    expect(screen.queryByText(/Free plan/)).toBeNull();
+    expect(screen.queryByText(/Starter plan/)).toBeNull();
     edit.unmount();
     ent = { tier: 'solo', enforcementEnabled: true };
     renderSheet({ patientId: 'pt1' });
-    await waitFor(() => expect(screen.queryByText(/Free plan/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/Starter plan/)).toBeNull());
   });
 
   it('no plan meter when the count cannot be loaded', async () => {
     countActivePrograms.mockRejectedValue(new Error('offline'));
     renderSheet({ patientId: 'pt1' });
     await waitFor(() => expect(countActivePrograms).toHaveBeenCalled());
-    expect(screen.queryByText(/Free plan/)).toBeNull();
+    expect(screen.queryByText(/Starter plan/)).toBeNull();
   });
 
   it('"Preview as patient" opens the preview with the program name and its exercises', async () => {

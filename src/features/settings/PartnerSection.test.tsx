@@ -22,7 +22,7 @@ vi.mock('@/services', () => ({
 vi.mock('@/lib/supabase', () => ({ getSupabase: () => null, publicLogoUrl: () => null }));
 
 import { PartnerSection, partnerSplitChanged } from './BillingSections';
-import { PLAN_TIER_LABELS, minimumTierFor } from '@/domain/plans';
+import { planAndAbove } from '@/domain/plans';
 
 const base: Partial<Clinic> = {
   id: 'c1',
@@ -61,7 +61,7 @@ describe('PartnerSection below the plan that includes the partner split', () => 
   it('still shows the card, with the switch disabled and the plan that has it', () => {
     render(<PartnerSection onDirtyChange={vi.fn()} allowed={false} />);
     expect(screen.getByRole('switch', { name: 'We work with a partner' })).toBeDisabled();
-    expect(screen.getByText(new RegExp(`Available on the ${PLAN_TIER_LABELS[minimumTierFor('revenueSplit')]} plan`))).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`Available on ${planAndAbove('revenueSplit')}`))).toBeInTheDocument();
   });
 
   it('a clinic that still has partner mode on can turn it off, which re-applies the split', async () => {

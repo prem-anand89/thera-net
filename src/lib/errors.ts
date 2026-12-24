@@ -1,4 +1,5 @@
 import type { PostgrestError } from '@supabase/supabase-js';
+import { planAndAbove } from '@/domain/plans';
 import { hasSupabaseConfig } from './env';
 
 const GENERIC_FALLBACK = 'Something went wrong. Try again, and if it keeps happening, tell your admin.';
@@ -15,8 +16,20 @@ const MESSAGE_PATTERNS: Array<[RegExp, string]> = [
   ],
   [
     /inpatient admissions are not included/i,
-    "Inpatient admissions are not included in this clinic's plan. Ask your admin about moving to the Clinic plan or above.",
+    `Inpatient admissions are not included in this clinic's plan. They come with ${planAndAbove('inpatient')}.`,
   ],
+  [/invoicing is not included/i, `Bills are not included in this clinic's plan. They come with ${planAndAbove('invoicing')}.`],
+  [/locking a pay month is not included/i, `Locking a pay month is not included in this clinic's plan. It comes with ${planAndAbove('teamPay')}.`],
+  // Plan limits (enforce_roster_cap, enforce_member_seat_cap), in their wording before and after 25 Dec 2026.
+  [
+    /plan includes \d+ (team member|therapist)/i,
+    "Your plan's therapists are all in use. To add another, upgrade or stop treating patients for someone.",
+  ],
+  [
+    /plan (includes \d+ front desk login|does not include front desk logins)/i,
+    'Your plan has no front desk login left. Upgrade to add another.',
+  ],
+  [/plan (allows up to|includes) \d+ (team )?login/i, "Your plan's logins are all in use. Upgrade, or remove one, to add another."],
   [
     /patients cannot be admitted until payment resumes/i,
     "This clinic's plan is read-only, so patients cannot be admitted until payment resumes.",

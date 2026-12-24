@@ -5,7 +5,7 @@ import { repos } from '@/services';
 import { useEntitlements } from '@/app/useEntitlements';
 import { useSession } from '@/app/useSession';
 import { clinicCountryCode, clinicToday } from '@/domain/clinicRegion';
-import { atSeatCap } from '@/domain/seatCap';
+import { loginCapReached } from '@/domain/seatCap';
 import { hasPasswordIdentity } from '@/domain/onboarding';
 import { isValidUpiVpa } from '@/domain/upiPay';
 import {
@@ -88,7 +88,7 @@ export function useSetupProgress(clinicId: string): SetupState | undefined {
   const today = clinic ? clinicToday(clinic) : clinicToday({});
   const seatLimited = entitlements.enforcementEnabled && entitlements.maxMembers <= 1;
   // One login, or every login in use: colleagues without a login stay that way, so only the owner's own row has to be linked.
-  const loginsFull = atSeatCap(entitlements, entitlements.seatsUsed);
+  const loginsFull = loginCapReached(entitlements, entitlements.members, 'therapist');
   const safeTherapists = therapists ?? [];
   const safeCatalog = catalog ?? [];
   const { therapistsLinked, unlinkedTherapistCount } = therapistSignals(

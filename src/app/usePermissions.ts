@@ -8,9 +8,9 @@ export interface Permissions {
   role: 'admin' | 'therapist' | 'front_desk' | 'manager' | 'unknown';
   isAdmin: boolean;
   isManager: boolean;
-  /** HR & Expenses module access: Admin or Manager on Clinic+ with `clinics.hr_enabled` on. */
+  /** HR & Expenses module access: Admin or Manager on Practice Pro with `clinics.hr_enabled` on. */
   canManageHr: boolean;
-  /** HR is on for this clinic (Clinic+ plan and `clinics.hr_enabled`), whoever is looking: leave requests, My leave. */
+  /** HR is on for this clinic (Practice Pro, active, and `clinics.hr_enabled`), whoever is looking: leave requests, My leave. */
   hrOn: boolean;
   /** This login is the clinic's shared front desk login (front desk role with the shared-desk switch on). */
   isSharedDesk: boolean;
@@ -28,7 +28,7 @@ export interface Permissions {
    * per-therapist Bill/Clinic Share/TDS/Post-Tax/Partner Share monthly breakdown).
    */
   canViewPayouts: boolean;
-  /** Numbers › Payouts (therapist pay plans, month lock, payslips): an admin on a plan with a team to pay (Clinic and up). */
+  /** Numbers › Payouts (therapist pay plans, month lock, payslips): an admin on a plan with a team to pay (Practice and up). */
   canViewTeamPay: boolean;
   /** Clinical consultation notes: writing, summaries, drafts. Front desk only opens and prints completed ones (`services/frontDeskNotes.ts`). */
   canViewClinicalNotes: boolean;
@@ -60,14 +60,14 @@ export interface Permissions {
   canPrintNotes: boolean;
   /**
    * Reports → Monthly statement. Admin on every plan: with no partner or
-   * therapist split configured (Lite/Solo cannot set one) the page is just
+   * therapist split configured (Starter cannot set one) the page is just
    * billed totals, visits and patients. The split-shaped Ledger → Credits
    * bill detail stays on `canViewPayouts`.
    */
   canViewMonthlyStatement: boolean;
   /**
    * Recording a payment against a visit. Same two clinic preferences as `canBill`
-   * but not the plan (and on a plan without invoicing, not the billing switch either — see `collectPaymentAllowed`): Lite can't issue invoices, yet still collects (a direct
+   * but not the plan (and on a plan without invoicing, not the billing switch either — see `collectPaymentAllowed`): Starter can't issue invoices, yet still collects (a direct
    * payment on the visit) — there is no billing desk for it to defer to.
    */
   canCollectPayment: boolean;
@@ -86,7 +86,7 @@ export interface Permissions {
 /**
  * Recording a payment against a visit. Billing is always on, so this is only the clinic's
  * "who can bill" preference: everyone, or admin and front desk when a billing desk exists.
- * Not tied to the plan (Lite collects without invoicing) or to partner settings.
+ * Not tied to the plan (Starter collects without invoicing) or to partner settings.
  */
 export function collectPaymentAllowed(input: {
   invoicingAccess: 'everyone' | 'billing_staff';
@@ -109,9 +109,11 @@ export function computePermissions(input: {
   /** `clinic_members.shared_desk` of this login. */
   sharedDesk?: boolean;
   canFeature: (f: 'invoicing' | 'revenueSplit' | 'notePrinting' | 'teamPay' | 'hr') => boolean;
+  /** The plan is active, or limits are off. The server refuses every HR call on a past due or read-only plan. */
+  planActive: boolean;
   entitlementsLoading: boolean;
 }): Permissions {
-  const hrEnabled = input.canFeature('hr') && input.hrEnabledFlag;
+  const hrEnabled = input.canFeature('hr') && input.planActive && input.hrEnabledFlag;
   const canManageHr = (input.isAdmin || input.isManager) && hrEnabled;
   const managerTreats = input.isManager && Boolean(input.myTherapistId);
   return {
@@ -163,6 +165,7 @@ export function usePermissions(): Permissions {
     hepAvailable: hepAvailableForClinic(clinic),
     sharedDesk,
     canFeature: (f) => entitlements.can(f),
+    planActive: !entitlements.enforcementEnabled || entitlements.status === 'active',
     entitlementsLoading: entitlements.loading,
   });
 }

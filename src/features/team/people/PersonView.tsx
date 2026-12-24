@@ -58,7 +58,8 @@ export interface PersonPageEnv {
   loginsHint?: string;
   canAddManager?: boolean;
   lastDeskWarning?: boolean;
-  rosterLimit?: number | null;
+  /** Active therapists the plan includes; null = no limit. */
+  therapistLimit?: number | null;
   /** Names of the front desk people who use the shared desk login (shown on that login's page). */
   usedBy?: string[];
   /** The same people with their staff ids, so their names open their pages. */
@@ -279,7 +280,7 @@ export function PersonView({
 
   const hasAdminMenu = canAdmin && ((member && member.status !== 'active') || (!member && Boolean(therapist)));
   const env: CardEnv | null = person
-    ? { clinic, ctx: { clinic, membersLoaded, isLastAdmin, loginsLocked: Boolean(editorProps.loginsLocked) }, onSaved: editorProps.onSaved }
+    ? { clinic, ctx: { clinic, membersLoaded, isLastAdmin, loginsLocked: Boolean(editorProps.loginsLocked), therapistLimit: editorProps.therapistLimit ?? null }, onSaved: editorProps.onSaved }
     : null;
   const extras: AccessExtras = {
     loginsHint: editorProps.loginsHint ?? '',

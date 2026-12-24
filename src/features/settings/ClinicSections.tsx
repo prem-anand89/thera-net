@@ -20,7 +20,7 @@ import { toFriendlyMessage } from '@/lib/errors';
 import { isValidUpiVpa } from '@/domain/upiPay';
 import { useClinicSectionForm, SectionSaveBar, SavedIndicator, SwitchRow } from './settingsShared';
 import { useEntitlements } from '@/app/useEntitlements';
-import { PLAN_TIER_LABELS, minimumTierFor } from '@/domain/plans';
+import { planAndAbove } from '@/domain/plans';
 import { DEFAULT_PRESET_WARDS } from '@/domain/admissions';
 
 type ProfileFields = Pick<
@@ -1304,7 +1304,7 @@ export function CareLocationsSection({ onDirtyChange }: { onDirtyChange: (dirty:
                 <p className="text-xs text-[var(--muted)]">Admit patients, ward rounds, discharge bill.</p>
               </div>
               <span className="shrink-0 rounded-full bg-[var(--paper)] px-2.5 py-0.5 text-xs text-[var(--muted)]">
-                {PLAN_TIER_LABELS[minimumTierFor('inpatient')]} plan and above
+                {planAndAbove('inpatient')}
               </span>
             </div>
           )}

@@ -81,7 +81,7 @@ vi.mock('@/lib/supabase', () => ({
       if (table === 'clinic_members') {
         return {
           select: () => ({
-            eq: async () => ({ count: 1, error: null }),
+            eq: async () => ({ data: [{ role: 'admin' }, { role: 'front_desk' }], error: null }),
           }),
         };
       }
@@ -104,7 +104,7 @@ import { newestPlan, useEntitlements } from './useEntitlements';
 import { db } from '@/lib/db';
 
 describe('newestPlan', () => {
-  const plan = (tier: ClinicPlan['planTier'], updatedAt: string): ClinicPlan => ({ clinicId: 'c1', planTier: tier, status: 'active', maxMembers: 1, visitCapPerMonth: null, maxRosterTherapists: 1, updatedAt }) as ClinicPlan;
+  const plan = (tier: ClinicPlan['planTier'], updatedAt: string): ClinicPlan => ({ clinicId: 'c1', planTier: tier, status: 'active', maxMembers: 1, visitCapPerMonth: null, updatedAt }) as ClinicPlan;
   it('takes the later of the two, so a stale cache cannot hide a newer fetch (or the reverse)', () => {
     const older = plan('solo', '2026-11-06T10:00:00.000Z');
     const newer = plan('clinic', '2026-11-06T11:00:00.000Z');
@@ -171,7 +171,8 @@ describe('useEntitlements', () => {
       status: 'active',
       maxMembers: 10,
       visitCapPerMonth: null,
-      maxRosterTherapists: 10,
+      maxTherapists: 10,
+      maxFrontDesk: null,
       updatedAt: new Date().toISOString(),
     };
 
@@ -184,6 +185,9 @@ describe('useEntitlements', () => {
 
     await waitFor(() => expect(result.current.tier).toBe('clinic_plus'));
     expect(result.current.maxMembers).toBe(10);
+    expect(result.current.maxTherapists).toBe(10);
+    expect(result.current.members).toEqual([{ role: 'admin' }, { role: 'front_desk' }]);
+    expect(result.current.seatsUsed).toBe(2);
   });
 
   it('with a failed fetch and a cached plan, tier is the cached one; with neither, it is fail-closed lite', async () => {
@@ -201,7 +205,6 @@ describe('useEntitlements', () => {
       status: 'active',
       maxMembers: 5,
       visitCapPerMonth: null,
-      maxRosterTherapists: 3,
       updatedAt: new Date().toISOString(),
     };
     metaStore.set('plan:c2', {
@@ -213,6 +216,9 @@ describe('useEntitlements', () => {
     const { result: cachedResult } = renderHook(() => useEntitlements('c2'));
     await waitFor(() => expect(cachedResult.current.loading).toBe(false));
     expect(cachedResult.current.tier).toBe('clinic');
+    // A plan cached before the therapist and front desk limits existed: no client limit, never a limit of 0 or 1.
+    expect(cachedResult.current.maxTherapists).toBeNull();
+    expect(cachedResult.current.maxFrontDesk).toBeNull();
   });
 });
 

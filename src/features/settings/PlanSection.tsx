@@ -1,8 +1,9 @@
 import { useClinic } from '@/app/clinicContext';
 import { useEntitlements } from '@/app/useEntitlements';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { PLAN_TIER_LABELS, minimumTierFor, tierLimitsSummary, type PlanFeature } from '@/domain/plans';
-import { rosterUsed } from '@/domain/roster';
+import { PLAN_TIER_LABELS, planAndAbove, tierLimitsSummary, type PlanFeature } from '@/domain/plans';
+import { therapistsUsed } from '@/domain/roster';
+import { loginsUsed } from '@/domain/seatCap';
 import { repos } from '@/services';
 import { SectionCard, Pill, StatTile } from '@/components/ui';
 import { VisitCapNotice } from '@/components/VisitCapNotice';
@@ -23,8 +24,9 @@ export function PlanSection() {
     status,
     maxMembers,
     visitCapPerMonth,
-    maxRosterTherapists,
-    seatsUsed,
+    maxTherapists,
+    maxFrontDesk,
+    members,
     visitsThisMonth,
     loading,
     enforcementEnabled,
@@ -32,14 +34,17 @@ export function PlanSection() {
   const roster = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
   const statusTone = status === 'active' ? 'green' : status === 'read_only' ? 'amber' : 'slate';
   const features: { key: PlanFeature; label: string }[] = [
+    // Sports is left out while it is still being tested with a few clinics: "Included" would promise a page they can't open.
     { key: 'invoicing', label: 'Billing & invoicing' },
-    { key: 'revenueSplit', label: 'Hospital revenue split & attribution audit' },
-    { key: 'advancedModules', label: 'Advanced assessment modules' },
     { key: 'notePrinting', label: 'Print / PDF of notes' },
+    { key: 'booking', label: 'Online booking page' },
+    { key: 'revenueSplit', label: 'Partner hospital revenue share and settlement' },
     { key: 'inpatient', label: 'Inpatient admissions and ward rounds' },
-    { key: 'teamPay', label: 'Payouts: partner settlement, therapist pay and payslips' },
-    { key: 'hr', label: 'HR & Expenses: Operations Manager role, clinic expenses and monthly P&L' },
+    { key: 'teamPay', label: 'Therapist pay and payslips' },
+    { key: 'hr', label: 'HR & Expenses: manager role, leave, attendance, clinic expenses and monthly P&L' },
   ];
+  /** "3 / 5", or just "3" when there is no limit. A dash while the count is unknown. */
+  const used = (n: number | undefined, max: number | null) => (max === null ? `${n ?? '—'}` : `${n ?? '—'} / ${max}`);
 
   return (
     <div className="space-y-4">
@@ -66,29 +71,11 @@ export function PlanSection() {
           <VisitCapNotice />
         </div>
         {!loading && <p className="mt-1 text-xs text-[var(--muted)]">{tierLimitsSummary(tier)}</p>}
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:w-fit sm:grid-cols-3">
-          <StatTile
-            label="Seats"
-            value={seatsUsed == null ? `— / ${maxMembers}` : `${seatsUsed} / ${maxMembers}`}
-          />
-          <StatTile
-            label="Team without login"
-            value={
-              roster === undefined
-                ? '—'
-                : maxRosterTherapists == null
-                  ? `${rosterUsed(roster)}`
-                  : `${rosterUsed(roster)} / ${maxRosterTherapists}`
-            }
-          />
-          <StatTile
-            label="Visits this month"
-            value={
-              visitCapPerMonth == null
-                ? `${visitsThisMonth}`
-                : `${visitsThisMonth} / ${visitCapPerMonth}`
-            }
-          />
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:w-fit sm:grid-cols-4">
+          <StatTile label="Therapists" value={used(roster && therapistsUsed(roster), maxTherapists)} />
+          <StatTile label="Front desk logins" value={used(members ? loginsUsed(members, 'front_desk') : undefined, maxFrontDesk)} />
+          <StatTile label="Other logins" value={used(members ? loginsUsed(members, 'admin') : undefined, maxMembers)} />
+          <StatTile label="Visits this month" value={used(visitsThisMonth, visitCapPerMonth)} />
         </div>
       </SectionCard>
       <SectionCard id="settings-card-account-included" title="What's included">
@@ -103,7 +90,7 @@ export function PlanSection() {
                 <Pill tone="green">Included</Pill>
               ) : (
                 <span className="text-right text-xs text-[var(--muted)]">
-                  Included in {PLAN_TIER_LABELS[minimumTierFor(f.key)]} and above
+                  Included in {planAndAbove(f.key)}
                 </span>
               )}
             </li>
