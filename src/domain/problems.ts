@@ -151,6 +151,33 @@ export function startingProblems(list: readonly Problem[], date: string, lastVis
     .map(({ key, label }) => ({ key, label }));
 }
 
+/**
+ * A progress review's pain evidence, one row per problem that is active or treated today and has a score: first and last
+ * score since the latest assessment (`since`), or of the current spell when it has none from then on, and today's. Scores
+ * from before a gap of more than `LONG_GAP_DAYS` belong to an earlier spell.
+ */
+export function problemPainRows(
+  list: readonly Problem[],
+  today: readonly SessionProblem[],
+  since?: string
+): { key: string; label: string; first?: number; last?: number; today?: number }[] {
+  const now = new Map(today.map((x) => [x.key, x]));
+  const known = new Set(list.map((p) => p.key));
+  return [
+    ...list
+      .filter((p) => p.status === 'active' || now.has(p.key))
+      .map((p) => {
+        let from = p.pain.length - 1;
+        while (from > 0 && daysApart(p.pain[from - 1].date, p.pain[from].date) <= LONG_GAP_DAYS) from--;
+        const assessed = since ? p.pain.find((x) => x.date >= since) : undefined;
+        return { key: p.key, label: p.label, first: (assessed ?? p.pain[from])?.value, last: p.pain.at(-1)?.value, today: now.get(p.key)?.painNrs };
+      }),
+    ...today
+      .filter((x) => !known.has(x.key))
+      .map((x) => ({ key: x.key, label: x.label, first: undefined, last: undefined, today: x.painNrs })),
+  ].filter((r) => r.last !== undefined || r.today !== undefined);
+}
+
 const WORST_FIRST: readonly SessionSinceLast[] = ['flare', 'worse', 'unchanged', 'improved'];
 
 /**

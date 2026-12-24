@@ -1,3 +1,5 @@
+import { problemPainRows, type Problem } from '@/domain/problems';
+import type { SessionFollowUp } from '@/domain/assessment/clinicalPicture';
 import { Link } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
 import { Button } from '@/components/Button';
@@ -65,6 +67,8 @@ export function SessionProgressReviewCard({
   picture,
   latestAssessment,
   previousReview,
+  followUp,
+  problems,
   payload,
   progressEvery,
   readOnly,
@@ -80,6 +84,9 @@ export function SessionProgressReviewCard({
   picture: ClinicalPicture | null;
   latestAssessment: AssessmentPayloadV14 | null;
   previousReview: { payload: SessionNotePayload } | null;
+  /** Read from the notes alone: `picture` is null until the patient has a completed assessment. */
+  followUp: SessionFollowUp;
+  problems: readonly Problem[];
   payload: SessionNotePayload;
   progressEvery: ProgressReviewCadence;
   readOnly: boolean;
@@ -91,13 +98,19 @@ export function SessionProgressReviewCard({
   onRemoveReview: () => void;
 }) {
   const backSearch = backTo ? { from: backTo } : undefined;
-  const dueInfo = picture?.progressReviewDue;
+  const dueInfo = picture?.progressReviewDue ?? followUp.progressReviewDue;
+  const painTrend = picture?.painTrend ?? followUp.painTrend;
   const todayPainStr =
     typeof payload.subjective.painNrs === 'number' ? `${payload.subjective.painNrs}/10` : undefined;
   const assessPain = latestAssessment?.chiefComplaint.painProfile?.nrs?.current;
-  const assessPainStr = typeof assessPain === 'number' ? `${assessPain}/10` : '—';
-  const lastPainStr =
-    typeof picture?.lastSession?.painNrs === 'number' ? `${picture.lastSession.painNrs}/10` : '—';
+  const firstPain = latestAssessment ? assessPain : painTrend[0];
+  const lastPain = (picture?.lastSession ?? followUp.lastSession)?.painNrs;
+  const outOfTen = (n: number | null | undefined) => (typeof n === 'number' ? `${n}/10` : '—');
+  // One row per problem once the notes name them: the single score is only the highest, so it can hide a change.
+  const byProblem = problemPainRows(problems, payload.problems ?? [], picture?.asOf);
+  const painRows = byProblem.length
+    ? byProblem.map((r) => ({ key: r.key, label: `${r.label} pain`, first: outOfTen(r.first), last: outOfTen(r.last), today: outOfTen(r.today) }))
+    : [{ key: 'pain', label: 'Pain (NRS)', first: outOfTen(firstPain), last: outOfTen(lastPain), today: todayPainStr ?? '—' }];
 
   const measureById = new Map((payload.measures ?? []).map((m) => [m.findingId ?? m.name, m]));
   const prevReviewMeasures = new Map(
@@ -166,11 +179,20 @@ export function SessionProgressReviewCard({
           </p>
           {dueInfo && (
             <p className="mt-1 text-xs text-[var(--ink)]">
-              <strong className="font-num">{dueInfo.visitsSince} visits</strong> ·{' '}
-              <strong className="font-num">{dueInfo.daysSince} days</strong> since last review
-              {picture && picture.painTrend.length >= 2 && (
+              <strong className="font-num">
+                {dueInfo.visitsSince} {dueInfo.visitsSince === 1 ? 'visit' : 'visits'}
+              </strong>
+              {dueInfo.noneYet ? (
+                ', no review yet'
+              ) : (
+                <>
+                  {' '}
+                  · <strong className="font-num">{dueInfo.daysSince} days</strong> since last review
+                </>
+              )}
+              {painTrend.length >= 2 && (
                 <span className="ml-2 text-[var(--muted)]">
-                  · Pain trend: <span className="font-num text-[var(--ink)]">{picture.painTrend.join(' → ')}</span>
+                  · Pain trend: <span className="font-num text-[var(--ink)]">{painTrend.join(' → ')}</span>
                 </span>
               )}
             </p>
@@ -187,15 +209,15 @@ export function SessionProgressReviewCard({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)]/60">
-                <tr>
-                  <td className="py-1.5 pr-2 font-medium text-[var(--ink)]">Pain (NRS)</td>
-                  <td className="font-num py-1.5 pr-2 text-[var(--muted)]">{assessPainStr}</td>
-                  <td className="font-num py-1.5 pr-2 text-[var(--muted)]">{lastPainStr}</td>
-                  <td className="font-num py-1.5 pr-2 font-semibold text-[var(--ink)]">{todayPainStr ?? '—'}</td>
-                  <td className="font-num py-1.5 text-[var(--ink)]">
-                    {signedDiff(todayPainStr, assessPainStr)}
-                  </td>
-                </tr>
+                {painRows.map((r) => (
+                  <tr key={r.key}>
+                    <td className="py-1.5 pr-2 font-medium text-[var(--ink)]">{r.label}</td>
+                    <td className="font-num py-1.5 pr-2 text-[var(--muted)]">{r.first}</td>
+                    <td className="font-num py-1.5 pr-2 text-[var(--muted)]">{r.last}</td>
+                    <td className="font-num py-1.5 pr-2 font-semibold text-[var(--ink)]">{r.today}</td>
+                    <td className="font-num py-1.5 text-[var(--ink)]">{signedDiff(r.today, r.first)}</td>
+                  </tr>
+                ))}
                 {baselinePins.map((pin) => {
                   const todayVal = measureById.get(pin.id)?.value;
                   const lastVal = prevReviewMeasures.get(pin.id) ?? pin.value;

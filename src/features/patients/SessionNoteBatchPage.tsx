@@ -84,6 +84,11 @@ export function SessionNoteBatchPage() {
     }
   }, [currentVisitId, completedVisitIds, noteIdByVisit]);
 
+  // Save & Next is at the bottom: the next visit's note starts at its top.
+  useEffect(() => {
+    if (currentIndex > 0) window.scrollTo?.(0, 0);
+  }, [currentIndex]);
+
   // Queue exhausted (ran off the end via Skip, or the last visit was just
   // saved) — nothing left to edit, return to the patient.
   useEffect(() => {

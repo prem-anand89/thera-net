@@ -3,7 +3,7 @@ import { progressReviewStatus, sessionFollowUp } from './assessment/clinicalPict
 import { emptyPayloadV14 } from './assessment/catalogs';
 import type { ChiefComplaintV14 } from './assessment/payload';
 import { noteSummary } from './noteEntry';
-import { problemFor, problemList, problemsLine, startingProblems, withProblems } from './problems';
+import { problemFor, problemList, problemPainRows, problemsLine, startingProblems, withProblems } from './problems';
 import { emptySessionPayload, upcastSessionPayload, type SessionProblem } from './sessionNote';
 import type { ConsultationNote } from './types';
 
@@ -116,6 +116,31 @@ it('writes problems out for summaries and print', () => {
     'Right knee 4/10; Low back, began: gradual, 1-4 weeks'
   );
   expect(noteSummary(session('1', '2026-12-01', [{ ...KNEE, painNrs: 4, settled: true }]))).toBe('Right knee 4/10, settled');
+});
+
+describe('progress review pain rows', () => {
+  const knee = { ...KNEE, painNrs: 7 };
+  it('one per problem, first → last → today, with no assessment needed', () => {
+    const list = problemList([session('1', '2026-12-01', [knee]), session('2', '2026-12-14', [{ ...KNEE, painNrs: 4 }, { ...BACK, painNrs: 5 }])]);
+    expect(problemPainRows(list, [{ ...KNEE, painNrs: 3 }])).toEqual([
+      { ...KNEE, first: 7, last: 4, today: 3 },
+      { ...BACK, first: 5, last: 5, today: undefined },
+    ]);
+  });
+  it('starts again after a long gap, or at the latest assessment', () => {
+    const list = problemList([
+      session('1', '2026-01-01', [{ ...KNEE, painNrs: 9 }]),
+      session('2', '2026-12-01', [knee]),
+      session('3', '2026-12-10', [{ ...KNEE, painNrs: 5 }]),
+      session('4', '2026-12-14', [{ ...KNEE, painNrs: 4 }]),
+    ]);
+    expect(problemPainRows(list, [])[0]).toMatchObject({ first: 7, last: 4 });
+    expect(problemPainRows(list, [], '2026-12-10')[0]).toMatchObject({ first: 5, last: 4 });
+  });
+  it('leaves out settled problems not treated today and problems with no score', () => {
+    const list = problemList([session('1', '2026-12-01', [{ ...KNEE, painNrs: 1, settled: true }, BACK])]);
+    expect(problemPainRows(list, [])).toEqual([]);
+  });
 });
 
 it('scores of different problems never make one pain trend', () => {
