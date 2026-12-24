@@ -29,7 +29,7 @@ vi.mock('@tanstack/react-router', () => ({
 vi.mock('@/features/leave/useLeavePeople', () => ({ useLeavePeople: () => [] }));
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1', name: 'Clinic' }) }));
 vi.mock('@/app/useEntitlements', () => ({
-  useEntitlements: () => ({ loading: false, enforcementEnabled: false, tier: 'clinic', maxMembers: 10, maxRosterTherapists: 10 }),
+  useEntitlements: () => ({ loading: false, enforcementEnabled: false, tier: 'clinic', maxMembers: 10, maxTherapists: 10, maxFrontDesk: null }),
 }));
 vi.mock('@/lib/supabase', () => ({
   getSupabase: () => ({

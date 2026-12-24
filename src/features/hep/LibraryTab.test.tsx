@@ -54,7 +54,7 @@ describe('LibraryTab', () => {
     expect(screen.getByText('Wall Slides')).toBeInTheDocument();
     expect(screen.queryByText('Other clinic')).toBeNull();
     expect(screen.queryByText('Gone')).toBeNull();
-    expect(screen.getByText(/2 exercises/)).toHaveTextContent('free plan allows 10');
+    expect(screen.getByText(/2 exercises/)).toHaveTextContent('Starter includes 10');
     expect(screen.getByRole('button', { name: 'Needs a connection' })).toBeDisabled();
   });
 
@@ -62,7 +62,7 @@ describe('LibraryTab', () => {
     ent = { tier: 'solo', enforcementEnabled: true };
     await db.exercises.put(ex('e1', 'Quad Sets'));
     renderTab();
-    expect(await screen.findByText(/1 exercise/)).not.toHaveTextContent('free plan');
+    expect(await screen.findByText(/1 exercise/)).not.toHaveTextContent('Starter');
   });
 
   it('Show archived reveals archived exercises', async () => {

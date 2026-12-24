@@ -349,14 +349,11 @@ export default async function handler(req: Request): Promise<Response> {
       .eq('id', clinicId)
       .maybeSingle();
 
-    // Seat cap (tier-subscriptions plan, Phase 2): clinic_plans.max_members
-    // is the enforced ceiling on logins, counted against clinic_members —
-    // this is the one chokepoint every new login passes through (a
-    // re-linked existing account below still adds a clinic_members row for
-    // THIS clinic, so it counts too). A missing clinic_plans row (shouldn't
-    // happen — every clinic is seeded one on creation, Phase 0) fails open
-    // rather than locking an admin out over a data gap that isn't their
-    // fault.
+    // Plan limits. This is the one chokepoint every new login passes through (a re-linked existing account below still
+    // adds a clinic_members row for THIS clinic, so it counts too), and both limits are checked before any account is
+    // created, so nobody is left with a login but no place in the clinic. The triggers `enforce_member_seat_cap` and
+    // `enforce_roster_cap` hold the same limits. A missing clinic_plans row (every clinic is seeded one on creation)
+    // fails open rather than locking an admin out over a data gap that isn't their fault.
     //
     // Phase 4: platform_config.tier_enforcement_enabled is the global pilot
     // kill switch — skip both checks below entirely while it's off, same as
@@ -371,7 +368,7 @@ export default async function handler(req: Request): Promise<Response> {
     if (tierEnforcementEnabled) {
       const { data: planData } = await serviceClient
         .from('clinic_plans')
-        .select('plan_tier, max_members, status')
+        .select('plan_tier, max_members, max_front_desk, max_therapists, status')
         .eq('clinic_id', clinicId)
         .maybeSingle();
 
@@ -388,24 +385,56 @@ export default async function handler(req: Request): Promise<Response> {
       if (role === 'manager' && planData && planData.plan_tier !== 'clinic_plus') {
         return json(
           {
-            error: 'The Manager role is included on the Clinic+ plan.',
+            error: 'The Manager role is included in Practice Pro.',
           },
           403
         );
       }
 
       if (planData) {
-        const { count: memberCount } = await serviceClient
-          .from('clinic_members')
-          .select('*', { count: 'exact', head: true })
-          .eq('clinic_id', clinicId);
-        if ((memberCount ?? 0) >= planData.max_members) {
-          return json(
-            {
-              error: `This clinic's plan allows up to ${planData.max_members} team login${planData.max_members === 1 ? '' : 's'}. Upgrade to invite more.`,
-            },
-            403
-          );
+        // Front desk logins are counted on their own; everyone else together. null = unlimited.
+        const isDesk = role === 'front_desk';
+        const loginLimit: number | null = isDesk ? planData.max_front_desk : planData.max_members;
+        if (loginLimit !== null) {
+          const members = serviceClient
+            .from('clinic_members')
+            .select('*', { count: 'exact', head: true })
+            .eq('clinic_id', clinicId);
+          const { count: used } = await (isDesk ? members.eq('role', 'front_desk') : members.neq('role', 'front_desk'));
+          if ((used ?? 0) >= loginLimit) {
+            const kind = `${isDesk ? 'front desk ' : ''}login${loginLimit === 1 ? '' : 's'}`;
+            return json(
+              {
+                error:
+                  loginLimit === 0
+                    ? 'Your plan does not include front desk logins. Upgrade to add one.'
+                    : `Your plan includes ${loginLimit} ${kind}, and all are in use. Upgrade to add more.`,
+              },
+              403
+            );
+          }
+        }
+
+        // Someone who will treat patients also takes a therapist place, unless they already hold one: an active row
+        // without a login under the same name is linked, not added (see linkTherapistRosterRow).
+        const therapistLimit: number | null = planData.max_therapists;
+        if (therapistLimit !== null && !isDesk && (role === 'therapist' || bookable === true)) {
+          const { data: activeRows } = await serviceClient
+            .from('therapists')
+            .select('user_id, name')
+            .eq('clinic_id', clinicId)
+            .eq('active', true);
+          const wanted = name.trim().toLowerCase();
+          const active = (activeRows ?? []) as { user_id: string | null; name: string }[];
+          const alreadyCounted = active.some((t) => !t.user_id && t.name.trim().toLowerCase() === wanted);
+          if (!alreadyCounted && active.length >= therapistLimit) {
+            return json(
+              {
+                error: `Your plan includes ${therapistLimit} therapist${therapistLimit === 1 ? '' : 's'}, and all are in use. To add another, upgrade or stop treating patients for someone.`,
+              },
+              403
+            );
+          }
         }
       }
     }

@@ -11,6 +11,7 @@ vi.mock('@/lib/supabase', () => ({ getSupabase: () => null, publicTherapistPhoto
 import {
   LockedInviteRow,
   showLockedInvite,
+  teamLimitsLine,
   isTeamPersonInactive,
   type TeamPerson,
 } from './TeamSection';
@@ -25,22 +26,31 @@ describe('locked invite row on one-login plans', () => {
   it('shows the locked row with an upgrade link when a support address is set', () => {
     mailto = 'mailto:help@example.com?subject=Upgrade';
     render(<LockedInviteRow clinicName="Apex" tierLabel="Solo" clinicId="c1" />);
-    expect(screen.getByText('Invite a colleague with their own login')).toBeInTheDocument();
-    expect(screen.getByText(/Available on Clinic and Clinic\+/)).toBeInTheDocument();
+    expect(screen.getByText('Add another therapist')).toBeInTheDocument();
+    expect(screen.getByText(/Available on Practice and above/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Ask to upgrade' })).toHaveAttribute('href', mailto);
   });
 
   it('says Contact us to upgrade when there is no support address', () => {
-    render(<LockedInviteRow clinicName="Apex" tierLabel="Lite" clinicId="c1" />);
+    render(<LockedInviteRow clinicName="Apex" tierLabel="Starter" clinicId="c1" />);
     expect(screen.getByText('Contact us to upgrade')).toBeInTheDocument();
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 
-  it('is wanted on a one-login plan only, and only when plans are enforced', () => {
-    expect(showLockedInvite({ enforcementEnabled: true, loading: false, maxMembers: 1 })).toBe(true);
-    expect(showLockedInvite({ enforcementEnabled: true, loading: false, maxMembers: 5 })).toBe(false);
-    expect(showLockedInvite({ enforcementEnabled: false, loading: false, maxMembers: 1 })).toBe(false);
-    expect(showLockedInvite({ enforcementEnabled: true, loading: true, maxMembers: 1 })).toBe(false);
+  it('says where the clinic stands against its plan in one line', () => {
+    const plan = { enforcementEnabled: true, loading: false };
+    expect(teamLimitsLine({ ...plan, maxTherapists: 5, maxFrontDesk: null }, 3, 1)).toBe('Your plan: 3 of 5 therapists · front desk logins are free');
+    expect(teamLimitsLine({ ...plan, maxTherapists: 1, maxFrontDesk: 2 }, 1, 1)).toBe('Your plan: 1 of 1 therapist · 1 of 2 front desk logins');
+    expect(teamLimitsLine({ ...plan, maxTherapists: 1, maxFrontDesk: 0 }, 1, 0)).toBe('Your plan: 1 of 1 therapist');
+    expect(teamLimitsLine({ ...plan, maxTherapists: null, maxFrontDesk: null }, 3, 0)).toBeNull();
+    expect(teamLimitsLine({ ...plan, enforcementEnabled: false, maxTherapists: 5, maxFrontDesk: null }, 3, 0)).toBeNull();
+  });
+
+  it('is wanted on a one-therapist plan only, and only when plans are enforced', () => {
+    expect(showLockedInvite({ enforcementEnabled: true, loading: false, maxTherapists: 1 })).toBe(true);
+    expect(showLockedInvite({ enforcementEnabled: true, loading: false, maxTherapists: 5 })).toBe(false);
+    expect(showLockedInvite({ enforcementEnabled: false, loading: false, maxTherapists: 1 })).toBe(false);
+    expect(showLockedInvite({ enforcementEnabled: true, loading: true, maxTherapists: 1 })).toBe(false);
   });
 });
 

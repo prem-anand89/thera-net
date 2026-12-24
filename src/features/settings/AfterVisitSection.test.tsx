@@ -89,6 +89,12 @@ describe('Online booking page', () => {
     expect(screen.queryByText('Google review link')).toBeNull();
   });
 
+  it('on a plan without online booking, says which plan has it instead of showing a switch that does nothing', () => {
+    render(<PatientCommsSection onDirtyChange={vi.fn()} allowed={false} />);
+    expect(screen.getByRole('heading', { name: 'Online booking page' })).toBeInTheDocument();
+    expect(screen.getByText('Available on Solo and above.')).toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'Let patients book online' })).toBeNull();
+  });
 });
 
 describe('Booking link', () => {

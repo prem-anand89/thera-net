@@ -12,7 +12,7 @@ import { Button } from '@/components/Button';
 import { ConfirmDialog, Field, SheetDialog, btnPrimary, btnSecondary, inputCls, segOption, segTrack } from '@/components/ui';
 import { useIsDesktop } from '@/components/useMediaQuery';
 import { addDaysISO, type ExerciseTemplate, type SessionsPerDay } from '@/domain/hep';
-import { TIER_LIMITS } from '@/domain/plans';
+import { PLAN_TIER_LABELS, TIER_LIMITS } from '@/domain/plans';
 import { repos } from '@/services';
 import { HEP_NEEDS_CONNECTION, hepService, type HepItemInput, type ProgramBundle, type ProgramCreated } from '@/services/hepService';
 import type { Patient } from '@/domain/types';
@@ -233,7 +233,7 @@ export function ProgramSheet({ open, onClose, mode, patientId, bundle, startFrom
   return (
     <>
       <SheetDialog open={open && !handOver} wide="xl" title={editing ? `Edit home program · ${bundle?.patientName ?? ''}` : 'New home program'} onClose={close} busy={busy} error={error} footer={footer}>
-        {!editing && mode === 'new' && limit != null && activeCount != null && <p className="-mt-1 mb-3 text-xs text-[var(--muted)]">Free plan · {activeCount} of {limit} active programs</p>}
+        {!editing && mode === 'new' && limit != null && activeCount != null && <p className="-mt-1 mb-3 text-xs text-[var(--muted)]">{PLAN_TIER_LABELS[ent.tier]} plan · {activeCount} of {limit} active programs</p>}
         <div className="grid grid-cols-1 gap-5 desktop:grid-cols-[minmax(0,1fr)_19rem]">
           <div className="min-w-0 space-y-4">
             {!isDesktop && (

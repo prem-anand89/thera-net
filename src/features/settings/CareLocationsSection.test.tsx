@@ -68,7 +68,7 @@ describe('Places you see patients', () => {
     clinicRef.current = { id: 'c1', name: 'Physio Clinic', earlyAccess: true };
     render(<CareLocationsSection onDirtyChange={vi.fn()} />);
     expect(screen.queryByRole('switch', { name: /Inpatient/ })).toBeNull();
-    expect(screen.getByText('Clinic plan and above')).toBeInTheDocument();
+    expect(screen.getByText('Practice and above')).toBeInTheDocument();
   });
 
   it('disables the Inpatient toggle with Coming soon for a clinic without early access', () => {

@@ -1,6 +1,7 @@
 import { clinicStaffService, repos } from '@/services';
 import { getSupabase } from '@/lib/supabase';
 import { edgeFunctionErrorMessage } from '@/lib/edgeFunctionError';
+import { therapistAddBlocked, therapistLimitMessage } from '@/domain/roster';
 import { nextUnusedColor, therapistColor } from '@/components/schedule/scheduleColors';
 import { clinicDepartments, type Department } from '@/domain/departments';
 import type { Clinic, Therapist } from '@/domain/types';
@@ -27,6 +28,8 @@ export interface PersonSaveContext {
   isLastAdmin: boolean;
   /** Every login the plan includes is in use: an invite would be refused, so the email is dropped. */
   loginsLocked: boolean;
+  /** Active therapists the plan includes; null = no limit. */
+  therapistLimit: number | null;
 }
 
 export const LAST_ADMIN_MESSAGE = 'This clinic must keep at least one admin — make someone else admin first.';
@@ -141,8 +144,12 @@ export async function saveAccess(ctx: PersonSaveContext, person: TeamPerson, dra
     }
     if (onSupportRoster(staff, member.userId)) return ONE_ROSTER_MESSAGE;
   }
-  // (A team member without a login is never switched back on here: their "treats" follows the roster row, so the
-  // roster-limit check lives with Start treating patients, `requestToggleActive`, as before.)
+  // Someone who starts treating patients counts toward the plan's therapists. (An invite is checked by the server
+  // function before it creates the login.)
+  if (member && treats && (!fresh || fresh.active === false) && ctx.therapistLimit !== null) {
+    const all = await repos.therapists.list(clinicId, true);
+    if (therapistAddBlocked(all, ctx.therapistLimit, fresh?.id)) return therapistLimitMessage(ctx.therapistLimit);
+  }
 
   if (isUnlinked(person, ctx.membersLoaded) && inviteEmail) {
     const { data, error } = await supabaseOrThrow().functions.invoke('invite-therapist', {

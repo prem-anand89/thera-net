@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { repos } from '@/services';
 import { useClinic } from '@/app/clinicContext';
-import { PLAN_TIER_LABELS, minimumTierFor, type PlanFeature } from '@/domain/plans';
+import { planAndAbove, type PlanFeature } from '@/domain/plans';
 import { type Clinic } from '@/domain/types';
 import { btnPrimary, btnSecondary, SectionCard } from '@/components/ui';
 import { toFriendlyMessage } from '@/lib/errors';
@@ -217,7 +217,7 @@ export function LockedSectionNotice({
         {sectionLabel} isn’t included in your plan.
       </p>
       <p className="mt-1 text-xs text-[var(--muted)]">
-        Included in {PLAN_TIER_LABELS[minimumTierFor(feature)]} and above.
+        Included in {planAndAbove(feature)}.
       </p>
     </div>
   );
@@ -250,7 +250,7 @@ export function LockedPrintScreen(props: { feature: PlanFeature; sectionLabel: s
 export function LockedCard({ id, title, feature }: { id: string; title: string; feature: PlanFeature }) {
   return (
     <SectionCard id={id} title={title}>
-      <p className="text-sm text-[var(--muted)]">Available on the {PLAN_TIER_LABELS[minimumTierFor(feature)]} plan and above.</p>
+      <p className="text-sm text-[var(--muted)]">Available on {planAndAbove(feature)}.</p>
     </SectionCard>
   );
 }

@@ -227,7 +227,7 @@ describe('starterToSaveInput', () => {
     plan.value = { tier: 'lite', enforcementEnabled: true };
     await db.exercises.bulkPut(Array.from({ length: 8 }, (_, i) => ex(`seed${i}`, `Seed exercise ${i}`)));
     renderSheet();
-    expect(await screen.findByText('Free plan: room for 2 more exercises.', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByText('Starter plan: room for 2 more exercises.', {}, { timeout: 5000 })).toBeInTheDocument();
     await user.click(await screen.findByLabelText(/^Quad Sets/));
     await user.click(screen.getByLabelText(/^Chin Tucks/));
     expect(screen.getByLabelText(/^Pendulum Swings/)).toBeDisabled();
@@ -238,7 +238,7 @@ describe('starterToSaveInput', () => {
     plan.value = { tier: 'lite', enforcementEnabled: true };
     await db.exercises.bulkPut(Array.from({ length: 10 }, (_, i) => ex(`seed${i}`, `Seed exercise ${i}`)));
     renderSheet();
-    expect(await screen.findByText('You have reached the free-plan limit of 10 exercises. Visit theranet.in to upgrade.', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByText('You have reached the Starter plan\'s limit of 10 exercises. Visit theranet.in to upgrade.', {}, { timeout: 5000 })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText(/^Quad Sets/)).toBeDisabled());
   });
 

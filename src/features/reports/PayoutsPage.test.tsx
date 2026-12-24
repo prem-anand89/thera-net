@@ -92,7 +92,23 @@ describe('PayoutsPage', () => {
   it('is for admins only', () => {
     perms = { canViewTeamPay: false, canViewPayouts: false, canManageHr: false };
     render(<PayoutsPage />);
-    expect(screen.getByText(/Clinic plan and above/)).toBeInTheDocument();
+    expect(screen.getByText(/Practice and above/)).toBeInTheDocument();
     perms = { canViewTeamPay: true, canViewPayouts: true, canManageHr: true };
+  });
+
+  it('on Solo shows the partner settlement alone, whichever section the link asked for', () => {
+    perms = { canViewTeamPay: false, canViewPayouts: true, canManageHr: false };
+    clinic = { ...clinic, hasPartner: true };
+    render(<PayoutsPage initialSection="therapists" />);
+    expect(screen.getByText('partner panel')).toBeInTheDocument();
+    expect(screen.queryByText('therapist panel')).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Payouts sections' })).toBeNull();
+    cleanup();
+    clinic = { ...clinic, hasPartner: false };
+    render(<PayoutsPage />);
+    expect(screen.queryByText('partner panel')).toBeNull();
+    expect(screen.getByText(/Practice and above/)).toBeInTheDocument();
+    perms = { canViewTeamPay: true, canViewPayouts: true, canManageHr: true };
+    clinic = { ...clinic, hasPartner: true };
   });
 });

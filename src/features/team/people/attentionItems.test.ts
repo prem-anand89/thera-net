@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { attentionItems, findColourClashes } from './attentionItems';
 
-const none = { seatCapHit: false, seatHint: '', rosterAtLimit: false, rosterHint: '', unlinkedCount: 0, colourClashes: [] };
+const none = { seatCapHit: false, seatHint: '', therapistsOver: false, therapistsHint: '', unlinkedCount: 0, colourClashes: [] };
 
 describe('attentionItems', () => {
   it('is empty when nothing needs doing', () => {
@@ -18,8 +18,8 @@ describe('attentionItems', () => {
   });
 
   it('puts the roster limit between seats and unlinked, and says one therapist in the singular', () => {
-    const items = attentionItems({ ...none, rosterAtLimit: true, rosterHint: 'Roster full.', unlinkedCount: 1 });
-    expect(items.map((i) => i.key)).toEqual(['roster', 'unlinked']);
+    const items = attentionItems({ ...none, therapistsOver: true, therapistsHint: 'Roster full.', unlinkedCount: 1 });
+    expect(items.map((i) => i.key)).toEqual(['therapists', 'unlinked']);
     expect(items[1].text).toBe('1 therapist is not linked to a login');
   });
 });

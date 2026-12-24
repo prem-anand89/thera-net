@@ -31,17 +31,21 @@ const DEFAULT_ENFORCEMENT_ENABLED = true;
 export interface Entitlements {
   tier: PlanTier;
   status: PlanStatus;
+  /** Logins that are not front desk (admin, therapist, manager). */
   maxMembers: number;
   /** null = unlimited */
   visitCapPerMonth: number | null;
   /**
-   * Team members with no login the plan includes (besides the owner). null = no client limit: unlimited, not
-   * loaded yet, or the column has not been added to the database. Deliberately NOT fail-closed like `maxMembers`: a
-   * limit of 1 here would lock live Clinic+ clinics out of adding staff until the migration is applied; the server
-   * trigger is the authority.
+   * Active therapists the plan includes, with or without a login. null = no client limit: unlimited, not loaded yet,
+   * or a plan cached before the column existed. Deliberately NOT fail-closed like `maxMembers`: a limit of 1 here
+   * would stop a big clinic adding staff on a slow connection; the server trigger is the authority.
    */
-  maxRosterTherapists: number | null;
-  /** Active clinic_members count. null while unknown (offline, or not yet fetched). */
+  maxTherapists: number | null;
+  /** Front desk logins; null = unlimited or unknown, for the same reason as `maxTherapists`. */
+  maxFrontDesk: number | null;
+  /** Everyone with a login, by role. null while unknown (offline, or not yet fetched). */
+  members: readonly { role: string }[] | null;
+  /** How many logins the clinic has, of any role. null while unknown. */
   seatsUsed: number | null;
   /** Non-deleted visits logged this calendar month, from local Dexie — available offline. */
   visitsThisMonth: number;
@@ -108,7 +112,7 @@ export function useEntitlements(clinicId: string): Entitlements {
   const cachedPlatformConfig = useLiveQuery(() => db.meta.get(PLATFORM_CONFIG_CACHE_KEY), []);
   const [fetched, setFetched] = useState<ClinicPlan | null>(null);
   const [fetchedEnforcementEnabled, setFetchedEnforcementEnabled] = useState<boolean | null>(null);
-  const [seatsUsed, setSeatsUsed] = useState<number | null>(null);
+  const [members, setMembers] = useState<readonly { role: string }[] | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -124,9 +128,9 @@ export function useEntitlements(clinicId: string): Entitlements {
     }
     setLoading(true);
     void (async () => {
-      const [{ data: planRow }, { count }, { data: platformConfigRow }] = await Promise.all([
+      const [{ data: planRow }, { data: memberRows }, { data: platformConfigRow }] = await Promise.all([
         supabase.from('clinic_plans').select('*').eq('clinic_id', clinicId).maybeSingle(),
-        supabase.from('clinic_members').select('*', { count: 'exact', head: true }).eq('clinic_id', clinicId),
+        supabase.from('clinic_members').select('role').eq('clinic_id', clinicId),
         supabase.from('platform_config').select('tier_enforcement_enabled').maybeSingle(),
       ]);
       if (cancelled) return;
@@ -142,7 +146,7 @@ export function useEntitlements(clinicId: string): Entitlements {
           value: JSON.stringify(platformConfigRow.tier_enforcement_enabled),
         });
       }
-      setSeatsUsed(count ?? null);
+      setMembers((memberRows as { role: string }[] | null) ?? null);
       setLoading(false);
     })().catch(() => {
       if (!cancelled) setLoading(false);
@@ -189,8 +193,10 @@ export function useEntitlements(clinicId: string): Entitlements {
     status: resolved?.status ?? DEFAULT_PLAN.status,
     maxMembers: resolved?.maxMembers ?? DEFAULT_PLAN.maxMembers,
     visitCapPerMonth: resolved ? resolved.visitCapPerMonth : DEFAULT_PLAN.visitCapPerMonth,
-    maxRosterTherapists: resolved?.maxRosterTherapists ?? null,
-    seatsUsed,
+    maxTherapists: resolved?.maxTherapists ?? null,
+    maxFrontDesk: resolved?.maxFrontDesk ?? null,
+    members,
+    seatsUsed: members?.length ?? null,
     visitsThisMonth,
     enforcementEnabled,
     loading,

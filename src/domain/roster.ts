@@ -1,33 +1,30 @@
-import type { Therapist } from './types';
+import { moreOnNextPlan, peopleLabel } from './plans';
+import type { PlanTier, Therapist } from './types';
 
-/** A team member on the schedule with no login of their own that currently counts toward the plan's limit. */
-const isRosterOnly = (t: Pick<Therapist, 'active' | 'userId'>) => t.active !== false && !t.userId;
+type Row = Pick<Therapist, 'active'>;
 
-/** How many active team members without a login the clinic has. */
-export function rosterUsed(therapists: readonly Pick<Therapist, 'active' | 'userId'>[]): number {
-  return therapists.filter(isRosterOnly).length;
+/** Active therapists: everyone who treats patients, with or without a login. The number the plan's limit is about. */
+export function therapistsUsed(therapists: readonly Row[]): number {
+  return therapists.filter((t) => t.active !== false).length;
 }
 
 /**
- * Whether adding one more team member without a login (or switching an inactive one back on) would go past the
- * plan's limit. `exceptId` is the person being switched on, who must not be counted twice. `max` null = no limit.
- * Mirrors the server trigger `enforce_roster_cap`, which stays the authority; this is here so the app refuses with a
- * plain message before a rejected write can get stuck in the sync queue.
+ * Whether one more active therapist (new, or switched back on) would go past the plan's limit. `exceptId` is the person
+ * being saved, so they are not counted twice. `max` null = no limit. Mirrors the server trigger `enforce_roster_cap`,
+ * which stays the authority; this is here so the app refuses with a plain message before a rejected write can get stuck
+ * in the sync queue.
  */
-export function rosterAddBlocked(
-  therapists: readonly (Pick<Therapist, 'active' | 'userId'> & { id: string })[],
-  max: number | null,
-  exceptId?: string
-): boolean {
-  if (max === null) return false;
-  return therapists.filter((t) => t.id !== exceptId && isRosterOnly(t)).length >= max;
+export function therapistAddBlocked(therapists: readonly (Row & { id: string })[], max: number | null, exceptId?: string): boolean {
+  return max !== null && therapistsUsed(therapists.filter((t) => t.id !== exceptId)) >= max;
 }
 
-/** More active team members without a login than the plan includes (for the "choose who stays active" banner). */
-export function rosterOverLimit(therapists: readonly Pick<Therapist, 'active' | 'userId'>[], max: number | null): boolean {
-  return max !== null && rosterUsed(therapists) > max;
+/** More active therapists than the plan includes, for instance after moving to a smaller plan. */
+export function therapistsOverLimit(therapists: readonly Row[], max: number | null): boolean {
+  return max !== null && therapistsUsed(therapists) > max;
 }
 
-export function rosterLimitMessage(max: number): string {
-  return `Your plan includes ${max} team member${max === 1 ? '' : 's'} without a login, and ${max === 1 ? 'that one is' : 'they are all'} in use. Switch one off, or upgrade, to add another.`;
+/** Why no therapist can be added, and which plan has more (when the tier is given). */
+export function therapistLimitMessage(max: number, tier?: PlanTier): string {
+  const next = tier ? moreOnNextPlan(tier, 'therapists') : '';
+  return `Your plan includes ${peopleLabel('therapists', max)}.${next ? ` ${next}.` : ''} To add another, upgrade or stop treating patients for someone.`;
 }

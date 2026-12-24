@@ -45,7 +45,7 @@ import { ONE_ROSTER_MESSAGE } from '@/features/settings/teamLinking';
 
 const clinic = { id: 'c1', name: 'Clinic', careLocations: ['clinic', 'home'] } as unknown as Clinic;
 const oneDeptClinic = { id: 'c1', name: 'Clinic', careLocations: ['clinic'] } as unknown as Clinic;
-const ctx = (over: Partial<PersonSaveContext> = {}): PersonSaveContext => ({ clinic, membersLoaded: true, isLastAdmin: false, loginsLocked: false, ...over });
+const ctx = (over: Partial<PersonSaveContext> = {}): PersonSaveContext => ({ clinic, membersLoaded: true, isLastAdmin: false, loginsLocked: false, therapistLimit: null, ...over });
 
 const therapist = (over: Partial<Therapist> = {}): Therapist =>
   ({ id: 't1', clinicId: 'c1', name: 'Dr Asha', active: true, userId: 'u1', registrationNo: 'R-1', qualification: 'MPT', designation: null, phone: '98', color: '#111111', publicBookable: true, updatedAt: '', ...over }) as Therapist;
@@ -146,6 +146,18 @@ describe('saveAccess', () => {
     expect(h.puts[0]).toMatchObject({ active: false, registrationNo: null, qualification: null, designation: null });
   });
 
+  it('refuses to start someone treating patients when the plan has no therapist left, and writes nothing', async () => {
+    h.roster = [therapist({ id: 't9', userId: 'u9' }), therapist({ active: false })];
+    const p = person(member('admin'), therapist({ active: false }));
+    expect(await saveAccess(ctx({ therapistLimit: 1 }), p, access({ treats: true }))).toMatch(/Your plan includes 1 therapist\./);
+    expect(h.puts).toEqual([]);
+    expect(h.memberUpdates).toEqual([]);
+    expect(await saveAccess(ctx({ therapistLimit: 2 }), p, access({ treats: true }))).toBeNull();
+  });
+  it('a clinic over its limit can still edit someone who already treats', async () => {
+    h.roster = [therapist(), therapist({ id: 't9', userId: 'u9' })];
+    expect(await saveAccess(ctx({ therapistLimit: 1 }), person(member('admin'), therapist()), access({ treats: true }))).toBeNull();
+  });
   it('does not switch a no-login team member back on (that is Start treating patients, with its own roster check)', async () => {
     const off = therapist({ id: 't1', userId: null, active: false });
     h.roster = [off, therapist({ id: 't2', userId: null, active: true })];

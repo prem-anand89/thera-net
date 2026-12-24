@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { tierIncludes } from '@/domain/plans';
 import { collectPaymentAllowed, computePermissions } from './usePermissions';
 
 const base = { invoicingAccess: 'everyone' as const, isAdmin: false, isFrontDesk: false };
@@ -23,8 +24,33 @@ describe('computePermissions (HR & Manager role)', () => {
     hrEnabledFlag: true,
     hepAvailable: true,
     canFeature: () => true,
+    planActive: true,
     entitlementsLoading: false,
   };
+
+  it('HR is off while the plan is past due or read-only, because the server refuses every HR call then', () => {
+    const admin = { role: 'admin' as const, isAdmin: true, isFrontDesk: false, isManager: false, myTherapistId: undefined };
+    expect(computePermissions({ ...clinicPlus, ...admin }).hrOn).toBe(true);
+    const p = computePermissions({ ...clinicPlus, ...admin, planActive: false });
+    expect(p.hrOn).toBe(false);
+    expect(p.canManageHr).toBe(false);
+    expect(p.canViewPnl).toBe(false);
+    expect(p.canViewTeamPay).toBe(true);
+  });
+
+  it('a Solo admin has the partner share but no therapist pay', () => {
+    const p = computePermissions({
+      ...clinicPlus,
+      role: 'admin',
+      isAdmin: true,
+      isFrontDesk: false,
+      isManager: false,
+      myTherapistId: undefined,
+      canFeature: (f) => tierIncludes('solo', f),
+    });
+    expect(p.canViewPayouts).toBe(true);
+    expect(p.canViewTeamPay).toBe(false);
+  });
 
   it('pure Operations Manager gets billing/payouts/HR drafting, no clinical notes, no pay-plan edits, no lock, no P&L', () => {
     const p = computePermissions({

@@ -12,6 +12,7 @@ import { btnPrimary, btnSecondary, ErrorNote } from '@/components/ui';
 import { PRINT_BACK_TOUCH, PRINT_TOOLBAR_SAFE } from '@/lib/safeArea';
 import { toFriendlyMessage } from '@/lib/errors';
 import { Payslip } from './PayslipView';
+import { planAndAbove } from '@/domain/plans';
 
 /**
  * Payslips for a locked month (plan 2026-12-11, step 6): one therapist's slip when `therapistId` is given; otherwise a
@@ -67,7 +68,7 @@ export function PayslipPrintPage() {
       </div>
       <div className="mx-auto max-w-3xl space-y-6 print:max-w-[190mm] print:space-y-0">
         {!canViewTeamPay ? (
-          <p className="p-4 text-sm text-[var(--muted)]">Payslips are visible to admins on the Clinic plan and above.</p>
+          <p className="p-4 text-sm text-[var(--muted)]">Payslips are visible to admins on {planAndAbove('teamPay')}.</p>
         ) : !data ? (
           <p className="p-4 text-sm text-[var(--muted)]">Loading…</p>
         ) : data.error ? (

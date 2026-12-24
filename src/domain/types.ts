@@ -95,7 +95,7 @@ export interface Clinic {
    * (`clinics.note_reminders`; the rule is `domain/noteReminders.ts`). Absent on older cached rows = 'key'.
    */
   noteReminders?: 'key' | 'every';
-  /** Opt-in HR & Expenses module (Clinic+ only; `clinics.hr_enabled`). Optional so older cached rows default to false. */
+  /** Opt-in HR & Expenses module (Practice Pro only; `clinics.hr_enabled`). Optional so older cached rows default to false. */
   hrEnabled?: boolean;
   /** Attendance: minutes either side of a shift in which the desk may sign in (`clinics.attendance_buffer_min`). */
   attendanceBufferMin?: number;
@@ -1332,12 +1332,15 @@ export interface ClinicPlan {
   clinicId: UUID;
   planTier: PlanTier;
   status: PlanStatus;
+  /** Logins that are not front desk (admin, therapist, manager). */
   maxMembers: number;
   /** null = unlimited */
   visitCapPerMonth: number | null;
-  /** Team members on the schedule with no login of their own that the plan includes (besides the owner). null =
-   *  unlimited, or the column does not exist yet (the app then applies no client limit; the server is the authority). */
-  maxRosterTherapists?: number | null;
+  /** Active therapists, with or without a login. Missing on a plan cached before the column existed: no client limit
+   *  then (the server is the authority). */
+  maxTherapists?: number | null;
+  /** Front desk logins; null = unlimited. Missing on an older cached plan, read the same way. */
+  maxFrontDesk?: number | null;
   updatedAt: string;
 }
 

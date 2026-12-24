@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate } from '@tanstack/react-router';
 import { createPortal } from 'react-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { atSeatCap as seatCapReached } from '@/domain/seatCap';
+import { loginCapReached, loginLimitMessage, loginsUsed } from '@/domain/seatCap';
 import { clinicStaffService, repos, therapistService } from '@/services';
 import { saveSharedDesk } from '@/features/team/people/personSave';
 import { nextUnusedColor, therapistColor } from '@/components/schedule/scheduleColors';
@@ -12,13 +12,13 @@ import { useClinic } from '@/app/clinicContext';
 import { useEntitlements } from '@/app/useEntitlements';
 import { CLINIC_ROLE_LABELS, type ClinicRole } from '@/app/useClinicRole';
 import { upgradeMailto } from '@/lib/support';
-import { PLAN_TIER_LABELS, TIER_LIMITS, loginsLabel, nextTierWithMore } from '@/domain/plans';
-import { rosterAddBlocked, rosterLimitMessage, rosterOverLimit, rosterUsed } from '@/domain/roster';
+import { PLAN_TIER_LABELS, moreOnNextPlan, planAndAbove } from '@/domain/plans';
+import { therapistAddBlocked, therapistLimitMessage, therapistsOverLimit, therapistsUsed } from '@/domain/roster';
 import { getSupabase, publicTherapistPhotoUrl } from '@/lib/supabase';
 import { resizeImageToBlob } from '@/lib/resizeImage';
 import { type Therapist } from '@/domain/types';
 import { memberOnboardingStatus } from '@/domain/memberOnboarding';
-import { Field, inputCls, btnPrimary, ErrorNote, ConfirmDialog, filterChip } from '@/components/ui';
+import { Field, inputCls, btnPrimary, ErrorNote, ConfirmDialog, filterChip, pillSmNeutral } from '@/components/ui';
 import { describeSchedule } from './shiftUtils';
 import { countTherapistLinkedRecords } from './therapistLinks';
 import { ShiftSheet } from './ShiftSheet';
@@ -58,9 +58,9 @@ export function AddTeamMemberForm({
   clinicId,
   onAdded,
   loginsLocked = false,
-  loginsHint = '',
-  rosterLocked = false,
-  rosterHint = '',
+  loginsMessage = '',
+  therapistsLocked = false,
+  therapistsMessage = '',
   canAddManager = false,
   canTrack = false,
   kind,
@@ -73,15 +73,15 @@ export function AddTeamMemberForm({
    * the general form.
    */
   kind?: AddKind;
-  /** The plan's login seats are used up: only roster (no-login) therapists can still be added. */
+  /** The plan has no login left of the kind being added (front desk logins are counted on their own). */
   loginsLocked?: boolean;
-  /** "Clinic includes 5 logins." style tail for the logins-used-up note. */
-  loginsHint?: string;
-  /** The plan's team-members-without-a-login are used up: adding one without a login is refused. */
-  rosterLocked?: boolean;
-  /** Plain message shown when `rosterLocked` (names the limit and the upgrade). */
-  rosterHint?: string;
-  /** Clinic+ HR tier allows inviting a Manager. */
+  /** Plain message shown when `loginsLocked`: the limit, and the plan with more. */
+  loginsMessage?: string;
+  /** The plan's therapists are all in use: nobody else who treats patients can be added, with or without a login. */
+  therapistsLocked?: boolean;
+  /** Plain message shown when `therapistsLocked`. */
+  therapistsMessage?: string;
+  /** The plan includes the Manager role (HR). */
   canAddManager?: boolean;
   /** HR is on, so an admin or manager can also get a support-staff record (hours, leave, pay). */
   canTrack?: boolean;
@@ -90,7 +90,7 @@ export function AddTeamMemberForm({
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<Exclude<ClinicRole, 'unknown'>>(kind === 'desk' ? 'front_desk' : kind === 'leader' ? 'admin' : 'therapist');
   const [needsLogin, setNeedsLogin] = useState(kind === 'leader' || kind === 'desk' ? true : !loginsLocked);
-  const [bookable, setBookable] = useState(kind === 'leader' ? false : true);
+  const [bookable, setBookable] = useState(kind === 'leader' || therapistsLocked ? false : true);
   const [track, setTrack] = useState(false);
   /** The invite went out but a step after it did not: say so, and offer Done (sending again would re-invite). */
   const [sentButIncomplete, setSentButIncomplete] = useState<{ name: string; role: ClinicRole; message: string } | null>(null);
@@ -110,14 +110,16 @@ export function AddTeamMemberForm({
 
   // Admins and Managers choose whether they also treat patients; therapists always treat; someone added without a login treats.
   const effectiveBookable =
-    kind === 'desk' ? false : role === 'front_desk' ? false : (role === 'admin' || role === 'manager') && needsLogin ? bookable : true;
+    kind === 'desk' ? false : role === 'front_desk' ? false : (role === 'admin' || role === 'manager') && needsLogin ? bookable && !therapistsLocked : true;
+  // What the plan does not allow. The server checks the same two limits before it creates a login.
+  const planRefusal = effectiveBookable && therapistsLocked ? therapistsMessage : needsLogin && loginsLocked ? loginsMessage : null;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim()) return setError('Name is required');
     if (needsLogin && !email.trim()) return setError('Email is required for login');
     if (!needsLogin && !effectiveBookable) return setError('Must either need a login or treat patients');
-    if (!needsLogin && rosterLocked) return setError(rosterHint);
+    if (planRefusal !== null) return setError(planRefusal);
 
     setBusy(true);
     setError(null);
@@ -265,27 +267,29 @@ export function AddTeamMemberForm({
               : 'Admins and managers sign in, so an email is needed.'}
           </p>
         )}
-        {loginsLocked && (
-          <p className="-mt-1 ml-6 text-xs text-[var(--muted)]">
-            Your plan's logins are all in use{loginsHint ? `; ${loginsHint}` : ''}. Logins already set up keep working{rosterLocked ? '.' : ', and you can still add a therapist to the schedule without a login.'}
+        {planRefusal !== null ? (
+          <p role="status" className="text-xs text-[var(--amber-strong)]" data-testid="plan-limit">
+            {planRefusal}
           </p>
-        )}
-        {!needsLogin && rosterLocked && (
-          <p role="status" className="-mt-1 ml-6 text-xs text-[var(--amber-strong)]" data-testid="roster-locked">
-            {rosterHint}
-          </p>
+        ) : (
+          loginsLocked && (
+            <p className="-mt-1 ml-6 text-xs text-[var(--muted)]">
+              {loginsMessage} You can still add a therapist to the schedule without a login.
+            </p>
+          )
         )}
         {(role === 'admin' || role === 'manager') && needsLogin && kind !== 'desk' && (
           <label className="flex items-start gap-2 text-sm text-[var(--ink)]">
             <input
               type="checkbox"
               className="mt-0.5"
-              checked={bookable}
+              checked={bookable && !therapistsLocked}
+              disabled={therapistsLocked}
               onChange={(e) => setBookable(e.target.checked)}
             />
             <span>
               Treats patients
-              <span className="block text-hint text-[var(--muted)]">Appears in the schedule and can be chosen on visits.</span>
+              <span className="block text-hint text-[var(--muted)]">{therapistsLocked ? therapistsMessage : 'Appears in the schedule and can be chosen on visits.'}</span>
             </span>
           </label>
         )}
@@ -304,7 +308,7 @@ export function AddTeamMemberForm({
         <button
           type="submit"
           className={btnPrimary}
-          disabled={busy || (!needsLogin && (!effectiveBookable || rosterLocked))}
+          disabled={busy || planRefusal !== null || (!needsLogin && !effectiveBookable)}
         >
           {busy ? 'Adding…' : kind ? ADD_BUTTONS[kind] : 'Add member'}
         </button>
@@ -314,12 +318,28 @@ export function AddTeamMemberForm({
   );
 }
 
-/** One-login plans (Lite, Solo) cannot invite a colleague with their own login: the row below is shown instead. */
-export function showLockedInvite(e: { enforcementEnabled: boolean; loading: boolean; maxMembers: number }): boolean {
-  return e.enforcementEnabled && !e.loading && e.maxMembers <= 1;
+/** One-therapist plans (Starter, Solo) cannot add a colleague who treats patients: the row below says which plan can. */
+export function showLockedInvite(e: { enforcementEnabled: boolean; loading: boolean; maxTherapists: number | null }): boolean {
+  return e.enforcementEnabled && !e.loading && e.maxTherapists !== null && e.maxTherapists <= 1;
 }
 
-/** A locked "Invite a colleague with their own login" row with the way to upgrade; not a disabled form. */
+/**
+ * "3 of 5 therapists · front desk logins are free": where the clinic stands against its plan's people, in one line.
+ * Null when limits are off, still loading, or unknown.
+ */
+export function teamLimitsLine(
+  e: { enforcementEnabled: boolean; loading: boolean; maxTherapists: number | null; maxFrontDesk: number | null },
+  therapistCount: number,
+  deskCount: number
+): string | null {
+  if (!e.enforcementEnabled || e.loading || e.maxTherapists === null) return null;
+  const therapists = `${therapistCount} of ${e.maxTherapists} therapist${e.maxTherapists === 1 ? '' : 's'}`;
+  if (e.maxFrontDesk === 0) return `Your plan: ${therapists}`;
+  const desk = e.maxFrontDesk === null ? 'front desk logins are free' : `${deskCount} of ${e.maxFrontDesk} front desk login${e.maxFrontDesk === 1 ? '' : 's'}`;
+  return `Your plan: ${therapists} · ${desk}`;
+}
+
+/** A locked "Add another therapist" row with the way to upgrade; not a disabled form. */
 export function LockedInviteRow({ clinicName, tierLabel, clinicId }: { clinicName: string; tierLabel: string; clinicId: string }) {
   const href = upgradeMailto(clinicName, tierLabel, { clinicId });
   return (
@@ -332,11 +352,11 @@ export function LockedInviteRow({ clinicName, tierLabel, clinicId }: { clinicNam
         <path d="M7 9V6.5a3 3 0 016 0V9" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
       </svg>
       <span className="min-w-0 flex-1">
-        <span className="font-medium text-[var(--ink)]">Invite a colleague with their own login</span>
-        {' · '}Available on Clinic and Clinic+
+        <span className="font-medium text-[var(--ink)]">Add another therapist</span>
+        {' · '}Available on {planAndAbove('teamPay')}
       </span>
       {href ? (
-        <a href={href} className="text-xs font-medium text-[var(--teal)] underline hover:no-underline">
+        <a href={href} className={pillSmNeutral}>
           Ask to upgrade
         </a>
       ) : (
@@ -496,20 +516,19 @@ export function Therapists({
 
   const membersLoaded = members !== null;
 
-  const atSeatCap = members !== null && seatCapReached(entitlements, members.length);
-
-  // Team members without a login: the plan's own limit (null = none, including while it is unknown), checked here
-  // first so the server's trigger is only a backstop.
-  const rosterLimit = entitlements.enforcementEnabled && !entitlements.loading ? entitlements.maxRosterTherapists : null;
-  const rosterAtLimit = rosterAddBlocked(rawTherapists ?? [], rosterLimit);
-  const rosterOver = rosterOverLimit(rawTherapists ?? [], rosterLimit);
-  const nextForSeats = nextTierWithMore(entitlements.tier, 'seats');
-  const nextForRoster = nextTierWithMore(entitlements.tier, 'rosterWithoutLogin');
-  const loginsHint = nextForSeats ? `${PLAN_TIER_LABELS[nextForSeats]} includes ${loginsLabel(TIER_LIMITS[nextForSeats].seats)}` : '';
-  const rosterHint =
-    rosterLimit === null
-      ? ''
-      : `${rosterLimitMessage(rosterLimit)}${nextForRoster ? ` ${PLAN_TIER_LABELS[nextForRoster]} includes ${TIER_LIMITS[nextForRoster].rosterWithoutLogin}.` : ''}`;
+  // The plan's limits (server triggers `enforce_member_seat_cap` and `enforce_roster_cap`), checked here first so the
+  // app says why before anything is refused. Front desk logins are counted apart from the others.
+  const loginsFull = loginCapReached(entitlements, members, 'therapist');
+  const deskFull = loginCapReached(entitlements, members, 'front_desk');
+  const therapistLimit = entitlements.enforcementEnabled && !entitlements.loading ? entitlements.maxTherapists : null;
+  const therapistsFull = therapistAddBlocked(rawTherapists ?? [], therapistLimit);
+  const therapistsOver = therapistsOverLimit(rawTherapists ?? [], therapistLimit);
+  const therapistsMessage = therapistLimit === null ? '' : therapistLimitMessage(therapistLimit, entitlements.tier);
+  const loginsHint = moreOnNextPlan(entitlements.tier, 'otherLogins');
+  const planLine =
+    canAdmin && members !== null && rawTherapists !== undefined
+      ? teamLimitsLine(entitlements, therapistsUsed(rawTherapists), loginsUsed(members, 'front_desk'))
+      : null;
 
   const colourClashes = useMemo(() => findColourClashes(rawTherapists ?? []), [rawTherapists]);
   const [colourBusyId, setColourBusyId] = useState<string | null>(null);
@@ -579,8 +598,8 @@ export function Therapists({
 
   async function handleToggleActive(t: Therapist) {
     setRosterError(null);
-    if (t.active === false && !t.userId && rosterAddBlocked(rawTherapists ?? [], rosterLimit, t.id)) {
-      setRosterError(rosterHint);
+    if (t.active === false && therapistAddBlocked(rawTherapists ?? [], therapistLimit, t.id)) {
+      setRosterError(therapistsMessage);
       return;
     }
     try {
@@ -700,10 +719,10 @@ export function Therapists({
   const countFor = (k: PeopleFilter) => rowsAll.filter((r) => rowMatchesFilter(r, k, membersLoaded)).length;
   const unlinkedCount = countFor('unlinked');
   const attention = attentionItems({
-    seatCapHit: Boolean(atSeatCap) && unlinkedCount > 0,
+    seatCapHit: loginsFull && unlinkedCount > 0,
     seatHint: `Your plan's logins are all in use${loginsHint ? `; ${loginsHint}` : ''}, so unlinked therapists can't be invited yet.`,
-    rosterAtLimit: rosterOver && rosterLimit !== null,
-    rosterHint: `Your plan includes ${rosterLimit} team member${rosterLimit === 1 ? '' : 's'} without a login; ${rosterUsed(rawTherapists ?? [])} are active. Choose who stays active${nextForRoster ? `, or upgrade to ${PLAN_TIER_LABELS[nextForRoster]} (${TIER_LIMITS[nextForRoster].rosterWithoutLogin})` : ''}. Visits and existing staff keep working.`,
+    therapistsOver,
+    therapistsHint: `Your plan includes ${therapistLimit} therapist${therapistLimit === 1 ? '' : 's'}; ${therapistsUsed(rawTherapists ?? [])} are active. Everyone keeps working, but you can't add another. ${moreOnNextPlan(entitlements.tier, 'therapists')}`.trim(),
     unlinkedCount,
     colourClashes,
   });
@@ -802,12 +821,12 @@ export function Therapists({
             </div>
             <div className="max-h-[80vh] overflow-y-auto p-5 sm:p-6">
               <AddTeamMemberForm
-                key={atSeatCap ? 'roster-only' : 'full'}
+                key={loginsFull ? 'roster-only' : 'full'}
                 clinicId={clinic.id}
-                loginsLocked={Boolean(atSeatCap)}
-                loginsHint={loginsHint}
-                rosterLocked={rosterAtLimit}
-                rosterHint={rosterHint}
+                loginsLocked={addKind === 'desk' ? deskFull : loginsFull}
+                loginsMessage={loginLimitMessage(entitlements, addKind === 'desk' ? 'front_desk' : 'therapist')}
+                therapistsLocked={therapistsFull}
+                therapistsMessage={therapistsMessage}
                 canAddManager={entitlements.can('hr')}
                 canTrack={canManageHr}
                 kind={addKind ?? undefined}
@@ -977,8 +996,8 @@ export function Therapists({
             onPhotoUpload: (file) => {
               if (rowTherapist) void uploadPhoto(rowTherapist, file);
             },
-            rosterLimit,
-            loginsLocked: Boolean(atSeatCap),
+            therapistLimit,
+            loginsLocked: loginsFull,
             loginsHint,
             canAddManager: entitlements.can('hr'),
             usedBy: rowsAll.filter((r) => r.kind === 'staff' && r.staff?.roleKind === 'front_desk' && !r.staff.userId && r.tone !== 'off').map((r) => r.name),
@@ -1012,6 +1031,7 @@ export function Therapists({
       <div className="relative flex items-center justify-between gap-2">
         <p className="min-w-0 text-sm text-[var(--muted)]" data-testid="team-summary">
           {summaryParts.join(' · ')}
+          {planLine && <span className="block text-xs" data-testid="team-plan-line">{planLine}</span>}
         </p>
         {canAdmin ? (
           <>
@@ -1062,7 +1082,7 @@ export function Therapists({
         )}
       </div>
 
-      {canAdmin && showLockedInvite(entitlements) && (
+      {canAdmin && therapistsFull && showLockedInvite(entitlements) && (
         <LockedInviteRow clinicName={clinic.name} tierLabel={PLAN_TIER_LABELS[entitlements.tier]} clinicId={clinic.id} />
       )}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">

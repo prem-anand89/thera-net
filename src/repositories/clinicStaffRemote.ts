@@ -3,7 +3,7 @@ import { getSupabase } from '@/lib/supabase';
 import { domainToRow, rowToDomain } from './rowMapping';
 
 /**
- * Non-clinical staff roster is server-only (Clinic+ HR, Invariant P1):
+ * Non-clinical staff roster is server-only (Practice Pro HR, Invariant P1):
  * never cached in Dexie, queued in the outbox, or written to backup files.
  */
 export const STAFF_OFFLINE_MESSAGE = 'Support staff roster needs an internet connection.';

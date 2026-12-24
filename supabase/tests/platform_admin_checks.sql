@@ -43,32 +43,32 @@ begin
   perform platform_admin.set_clinic_tier(v_clinic_id, 'clinic', 'active');
   select * into v_plan from public.clinic_plans where clinic_id = v_clinic_id;
   assert v_plan.plan_tier = 'clinic', 'Expected tier clinic';
-  assert v_plan.max_members = 5, 'Expected 5 max_members';
+  assert v_plan.max_members = 8, 'Expected 8 max_members';
   assert v_plan.visit_cap_per_month is null, 'Expected null visit_cap';
-  assert v_plan.max_roster_therapists = 3, 'Expected 3 max_roster';
+  assert v_plan.max_therapists = 5, 'Expected 5 max_therapists';
 
   -- Downgrade: clinic -> solo (real downgrade 1 / 200 / 1)
   perform platform_admin.set_clinic_tier(v_clinic_id, 'solo');
   select * into v_plan from public.clinic_plans where clinic_id = v_clinic_id;
   assert v_plan.plan_tier = 'solo', 'Expected tier solo';
   assert v_plan.max_members = 1, 'Expected 1 max_members on downgrade';
-  assert v_plan.visit_cap_per_month = 200, 'Expected 200 visit_cap on downgrade';
-  assert v_plan.max_roster_therapists = 1, 'Expected 1 max_roster on downgrade';
+  assert v_plan.visit_cap_per_month is null, 'Expected no visit_cap on Solo';
+  assert v_plan.max_therapists = 1, 'Expected 1 max_therapists on downgrade';
 
   -- 3. Custom limits preserved when p_preserve_custom_limits = true
   perform platform_admin.set_clinic_tier(v_clinic_id, 'clinic');
-  update public.clinic_plans set max_roster_therapists = 100 where clinic_id = v_clinic_id;
+  update public.clinic_plans set max_therapists = 100 where clinic_id = v_clinic_id;
 
   perform platform_admin.set_clinic_tier(v_clinic_id, 'clinic_plus', null, true);
   select * into v_plan from public.clinic_plans where clinic_id = v_clinic_id;
   assert v_plan.plan_tier = 'clinic_plus', 'Expected tier clinic_plus';
-  assert v_plan.max_members = 10, 'Expected default 10 max_members';
-  assert v_plan.max_roster_therapists = 100, 'Expected custom 100 max_roster preserved';
+  assert v_plan.max_members = 15, 'Expected default 15 max_members';
+  assert v_plan.max_therapists = 100, 'Expected custom 100 max_therapists preserved';
 
   -- When preserve = false, resets to tier default
   perform platform_admin.set_clinic_tier(v_clinic_id, 'clinic_plus', null, false);
   select * into v_plan from public.clinic_plans where clinic_id = v_clinic_id;
-  assert v_plan.max_roster_therapists = 10, 'Expected reset to 10 max_roster';
+  assert v_plan.max_therapists = 10, 'Expected reset to 10 max_therapists';
 
   -- 4. set_clinic_tier with p_status = null leaves existing status alone
   update public.clinic_plans set status = 'read_only' where clinic_id = v_clinic_id;

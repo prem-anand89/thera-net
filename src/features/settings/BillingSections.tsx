@@ -6,7 +6,7 @@ import type { TdsBasis } from '@/domain/split';
 import { clinicCareLocations } from '@/domain/careLocations';
 import { PlaceSplitFields, cleanPlaceSplits } from './PlaceSplitFields';
 import { btnSecondary, ConfirmDialog, ErrorNote, Field, inputCls, SectionCard, InfoTip } from '@/components/ui';
-import { PLAN_TIER_LABELS, minimumTierFor } from '@/domain/plans';
+import { planAndAbove } from '@/domain/plans';
 import { clinicDepartments, effectiveIpInvoicePrefix } from '@/domain/departments';
 import { fiscalYearOf } from '@/domain/fiscalYear';
 import { toFriendlyMessage } from '@/lib/errors';
@@ -236,7 +236,6 @@ export function PartnerSection({ onDirtyChange, allowed }: { onDirtyChange: (dir
   const [moreOpenByHand, setMoreOpen] = useState(false);
   const moreOpen = moreOpenByHand || Boolean(form.ownShareLabel || form.partnerShareLabel || form.tdsBasis === 'clinic_share');
   const partnerLogoUrl = publicLogoUrl(form.partnerHospitalLogoPath);
-  const planName = PLAN_TIER_LABELS[minimumTierFor('revenueSplit')];
 
   // Changing partner mode, the split, tax % or TDS basis rewrites visits not yet invoiced, so it asks first, saying how
   // many. `pendingSplitSave` holds what to run once confirmed and the count shown.
@@ -357,7 +356,7 @@ export function PartnerSection({ onDirtyChange, allowed }: { onDirtyChange: (dir
         {clinic.hasPartner ? (
           <div className="space-y-3">
             <p className="text-sm text-[var(--ink)]">
-              Partner settings need the {planName} plan. Partner mode is still on for this clinic
+              Partner settings come with {planAndAbove('revenueSplit')}. Partner mode is still on for this clinic
               {clinic.partnerHospitalName ? ` (${clinic.partnerHospitalName})` : ''}.
             </p>
             <p className="text-hint text-[var(--muted)]">
@@ -374,7 +373,7 @@ export function PartnerSection({ onDirtyChange, allowed }: { onDirtyChange: (dir
         ) : (
           <SwitchRow
             label="We work with a partner"
-            hint={`Share revenue with a hospital or centre. Available on the ${planName} plan and above.`}
+            hint={`Share revenue with a hospital or centre. Available on ${planAndAbove('revenueSplit')}.`}
             checked={false}
             disabled
             onChange={() => { }}

@@ -40,7 +40,7 @@ const multi = { id: 'c1', name: 'Clinic', careLocations: ['clinic', 'home', 'war
 const therapist = (over: Partial<Therapist> = {}): Therapist => ({ id: 't1', clinicId: 'c1', name: 'Dr Linked', active: true, userId: 'u1', updatedAt: '', ...over }) as Therapist;
 const member = (role: string, over: Record<string, unknown> = {}) => ({ userId: 'u1', email: 'a@b.c', role, displayName: 'Dr Linked', status: 'active', invitedAt: null, lastSignInAt: null, lastActiveAt: null, ...over });
 const person = (m: ReturnType<typeof member> | null, t: Therapist | null): TeamPerson => ({ key: 'p', member: m, therapist: t }) as unknown as TeamPerson;
-const env = (c: Clinic, over: Partial<CardEnv['ctx']> = {}, onSaved = vi.fn()): CardEnv => ({ clinic: c, onSaved, ctx: { clinic: c, membersLoaded: true, isLastAdmin: false, loginsLocked: false, ...over } });
+const env = (c: Clinic, over: Partial<CardEnv['ctx']> = {}, onSaved = vi.fn()): CardEnv => ({ clinic: c, onSaved, ctx: { clinic: c, membersLoaded: true, isLastAdmin: false, loginsLocked: false, therapistLimit: null, ...over } });
 const extras = { loginsHint: '', canAddManager: false, lastDeskWarning: false };
 const access = (p: TeamPerson, e: CardEnv, ex = extras, isLastAdmin = false) => (
   <AccessCard person={p} env={e} extras={ex} isLastAdmin={isLastAdmin} footer={null} />
@@ -156,12 +156,12 @@ describe('Access card: departments', () => {
 
 describe('Access card: login and Treats patients', () => {
   it('locks "Email for login" at the plan limit and says why', () => {
-    render(access(person(null, therapist({ userId: null })), env(clinic, { loginsLocked: true }), { ...extras, loginsHint: 'Clinic includes 5 logins' }));
+    render(access(person(null, therapist({ userId: null })), env(clinic, { loginsLocked: true }), { ...extras, loginsHint: 'Practice includes 8 logins' }));
     edit();
     const box = screen.getByLabelText('Email for login');
     expect(box).toBeDisabled();
     expect(box).toHaveAttribute('placeholder', 'No logins left on your plan');
-    expect(screen.getByText(/Your plan's logins are all in use; Clinic includes 5 logins/)).toBeInTheDocument();
+    expect(screen.getByText(/Your plan's logins are all in use; Practice includes 8 logins/)).toBeInTheDocument();
   });
 
   it('leaves it typeable below the limit, with no hint', () => {

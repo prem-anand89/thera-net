@@ -23,18 +23,18 @@ function joinNames(names: string[]): string {
   return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
-/** What the Staff tab's Needs-attention box lists, in order: seats, roster limit, unlinked logins, colour clashes. */
+/** What the Staff tab's Needs-attention box lists, in order: logins, too many therapists for the plan, unlinked logins, colour clashes. */
 export function attentionItems(input: {
   seatCapHit: boolean;
   seatHint: string;
-  rosterAtLimit: boolean;
-  rosterHint: string;
+  therapistsOver: boolean;
+  therapistsHint: string;
   unlinkedCount: number;
   colourClashes: ColourClash[];
 }): AttentionItem[] {
   const items: AttentionItem[] = [];
   if (input.seatCapHit) items.push({ key: 'seat', text: input.seatHint, action: 'upgrade' });
-  if (input.rosterAtLimit) items.push({ key: 'roster', text: input.rosterHint, action: 'upgrade' });
+  if (input.therapistsOver) items.push({ key: 'therapists', text: input.therapistsHint, action: 'upgrade' });
   if (input.unlinkedCount > 0) {
     const n = input.unlinkedCount;
     items.push({ key: 'unlinked', text: `${n} therapist${n === 1 ? ' is' : 's are'} not linked to a login`, action: 'unlinked' });

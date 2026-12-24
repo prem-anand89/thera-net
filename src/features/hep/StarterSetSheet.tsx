@@ -16,7 +16,7 @@ import {
   type StarterLibraryItem,
 } from '@/domain/hep';
 import { doseSummary } from '@/domain/hepDose';
-import { TIER_LIMITS } from '@/domain/plans';
+import { PLAN_TIER_LABELS, TIER_LIMITS } from '@/domain/plans';
 import { db } from '@/lib/db';
 import { hepMediaService } from '@/services/hepMediaService';
 import { HEP_NEEDS_CONNECTION, hepService } from '@/services/hepService';
@@ -173,8 +173,8 @@ export function StarterSetSheet({ open, onClose }: { open: boolean; onClose: () 
       {limit != null && room != null && (
         <p role="status" className="mb-3 text-sm font-medium text-[var(--ink)]">
           {room > 0
-            ? `Free plan: room for ${room} more ${room === 1 ? 'exercise' : 'exercises'}.`
-            : `You have reached the free-plan limit of ${limit} exercises. Visit theranet.in to upgrade.`}
+            ? `${PLAN_TIER_LABELS[ent.tier]} plan: room for ${room} more ${room === 1 ? 'exercise' : 'exercises'}.`
+            : `You have reached the ${PLAN_TIER_LABELS[ent.tier]} plan's limit of ${limit} exercises. Visit theranet.in to upgrade.`}
         </p>
       )}
       <div className="space-y-4">

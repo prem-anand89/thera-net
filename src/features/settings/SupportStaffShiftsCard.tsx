@@ -47,7 +47,7 @@ function decodeDayShift(value: string): StaffDayShift | undefined {
 }
 
 /**
- * Weekly shifts card for non-clinical support & front-desk staff (Clinic+ HR).
+ * Weekly shifts card for non-clinical support & front-desk staff (Practice Pro HR).
  * Lives directly below clinical `Weekly shifts` (Team › Attendance),
  * sharing the clinic's `Shift types` without affecting clinical chair coverage or booking.
  */

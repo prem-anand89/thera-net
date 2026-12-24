@@ -79,7 +79,7 @@ export function ShiftAssignmentsSection({
         />
       )}
 
-      {/* 2. Non-clinical support & front-desk weekly shifts (Clinic+ HR only; never alters clinical coverage). */}
+      {/* 2. Non-clinical support & front-desk weekly shifts (Practice Pro HR only; never alters clinical coverage). */}
       <SupportStaffShiftsCard templates={templates} clinic={clinic} folding={folding} />
 
       <p className="px-4 text-label text-[var(--muted)]">

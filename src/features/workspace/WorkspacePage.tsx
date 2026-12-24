@@ -312,7 +312,7 @@ export function WorkspacePage() {
   const { department } = useDepartment();
   const { displayName: accountName } = useClinicRole(clinic.id);
   const { canBill, canCollectPayment, canViewClinicalNotes, canEditSettings, canManageHr } = usePermissions();
-  // When HR is off (or plan lacks Clinic+ HR), treat Manager like Front Desk for clinic revenue visibility.
+  // When HR is off (or plan lacks Practice Pro HR), treat Manager like Front Desk for clinic revenue visibility.
   const treatAsFrontDesk = scope.isFrontDesk || (scope.isManager && !canManageHr);
   const navigate = useNavigate();
   // The install prompt waits for the first saved visit, so a new clinic is not asked for it before it has seen the app work.

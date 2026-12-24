@@ -26,7 +26,7 @@ afterEach(cleanup);
 const sw = () => screen.getByRole('switch', { name: /Enable HR & Expenses module/ });
 
 describe('HR & Expenses switch', () => {
-  it('any Clinic+ clinic can switch it on, and is told attendance comes with leave', async () => {
+  it('any Practice Pro clinic can switch it on, and is told attendance comes with leave', async () => {
     clinicRef.current = { id: 'c2', name: 'Apex Physio', hrEnabled: false };
     getClinic.mockResolvedValue({ ...clinicRef.current });
     render(<HrModuleSection />);
@@ -43,7 +43,7 @@ describe('HR & Expenses switch', () => {
     clinicRef.current = { id: 'c2', name: 'Apex Physio', hrEnabled: false };
     render(<HrModuleSection />);
     expect(sw()).toBeDisabled();
-    expect(screen.getByText('Clinic+')).toBeInTheDocument();
+    expect(screen.getByText('Practice Pro')).toBeInTheDocument();
   });
 
   it('a clinic that moved to another plan with it on can only turn it off', () => {
