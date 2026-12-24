@@ -52,7 +52,7 @@ import { upcastPayload } from '@/domain/coreAssessment';
 import { PAYLOAD_VERSION_V14 } from '@/domain/assessment/payload';
 import { upcastToV14 } from '@/domain/assessment/upcast';
 import { clinicalPicture } from '@/domain/assessment/clinicalPicture';
-import { hasOpenDraft, headerNoteAction, noteSummary, noteTargetFor } from '@/domain/noteEntry';
+import { firstVisitDates, hasOpenDraft, headerNoteAction, isFollowUpDate, noteSummary, noteTargetFor } from '@/domain/noteEntry';
 import { computeVisitPaymentState, hasDue, isCollected, visitDuePaise } from '@/domain/paymentState';
 import { noteForVisit } from '@/domain/noteLinks';
 import {
@@ -428,6 +428,8 @@ export function PatientProfilePage() {
   }, [visits]);
 
   const ageNow = patientAge(patient);
+  // From every visit, not the department-filtered rows.
+  const firstVisitOn = useMemo(() => firstVisitDates(visits ?? []).get(patientId), [visits, patientId]);
   const visitCardRows: VisitCardData[] = useMemo(
     () =>
       visitRows.map((v) => {
@@ -478,7 +480,7 @@ export function PatientProfilePage() {
           canViewNotes: canViewClinicalNotes,
           consultationNoteId: linkedNote?.id ?? null,
           noteStatus: linkedNote?.status ?? null,
-          noteTarget: noteTargetFor(notes ?? []),
+          noteTarget: noteTargetFor(notes ?? [], isFollowUpDate(v.visitDate, firstVisitOn)),
           notePreview: canViewClinicalNotes && ownNote ? noteSummary(ownNote) || null : null,
           packageInvoicePending:
             v.actualBillPaise === 0 &&
@@ -509,6 +511,7 @@ export function PatientProfilePage() {
       canViewClinicalNotes,
       invoicedPackageGroupIds,
       notes,
+      firstVisitOn,
       visitDetails,
       clinic,
       showInvoicesTab,

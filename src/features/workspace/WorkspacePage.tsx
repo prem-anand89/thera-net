@@ -46,7 +46,8 @@ import { phoneKey } from '@/domain/phoneDigits';
 import { requestWants } from '@/components/schedule/RequestsInbox';
 import { InstallAppBanner } from '@/components/InstallAppBanner';
 import { noteForVisit } from '@/domain/noteLinks';
-import { noteTargetFor } from '@/domain/noteEntry';
+import { isFollowUpDate, noteTargetFor } from '@/domain/noteEntry';
+import { useFirstVisitDates } from '@/lib/useFirstVisitDates';
 import { clinicCountryCode, clinicTimezone, clinicToday } from '@/domain/clinicRegion';
 import { buildToCollect, type ToCollectRow } from '@/components/schedule/toCollect';
 import { pendingNotesFor, type ArrivedNoteContext } from '@/domain/pendingNotes';
@@ -170,7 +171,8 @@ export function todayRowToCardData(
   inpatientBilling?: 'stay_bill' | 'partner_billed' | null,
   _offersChoice = false,
   isManager = false,
-  mistake?: { userId: string | null; today: string }
+  mistake?: { userId: string | null; today: string },
+  firstVisitOn?: ReadonlyMap<string, string>
 ): VisitCardData {
   const { canModify, canDelete } = visitPermissions({
     isAdmin,
@@ -248,7 +250,10 @@ export function todayRowToCardData(
     canViewNotes: canViewClinicalNotes,
     consultationNoteId: linkedNote?.id ?? null,
     noteStatus: linkedNote?.status ?? null,
-    noteTarget: noteTargetFor((consultationNotes ?? []).filter((n) => n.patientId === row.patientId)),
+    noteTarget: noteTargetFor(
+      (consultationNotes ?? []).filter((n) => n.patientId === row.patientId),
+      isFollowUpDate(row.visitDate ?? mistake?.today ?? '', firstVisitOn?.get(row.patientId))
+    ),
     canAskForFeedback: canAskForFeedbackOnVisit({
       enablePatientComms,
       isAdmin,
@@ -746,6 +751,7 @@ export function WorkspacePage() {
     () => (canViewClinicalNotes ? repos.consultationNotes.listByClinic(clinic.id) : undefined),
     [clinic.id, canViewClinicalNotes]
   );
+  const firstVisitOn = useFirstVisitDates(clinic.id, canViewClinicalNotes);
   // "N notes pending" (Needs you): this therapist's open drafts plus their recent visits still without a note.
   // Clinical roles with clinical docs on only; an admin who is not a therapist has none.
   const showPendingNotes = canViewClinicalNotes && Boolean(clinic.clinicalDocsEnabled) && Boolean(scope.myTherapistId);
@@ -759,11 +765,12 @@ export function WorkspacePage() {
         notes: showPendingNotes ? (consultationNotes ?? []) : [],
         visits: showPendingNotes ? (myVisits ?? []) : [],
         myTherapistId: scope.myTherapistId,
+        firstVisitOn,
         // The clinic's calendar day (not the device's). Same formula as clinicToday in useHepData, which is not imported
         // here because it pulls the whole sync engine into this page's module graph.
         today: new Intl.DateTimeFormat('en-CA', { timeZone: clinicTimezone(clinic), year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()),
       }),
-    [showPendingNotes, consultationNotes, myVisits, scope.myTherapistId, clinic]
+    [showPendingNotes, consultationNotes, myVisits, firstVisitOn, scope.myTherapistId, clinic]
   );
   const [pendingNotesOpen, setPendingNotesOpen] = useState(false);
   // The note button on an arrived appointment: one lookup built from the notes already loaded, no per-row queries.
@@ -771,8 +778,13 @@ export function WorkspacePage() {
     if (!canViewClinicalNotes || !clinic.clinicalDocsEnabled) return undefined;
     const byPatient = new Map<string, ConsultationNote[]>();
     for (const n of consultationNotes ?? []) byPatient.set(n.patientId, [...(byPatient.get(n.patientId) ?? []), n]);
-    return { notesFor: (patientId) => byPatient.get(patientId) ?? [], isAdmin: scope.isAdmin, myTherapistId: scope.myTherapistId };
-  }, [canViewClinicalNotes, clinic.clinicalDocsEnabled, consultationNotes, scope.isAdmin, scope.myTherapistId]);
+    return {
+      notesFor: (patientId) => byPatient.get(patientId) ?? [],
+      isFollowUp: (patientId) => isFollowUpDate(clinicTodayStr, firstVisitOn?.get(patientId)),
+      isAdmin: scope.isAdmin,
+      myTherapistId: scope.myTherapistId,
+    };
+  }, [canViewClinicalNotes, clinic.clinicalDocsEnabled, consultationNotes, firstVisitOn, clinicTodayStr, scope.isAdmin, scope.myTherapistId]);
   // Patient Communications, Slice 1 — same bulk-fetch-and-map shape as
   // consultationNotes above, see the identical note in LedgerPage.tsx.
   const feedbackRequests = useLiveQuery(
@@ -1002,7 +1014,8 @@ export function WorkspacePage() {
             inpatientVisitBillingMode({ location: row.location, admissionId: row.admissionId }, clinic),
             offersLocationChoice(clinic),
             scope.isManager,
-            { userId: session?.user?.id ?? null, today: clinicTodayStr }
+            { userId: session?.user?.id ?? null, today: clinicTodayStr },
+            firstVisitOn
           )
         )
         : [],
@@ -1021,6 +1034,7 @@ export function WorkspacePage() {
       treatmentName,
       invoicedSiblingGroupIds,
       consultationNotes,
+      firstVisitOn,
       clinic,
       feedbackRequestByVisitId,
       responseByRequestId,

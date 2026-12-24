@@ -24,7 +24,8 @@ import { visitsToCsv, type VisitsCsvRow } from '@/domain/visitsCsv';
 import { computeVisitPaymentState, hasDue } from '@/domain/paymentState';
 import { summariseTotals } from './ledgerTotals';
 import { noteForVisit } from '@/domain/noteLinks';
-import { noteTargetFor } from '@/domain/noteEntry';
+import { isFollowUpDate, noteTargetFor } from '@/domain/noteEntry';
+import { useFirstVisitDates } from '@/lib/useFirstVisitDates';
 import { canAskForFeedbackOnVisit } from '@/domain/patientComms';
 import { syncFreshnessCaption } from '@/domain/syncCopy';
 import {
@@ -145,7 +146,8 @@ export function visitToCardData(
   inpatientBilling?: 'stay_bill' | 'partner_billed' | null,
   _offersChoice = false,
   isManager = false,
-  mistake?: { userId: string | null; today: string }
+  mistake?: { userId: string | null; today: string },
+  firstVisitOn?: ReadonlyMap<UUID, string>
 ): VisitCardData {
   const p = patientById.get(v.patientId);
   const editedBy =
@@ -241,7 +243,10 @@ export function visitToCardData(
     canViewNotes: canViewClinicalNotes,
     consultationNoteId: linkedNote?.id ?? null,
     noteStatus: linkedNote?.status ?? null,
-    noteTarget: noteTargetFor((consultationNotes ?? []).filter((n) => n.patientId === v.patientId)),
+    noteTarget: noteTargetFor(
+      (consultationNotes ?? []).filter((n) => n.patientId === v.patientId),
+      isFollowUpDate(v.visitDate, firstVisitOn?.get(v.patientId))
+    ),
     // The same rule as the server and Workspace: admin, front desk, or the visit's own therapist.
     canAskForFeedback: canAskForFeedbackOnVisit({
       enablePatientComms,
@@ -537,6 +542,7 @@ export function LedgerPage() {
     () => (canViewClinicalNotes ? repos.consultationNotes.listByClinic(clinic.id) : undefined),
     [clinic.id, canViewClinicalNotes]
   );
+  const firstVisitOn = useFirstVisitDates(clinic.id, canViewClinicalNotes);
 
   // Patient Communications, Slice 1 — same bulk-fetch-and-map shape as
   // consultationNotes above, skipped entirely when the module is off.
@@ -702,7 +708,8 @@ export function LedgerPage() {
           inpatientVisitBillingMode(v, clinic),
           offersLocationChoice(clinic),
           isManager,
-          { userId: session?.user?.id ?? null, today: clinicToday(clinic) }
+          { userId: session?.user?.id ?? null, today: clinicToday(clinic) },
+          firstVisitOn
         )
       ),
     [
@@ -727,6 +734,7 @@ export function LedgerPage() {
       canViewClinicalNotes,
       invoicedSiblingGroupIds,
       consultationNotes,
+      firstVisitOn,
       feedbackRequestByVisitId,
       responseByRequestId,
       googleReviewEligibleIds,

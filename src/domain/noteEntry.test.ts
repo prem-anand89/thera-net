@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ConsultationNote } from './types';
 import { emptySessionPayload } from './sessionNote';
 import { emptyPayloadV14 } from './assessment/catalogs';
-import { hasOpenDraft, headerNoteAction, noteSummary, noteTargetFor } from './noteEntry';
+import { firstVisitDates, hasOpenDraft, headerNoteAction, isFollowUpDate, noteSummary, noteTargetFor, savedVisitNoteTarget } from './noteEntry';
 
 function note(id: string, over: Partial<ConsultationNote> = {}): ConsultationNote {
   return {
@@ -75,6 +75,33 @@ describe('noteTargetFor', () => {
     expect(noteTargetFor([note('s', { noteMode: 'session' })])).toBe('assessment');
     expect(noteTargetFor([note('a', { status: 'draft' })])).toBe('session');
     expect(noteTargetFor([note('a')])).toBe('session');
+  });
+});
+
+describe('first visit or follow-up', () => {
+  const v = (patientId: string, visitDate: string, deleted = false) => ({ patientId, visitDate, deleted });
+
+  it('finds each first date, ignoring deleted visits and input order', () => {
+    const first = firstVisitDates([v('p', '2026-12-05'), v('p', '2026-12-01'), v('p', '2026-11-01', true), v('q', '2026-12-09')]);
+    expect([...first]).toEqual([['p', '2026-12-01'], ['q', '2026-12-09']]);
+  });
+
+  it('only a later date is a follow-up; unknown is not', () => {
+    expect(isFollowUpDate('2026-12-02', '2026-12-01')).toBe(true);
+    expect(isFollowUpDate('2026-12-01', '2026-12-01')).toBe(false);
+    expect(isFollowUpDate('2026-12-01', undefined)).toBe(false);
+  });
+
+  it('a follow-up opens a session note even with no assessment', () => {
+    expect(noteTargetFor([], true)).toBe('session');
+  });
+
+  it('the saved card goes by the visit, but continues an assessment draft linked to it', () => {
+    const draft = note('a', { status: 'draft', visitId: 'v1' });
+    expect(savedVisitNoteTarget(true, [], 'v1')).toBe('session');
+    expect(savedVisitNoteTarget(false, [note('a')], 'v1')).toBe('assessment');
+    expect(savedVisitNoteTarget(true, [draft], 'v1')).toBe('assessment');
+    expect(savedVisitNoteTarget(true, [draft], 'v2')).toBe('session');
   });
 });
 

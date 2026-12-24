@@ -58,7 +58,7 @@ function AppointmentListHeader({ showTherapist }: { showTherapist: boolean }) {
 /**
  * The note button on an arrived appointment (here and in the appointment panel): straight to the editor, carrying the
  * appointment so the note is linked to the visit that is completed from it. Continue draft when the viewer has an open
- * assessment draft, else + Assessment / + Session note by what the patient already has. Nothing without a patient file.
+ * assessment draft, else + Assessment / + Session note by what the patient already has and whether they came before. Nothing without a patient file.
  */
 export function ArrivedNotePill({ appointment, context }: { appointment: Appointment; context?: ArrivedNoteContext }) {
   if (!context || !appointment.patientId) return null;
@@ -67,6 +67,7 @@ export function ArrivedNotePill({ appointment, context }: { appointment: Appoint
     notes: context.notesFor(patientId),
     isAdmin: context.isAdmin,
     myTherapistId: context.myTherapistId,
+    followUp: context.isFollowUp?.(patientId),
   });
   const search = { appointmentId: appointment.id, from: '/workspace' as const };
   if (action.kind === 'continue') {

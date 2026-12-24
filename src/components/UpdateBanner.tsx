@@ -15,7 +15,8 @@ function useNow(intervalMs: number): number {
 /**
  * "A new version is ready." The tab keeps working on the version it loaded
  * until the user taps Refresh (pending changes sync first). "Later" snoozes it
- * for a few hours; once an update has waited long enough the banner stays.
+ * for a few hours; once an update has waited long enough the banner stays. It sits above the save bars
+ * (visit form, notes), so it never covers their buttons.
  */
 export function UpdateBanner() {
   const state = useSyncExternalStore(updateStore.subscribe, updateStore.get, updateStore.get);
@@ -35,7 +36,7 @@ export function UpdateBanner() {
     <div
       role="status"
       aria-live="polite"
-      className="no-print fixed inset-x-3 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-md flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 shadow-lg sm:bottom-4 sm:left-auto sm:right-4 sm:mx-0"
+      className="no-print fixed inset-x-3 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-md flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 shadow-lg sm:bottom-[5.5rem] sm:left-auto sm:right-4 sm:mx-0"
     >
       <div className="min-w-0 flex-1 basis-48">
         <p className="text-sm font-semibold text-[var(--ink)]">A new version is available</p>

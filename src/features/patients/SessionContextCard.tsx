@@ -87,7 +87,17 @@ export function SessionContextCard({
           )}
         </div>
       ) : (
-        <p className="text-[var(--muted)]">No completed assessment on file yet.</p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[var(--muted)]">No completed assessment on file yet.</p>
+          <Link
+            to="/patients/$patientId/notes/new"
+            params={{ patientId }}
+            search={backSearch}
+            className="inline-flex min-h-8 items-center font-semibold text-[var(--teal-strong)] underline pointer-coarse:min-h-11"
+          >
+            Start assessment →
+          </Link>
+        </div>
       )}
 
       {picture?.loadStatus && (
