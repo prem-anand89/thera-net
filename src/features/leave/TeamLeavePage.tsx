@@ -30,7 +30,7 @@ import { staleLeave } from '@/domain/leaveCalendar';
 import { LEAVE_CHANGED_EVENT } from './useTeamLeaveNav';
 
 /**
- * Team leave (admin and manager, when HR is on). From tablet up it is the calendar, as Month or People: a bar opens the
+ * Team leave (admin and manager, when HR is on). From tablet up it is the calendar, as Month or By person: a bar opens the
  * leave to decide, end, shorten or cancel it and to move its booked appointments. A phone has no room for
  * the calendar, so there it is a list ordered by what needs attention: waiting for a decision, away today, later leave.
  * Under either: what each person has left (Leave balances), then what is over (Leave history). Record leave works for anyone, including support staff. Nobody decides
@@ -47,7 +47,7 @@ export function TeamLeavePage() {
   const [error, setError] = useState<string | null>(null);
   const [logOpen, setLogOpen] = useState(false);
   const [logInitial, setLogInitial] = useState<{ personKey: string; date: string } | null>(null);
-  // Month or People, remembered on this device; Month the first time. A phone has room for the list only.
+  // Month or By person, remembered on this device; Month the first time. A phone has room for the list only.
   const phone = useIsPhone();
   const [view, setViewState] = useState<LeaveView>(readView);
   const setView = (v: LeaveView) => {
@@ -388,7 +388,7 @@ export function TeamLeavePage() {
 const HISTORY_ID = 'leave-history';
 
 type LeaveView = 'month' | 'people';
-const VIEW_LABEL: Record<LeaveView, string> = { month: 'Month', people: 'People' };
+const VIEW_LABEL: Record<LeaveView, string> = { month: 'Month', people: 'By person' };
 const VIEW_KEY = 'thera.leave.view';
 /** The view chosen on this device; Month the first time (and for the older saved values "list" and "calendar"). */
 function readView(): LeaveView {

@@ -25,7 +25,7 @@ const shiftMonth = (date: string, n: number) => {
 const monthTitle = (date: string) => new Date(`${date.slice(0, 7)}-01T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 /**
- * Team › Leave › Month and People (admins and managers, tablet up; phones use the list). One row of controls: the title,
+ * Team › Leave › Month and By person (admins and managers, tablet up; phones use the list). One row of controls: the title,
  * ‹ Today ›, then the page's switch and Record leave. A bar opens a popover to decide, recount, end, shorten, cancel or record leave. The list of what waits is Approvals.
  */
 export function LeaveCalendar({
@@ -47,6 +47,8 @@ export function LeaveCalendar({
   const india = clinicCountryCode(clinic) === '+91';
   const today = clinicToday(clinic);
   const [at, setAt] = useState(today);
+  // Counts presses of Today, so By person comes back to today even when the month does not change.
+  const [jumps, setJumps] = useState(0);
   const [selected, setSelected] = useState<{ item: CalendarItem; anchor: HTMLElement } | null>(null);
 
   const days = useMemo(() => monthDaysOf(at), [at]);
@@ -76,6 +78,7 @@ export function LeaveCalendar({
             className={`${navBtn} px-3`}
             onClick={() => {
               setAt(today);
+              setJumps((n) => n + 1);
               setSelected(null);
             }}
           >
@@ -92,7 +95,7 @@ export function LeaveCalendar({
       {data.status === 'loading' && <LoadingRows rows={5} label="Loading leave" />}
       {data.status === 'ready' &&
         (layout === 'person' ? (
-          <LeaveByPerson data={data} india={india} today={today} min={min} selectedId={selected?.item.id ?? null} onSelect={open} holidays={holidays} days={days} onPickDay={onRecordLeave} />
+          <LeaveByPerson data={data} india={india} today={today} min={min} selectedId={selected?.item.id ?? null} onSelect={open} holidays={holidays} days={days} jumps={jumps} onPickDay={onRecordLeave} />
         ) : (
           <LeaveMonthCalendar data={data} india={india} today={today} min={min} selectedId={selected?.item.id ?? null} onSelect={open} holidays={holidays} month={at.slice(0, 7)} />
         ))}

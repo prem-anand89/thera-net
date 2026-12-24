@@ -34,7 +34,7 @@ export function TimelineHours({ axis, zone }: { axis: DayAxis; zone: string }) {
   const step = axis.to - axis.from > 10 * HOUR ? 3 : 2;
   const marks: number[] = [];
   for (let t = Math.ceil(axis.from / 900_000) * 900_000; t <= axis.to; t += 900_000) {
-    if (minuteOf(t) === 0 && hourOf(t) % step === 0 && Math.abs(pct(axis, t) - pct(axis, axis.now)) > 7) marks.push(t);
+    if (minuteOf(t) === 0 && hourOf(t) % step === 0 && Math.abs(pct(axis, t) - pct(axis, axis.now)) > 11) marks.push(t);
   }
   const text = (t: number, o: Intl.DateTimeFormatOptions) => new Date(t).toLocaleTimeString('en-US', { timeZone: zone, ...o });
   return (

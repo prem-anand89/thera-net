@@ -203,19 +203,19 @@ describe('TeamLeavePage', () => {
   });
 });
 
-describe('Month and People, and the phone’s list', () => {
+describe('Month and By person, and the phone’s list', () => {
   it('starts on Month, switches to People, and remembers the choice on this device', () => {
     phone = false;
     list.mockResolvedValue([]);
     const { unmount } = render(<TeamLeavePage />);
     expect(screen.getByText('CALENDAR month')).toBeTruthy();
-    expect(within(screen.getByRole('group', { name: 'Leave view' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['Month', 'People']);
-    fireEvent.click(screen.getByRole('button', { name: 'People' }));
+    expect(within(screen.getByRole('group', { name: 'Leave view' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['Month', 'By person']);
+    fireEvent.click(screen.getByRole('button', { name: 'By person' }));
     expect(screen.getByText('CALENDAR person')).toBeTruthy();
     expect(window.localStorage.getItem('thera.leave.view')).toBe('people');
     unmount();
     render(<TeamLeavePage />);
-    expect(screen.getByRole('button', { name: 'People', pressed: true })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'By person', pressed: true })).toBeTruthy();
   });
   it('the older saved choices "list" and "calendar" open Month', () => {
     phone = false;

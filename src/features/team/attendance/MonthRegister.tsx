@@ -4,6 +4,7 @@ import { RowMenu } from '@/components/RowMenu';
 import { clinicCountryCode, clinicTimezone, clinicToday } from '@/domain/clinicRegion';
 import { leaveTypeCode } from '@/domain/leaveCalendar';
 import { navBtn } from '@/features/leave/calendar/controls';
+import { useOpenOnToday } from '@/features/leave/calendar/useOpenOnToday';
 import { LEAVE_CHANGED_EVENT } from '@/features/leave/useTeamLeaveNav';
 import { PersonAvatar } from '@/features/team/PersonAvatar';
 import type { LeaveRequest } from '@/domain/leave';
@@ -181,6 +182,9 @@ export function MonthRegister({
   }, [leave, clinic]);
   const colorOf = useMemo(() => new Map(people.map((p) => [p.key, p.color])), [people]);
   const todayDate = clinicToday(clinic, now);
+  const box = useRef<HTMLDivElement>(null);
+  // Today towards the right: what matters here is the days just gone.
+  useOpenOnToday(box, 0.8, `${ym} ${register ? 'ready' : ''}`);
 
   const [year, month] = ym.split('-').map(Number);
   const exportSessions = () => {
@@ -239,10 +243,10 @@ export function MonthRegister({
     body = <p className="text-sm text-[var(--muted)]">Nobody is tracked.</p>;
   } else {
     body = (
-      <div className="max-h-[75vh] overflow-auto rounded-2xl bg-[var(--surface)]">
-        <table className="w-full min-w-[66rem] table-fixed border-separate border-spacing-0 text-xs">
+      <div ref={box} className="max-h-[75vh] overflow-auto rounded-2xl bg-[var(--surface)]">
+        <table className="w-full min-w-[73.5rem] tab:min-w-[76.5rem] table-fixed border-separate border-spacing-0 text-xs">
           <colgroup>
-            <col className="w-44" />
+            <col className="w-32 tab:w-44" />
             {register.days.map((d) => (
               <col key={d.date} />
             ))}
@@ -253,11 +257,11 @@ export function MonthRegister({
           </colgroup>
           <thead>
             <tr>
-              <th scope="col" className="sticky left-0 top-0 z-20 bg-[var(--surface)]">
+              <th scope="col" data-names className="sticky left-0 top-0 z-20 bg-[var(--surface)]">
                 <span className="sr-only">Person</span>
               </th>
               {register.days.map((d) => (
-                <th key={d.date} scope="col" className="sticky top-0 z-10 bg-[var(--surface)] pb-1.5 pt-3 text-center font-medium" title={d.closed ? 'Clinic closed' : undefined}>
+                <th key={d.date} scope="col" data-today={d.date === todayDate ? '' : undefined} className="sticky top-0 z-10 bg-[var(--surface)] pb-1.5 pt-3 text-center font-medium" title={d.closed ? 'Clinic closed' : undefined}>
                   <span className={`mx-auto block w-6 rounded-lg py-0.5 ${d.date === todayDate ? 'bg-[var(--teal)] text-white' : d.closed ? 'text-[var(--muted)]' : 'text-[var(--ink)]'}`}>
                     <span className={`block text-hint font-normal ${d.date === todayDate ? '' : 'text-[var(--muted)]'}`}>{WEEKDAY_LETTER[d.weekday]}</span>
                     {d.dayOfMonth}
@@ -274,10 +278,10 @@ export function MonthRegister({
           <tbody>
             {register.rows.map((r) => (
               <tr key={r.key}>
-                <th scope="row" className="sticky left-0 z-10 border-t border-[var(--border)] bg-[var(--surface)] py-1 pl-4 pr-2 text-left">
+                <th scope="row" className="sticky left-0 z-10 border-t border-[var(--border)] bg-[var(--surface)] py-1 pl-2.5 pr-2 text-left tab:pl-4">
                   <span className="flex items-center gap-2 text-sm font-medium text-[var(--ink)]">
                     <PersonAvatar name={r.name} color={colorOf.get(r.key)} size="sm" />
-                    <span className="truncate">{r.name}</span>
+                    <span className="truncate" title={r.name}>{r.name}</span>
                   </span>
                 </th>
                 {r.cells.map((c) => {

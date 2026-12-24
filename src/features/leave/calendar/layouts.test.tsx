@@ -108,6 +108,27 @@ describe('LeaveByPerson', () => {
     expect(screen.getByText('CL 1 · SL ½')).toBeInTheDocument();
     expect(screen.getByText('+6 to approve')).toBeInTheDocument();
   });
+  it('three days or more show the word, and the letters used are explained under the table', () => {
+    render(<LeaveByPerson {...base} min={null} data={data()} days={monthDays} />);
+    expect(screen.getByRole('button', { name: /^Sama, Casual leave/ })).toHaveTextContent('Casual3 days');
+    expect(screen.getByText('CL: casual. SL: sick. EL: earned.')).toBeInTheDocument();
+  });
+  it('opens with today in view, and comes back to it when Today is pressed', () => {
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const of = (left: number, width: number) => ({ left, width, right: left + width, top: 0, bottom: 0, height: 0, x: left, y: 0, toJSON: () => null });
+      return this.hasAttribute('data-today') ? of(900, 36) : this.hasAttribute('data-names') ? of(0, 192) : of(0, 788);
+    });
+    const { container, rerender } = render(<LeaveByPerson {...base} min={null} data={data()} days={monthDays} jumps={0} />);
+    const box = container.querySelector('.overflow-x-auto') as HTMLElement;
+    const opened = box.scrollLeft;
+    expect(opened).toBeGreaterThan(0);
+    box.scrollLeft = 5;
+    rerender(<LeaveByPerson {...base} min={null} data={data()} days={monthDays} jumps={0} />);
+    expect(box.scrollLeft).toBe(5);
+    rerender(<LeaveByPerson {...base} min={null} data={data()} days={monthDays} jumps={1} />);
+    expect(box.scrollLeft).toBeGreaterThan(5);
+    rect.mockRestore();
+  });
   it('a free working day records leave for them on that date', () => {
     const onPickDay = vi.fn();
     render(<LeaveByPerson {...base} min={null} data={data()} days={monthDays} onPickDay={onPickDay} />);
