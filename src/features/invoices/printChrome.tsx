@@ -1,3 +1,4 @@
+import { formatDateDMY } from '@/domain/fiscalYear';
 import { condensePaymentRows, type InvoiceLedger } from '@/domain/invoicePaymentLedger';
 import { useState } from 'react';
 import { formatAmount } from '@/domain/money';
@@ -181,6 +182,11 @@ export function BillTotals({
                 </table>
               ) : (
                 <p className={`text-[var(--muted)] ${fine}`}>No payment recorded yet</p>
+              )}
+              {ledger.advanceLeft && (
+                <p className={`mt-1 text-[var(--muted)] ${fine}`} data-testid="advance-left">
+                  Advance balance left on {formatDateDMY(ledger.advanceLeft.asOf)}: {formatAmount(ledger.advanceLeft.amountPaise)}
+                </p>
               )}
             </div>
             <div className={`${COL} shrink-0 px-3 py-1.5 font-num ${body}`}>

@@ -1063,6 +1063,17 @@ Additive optional fields on `AssessmentPayloadV14` (no version bump, no migratio
   visit card (works standalone; for an invoiced visit it now looks up and
   is bounded by that invoice's real total rather than assuming one visit
   is the whole bill).
+- **Split or part payment on New Visit** (`domain/splitPayment.ts`, `SplitPaymentFields.tsx`): "Split or part payment" replaces
+  the method chips with amount + method + reference rows. Typing the first of two fills the second with the rest; a total under
+  the bill is allowed and the rest stays due; over the bill, or over the advance on file, is refused. An advance can be one part.
+  Each part is its own `payments` row. The advance line says what will be left after the visit.
+- **How an invoice was paid** always comes from its `payments` rows, never `invoices.payment_mode` (picked at issue; only a
+  fallback for a paid bill with no payment on record). One wording for lists and print: `paymentModeLabel` / `invoiceModeLabel`
+  (`domain/invoicePaymentLedger.ts`): "Cash + UPI", "Advance (UPI)", "Collected by {partner}", "Insurance" (a bank transfer whose
+  note is `INSURANCE_PAYMENT_NOTE`). `IssueInvoiceDialog` asks for no method when the visits are already paid in full.
+- **Printed bill:** PAID / "BILL CUM RECEIPT" shows only when the ledger's balance is zero, whatever the stored flag says (lists
+  still read a missing status as paid). A bill that used an advance prints what is left on file, with the date printed. The
+  patient's phone goes through `tidyPhone`, since older snapshots hold the country code twice.
 - **Split one collection across payment methods** (e.g. part cash, part
   UPI): `TakePaymentDialog`'s "Split across methods" toggle replaces the
   single method dropdown with a list of `{amount, method}` rows that must

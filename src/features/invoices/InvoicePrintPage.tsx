@@ -1,14 +1,17 @@
+import { clinicToday } from '@/domain/clinicRegion';
+import { tidyPhone } from '@/domain/countryCodes';
+import { departmentOf } from '@/domain/departments';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearch } from '@tanstack/react-router';
 import type { InvoicePrintBackTarget } from '@/app/router';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { repos, paymentService } from '@/services';
+import { advanceService, repos, paymentService } from '@/services';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { formatAmount } from '@/domain/money';
 import { amountInWords } from '@/domain/amountInWords';
 import { formatDateDMY } from '@/domain/fiscalYear';
-import { buildInvoicePaymentLedger } from '@/domain/invoicePaymentLedger';
+import { printedBillStatus, buildInvoicePaymentLedger } from '@/domain/invoicePaymentLedger';
 import { admissionRows, placeOfServiceLabel } from '@/domain/invoiceClinical';
 import { hasHospitalSlip } from '@/domain/hospitalSlip';
 import {
@@ -273,8 +276,14 @@ export function InvoicePrintPage() {
     const advances = (await Promise.all(advanceIds.map((id) => repos.patientAdvances.get(id)))).filter(
       (a): a is NonNullable<typeof a> => a !== undefined
     );
-    return buildInvoicePaymentLedger(invoice, visits, payments, ip ?? undefined, new Map(advances.map((a) => [a.id, a])));
-  }, [invoice?.id, invoice?.totalPaise, invoice?.issuedAt, invoice?.paymentMode]);
+    const ledger = buildInvoicePaymentLedger(invoice, visits, payments, ip ?? undefined, new Map(advances.map((a) => [a.id, a])), clinic);
+    if (advanceIds.length === 0 || visits.length === 0) return ledger;
+    const open = await advanceService.openAdvancesWithBalance(clinic.id, visits[0].patientId, departmentOf(visits[0]));
+    return {
+      ...ledger,
+      advanceLeft: { amountPaise: open.reduce((n, a) => n + a.remainingPaise, 0), asOf: clinicToday(clinic) },
+    };
+  }, [invoice?.id, invoice?.totalPaise, invoice?.issuedAt, invoice?.paymentMode, clinic]);
 
   const [paper, setPaper] = useState<'A4' | 'A5'>('A4');
   const [amending, setAmending] = useState(false);
@@ -348,12 +357,15 @@ export function InvoicePrintPage() {
     );
   }
 
-  const statusLoaded = invoicePaymentQuery !== undefined;
+  const statusLoaded = invoicePaymentQuery !== undefined && paymentLedger !== undefined;
   const isVoid = invoicePayment?.status === 'void';
-  const isPaid = invoicePayment?.status !== 'outstanding' && !isVoid;
-  const isPartial = !isPaid && !isVoid && !!balance && balance.paidPaise > 0;
+  const printedStatus = printedBillStatus(paymentLedger, isVoid);
+  const isPaid = printedStatus === 'paid';
+  const isPartial = printedStatus === 'partial';
   const hasAdjustments = invoice.lineItems.some((li) => li.adjustmentPaise !== 0);
   const snap = invoice.clinicalSnapshot;
+  // Older bills froze a number with its country code twice ("+91 +91 …"); the bill stays as saved, only the print is tidied.
+  const patientPhone = invoice.patientSnapshot.phone ? tidyPhone(invoice.patientSnapshot.phone) : null;
   const placeLabel = placeOfServiceLabel(snap);
   const period = treatmentPeriodOf(invoice.lineItems);
   // Left column: where and what was done (on every bill); right column: what was found and who referred (only some bills
@@ -474,12 +486,12 @@ export function InvoicePrintPage() {
         <ShareBillDialog
           phase={billShare.phase}
           patientName={invoice.patientSnapshot.name}
-          patientPhone={invoice.patientSnapshot.phone ?? null}
+          patientPhone={patientPhone}
           onSend={() => void billShare.send()}
           onDownload={billShare.download}
-          onOpenChat={() => openWhatsAppWithText(shareSummary, invoice.patientSnapshot.phone)}
+          onOpenChat={() => openWhatsAppWithText(shareSummary, patientPhone)}
           onSendTextOnly={() => {
-            openWhatsAppWithText(shareSummary, invoice.patientSnapshot.phone);
+            openWhatsAppWithText(shareSummary, patientPhone);
             billShare.close();
           }}
           onClose={billShare.close}
@@ -615,7 +627,7 @@ export function InvoicePrintPage() {
                   },
                 ]
                 : []),
-              ...(invoice.patientSnapshot.phone ? [{ label: 'Phone', value: invoice.patientSnapshot.phone }] : []),
+              ...(patientPhone ? [{ label: 'Phone', value: patientPhone }] : []),
             ]}
           />
           <DocFieldList

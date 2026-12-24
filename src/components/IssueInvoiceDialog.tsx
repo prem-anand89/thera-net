@@ -1,3 +1,4 @@
+import { INSURANCE_PAYMENT_NOTE, invoiceModeLabel } from '@/domain/invoicePaymentLedger';
 import { useDialogBehavior } from '@/components/dialogBehavior';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { syncStatus } from '@/sync/status';
@@ -175,7 +176,7 @@ export function IssueInvoiceDialog({
   // What the picked visits still owe after what was paid on them. Combining a month of visits where only today's was
   // paid must not default to "Collected now": that would record the whole rest as received today.
   const pickedOutstandingPaise = picked ? picked.reduce((n, r) => n + Math.max(0, r.billPaise - r.paidPaise), 0) : 0;
-  const collectedNow = collectChoice ?? (combining ? pickedOutstandingPaise === 0 : (target.alreadyCollected ?? true));
+  const collectNow = collectChoice ?? (combining ? pickedOutstandingPaise === 0 : (target.alreadyCollected ?? true));
   const liveVisitIds = combining ? picked.map((r) => r.id) : (target.visitIds ?? [target.visitId]);
   // The list is live (a sync can add or bill a visit meanwhile): once reviewed, the bill is exactly what was reviewed.
   const [reviewedIds, setReviewedIds] = useState<string[] | null>(null);
@@ -186,6 +187,19 @@ export function IssueInvoiceDialog({
     () => invoiceService.visitsOnInvoice(visitIds).catch(() => []),
     [visitIdsKey]
   );
+  const recordedPayments = useLiveQuery(
+    async () => (await Promise.all((visits ?? []).map((v) => repos.payments.listByVisit(v.id)))).flat(),
+    [visits]
+  );
+  const billedPaise = (visits ?? []).reduce((n, v) => n + v.actualBillPaise, 0);
+  // Paid in full before the bill: nothing to ask, the bill lists the payments already recorded.
+  const settled = billedPaise > 0 && (recordedPayments ?? []).reduce((n, p) => n + p.amountPaise, 0) >= billedPaise;
+  const settledBy = settled ? invoiceModeLabel(recordedPayments ?? [], { paymentMode }, 'paid', clinicRow ?? {}) : '';
+  const collectedNow = settled || collectNow;
+  // The mode saved on the invoice only stands in when no payment is on record; keep it true to the payments all the same.
+  const modeToSave: PaymentMode = settled
+    ? (INVOICE_PAYMENT_MODES.find((m) => m !== 'Insurance' && recordedPayments?.some((p) => p.method === METHOD_FOR_MODE[m])) ?? paymentMode)
+    : paymentMode;
   const billedIdsKey = (visits ?? []).map((v) => v.id).join(',');
   // An inpatient bill carries a copy of its stay (IPD no, ward/bed, doctor, dates), frozen with the clinical details.
   const stayIdsKey = [...new Set((visits ?? []).map((v) => v.admissionId).filter(Boolean))].join(',');
@@ -319,7 +333,8 @@ export function IssueInvoiceDialog({
         clinicId,
         invoice,
         METHOD_FOR_MODE[paymentMode],
-        toLocalDateStr(new Date())
+        toLocalDateStr(new Date()),
+        paymentMode === 'Insurance' ? INSURANCE_PAYMENT_NOTE : null
       );
     }
   }
@@ -344,8 +359,8 @@ export function IssueInvoiceDialog({
     try {
       const invoice =
         visitIds.length > 1
-          ? await invoiceService.issueForVisits(visitIds, paymentMode, clinicalSnapshotFromFields())
-          : await invoiceService.issueForVisit(target.visitId, paymentMode, clinicalSnapshotFromFields());
+          ? await invoiceService.issueForVisits(visitIds, modeToSave, clinicalSnapshotFromFields())
+          : await invoiceService.issueForVisit(target.visitId, modeToSave, clinicalSnapshotFromFields());
       setIssuedInvoice(invoice);
       try {
         await recordPaymentStatus(invoice);
@@ -452,15 +467,23 @@ export function IssueInvoiceDialog({
             </table>
 
             <div className="space-y-1 rounded-md border border-[var(--border)] bg-[var(--paper)] p-3 text-sm text-[var(--ink)]">
+              {settled ? (
+                <p>
+                  Already paid by <span className="font-medium">{settledBy}</span>. No new payment will be recorded.
+                </p>
+              ) : (
+                <>
               <p>
                 Payment mode: <span className="font-medium">{paymentMode}</span> —{' '}
                 {collectedNow ? 'collected now' : 'not collected, pay later'}
               </p>
               <p className="text-xs text-[var(--muted)]">
                 {collectedNow
-                  ? `Will record ${formatAmount(preview?.totalPaise ?? 0)} as received today by ${METHOD_FOR_MODE[paymentMode].replace('_', ' ')}, less anything already collected on these visits.`
+                  ? `Will record ${formatAmount(preview?.totalPaise ?? 0)} as received today by ${paymentMode}, less anything already collected on these visits.`
                   : 'No payment will be recorded; the bill is issued as unpaid.'}
               </p>
+                </>
+              )}
               <div className="mt-1.5 space-y-0.5 border-t border-[var(--border)] pt-1.5 text-xs text-[var(--muted)]">
                 {hasClinicalContent(fields) && (
                   <p>
@@ -593,6 +616,12 @@ export function IssueInvoiceDialog({
               </fieldset>
             )}
             {addressMissing && <ClinicAddressPrompt clinicId={clinicId} canEdit={isAdmin} />}
+            {settled ? (
+              <p className="text-sm text-[var(--ink)]" data-testid="already-paid">
+                Already paid: {formatAmount(billedPaise)} by {settledBy}.
+              </p>
+            ) : (
+              <>
             <Field label="Payment mode">
               <select
                 className={inputCls}
@@ -623,6 +652,8 @@ export function IssueInvoiceDialog({
                 Not collected — pay later
               </label>
             </div>
+              </>
+            )}
 
             <div className="space-y-3 border-t border-[var(--border)] pt-3">
               <p className="text-xs font-medium uppercase tracking-wide text-[var(--muted)]">
@@ -658,7 +689,7 @@ export function IssueInvoiceDialog({
                 className={btnPrimary}
                 // An admin can fix a missing address on the spot, so it holds up the bill; anyone else cannot, so it
                 // does not (they see who to ask).
-                disabled={busy || clinicalLoading || (offer && suggestions === undefined) || (addressMissing && isAdmin)}
+                disabled={busy || clinicalLoading || recordedPayments === undefined || (offer && suggestions === undefined) || (addressMissing && isAdmin)}
                 onClick={() => void goToReview()}
               >
                 {busy ? 'Loading…' : 'Review invoice'}

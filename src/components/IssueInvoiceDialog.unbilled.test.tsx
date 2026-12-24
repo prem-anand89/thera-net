@@ -28,7 +28,8 @@ const visit = (id: string, visitDate: string, extra: Record<string, unknown> = {
   location: 'clinic', admissionId: null, packageGroupId: null, sessionIndex: null, packageTotal: null, ...extra,
 });
 let visits = [visit('v1', '2026-12-12'), visit('v2', '2026-12-01'), visit('v3', '2026-11-25'), visit('old', '2026-08-01')];
-let paymentsByVisit: Record<string, { method: string; amountPaise: number }[]> = {};
+let paymentsByVisit: Record<string, { method: string; amountPaise: number; receivedDate?: string }[]> = {};
+let settledTest = false;
 const collectInvoiceNow = vi.fn(async () => undefined);
 const clinic = { id: 'c1', address: '12 MG Road', timezone: 'Asia/Kolkata' };
 
@@ -46,7 +47,7 @@ vi.mock('@/services', () => ({
     admissions: { get: async () => undefined },
   },
   invoiceService: {
-    visitsOnInvoice: async () => [],
+    visitsOnInvoice: async (ids: string[]) => (settledTest ? visits.filter((v) => ids.includes(v.id)) : []),
     previewLineItems: (...a: unknown[]) => (previewLineItems as (...x: unknown[]) => unknown)(...a),
     issueForVisit: (...a: unknown[]) => (issueForVisit as (...x: unknown[]) => unknown)(...a),
     issueForVisits: (...a: unknown[]) => (issueForVisits as (...x: unknown[]) => unknown)(...a),
@@ -123,6 +124,19 @@ describe('Give bill after New Visit: other unbilled visits', () => {
     render(<IssueInvoiceDialog clinicId="c1" target={{ ...target, alreadyCollected: true }} offerUnbilled onClose={() => {}} returnTo="/workspace" />);
     await userEvent.click(within(await screen.findByTestId('bill-scope')).getByRole('radio', { name: /This visit only/ }));
     expect(screen.getByRole('radio', { name: /Collected now/ })).toBeChecked();
+  });
+
+  it('a visit already paid in full asks for no method and says how it was paid', async () => {
+    settledTest = true;
+    visits = [visit('v1', '2026-12-12')];
+    paymentsByVisit = { v1: [{ method: 'cash', amountPaise: 40000, receivedDate: '2026-12-12' }, { method: 'card', amountPaise: 60000, receivedDate: '2026-12-12' }] };
+    render(<IssueInvoiceDialog clinicId="c1" target={{ ...target, alreadyCollected: true }} onClose={() => {}} returnTo="/ledger" />);
+    expect(await screen.findByTestId('already-paid')).toHaveTextContent('Already paid: ₹1,000 by Cash + Card.');
+    expect(screen.queryByText('Payment mode')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Review invoice' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm & issue' }));
+    expect((issueForVisit.mock.calls as unknown[][])[0].slice(0, 2)).toEqual(['v1', 'Cash']);
+    settledTest = false;
   });
 
   it('shows no choice when there is nothing else to bill', async () => {

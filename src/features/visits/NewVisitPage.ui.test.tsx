@@ -132,6 +132,9 @@ const lastVisit: Visit = {
 } as unknown as Visit;
 
 const createVisitMock = vi.fn().mockResolvedValue({ id: 'v-new', billPaise: 100000 });
+const logPaymentMock = vi.fn().mockResolvedValue({});
+const applyAdvanceMock = vi.fn().mockResolvedValue(undefined);
+let openAdvances: unknown[] = [];
 const updatePatientMock = vi.fn().mockResolvedValue({});
 
 vi.mock('@/services', () => ({
@@ -175,7 +178,7 @@ vi.mock('@/services', () => ({
   patientService: {
     update: (...args: unknown[]) => updatePatientMock(...args),
   },
-  directPaymentService: { save: vi.fn(), logPayment: vi.fn().mockResolvedValue({}) },
+  directPaymentService: { save: vi.fn(), logPayment: (...args: unknown[]) => logPaymentMock(...args) },
   dashboardService: {
     treatmentUsageCounts: () => [],
     serviceUsageCounts: () => [],
@@ -185,7 +188,8 @@ vi.mock('@/services', () => ({
   bookingService: { markArrived: vi.fn() },
   consultationNoteService: { linkAppointmentNotesToVisit: vi.fn() },
   advanceService: {
-    openAdvancesWithBalance: () => Promise.resolve([]),
+    openAdvancesWithBalance: () => Promise.resolve(openAdvances),
+    applyAdvance: (...args: unknown[]) => applyAdvanceMock(...args),
   },
 }));
 
@@ -223,6 +227,9 @@ beforeEach(() => {
   mockRole = 'admin';
   searchParams = {};
   createVisitMock.mockClear();
+  logPaymentMock.mockClear();
+  applyAdvanceMock.mockClear();
+  openAdvances = [];
   updatePatientMock.mockClear();
 });
 
@@ -367,6 +374,54 @@ describe('NewVisitPage — times done and repeat on other dates', () => {
     await waitFor(() => expect(createVisitMock).toHaveBeenCalledTimes(1));
     const payload = createVisitMock.mock.calls[0]![0] as { lines: Array<{ serviceCatalogId: string }> };
     expect(payload.lines.map((l) => l.serviceCatalogId)).toEqual(['s1', 's1']);
+  });
+
+  const amounts = () => screen.getAllByLabelText(/^Amount \d/).map((e) => (e as HTMLInputElement).value);
+
+  it('splits one collection across methods, filling the rest in', async () => {
+    render(<NewVisitPage />);
+    await selectPatient();
+    await pickExerciseTherapy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Split or part payment' }));
+    fireEvent.change(screen.getByLabelText('Amount 1'), { target: { value: '300' } });
+    const [, rest] = amounts();
+    expect(Number(rest)).toBeGreaterThan(0);
+    fireEvent.change(screen.getByLabelText('Method 1'), { target: { value: 'cash' } });
+    fireEvent.change(screen.getByLabelText('Method 2'), { target: { value: 'upi' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
+    await waitFor(() => expect(logPaymentMock).toHaveBeenCalledTimes(2));
+    expect(logPaymentMock.mock.calls.map((c) => [c[2], c[3]])).toEqual([[30000, 'cash'], [Number(rest) * 100, 'upi']]);
+  });
+
+  it('records a part payment and leaves the rest due; more than the bill is refused', async () => {
+    render(<NewVisitPage />);
+    await selectPatient();
+    await pickExerciseTherapy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Split or part payment' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove payment 2' }));
+    fireEvent.change(screen.getByLabelText('Amount 1'), { target: { value: '999999' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
+    expect(createVisitMock).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Amount 1'), { target: { value: '300' } });
+    expect(screen.getByTestId('split-payment')).toHaveTextContent('stays due');
+    fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
+    await waitFor(() => expect(logPaymentMock).toHaveBeenCalledTimes(1));
+    expect(logPaymentMock.mock.calls[0][2]).toBe(30000);
+  });
+
+  it('an advance that falls short is used up, with the rest offered to another method', async () => {
+    openAdvances = [{ advance: { id: 'adv', receivedDate: '2026-10-01' }, remainingPaise: 20000 }];
+    render(<NewVisitPage />);
+    await selectPatient();
+    await pickExerciseTherapy();
+    await waitFor(() => expect(screen.getByTestId('advance-line')).toHaveTextContent('₹200 advance on file · ₹0 left after this visit'));
+    fireEvent.click(screen.getByRole('button', { name: 'Split or part payment' }));
+    const [advance, rest] = amounts();
+    expect(advance).toBe('200');
+    fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
+    await waitFor(() => expect(logPaymentMock).toHaveBeenCalledTimes(1));
+    expect(applyAdvanceMock.mock.calls[0][3]).toBe(20000);
+    expect(logPaymentMock.mock.calls[0][2]).toBe(Number(rest) * 100);
   });
 
   /** A day of the month on show (always last month here, so every day is in the past). */
