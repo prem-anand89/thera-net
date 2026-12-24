@@ -116,6 +116,16 @@ export const remotePayMonths: PayMonthRepo = {
     if (error) fail(error);
     return (data ?? []).map((r) => rowToDomain<PayAdjustment>(r));
   },
+  async listLossOfPay(clinicId) {
+    const { data, error } = await client()
+      .from('pay_adjustments')
+      .select('*')
+      .eq('clinic_id', clinicId)
+      .eq('kind', 'loss_of_pay')
+      .eq('deleted', false);
+    if (error) fail(error);
+    return (data ?? []).map((r) => rowToDomain<PayAdjustment>(r));
+  },
   async putAdjustment(adjustment) {
     const { error } = await client().from('pay_adjustments').upsert(domainToRow({ ...adjustment }));
     if (error) fail(error);

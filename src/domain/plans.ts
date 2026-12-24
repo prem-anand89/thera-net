@@ -14,7 +14,7 @@ export type PlanFeature = 'invoicing' | 'revenueSplit' | 'advancedModules' | 'no
 /**
  * One row per tier, matching the Settings-page table in the tier plan:
  * Lite has none; Solo adds invoicing and note printing; Clinic adds the
- * hospital revenue split, inpatient admissions (ward rounds, discharge bill) and Numbers › Payouts (`teamPay`: pay plans, month lock, payslips; a Lite or Solo clinic has no team to pay). The HR module (leave, attendance, manager role) will be a separate Clinic+ feature when it is built; Clinic+ adds advanced assessment modules.
+ * hospital revenue split, inpatient admissions (ward rounds, discharge bill) and Numbers › Payouts (`teamPay`: pay plans, month lock, payslips; a Lite or Solo clinic has no team to pay). Clinic+ adds the HR module (`hr`: leave, attendance, expenses, manager role; the clinic also has to switch it on) and advanced assessment modules.
  * `advancedModules` is a bucket gate only — its content is a separate,
  * still-open planning pass. How many logins / visits / team members a tier
  * has is a number, not a feature: see `TIER_LIMITS`.

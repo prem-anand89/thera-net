@@ -213,7 +213,7 @@ function makeFakeRepos(clinicOverrides: Partial<Clinic> = {}) {
     },
     therapistPayRules: { list: async () => [], put: async () => undefined },
     therapistPayPayments: { listByPeriod: async () => [], list: async () => [], put: async () => undefined },
-    payMonths: { listAdjustments: async () => [], putAdjustment: async () => undefined, getMonth: async () => null, lines: async () => [], lock: async () => undefined, unlock: async () => undefined, myPay: async () => [], myPayslips: async () => [], requestPayslip: async () => undefined, listPayslipRequests: async () => [], decidePayslipRequest: async () => undefined },
+    payMonths: { listAdjustments: async () => [], listLossOfPay: async () => [], putAdjustment: async () => undefined, getMonth: async () => null, lines: async () => [], lock: async () => undefined, unlock: async () => undefined, myPay: async () => [], myPayslips: async () => [], requestPayslip: async () => undefined, listPayslipRequests: async () => [], decidePayslipRequest: async () => undefined },
     settlementPayments: {
       listByPeriod: async () => [],
       list: async () => [],

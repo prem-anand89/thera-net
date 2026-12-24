@@ -120,8 +120,13 @@ describe('consultationNoteService', () => {
   beforeEach(() => {
     fake = makeFakeRepos();
   });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
   it("lists a patient's notes most-recently-updated first", async () => {
+    // Fixed times: the real clock can stand still or step back between two saves on a busy machine.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-05-01T10:00:00Z') });
     const svc = createConsultationNoteService(fake.repos);
     const enrollment = await svc.getOrCreateActiveEnrollment('clinic-1', 'pat-1');
     const a = await svc.saveAssessment(
@@ -137,7 +142,7 @@ describe('consultationNoteService', () => {
       emptyPayload(),
       'completed'
     );
-    await new Promise((r) => setTimeout(r, 2));
+    vi.setSystemTime(new Date('2026-05-01T10:00:01Z'));
     const b = await svc.saveAssessment(
       {
         clinicId: 'clinic-1',

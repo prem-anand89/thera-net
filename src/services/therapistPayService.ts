@@ -1,8 +1,8 @@
 import { clinicDepartments } from '@/domain/departments';
-import { monthDateRange } from '@/domain/fiscalYear';
+import { monthDateRange, type FyMonth } from '@/domain/fiscalYear';
 import type { Paise } from '@/domain/money';
 import { deliveredVisitCounts, payBaseByTherapistAndPlace } from '@/domain/payBase';
-import { payTotals, type AdjustmentLine, type LockLineInput, type MyPayMonth, type PayAdjustment, type PayAdjustmentKind, type PayMonthLine, type PayMonthStatus } from '@/domain/payAdjustments';
+import { payTotals, type AdjustmentLine, type LockLineInput, type LossDay, type MyPayMonth, type PayAdjustment, type PayAdjustmentKind, type PayMonthLine, type PayMonthStatus } from '@/domain/payAdjustments';
 import {
   fixedPartsProblem,
   isMonthStart,
@@ -163,12 +163,17 @@ export function createTherapistPayService(repos: Repos) {
       return repos.payMonths.listAdjustments(clinicId, year, month);
     },
 
+    /** Live loss-of-pay deductions of every month, with the days each stands for. */
+    listLossOfPay(clinicId: UUID): Promise<PayAdjustment[]> {
+      return repos.payMonths.listLossOfPay(clinicId);
+    },
+
     async addAdjustment(
       clinicId: UUID,
       therapistId: UUID,
       year: number,
       month: number,
-      input: { kind: PayAdjustmentKind; amountPaise: Paise; note: string | null }
+      input: { kind: PayAdjustmentKind; amountPaise: Paise; note: string | null; days?: LossDay[] | null }
     ): Promise<PayAdjustment> {
       if (!(input.amountPaise > 0)) throw new Error('Enter an amount above 0.');
       const adjustment: PayAdjustment = {
@@ -180,6 +185,7 @@ export function createTherapistPayService(repos: Repos) {
         kind: input.kind,
         amountPaise: input.amountPaise,
         note: input.note?.trim() || null,
+        ...(input.days?.length ? { days: input.days } : {}),
         deleted: false,
         updatedAt: new Date().toISOString(),
       };
@@ -193,6 +199,15 @@ export function createTherapistPayService(repos: Repos) {
 
     monthStatus(clinicId: UUID, year: number, month: number): Promise<PayMonthStatus | null> {
       return repos.payMonths.getMonth(clinicId, year, month);
+    },
+
+    /** The first month after `after` that is not locked (where a correction to a locked month can go). */
+    async nextOpenMonth(clinicId: UUID, after: FyMonth): Promise<FyMonth> {
+      let { year, month } = after;
+      for (;;) {
+        [year, month] = month === 12 ? [year + 1, 1] : [year, month + 1];
+        if ((await repos.payMonths.getMonth(clinicId, year, month))?.status !== 'locked') return { year, month };
+      }
     },
 
     /**

@@ -199,6 +199,8 @@ import type { LockLineInput, MyPayMonth, MyPayslipMonth, PayAdjustment, PayslipR
 /** Month lock, adjustments and snapshots: server-only like the other pay data. */
 export interface PayMonthRepo {
   listAdjustments(clinicId: UUID, year: number, month: number): Promise<PayAdjustment[]>;
+  /** Live loss-of-pay rows of every month: a day can be deducted in a later month than the one it happened in. */
+  listLossOfPay(clinicId: UUID): Promise<PayAdjustment[]>;
   putAdjustment(adjustment: PayAdjustment): Promise<void>;
   getMonth(clinicId: UUID, year: number, month: number): Promise<PayMonthStatus | null>;
   lines(clinicId: UUID, year: number, month: number): Promise<PayMonthLine[]>;

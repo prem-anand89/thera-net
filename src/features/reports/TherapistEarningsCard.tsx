@@ -18,10 +18,13 @@ import {
 import { toFriendlyMessage } from '@/lib/errors';
 import { PayPlanSheet } from './PayPlanSheet';
 import { useInFlight } from './useInFlight';
+import { useLossOfPay } from './useLossOfPay';
+import { ChangedAfterLock, lossTotal, LossOfPayBox } from './LossOfPayBox';
 import { AdjustmentForm, MonthBanner } from './PayMonthControls';
 import { PayPaymentForm } from './PayPaymentForm';
 import { MarkAllPaidDialog } from './MarkAllPaidDialog';
 import { PayslipRequestsCard } from './PayslipRequestsCard';
+import { changedAfter, lossCountText, lossDates, lossItems, lossNote, noLongerLost, type LossItem } from '@/domain/lossOfPay';
 import { adjustmentLabel, isEarningKind, PAY_METHOD_LABELS } from '@/domain/payAdjustments';
 import { clinicCountryCode, clinicToday, isGstIndia } from '@/domain/clinicRegion';
 import { askConfirm } from '@/lib/notify';
@@ -39,6 +42,8 @@ import {
 const BASIS_LABEL = { clinic_share: 'net revenue', post_tax: 'net revenue after tax' } as const;
 const signed = (p: number) => (p < 0 ? `−${formatAmount(-p as Paise)}` : formatAmount(p as Paise));
 
+const daysAre = (days: readonly unknown[]) => (days.length > 1 ? 'are' : 'is');
+const daysWere = (days: readonly unknown[]) => (days.length > 1 ? 'were' : 'was');
 const monthStartDate = (m: FyMonth) => `${m.year}-${String(m.month).padStart(2, '0')}-01`;
 
 /** One line of a therapist's earnings in words, e.g. "Home: 40% of net revenue (₹12,000)". */
@@ -68,7 +73,9 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
   const { canEditPayPlans, isManager } = usePermissions();
   const { myTherapistId } = useWorkspaceScope();
   const [rev, setRev] = useState(0);
-  const refresh = () => setRev((n) => n + 1);
+  const loss = useLossOfPay(month);
+  const reread = () => setRev((n) => n + 1);
+  const refresh = () => { reread(); void loss.reload(); };
   // Visits still come from Dexie (so a synced visit re-runs this); the pay rows come from the server.
   const loaded = useLiveQuery(
     () =>
@@ -108,6 +115,52 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
   const unplannedWithVisits = (rows ?? [])
     .filter((r) => !r.hasRule && (r.visits ?? 0) > 0)
     .map((r) => ({ name: r.name, visits: r.visits! }));
+  /** What could still come off one therapist's fixed pay, and deducted days that are no longer lost. */
+  const lossFor = (r: NonNullable<typeof rows>[number]) => {
+    const salaryPaise = (r.lines.find((l) => l.kind === 'salary')?.amountPaise ?? 0) as Paise;
+    const taken = loss.taken.filter((a) => a.therapistId === r.therapistId);
+    const base = { therapistId: r.therapistId, leave: loss.leave, taken };
+    const absentDates = loss.absentDates(r.therapistId);
+    const own = lossItems({ ...base, month, salaryPaise, absentDates: absentDates ?? [] });
+    // Unpaid leave added to the month before after it was locked is offered in this one.
+    const before = loss.lastMonth;
+    const beforePay = before ? (ruleInForce(rules ?? [], r.therapistId, monthStartDate(before.month))?.monthlySalaryPaise ?? 0) : 0;
+    const late = before ? changedAfter(lossItems({ ...base, month: before.month, salaryPaise: beforePay as Paise, absentDates: [] }), before.lockedAt) : [];
+    const inMonth = monthStartDate(month).slice(0, 7);
+    const here = (a: { year: number; month: number }) => a.year === month.year && a.month === month.month;
+    return {
+      salaryPaise,
+      own,
+      late: before && late.length > 0 ? { month: before.month, items: late } : null,
+      changed: status?.lockedAt ? changedAfter(own, status.lockedAt) : [],
+      handTypedPaise: taken.filter((a) => here(a) && !a.days?.length).reduce((n, a) => n + a.amountPaise, 0),
+      gone: taken
+        .map((a) => ({ row: a, here: here(a), days: noLongerLost((a.days ?? []).filter((d) => d.date.startsWith(inMonth)), r.therapistId, loss.leave, absentDates) }))
+        .filter((g) => g.days.length > 0),
+    };
+  };
+  const lossByTherapist = new Map(loss.status === 'ready' ? (rows ?? []).map((r) => [r.therapistId, lossFor(r)] as const) : []);
+  const lossNotDeducted = (rows ?? []).flatMap((r) => {
+    const l = lossByTherapist.get(r.therapistId);
+    const count = [...(l?.late?.items ?? []), ...(l?.own ?? [])].filter((i) => i.why === 'unpaid').reduce((n, i) => n + i.count, 0);
+    return count > 0 ? [`${r.name}, ${lossCountText(count, 'unpaid')}`] : [];
+  });
+  const [skippedLoss, setSkippedLoss] = useState<Record<string, boolean>>({});
+  const [lossError, setLossError] = useState<{ therapistId: string; message: string } | null>(null);
+  const deducting = useInFlight();
+  const deductLoss = (therapistId: string, to: FyMonth, items: LossItem[]) =>
+    deducting.run(async () => {
+      setLossError(null);
+      const days = items.flatMap((i) => i.days);
+      try {
+        await therapistPayService.addAdjustment(clinic.id, therapistId, to.year, to.month, { kind: 'loss_of_pay', amountPaise: lossTotal(items), note: lossNote(days), days });
+      } catch (e) {
+        setLossError({ therapistId, message: toFriendlyMessage(e) });
+      }
+      // Read the days again before the button is free, so the same ones are not offered twice.
+      await loss.reload();
+      reread();
+    });
   const allowPt = isGstIndia(clinic) && clinicCountryCode(clinic) === '+91';
   const toPay = (rows ?? []).filter((r) => r.duePaise > 0).length;
   const payrollTotals = rows
@@ -194,6 +247,8 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
           changed={loaded?.changed ?? []}
           totals={payrollTotals}
           unplannedWithVisits={unplannedWithVisits}
+          lossNotDeducted={lossNotDeducted}
+          lossUnread={loss.status === 'error' || loss.status === 'loading'}
           onChanged={refresh}
         />
       )}
@@ -204,11 +259,17 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
           const activeRule = ruleInForce(rules ?? [], r.therapistId, monthStart);
           const grossEarningsPaise = (r.totalPaise + r.deductionsPaise) as Paise;
           const dismissKey = `${month.year}-${month.month}-${r.therapistId}`;
+          const l = isOwnManagerRow ? undefined : lossByTherapist.get(r.therapistId);
+          const lossOpen = !locked && l !== undefined && (l.own.length > 0 || l.late !== null);
+          const lossSkipped = Boolean(skippedLoss[dismissKey]);
+          const leaveToCheck = l !== undefined && (locked ? l.changed.length > 0 : !lossSkipped && (l.late !== null || l.own.some((i) => i.why === 'unpaid')));
+          // Tax is suggested on what is actually earned: the month's loss of pay comes off first.
+          const lossOfPayPaise = r.adjustments.filter((a) => a.kind === 'loss_of_pay').reduce((n, a) => n + a.amountPaise, 0);
           const pendingStatutory =
             !locked && !isOwnManagerRow && !dismissedStatutory[dismissKey]
               ? pendingStatutoryAdjustments({
                   rule: activeRule,
-                  grossEarningsPaise,
+                  grossEarningsPaise: (grossEarningsPaise - lossOfPayPaise) as Paise,
                   existingAdjustments: r.adjustments,
                   allowPt,
                 })
@@ -246,6 +307,7 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
                     </span>
                   )}
                   {r.hasRule && r.planText && <span className="block text-xs text-[var(--muted)]" data-testid={`plan-text-${r.therapistId}`}>{r.planText}</span>}
+                  {leaveToCheck && <span className="block text-xs font-medium text-[var(--amber-strong)]">Unpaid leave to check</span>}
                 </span>
                 <span className="flex items-center gap-2.5">
                   {r.paidPaise > 0 && r.duePaise > 0 && (
@@ -255,7 +317,7 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
                     </span>
                   )}
                   <span
-                    className={`rounded-full px-2 py-0.5 text-xs ${
+                    className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs ${
                       chip === 'Paid'
                         ? 'bg-[var(--teal-soft,var(--teal-light))] text-[var(--teal-strong)] font-medium'
                         : chip === 'No plan' || chip === '—' || chip === 'Running'
@@ -326,7 +388,39 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
                       ))}
                     </ul>
                   )}
-                  <p className="mt-1 text-xs text-[var(--muted)]">
+                  {l?.gone.map((g) => (
+                    <p key={g.row.id} className="mt-1 text-xs text-[var(--amber-strong)]">
+                      {!g.here
+                        ? `${lossDates(g.days)} ${daysWere(g.days)} deducted in ${monthName(g.row.month)} but ${daysAre(g.days)} no longer unpaid leave or an absence.`
+                        : locked
+                          ? `${lossDates(g.days)} ${daysWere(g.days)} deducted but ${daysAre(g.days)} no longer unpaid leave or an absence. To pay it back, add a bonus next month.`
+                          : `${lossDates(g.days)} ${daysAre(g.days)} no longer unpaid leave or an absence. Remove this and deduct again.`}
+                    </p>
+                  ))}
+                  {loss.status === 'error' && !isOwnManagerRow && r.lines.some((x) => x.kind === 'salary') && (
+                    <p className="mt-2 text-xs text-[var(--muted)]">Unpaid leave couldn’t be read.</p>
+                  )}
+                  {l && !locked && !lossOpen && !loss.absencesRead && l.salaryPaise > 0 && (
+                    <p className="mt-2 text-xs text-[var(--muted)]">Absences couldn’t be read.</p>
+                  )}
+                  {l && lossOpen && !lossSkipped && (
+                    <LossOfPayBox
+                      month={month}
+                      salaryPaise={l.salaryPaise}
+                      items={l.own}
+                      late={l.late}
+                      handTypedPaise={l.handTypedPaise}
+                      absencesRead={loss.absencesRead}
+                      busy={deducting.busy}
+                      onDeduct={(items) => void deductLoss(r.therapistId, month, items)}
+                      onSkip={() => setSkippedLoss((prev) => ({ ...prev, [dismissKey]: true }))}
+                    />
+                  )}
+                  {l && locked && l.changed.length > 0 && (
+                    <ChangedAfterLock clinicId={clinic.id} month={month} items={l.changed} busy={deducting.busy} onAdd={(to, items) => void deductLoss(r.therapistId, to, items)} />
+                  )}
+                  {lossError?.therapistId === r.therapistId && <ErrorNote message={lossError.message} />}
+                  <p className="mt-2 text-xs text-[var(--muted)]">
                     Net pay {signed(r.totalPaise)} · Paid {formatAmount(r.paidPaise)} · {r.duePaise >= 0 ? 'Still to pay' : 'Overpaid by'} {formatAmount(Math.abs(r.duePaise) as Paise)}
                   </p>
                   <div className="mt-2.5 flex flex-wrap gap-2">
@@ -338,6 +432,11 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
                     {!locked && !isOwnManagerRow && (
                       <button type="button" className={pillSmNeutral} onClick={() => setAdding(adding === r.therapistId ? null : r.therapistId)}>
                         + Bonus or deduction
+                      </button>
+                    )}
+                    {lossOpen && lossSkipped && (
+                      <button type="button" className={pillSmNeutral} onClick={() => setSkippedLoss((prev) => ({ ...prev, [dismissKey]: false }))}>
+                        Show loss of pay
                       </button>
                     )}
                     {pendingStatutory.length > 0 && (

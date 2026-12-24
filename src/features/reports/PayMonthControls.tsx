@@ -20,7 +20,7 @@ const signedAmount = (p: number) => (p < 0 ? `−${formatAmount(-p as Paise)}` :
 
 /** The month's state at the top of the sheet: how many are still to pay, and Lock / Unlock. */
 export function MonthBanner({
-  clinicId, month, status, toPay, started, ended, changed, totals, unplannedWithVisits = [], onChanged,
+  clinicId, month, status, toPay, started, ended, changed, totals, unplannedWithVisits = [], lossNotDeducted = [], lossUnread = false, onChanged,
 }: {
   clinicId: string;
   month: FyMonth;
@@ -31,6 +31,10 @@ export function MonthBanner({
   changed: LockDiff[];
   totals?: { netPaise: number; paidPaise: number; duePaise: number };
   unplannedWithVisits?: Array<{ name: string; visits: number }>;
+  /** Unpaid leave still not deducted, one per therapist: "Meera, 2 days unpaid leave". Only warned about. */
+  lossNotDeducted?: string[];
+  /** Unpaid leave could not be read, so the lock cannot say whether any is left. */
+  lossUnread?: boolean;
   onChanged: () => void;
 }) {
   const clinic = useClinic();
@@ -66,9 +70,10 @@ export function MonthBanner({
             })
             .join('; ')}.`
         : '';
+      const lossText = lossUnread ? ' Unpaid leave could not be checked.' : lossNotDeducted.length ? ` Not deducted: ${lossNotDeducted.join('; ')}.` : '';
       const ok = await askConfirm({
         title: `Lock ${label}?`,
-        message: `${clinicToday(clinic) < nextMonthStart(month) ? `${label} has not ended yet: visits logged later this month will not be counted. ` : ''}The earnings and adjustments are saved as they are now. Visits changed after this will not alter them. Payments can still be recorded.${unplannedNote}${detail}`,
+        message: `${clinicToday(clinic) < nextMonthStart(month) ? `${label} has not ended yet: visits logged later this month will not be counted. ` : ''}The earnings and adjustments are saved as they are now. Visits changed after this will not alter them. Payments can still be recorded.${unplannedNote}${lossText}${detail}`,
         confirmLabel: 'Lock month',
       });
       if (!ok) return;
