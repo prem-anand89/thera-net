@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Button } from '@/components/Button';
 import { formatDateDMY } from '@/domain/fiscalYear';
 import {
-  addLimit, extendLimit, isEnded, liftLimit, LIMIT_KINDS, limitName, openLimits, restoreLimit, suggestedLimits, takesLimits, untilOptions,
+  addLimit, extendLimit, isEnded, liftLimit, LIMIT_KINDS, limitName, openLimits, repairNote, restoreLimit, suggestedLimits, takesLimits, untilOptions,
   untilText, type LimitResult, type NewLimit,
 } from '@/domain/sports/limits';
 import type { PathwayRecord } from '@/domain/sports/pathway';
@@ -27,11 +27,13 @@ export function LimitsSection({ pathway, today, readOnly, onChange }: {
   /** Applies a change to the pathway; returns the error to show, or null. */
   onChange: (apply: (p: PathwayRecord) => LimitResult) => string | null;
 }) {
-  const [adding, setAdding] = useState(false);
+  /** The open form: empty, or filled in from a common limit so its end and who set it can be changed first. */
+  const [adding, setAdding] = useState<Partial<NewLimit> | null>(null);
   const open = openLimits(pathway);
   const lifted = (pathway.limits ?? []).filter((l) => l.liftedOn === today);
   const canAdd = !readOnly && takesLimits(pathway);
   const suggestions = canAdd ? suggestedLimits(pathway, today) : [];
+  const tearNote = repairNote(pathway, today);
   const add = (n: NewLimit) => {
     const id = crypto.randomUUID();
     return onChange((p) => addLimit(p, n, today, id));
@@ -44,7 +46,7 @@ export function LimitsSection({ pathway, today, readOnly, onChange }: {
         <h3 className="text-base font-semibold text-[var(--ink)]">
           Limits now{open.length === 0 && <span className="ml-2 text-sm font-normal text-[var(--muted)]">none</span>}
         </h3>
-        {canAdd && !adding && <Button type="button" data-testid="add-limit" className={goalPill} onClick={() => setAdding(true)}>+ Add a limit</Button>}
+        {canAdd && !adding && <Button type="button" data-testid="add-limit" className={goalPill} onClick={() => setAdding({})}>+ Add a limit</Button>}
       </div>
       {open.length > 0 && (
         <ul className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)]">
@@ -57,13 +59,14 @@ export function LimitsSection({ pathway, today, readOnly, onChange }: {
           {!readOnly && <Button type="button" aria-label={`Put back: ${limitName(l)}`} className={goalPill} onClick={() => onChange((p) => restoreLimit(p, l.id, today))}>Put back</Button>}
         </div>
       ))}
-      {suggestions.length > 0 && (
+      {suggestions.length > 0 && !adding && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm text-[var(--muted)]">Common after this surgery:</span>
-          {suggestions.map((s) => <Button key={s.label} type="button" className={goalPill} onClick={() => add(s.limit)}>+ {s.label}</Button>)}
+          {suggestions.map((s) => <Button key={s.label} type="button" className={goalPill} onClick={() => setAdding(s.limit)}>+ {s.label}</Button>)}
         </div>
       )}
-      {adding && canAdd && <AddLimit pathway={pathway} today={today} onAdd={add} onClose={() => setAdding(false)} />}
+      {canAdd && tearNote && <p className="text-sm text-[var(--muted)]">{tearNote}</p>}
+      {adding && canAdd && <AddLimit start={adding} pathway={pathway} today={today} onAdd={add} onClose={() => setAdding(null)} />}
     </div>
   );
 }
@@ -92,12 +95,12 @@ function Row({ limit, pathway, today, readOnly, onChange }: { limit: PathwayLimi
   );
 }
 
-function AddLimit({ pathway, today, onAdd, onClose }: { pathway: PathwayRecord; today: string; onAdd: (n: NewLimit) => string | null; onClose: () => void }) {
-  const [kind, setKind] = useState<LimitKind>('weight_bearing');
-  const [text, setText] = useState('');
+function AddLimit({ start, pathway, today, onAdd, onClose }: { start: Partial<NewLimit>; pathway: PathwayRecord; today: string; onAdd: (n: NewLimit) => string | null; onClose: () => void }) {
+  const [kind, setKind] = useState<LimitKind>(start.kind ?? 'weight_bearing');
+  const [text, setText] = useState(start.text ?? '');
   /** undefined = not chosen yet, null = until the surgeon reviews. */
-  const [until, setUntil] = useState<string | null | undefined>(undefined);
-  const [setBy, setSetBy] = useState<LimitSetBy>('surgeon');
+  const [until, setUntil] = useState<string | null | undefined>(start.until);
+  const [setBy, setSetBy] = useState<LimitSetBy>(start.setBy ?? 'surgeon');
   const [error, setError] = useState('');
 
   function save() {

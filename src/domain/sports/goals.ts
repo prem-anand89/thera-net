@@ -198,6 +198,9 @@ export function goalRows(g: PathwayGates): GoalRow[] {
   });
 }
 
+/** A goal worth exercises now: this phase's until met; an earlier one once a result shows it does not hold. */
+export const needsWork = (r: Pick<GoalRow, 'state' | 'earlier'>): boolean => (r.earlier ? r.state === 'not_yet' : r.state !== 'met');
+
 /** Goals met, of those that decide moving on; pre-op has targets instead, counted the same way. */
 export function goalCount(g: PathwayGates): { met: number; total: number; all: boolean } {
   const items = g.results.some((r) => r.blocking) ? g.results.filter((r) => r.blocking) : g.results;

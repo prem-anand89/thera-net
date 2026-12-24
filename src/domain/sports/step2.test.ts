@@ -8,7 +8,7 @@ import { emptySessionPayload } from '../sessionNote';
 import type { ConsultationNote } from '../types';
 import { row } from './__fixtures__/aclEpisode';
 import { rtsTargetsTrack } from './aclTemplate';
-import { addLimit, extendLimit, flexionLimit, isEnded, liftLimit, limitLine, limitName, openLimits, restoreLimit, suggestedLimits, untilOptions, type LimitResult } from './limits';
+import { addLimit, extendLimit, flexionLimit, isEnded, liftLimit, limitLine, limitName, openLimits, repairNote, restoreLimit, suggestedLimits, untilOptions, type LimitResult } from './limits';
 import type { PathwayRecord } from './pathway';
 import { buildPathwayStatus } from './pathwayStatus';
 import { morningAfterDue, postOpCheckDue } from './postOp';
@@ -103,13 +103,17 @@ describe('limits', () => {
     expect(addLimit(path(), { kind: 'other', text: 'x', until: DAY, setBy: 'clinic' }, DAY, 'x').ok).toBe(false);
   });
 
-  it('two are suggested from the surgery, until set, lifted or week 6', () => {
+  it('common ones are suggested from the surgery, until set, lifted or past their week', () => {
     const both = path({ graft: 'hamstring', procedures: ['meniscus_repair'] });
-    expect(suggestedLimits(both, DAY).map((s) => s.label)).toEqual(['Knee flexion up to 90°, to week 6', 'No resisted hamstring work, to week 6']);
+    expect(suggestedLimits(both, DAY).map((s) => s.label)).toEqual([
+      'Knee flexion up to 90°, to week 6', 'No resisted hamstring work, to week 6', 'No loaded bending past 90°, to week 12', 'Loaded knee extension only from 90 to 45°, to week 12',
+    ]);
     const one = ok(addLimit(both, suggestedLimits(both, DAY)[0]!.limit, DAY, 'a'));
-    expect(suggestedLimits(ok(liftLimit(one, 'a', DAY)), DAY)).toHaveLength(1);
-    expect(suggestedLimits(both, WEEK_6)).toEqual([]);
-    expect(suggestedLimits(path({ graft: 'bptb' }), DAY)).toEqual([]);
+    expect(suggestedLimits(ok(liftLimit(one, 'a', DAY)), DAY)).toHaveLength(3);
+    expect(suggestedLimits(both, WEEK_6)).toHaveLength(2);
+    expect(suggestedLimits(path({ graft: 'bptb' }), DAY).map((s) => s.limit.text)).toEqual(['Loaded knee extension only from 90 to 45°']);
+    expect(repairNote(both, DAY)).toMatch(/Root, radial/);
+    expect(repairNote(path({ graft: 'bptb' }), DAY)).toBeNull();
     expect(suggestedLimits({ ...both, kind: 'nonop' }, DAY)).toEqual([]);
   });
 

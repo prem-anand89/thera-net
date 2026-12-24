@@ -430,9 +430,13 @@ describe('Limits on the card', () => {
   const week2 = (over: Partial<PathwayRecord> = {}) => payloadWith(record({ phase: 1, surgeryDate: '2026-11-26', procedures: ['meniscus_repair'], ...over }));
   const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 
-  it('a common limit is added with one tap and shows beside its goal', () => {
+  it('a common limit opens filled in, so its end can be changed, and shows beside its goal', () => {
     render(<Harness initial={week2()} />);
     click('+ Knee flexion up to 90°, to week 6');
+    expect(screen.getByLabelText('Limit')).toHaveValue('Up to 90°');
+    expect(screen.getByRole('button', { name: 'Week 6' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(/Root, radial and bucket-handle/)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('save-limit'));
     expect(saved().limits).toMatchObject([{ kind: 'flexion', until: '2027-01-07', setBy: 'surgeon', setOn: '2026-12-10' }]);
     expect(saved().events).toMatchObject([{ type: 'limit' }]);
     expect(screen.getByTestId('limit')).toHaveTextContent('Until 07/01/27, week 6 · Surgeon');

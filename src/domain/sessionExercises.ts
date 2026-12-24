@@ -7,6 +7,7 @@ import { normalizeExerciseName } from './assessment/exerciseName';
 import type { AssessmentPayloadV14, ExerciseLineV14 } from './assessment/payload';
 import { exerciseLines } from './assessment/treatmentDose';
 import type { MorningAfter } from './sports/postOp';
+import type { PhaseNumber } from './sports/types';
 import type { ConsultationNote } from './types';
 
 export interface SessionExercise extends Omit<ExerciseLineV14, 'home' | 'region'> {
@@ -14,6 +15,8 @@ export interface SessionExercise extends Omit<ExerciseLineV14, 'home' | 'region'
   effort?: number;
   /** Pain during the exercise, 0 to 10. */
   pain?: number;
+  /** Phase of the ACL pathway it was recorded in, so a therapist's usual exercises can be offered phase by phase. */
+  phase?: PhaseNumber;
 }
 
 /** Stored rows made safe to read: junk is dropped, never carried. */
@@ -121,24 +124,28 @@ export function notYetRepeated(today: readonly SessionExercise[], history: reado
   return (history[0]?.exercises ?? []).filter((e) => !today.some((t) => sameExercise(t, e)));
 }
 
-/** Adds last time's exercises with their doses. Effort and pain belong to the day they were asked, so they start empty. */
+/** The exercise to do again: effort, pain and phase belong to the day they were recorded, so they are left behind. */
+export function sameAgain({ effort: _e, pain: _p, phase: _ph, ...rest }: SessionExercise): SessionExercise {
+  void _e;
+  void _p;
+  void _ph;
+  return rest;
+}
+
+/** Adds last time's exercises with their doses. */
 export function repeatExercises(today: readonly SessionExercise[], history: readonly ExerciseDay[]): SessionExercise[] {
-  return [
-    ...today,
-    ...notYetRepeated(today, history).map(({ effort: _e, pain: _p, ...rest }) => {
-      void _e;
-      void _p;
-      return rest;
-    }),
-  ];
+  return [...today, ...notYetRepeated(today, history).map(sameAgain)];
 }
 
 /** Effort at or below this last time, with a knee that was fine the morning after, leaves room for more load. */
 export const PROGRESS_EFFORT = 7;
 
-/** A hint, never a rule. It goes once the load is changed. */
-export function roomToProgress(today: SessionExercise, last: SessionExercise | undefined, morningAfter: MorningAfter | undefined): boolean {
-  if (!last || morningAfter !== 'fine' || last.effort === undefined || last.effort > PROGRESS_EFFORT || (last.pain ?? 0) > 2) return false;
+/**
+ * A hint, never a rule. It goes once the load is changed, and is not given at all when the knee is swollen or flared up
+ * today, or a limit covers the exercise (`held`).
+ */
+export function roomToProgress(today: SessionExercise, last: SessionExercise | undefined, morningAfter: MorningAfter | undefined, held = false): boolean {
+  if (held || !last || morningAfter !== 'fine' || last.effort === undefined || last.effort > PROGRESS_EFFORT || (last.pain ?? 0) > 2) return false;
   const load = last.load?.trim();
   return Boolean(load) && (today.load ?? '').trim() === load;
 }
@@ -146,4 +153,32 @@ export function roomToProgress(today: SessionExercise, last: SessionExercise | u
 /** A single-leg exercise is done on the injured leg; for any other the side is left to the therapist. */
 export function startingSide(name: string, injured: 'R' | 'L' | null | undefined): { side?: 'R' | 'L' } {
   return injured && /^(single|one)[\s-]*leg/i.test(name.trim()) ? { side: injured } : {};
+}
+
+export interface UsualExercise extends Pick<SessionExercise, 'name' | 'sets' | 'reps' | 'hold'> {
+  /** Visits it was recorded at. */
+  times: number;
+}
+
+/**
+ * What a therapist usually does in a phase, from their own session notes: most used first, with the sets and reps of the
+ * last time. No load: that belonged to another patient.
+ */
+export function usualExercises(notes: readonly { updatedAt: string; assessmentPayload: unknown }[], phase: PhaseNumber, max = 8): UsualExercise[] {
+  const found = new Map<string, UsualExercise>();
+  for (const n of [...notes].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))) {
+    const seen = new Set<string>();
+    for (const e of fromSession(n.assessmentPayload)) {
+      const k = normalizeExerciseName(e.name);
+      if (e.phase !== phase || seen.has(k)) continue;
+      seen.add(k);
+      const had = found.get(k);
+      if (had) had.times += 1;
+      else found.set(k, {
+        name: e.name.trim(), times: 1,
+        ...(e.sets !== undefined ? { sets: e.sets } : {}), ...(e.reps !== undefined ? { reps: e.reps } : {}), ...(e.hold !== undefined ? { hold: e.hold } : {}),
+      });
+    }
+  }
+  return [...found.values()].sort((a, b) => b.times - a.times).slice(0, max);
 }

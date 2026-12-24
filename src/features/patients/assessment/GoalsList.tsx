@@ -3,7 +3,7 @@ import { Button } from '@/components/Button';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { formatDateDM } from '@/domain/fiscalYear';
 import { noteReading, testRowOf, writeEffusion, writeLeg, writeNumber, writeSquat, type EntryPlace } from '@/domain/sports/goalEntry';
-import type { GoalRow, GoalState, TestRef } from '@/domain/sports/goals';
+import { needsWork, type GoalRow, type GoalState, type TestRef } from '@/domain/sports/goals';
 import { EFFUSION_ORDER } from '@/domain/sports/readMeasure';
 import { testComplete } from '@/domain/sports/runner';
 import { libraryEntry } from '@/domain/sports/testLibrary';
@@ -37,6 +37,9 @@ export interface GoalsListProps {
   limitTags?: Record<string, string>;
   /** Opens the test day at one of these tests. */
   onTest?: (tests: TestRef[]) => void;
+  /** Opens the exercises for a goal not met; offered on the goals `exercisesFor` names. */
+  onExercises?: (gateId: string) => void;
+  exercisesFor?: (gateId: string) => boolean;
 }
 
 /** The phase's goals: what each needs, its result and date, and where a new result is typed. */
@@ -56,7 +59,7 @@ export function GoalsList(props: GoalsListProps) {
   );
 }
 
-function Goal({ row, payload, onChange, place, involved, today, readOnly, onTest, limitTags }: GoalsListProps & { row: GoalRow }) {
+function Goal({ row, payload, onChange, place, involved, today, readOnly, onTest, onExercises, exercisesFor, limitTags }: GoalsListProps & { row: GoalRow }) {
   const [editing, setEditing] = useState(false);
   const { input, state } = row;
   const isToday = row.on === today;
@@ -82,7 +85,7 @@ function Goal({ row, payload, onChange, place, involved, today, readOnly, onTest
     <li
       data-testid={`goal-${row.gateId}`}
       data-state={state}
-      className="grid grid-cols-[24px_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 border-b border-[var(--border)] py-2.5 tab:grid-cols-[24px_minmax(0,1.1fr)_minmax(0,1.5fr)_minmax(150px,.8fr)]"
+      className="grid grid-cols-[24px_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 border-b border-[var(--border)] py-2.5 tab:grid-cols-[24px_minmax(0,1.1fr)_minmax(0,1.5fr)_minmax(200px,.8fr)]"
     >
       <span role="img" aria-label={WORDS[state]} className={`flex h-6 w-6 items-center justify-center rounded-full border-2 text-xs font-bold ${DOT[state]}`}>{MARK[state]}</span>
       <span className="min-w-0">
@@ -104,16 +107,23 @@ function Goal({ row, payload, onChange, place, involved, today, readOnly, onTest
       <div className="col-start-3 row-start-1 flex flex-col items-end gap-1 text-right tab:col-start-4">
         <span className="text-label font-semibold text-[var(--ink)]">{WORDS[state]}</span>
         {when && <span className="text-caption text-[var(--muted)]">{when}</span>}
-        {testLabel && (
-          <Button type="button" data-testid={`goal-test-${row.gateId}`} aria-label={`${testLabel}: ${row.label}`} className={goalPillAccent} onClick={() => onTest!(quick ? [] : input.tests)}>
-            {testLabel}
-          </Button>
-        )}
-        {quick && !readOnly && !row.enteredOn && !showFields && (
-          <Button type="button" data-testid={`goal-check-${row.gateId}`} aria-label={`Check again: ${row.label}`} className={goalPill} onClick={() => setEditing(true)}>
-            Check again
-          </Button>
-        )}
+        <div className="flex flex-wrap justify-end gap-1">
+          {testLabel && (
+            <Button type="button" data-testid={`goal-test-${row.gateId}`} aria-label={`${testLabel}: ${row.label}`} className={goalPillAccent} onClick={() => onTest!(quick ? [] : input.tests)}>
+              {testLabel}
+            </Button>
+          )}
+          {quick && !readOnly && !row.enteredOn && !showFields && (
+            <Button type="button" data-testid={`goal-check-${row.gateId}`} aria-label={`Check again: ${row.label}`} className={goalPill} onClick={() => setEditing(true)}>
+              Check again
+            </Button>
+          )}
+          {onExercises && !readOnly && needsWork(row) && exercisesFor?.(row.gateId) && (
+            <Button type="button" data-testid={`goal-exercises-${row.gateId}`} aria-label={`Exercises: ${row.label}`} className={goalPill} onClick={() => onExercises(row.gateId)}>
+              + Exercises
+            </Button>
+          )}
+        </div>
       </div>
     </li>
   );

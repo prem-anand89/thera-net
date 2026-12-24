@@ -5,7 +5,8 @@
  */
 import { CONFIGS } from './aclTemplate';
 import type { PathwayRecord } from './pathway';
-import { weeksSinceSurgery } from './time';
+import { effusionRank } from './readMeasure';
+import { daysBetween, weeksSinceSurgery } from './time';
 
 export const POST_OP_WEEKS = 12;
 
@@ -42,4 +43,14 @@ export const MORNING_AFTER_PRINT: Record<MorningAfter, string> = {
 
 export function morningAfterDue(p: PathwayRecord | null | undefined, daysAgo: number | undefined): boolean {
   return inRehab(p) && daysAgo !== undefined && daysAgo >= 1 && daysAgo <= MORNING_AFTER_DAYS;
+}
+
+/** Swelling recorded within two weeks that is 2+ or more, or has gone up since the time before (readings oldest first). */
+export function swellingUp(readings: readonly { date: string; value?: number }[], today: string): boolean {
+  const graded = readings.filter((r): r is { date: string; value: number } => r.value !== undefined);
+  const last = graded.at(-1);
+  const ago = last && daysBetween(last.date, today);
+  if (!last || ago === null || ago === undefined || ago > MORNING_AFTER_DAYS) return false;
+  const before = graded.filter((r) => r.date < last.date).at(-1);
+  return last.value >= effusionRank('2+')! || (before !== undefined && last.value > before.value);
 }

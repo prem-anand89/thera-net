@@ -64,6 +64,17 @@ describe('SessionExercises', () => {
     expect(screen.queryByText('Room to progress')).toBeNull();
   });
 
+  it('no room to progress for a held exercise; swelling and cautions are shown', () => {
+    const last = history[0]!.exercises[0]!;
+    render(
+      <SessionExercises clinicId="c1" value={[{ name: last.name, side: 'R', load: '40 kg' }]} history={history} injured="R" morningAfter="fine"
+        swollen held={() => true} cues={(n) => [`Mind ${n}`]} readOnly={false} onChange={() => undefined} />,
+    );
+    expect(screen.queryByText('Room to progress')).toBeNull();
+    expect(screen.getByText('Knee swelling is up: hold the load today.')).toBeInTheDocument();
+    expect(screen.getByTestId('exercise-cue')).toHaveTextContent('Mind Single-leg press');
+  });
+
   it('adds a typed exercise: single-leg on the injured leg, others with no side', () => {
     render(<Harness past={[]} />);
     for (const name of ['Single-leg stand', 'Hip thrust']) {

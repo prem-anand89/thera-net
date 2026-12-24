@@ -13,6 +13,7 @@ import type { Side } from '@/domain/sports/types';
 import { assessmentInputCls } from './assessment/AssessmentControls';
 import { ClinicExerciseLibraryLoader } from './assessment/ClinicExerciseLibraryLoader';
 import { ExerciseNameTypeahead } from './assessment/ExerciseNameTypeahead';
+import { Cue } from './ExercisePicker';
 import { goalChoice, goalPill, goalPillAccent, goalPillPrimary } from './assessment/goalStyles';
 
 const SIDE_WORD = { R: 'right', L: 'left', Both: 'both legs' } as const;
@@ -28,14 +29,22 @@ const lastText = (e: SessionExercise) =>
  * The exercises of this visit, each with its dose and what was done last time. Shown for a patient on the ACL pathway.
  * Nothing is filled in on its own: "Repeat these" is a tap, so a note never records work that was not done.
  */
-export function SessionExercises({ clinicId, value, history, injured, morningAfter, readOnly, onChange }: {
+export function SessionExercises({ clinicId, value, history, injured, morningAfter, swollen = false, cues, held, readOnly, onPick, onChange }: {
   clinicId: string;
   value: readonly SessionExercise[];
   /** Earlier visits of the episode that recorded exercises, newest first. */
   history: readonly ExerciseDay[];
   injured: Side | null;
   morningAfter: MorningAfter | undefined;
+  /** Swelling recorded lately is 2+ or has gone up. */
+  swollen?: boolean;
+  /** What to mind with an exercise today: a limit, or the usual timing for the graft or repair. */
+  cues?: (name: string) => string[];
+  /** No "Room to progress" for this exercise today. */
+  held?: (name: string) => boolean;
   readOnly: boolean;
+  /** Opens the exercises for the phase. */
+  onPick?: () => void;
   onChange: (next: SessionExercise[]) => void;
 }) {
   const [open, setOpen] = useState<number | null>(null);
@@ -93,14 +102,14 @@ export function SessionExercises({ clinicId, value, history, injured, morningAft
   }
 
   return (
-    <div data-testid="session-exercises" className="space-y-2">
+    <div id="session-exercises" data-testid="session-exercises" className="space-y-2">
       <ClinicExerciseLibraryLoader clinicId={clinicId} onLoaded={onLoaded} />
       <h3 className="text-sm font-semibold text-[var(--ink)]">
         Exercises today{value.length > 0 && <span className="ml-1.5 font-normal tabular-nums text-[var(--muted)]">{value.length}</span>}
       </h3>
 
-      {morningAfter === 'sore' && (value.length > 0 || last) && (
-        <p className="text-label text-[var(--amber-strong)]">Knee was sore after the last visit: hold the load today.</p>
+      {(morningAfter === 'sore' || swollen) && (value.length > 0 || last) && (
+        <p className="text-label text-[var(--amber-strong)]">{morningAfter === 'sore' ? 'Knee was sore after the last visit' : 'Knee swelling is up'}: hold the load today.</p>
       )}
 
       {value.length > 0 ? (
@@ -110,7 +119,8 @@ export function SessionExercises({ clinicId, value, history, injured, morningAft
               key={i}
               exercise={e}
               last={lastTime(e, history)}
-              progress={roomToProgress(e, lastTime(e, history)?.exercise, morningAfter)}
+              progress={roomToProgress(e, lastTime(e, history)?.exercise, morningAfter, held?.(e.name))}
+              cues={cues?.(e.name) ?? []}
               open={open === i}
               onToggle={() => setOpen(open === i ? null : i)}
               onPatch={(p) => patch(i, p)}
@@ -152,7 +162,8 @@ export function SessionExercises({ clinicId, value, history, injured, morningAft
               {value.length ? 'Add the rest of last time' : 'Repeat these'}
             </Button>
           )}
-          <Button type="button" className={goalPillAccent} onClick={() => setTyping(true)}>+ Exercise</Button>
+          {onPick && <Button type="button" className={goalPillAccent} onClick={onPick}>+ Add for this phase</Button>}
+          <Button type="button" className={onPick ? goalPill : goalPillAccent} onClick={() => setTyping(true)}>{onPick ? 'Type an exercise' : '+ Exercise'}</Button>
         </div>
       )}
     </div>
@@ -164,10 +175,11 @@ function lastTextIfAny(e: SessionExercise): string {
   return bare ? '' : ` · ${lastText(e)}`;
 }
 
-function Row({ exercise: e, last, progress, open, onToggle, onPatch, onRemove }: {
+function Row({ exercise: e, last, progress, cues, open, onToggle, onPatch, onRemove }: {
   exercise: SessionExercise;
   last: { date: string; exercise: SessionExercise } | null;
   progress: boolean;
+  cues: readonly string[];
   open: boolean;
   onToggle: () => void;
   onPatch: (p: Partial<SessionExercise>) => void;
@@ -197,6 +209,7 @@ function Row({ exercise: e, last, progress, open, onToggle, onPatch, onRemove }:
             {last ? `Last: ${lastText(last.exercise)} (${formatDateDM(last.date)})` : 'New today'}
             {progress && <span className="rounded-md bg-[var(--moss-light)] px-1.5 py-0.5 text-[var(--moss-strong)]">Room to progress</span>}
           </p>
+          {cues.map((c) => <Cue key={c} text={c} />)}
         </div>
         <div className="flex flex-wrap items-end gap-2 max-sm:w-full">
           <NumberBox label="Sets" name={of('Sets')} value={e.sets} onCommit={(sets) => onPatch({ sets })} />

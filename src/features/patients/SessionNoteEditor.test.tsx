@@ -99,6 +99,7 @@ vi.mock('@/services', () => ({
     },
     appointments: { get: async () => undefined },
     consultationNotes: {
+      listByClinic: async () => [],
       get: async () => undefined,
       getOpenDraft: async () => mockOpenDraft,
     },
@@ -781,7 +782,23 @@ describe('ACL pathway in a session note', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Complete' }));
     fireEvent.click(screen.getByRole('button', { name: 'Complete anyway' }));
     await waitFor(() => expect(saveSessionNoteMock).toHaveBeenCalled());
-    expect((payloadOf().intervention as Record<string, unknown>).exercises).toEqual([{ name: 'Quad sets', sets: 3, reps: 10, hold: 5 }]);
+    expect((payloadOf().intervention as Record<string, unknown>).exercises).toEqual([{ name: 'Quad sets', sets: 3, reps: 10, hold: 5, phase: 1 }]);
+  });
+
+  it('a goal opens its exercises, and what is picked joins the list with its dose', async () => {
+    render(<SessionNoteEditorPage />);
+    await screen.findByTestId('condition-card');
+    fireEvent.click(screen.getByRole('button', { name: 'Exercises: Quad lag' }));
+    const picker = await screen.findByTestId('exercise-picker');
+    const goal = within(picker).getByRole('region', { name: 'Quad lag' });
+    fireEvent.click(within(goal).getByRole('checkbox', { name: 'Quad sets' }));
+    fireEvent.click(within(picker).getByRole('button', { name: 'Add 1 exercise' }));
+    expect(screen.queryByTestId('exercise-picker')).toBeNull();
+    expect(screen.getAllByTestId('session-exercise')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Complete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete anyway' }));
+    await waitFor(() => expect(saveSessionNoteMock).toHaveBeenCalled());
+    expect((payloadOf().intervention as Record<string, unknown>).exercises).toEqual([{ name: 'Quad sets', sets: 3, reps: 10, hold: 5, side: 'R', phase: 1 }]);
   });
 
   it('moves on from an ordinary visit with one reason, and Undo takes it back', async () => {
