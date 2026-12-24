@@ -1,9 +1,11 @@
+import { CLINIC_MODULES, type ModuleKey } from '@/domain/modules';
+
 /**
  * The one list of Settings tabs. The router validates `?tab=` against it and
  * SettingsPage renders from it, so the two can't drift apart. Kept free of
  * React so the route file can import it.
  */
-export const SETTINGS_TABS = ['general', 'notes', 'services', 'booking', 'billing', 'account'] as const;
+export const SETTINGS_TABS = ['general', 'modules', 'notes', 'services', 'booking', 'billing', 'account'] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 /** The two lists on the Services & treatments tab. (Referral sources moved to General: see `card` below.) */
@@ -11,14 +13,15 @@ export const CATALOG_VIEWS = ['packages', 'treatments'] as const;
 export type CatalogViewKey = (typeof CATALOG_VIEWS)[number];
 
 /** The Team page tabs a Settings link can point at (old `?tab=team&teamView=members|shifts` links became People and Hours). */
-export type TeamPageTab = 'people' | 'hours';
+export type TeamPageTab = 'people' | 'hours' | 'attendance';
 
 export const SETTINGS_TAB_META: Record<SettingsTab, { label: string; description: string }> = {
   general: { label: 'General', description: 'Clinic profile, places you see patients and region.' },
+  modules: { label: 'Modules', description: 'Turn whole features on or off for your clinic.' },
   notes: { label: 'Notes & referrals', description: 'What happens after a visit and how patients find you.' },
   services: { label: 'Services & treatments', description: 'What patients pay for, and what you record doing in each session.' },
   booking: { label: 'Hours & booking', description: 'Clinic hours, daily agenda email, online booking page and department hours.' },
-  billing: { label: 'Payments & billing', description: 'How patients pay, invoices and GST, and advanced billing.' },
+  billing: { label: 'Payments & billing', description: 'How patients pay, invoices and GST, and partner revenue share.' },
   account: { label: 'Account', description: 'Your plan, data backup, import and clinic deletion.' },
 };
 
@@ -94,18 +97,28 @@ export interface SettingsCard {
   catalogView?: CatalogViewKey;
   /** Team cards only: which Team page tab the card lives on. */
   teamTab?: TeamPageTab;
+  /** The card is only there while this module is on; search opens the module's row otherwise. */
+  module?: ModuleKey;
   /** Words an admin might type to find this card. */
   keywords: string[];
 }
 
+/** The row of a module on the Modules tab. */
+export const moduleRowId = (key: ModuleKey) => `settings-module-${key}`;
+const INPATIENT_CARD_ID = 'settings-card-inpatient';
+
 export const SETTINGS_CARDS: SettingsCard[] = [
   { id: 'settings-card-general-profile', title: 'Clinic profile', tab: 'general', keywords: ['clinic name', 'logo', 'signature', 'address', 'phone', 'email', 'contact', 'clinic code', 'prefix', 'invoice prefix', 'patient id', 'walk-in', 'mrno'] },
-  { id: 'settings-card-care-locations', title: 'Places you see patients', tab: 'general', keywords: ['home visit', 'home care', 'home', 'clinic', 'inpatient', 'location', 'address', 'domiciliary'] },
+  { id: 'settings-card-care-locations', title: 'Places you see patients', tab: 'general', keywords: ['home visit', 'home care', 'home', 'clinic', 'location', 'address', 'domiciliary'] },
+  { id: INPATIENT_CARD_ID, title: 'Inpatient settings', tab: 'general', keywords: ['ward', 'wards', 'units', 'who bills inpatients', 'preset wards'], module: 'inpatient' },
   { id: 'settings-card-region', title: 'Region (set automatically)', tab: 'general', keywords: ['region', 'time zone', 'timezone', 'country code', 'phone country', 'financial year', 'fiscal year'] },
+  // One row per module, from the same list the page draws. A module with a card of its own is found by that card.
+  ...CLINIC_MODULES.filter((m) => m.control !== 'form').map((m): SettingsCard => ({ id: moduleRowId(m.key), title: m.name, tab: 'modules', keywords: m.keywords ?? [] })),
   { id: 'settings-card-after-visit', title: 'After a visit', tab: 'notes', keywords: ['clinical notes', 'notes', 'clinical', 'soap', 'documentation', 'consultation', 'feedback', 'patient feedback', 'google review', 'review link', 'rating'] },
   { id: REFERRALS_CARD_ID, title: 'Referral sources', tab: 'notes', keywords: ['referral', 'referrals', 'referral sources', 'how patients found you', 'found you', 'referred by', 'source', 'doctor', 'word of mouth', 'walk-in'] },
   { id: 'settings-card-team-therapists', title: 'Team members', tab: 'team', teamTab: 'people', keywords: ['therapist', 'roster', 'invite', 'login', 'linked login', 'role', 'working hours', 'photo', 'staff'] },
   { id: 'settings-card-team-shifts', title: 'Working hours', tab: 'team', teamTab: 'hours', keywords: ['shift', 'shift type', 'shift template', 'coverage', 'weekly shifts', 'own hours', 'roster', 'break', 'shift request', 'swap'] },
+  { id: 'team-card-attendance-rules', title: 'Leave and attendance rules', tab: 'team', teamTab: 'attendance', keywords: ['late', 'clock out', 'clocking out', 'clock in', 'comp-off', 'minimum therapists'], module: 'hr' },
   { id: 'settings-card-services-packages', title: 'Services and prices', tab: 'services', catalogView: 'packages', keywords: ['services', 'service', 'prices', 'price', 'price list', 'package', 'session', 'catalog', 'group', 'fees'] },
   { id: 'settings-card-services-treatments', title: 'Treatments', tab: 'services', catalogView: 'treatments', keywords: ['treatments', 'treatment', 'manual therapy', 'exercise', 'taping', 'checklist', 'quick picks'] },
   { id: 'settings-card-booking-hours', title: 'Hours & closures', tab: 'booking', keywords: ['booking hours', 'hours', 'opening hours', 'open days', 'closed day', 'holiday', 'closure', 'split', 'lunch', 'break', 'different hours', 'staff can book outside', 'appointment duration'] },
@@ -120,7 +133,6 @@ export const SETTINGS_CARDS: SettingsCard[] = [
   { id: 'settings-card-account-included', title: "What's included", tab: 'account', keywords: ['plan', 'features', 'included', 'tier'] },
   { id: 'settings-card-account-backup', title: 'Data backup', tab: 'account', keywords: ['backup', 'restore', 'export', 'download'] },
   { id: 'settings-card-account-historical', title: 'Import Historical Data', tab: 'account', keywords: ['import', 'historical', 'visits', 'csv', 'migrate'] },
-  { id: 'settings-card-account-sports', title: 'Sports', tab: 'account', keywords: ['sports', 'acl', 'pathway', 'athlete', 'return to sport'] },
   { id: 'settings-card-account-danger', title: 'Danger zone', tab: 'account', keywords: ['wipe', 'delete', 'reset', 'danger', 'clear', 'delete clinic'] },
 ];
 

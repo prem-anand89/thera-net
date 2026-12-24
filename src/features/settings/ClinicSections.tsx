@@ -8,10 +8,10 @@ import { type ReactNode, useMemo, useState } from 'react';
 import { bestEffortClinicAddress, formatClinicAddress, type StructuredClinicAddress } from '@/domain/clinicAddress';
 import { getSupabase, publicLogoUrl } from '@/lib/supabase';
 import { type CareLocation, type Clinic } from '@/domain/types';
-import { CARE_LOCATION_LABELS, clinicCareLocations, homeCareAvailableForClinic, inpatientAvailableForClinic } from '@/domain/careLocations';
+import { CARE_LOCATION_LABELS, clinicCareLocations } from '@/domain/careLocations';
 import { validateEmail } from '@/domain/publicBookingDays';
 import { noteRemindersOf, type NoteReminders } from '@/domain/noteReminders';
-import { ConfirmDialog, Field, inputCls, Pill, SectionCard, Segmented, InfoTip } from '@/components/ui';
+import { ConfirmDialog, Field, inputCls, SectionCard, Segmented, InfoTip, linkChip, pillAccent, pillNeutral, pillSmAccent, pillSmDanger } from '@/components/ui';
 import { OpenDaysStrip } from './OpenDaysStrip';
 import { withOpenDays } from '@/domain/operatingHours';
 import { LetterheadPreview } from './LetterheadPreview';
@@ -19,9 +19,6 @@ import { clampBufferHours } from './shiftUtils';
 import { toFriendlyMessage } from '@/lib/errors';
 import { isValidUpiVpa } from '@/domain/upiPay';
 import { useClinicSectionForm, SectionSaveBar, SavedIndicator, SwitchRow } from './settingsShared';
-import { useEntitlements } from '@/app/useEntitlements';
-import { planAndAbove } from '@/domain/plans';
-import { DEFAULT_PRESET_WARDS } from '@/domain/admissions';
 
 type ProfileFields = Pick<
   Clinic,
@@ -150,7 +147,7 @@ export function ClinicProfileSection({
     // PatientProfilePage.tsx's identical grid): without `desktop:row-start-1`
     // on both, grid auto-placement would put the side column (first in DOM,
     // at col-start-2) in row 1, then drop the main column to row 2.
-    <div className="grid grid-cols-1 gap-6 desktop:grid-cols-[minmax(0,1fr)_16rem] desktop:items-start">
+    <div className="grid grid-cols-1 gap-6 desktop:grid-cols-[minmax(0,45rem)_16rem] desktop:items-start">
       <div className="order-1 min-w-0 space-y-6 desktop:order-none desktop:col-start-1 desktop:row-start-1">
         <SectionCard
           id="settings-card-general-profile"
@@ -161,7 +158,7 @@ export function ClinicProfileSection({
                 {!showProfileForm && (
                   <button
                     type="button"
-                    className="text-xs font-medium text-[var(--muted)] hover:text-[var(--teal)] hover:underline"
+                    className={pillNeutral}
                     onClick={() => setExpandedPreview(true)}
                   >
                     Preview invoice
@@ -170,7 +167,7 @@ export function ClinicProfileSection({
                 <button
                   type="button"
                   aria-expanded={showProfileForm}
-                  className="text-sm font-semibold text-[var(--teal)] hover:underline"
+                  className={pillAccent}
                   onClick={() => setEditingProfile((v) => !v)}
                 >
                   {showProfileForm ? 'Hide' : 'Edit'}
@@ -235,7 +232,7 @@ export function ClinicProfileSection({
                     </div>
                   )}
                   <div className="flex items-center gap-3">
-                    <label className="cursor-pointer text-xs font-semibold text-[var(--teal)] hover:underline">
+                    <label className={`${pillSmAccent} cursor-pointer`}>
                       {logoPreviewUrl ? 'Change logo' : 'Upload logo'}
                       <input
                         type="file"
@@ -247,7 +244,7 @@ export function ClinicProfileSection({
                     {logoPreviewUrl && (
                       <button
                         type="button"
-                        className="text-xs font-medium text-[var(--rust)] hover:underline"
+                        className={pillSmDanger}
                         onClick={() => setConfirmRemoveAsset('logo')}
                       >
                         Remove
@@ -529,7 +526,7 @@ export function ClinicProfileSection({
                       </div>
                     )}
                     <div className="flex items-center gap-3">
-                      <label className="cursor-pointer text-xs font-semibold text-[var(--teal)] hover:underline">
+                      <label className={`${pillSmAccent} cursor-pointer`}>
                         {signaturePreviewUrl ? 'Change signature' : 'Upload signature'}
                         <input
                           type="file"
@@ -541,7 +538,7 @@ export function ClinicProfileSection({
                       {signaturePreviewUrl && (
                         <button
                           type="button"
-                          className="text-xs font-medium text-[var(--rust)] hover:underline"
+                          className={pillSmDanger}
                           onClick={() => setConfirmRemoveAsset('signature')}
                         >
                           Remove
@@ -680,7 +677,7 @@ export function ClinicRegionSection({ onDirtyChange }: { onDirtyChange: (dirty: 
             </p>
             <button
               type="button"
-              className="min-h-8 shrink-0 rounded-md px-2 text-xs font-semibold text-[var(--teal)] hover:bg-[var(--paper)]"
+              className={pillAccent}
               aria-expanded={open}
               disabled={busy}
               onClick={() => setOpen((v) => !v)}
@@ -723,7 +720,7 @@ export function ClinicRegionSection({ onDirtyChange }: { onDirtyChange: (dirty: 
                   {!showAllZones && (
                     <>
                       {' · '}
-                      <button type="button" className="font-medium text-[var(--teal)] hover:underline" onClick={() => setShowAllZones(true)}>
+                      <button type="button" className={linkChip} onClick={() => setShowAllZones(true)}>
                         Not listed? Show all time zones
                       </button>
                     </>
@@ -816,7 +813,7 @@ export function DailyAgendaSection({ onDirtyChange }: { onDirtyChange: (dirty: b
       <fieldset disabled={busy} className="contents">
         <div className="space-y-2.5">
           <SwitchRow
-            label="Daily agenda email"
+            label="Email tomorrow's appointments"
             hint="Each therapist with a login gets tomorrow's appointments in one email, with a calendar file."
             checked={form.agendaEnabled !== false}
             saved={savedKey === 'agendaEnabled'}
@@ -979,7 +976,7 @@ export function ClinicHoursSection({
               <button
                 type="button"
                 onClick={onOpenWorkingHours}
-                className="font-medium text-[var(--teal)] hover:underline"
+                className={linkChip}
               >
                 Team → Working hours
               </button>
@@ -1101,50 +1098,24 @@ export function AfterVisitSection({ onDirtyChange }: { onDirtyChange: (dirty: bo
   );
 }
 
-type CareLocationFields = Pick<Clinic, 'careLocations' | 'wards' | 'ipBilledByPartner'>;
+type CareLocationFields = Pick<Clinic, 'careLocations'>;
 
 /**
- * Where the clinic sees patients. Clinic, Home visit and Inpatient are switches (at least one stays on). Inpatient needs
- * a plan with the `inpatient` feature (Clinic and above); a lower plan sees which plan has it instead of a switch. With one place on, nothing about location is asked anywhere in the app.
+ * Where the clinic sees patients: Clinic and Home visit are switches (at least one place stays on, counting Inpatient,
+ * which is a module: Settings › Modules). With one place on, nothing about location is asked anywhere in the app.
  */
 export function CareLocationsSection({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) {
-  const { clinic, form, set, save, cancel, saveFieldNow, dirty, saved, savedKey, busy, error, showSaveBar } = useClinicSectionForm<CareLocationFields>(
-    (c) => ({
-      careLocations: clinicCareLocations(c),
-      wards: c.wards ?? null,
-      ipBilledByPartner: c.ipBilledByPartner ?? false,
-    }),
+  const { form, saveFieldNow, savedKey, busy, error } = useClinicSectionForm<CareLocationFields>(
+    (c) => ({ careLocations: clinicCareLocations(c) }),
     onDirtyChange
   );
-  const entitlements = useEntitlements(clinic.id);
-  const inpatientEnabled = inpatientAvailableForClinic(clinic);
-  const homeEnabled = homeCareAvailableForClinic(clinic);
   const on = clinicCareLocations(form);
   const toggle = (loc: CareLocation, next: boolean) => {
-    if (loc === 'home' && next && !homeEnabled) return;
-    if (loc === 'ward' && next && (!inpatientEnabled || !entitlements.can('inpatient'))) return;
     const list = next ? [...on, loc] : on.filter((l) => l !== loc);
     if (list.length === 0) return;
     void saveFieldNow({ careLocations: clinicCareLocations({ careLocations: list }) }, `loc-${loc}`);
   };
   const onlyOne = on.length === 1;
-
-  const [newWard, setNewWard] = useState('');
-  const activeWards = form.wards && form.wards.length > 0 ? form.wards : DEFAULT_PRESET_WARDS;
-  const missingPresets = DEFAULT_PRESET_WARDS.filter(
-    (p) => !activeWards.some((w) => w.toLowerCase() === p.toLowerCase())
-  );
-  const addWard = (name: string) => {
-    const trimmed = name.trim();
-    if (!trimmed) return;
-    if (activeWards.some((w) => w.toLowerCase() === trimmed.toLowerCase())) return;
-    set({ wards: [...activeWards, trimmed] });
-    setNewWard('');
-  };
-  const removeWard = (name: string) => {
-    const next = activeWards.filter((w) => w.toLowerCase() !== name.toLowerCase());
-    set({ wards: next });
-  };
 
   return (
     <SectionCard id="settings-card-care-locations" title="Places you see patients">
@@ -1163,156 +1134,15 @@ export function CareLocationsSection({ onDirtyChange }: { onDirtyChange: (dirty:
           />
           <SwitchRow
             label={CARE_LOCATION_LABELS.home}
-            badge={homeEnabled ? undefined : <Pill tone="slate">Coming soon</Pill>}
             hint="You go to the patient. Adds an optional address on each patient."
             checked={on.includes('home')}
-            // A clinic outside the test list that already has it on keeps it and can only turn it off.
-            disabled={(onlyOne && on.includes('home')) || (!homeEnabled && !on.includes('home'))}
+            disabled={onlyOne && on.includes('home')}
             saved={savedKey === 'loc-home'}
             onChange={(v) => toggle('home', v)}
           />
-          {!inpatientEnabled ? (
-            <SwitchRow
-              label={CARE_LOCATION_LABELS.ward}
-              badge={<Pill tone="slate">Coming soon</Pill>}
-              hint="Admit patients, ward rounds, discharge bill."
-              checked={on.includes('ward')}
-              disabled={!on.includes('ward') || (onlyOne && on.includes('ward'))}
-              onChange={(v) => toggle('ward', v)}
-            />
-          ) : entitlements.planPending ? null : entitlements.can('inpatient') || on.includes('ward') ? (
-            <>
-              <SwitchRow
-                label={CARE_LOCATION_LABELS.ward}
-                hint="Admit patients, ward rounds, discharge bill."
-                checked={on.includes('ward')}
-                // A clinic that is on a plan without it keeps what it has but can only turn it off.
-                disabled={(onlyOne && on.includes('ward')) || (!entitlements.can('inpatient') && !on.includes('ward'))}
-                onChange={(v) => toggle('ward', v)}
-              />
-              {on.includes('ward') && (
-                <div className="ml-2 mt-2 space-y-4 rounded-xl border border-[var(--border)] bg-[var(--paper)] p-4 text-sm">
-                  <div>
-                    <p className="font-semibold text-[var(--ink)]">Who bills inpatients?</p>
-                    <p className="mb-2 text-xs text-[var(--muted)]">
-                      Choose whether your clinic collects inpatient stay charges or the hospital handles billing.
-                    </p>
-                    <div className="space-y-2">
-                      <label className="flex cursor-pointer items-start gap-2.5">
-                        <input
-                          type="radio"
-                          name="ipBillingParty"
-                          checked={!form.ipBilledByPartner}
-                          onChange={() => set({ ipBilledByPartner: false })}
-                          className="mt-0.5 text-[var(--teal)] focus:ring-[var(--teal)]"
-                        />
-                        <div>
-                          <p className="font-medium text-[var(--ink)]">We bill inpatients (stay / discharge bill)</p>
-                          <p className="text-xs text-[var(--muted)]">
-                            Sessions accumulate as running charges and are billed together at discharge or interim.
-                          </p>
-                        </div>
-                      </label>
-                      <label className="flex cursor-pointer items-start gap-2.5">
-                        <input
-                          type="radio"
-                          name="ipBillingParty"
-                          checked={Boolean(form.ipBilledByPartner)}
-                          onChange={() => set({ ipBilledByPartner: true })}
-                          className="mt-0.5 text-[var(--teal)] focus:ring-[var(--teal)]"
-                        />
-                        <div>
-                          <p className="font-medium text-[var(--ink)]">Hospital / partner bills inpatients</p>
-                          <p className="text-xs text-[var(--muted)]">
-                            Therapists only log sessions and rates; invoice and per-session collection options are hidden in IP.
-                          </p>
-                        </div>
-                      </label>
-                    </div>
-                  </div>
-
-                  <div className="border-t border-[var(--border)] pt-3">
-                    <p className="font-semibold text-[var(--ink)]">Preset wards & units</p>
-                    <p className="mb-2 text-xs text-[var(--muted)]">
-                      Wards and units staff can pick from when admitting an inpatient.
-                    </p>
-                    <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
-                      {activeWards.map((w) => (
-                        <span
-                          key={w}
-                          className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--ink)]"
-                        >
-                          {w}
-                          <button
-                            type="button"
-                            onClick={() => removeWard(w)}
-                            aria-label={`Remove ward ${w}`}
-                            className="hover:text-[var(--rust)]"
-                          >
-                            ×
-                          </button>
-                        </span>
-                      ))}
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        value={newWard}
-                        onChange={(e) => setNewWard(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            addWard(newWard);
-                          }
-                        }}
-                        placeholder="Add ward or unit (e.g. ICU, Rehab Wing)…"
-                        className="min-h-9 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-xs text-[var(--ink)] placeholder:text-[var(--muted)]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => addWard(newWard)}
-                        className="min-h-9 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--paper)]"
-                      >
-                        Add
-                      </button>
-                    </div>
-
-                    {missingPresets.length > 0 && (
-                      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted)]">
-                        <span>Quick add:</span>
-                        {missingPresets.map((preset) => (
-                          <button
-                            key={preset}
-                            type="button"
-                            onClick={() => addWard(preset)}
-                            className="rounded border border-dashed border-[var(--border)] px-1.5 py-0.5 hover:border-[var(--teal)] hover:text-[var(--teal)]"
-                          >
-                            + {preset}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </>
-          ) : (
-            <div className="flex items-center justify-between gap-3 py-1 text-sm">
-              <div>
-                <p className="font-medium text-[var(--muted)]">{CARE_LOCATION_LABELS.ward}</p>
-                <p className="text-xs text-[var(--muted)]">Admit patients, ward rounds, discharge bill.</p>
-              </div>
-              <span className="shrink-0 rounded-full bg-[var(--paper)] px-2.5 py-0.5 text-xs text-[var(--muted)]">
-                {planAndAbove('inpatient')}
-              </span>
-            </div>
-          )}
         </div>
       </fieldset>
-      {showSaveBar && (
-        <SectionSaveBar dirty={dirty} saved={saved} busy={busy} onSave={() => void save()} onCancel={cancel} error={error} />
-      )}
+      {error && <p role="alert" className="mt-2 text-xs text-[var(--rust)]">{error}</p>}
     </SectionCard>
   );
 }

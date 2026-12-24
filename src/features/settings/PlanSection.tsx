@@ -5,7 +5,7 @@ import { PLAN_TIER_LABELS, planAndAbove, tierLimitsSummary, type PlanFeature } f
 import { therapistsUsed } from '@/domain/roster';
 import { loginsUsed } from '@/domain/seatCap';
 import { repos } from '@/services';
-import { SectionCard, Pill, StatTile } from '@/components/ui';
+import { SectionCard, Pill, StatTile, pillAccent } from '@/components/ui';
 import { VisitCapNotice } from '@/components/VisitCapNotice';
 
 const PLAN_STATUS_LABELS: Record<'active' | 'past_due' | 'read_only', string> = {
@@ -16,7 +16,7 @@ const PLAN_STATUS_LABELS: Record<'active' | 'past_due' | 'read_only', string> = 
 
 /** Read-only — nothing here is admin-editable, matching the server model
  *  (clinic_plans has no write policy at all; see Phase 0 of the tier plan). */
-export function PlanSection() {
+export function PlanSection({ onOpenModules }: { onOpenModules: () => void }) {
   const clinic = useClinic();
   const entitlements = useEntitlements(clinic.id);
   const {
@@ -34,14 +34,10 @@ export function PlanSection() {
   const roster = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
   const statusTone = status === 'active' ? 'green' : status === 'read_only' ? 'amber' : 'slate';
   const features: { key: PlanFeature; label: string }[] = [
-    // Sports is left out while it is still being tested with a few clinics: "Included" would promise a page they can't open.
+    // Whole features (Inpatient, HR, online booking…) are on the Modules tab with their plan; these have no switch there.
     { key: 'invoicing', label: 'Billing & invoicing' },
     { key: 'notePrinting', label: 'Print / PDF of notes' },
-    { key: 'booking', label: 'Online booking page' },
-    { key: 'revenueSplit', label: 'Partner hospital revenue share and settlement' },
-    { key: 'inpatient', label: 'Inpatient admissions and ward rounds' },
     { key: 'teamPay', label: 'Therapist pay and payslips' },
-    { key: 'hr', label: 'HR & Expenses: manager role, leave, attendance, clinic expenses and monthly P&L' },
   ];
   /** "3 / 5", or just "3" when there is no limit. A dash while the count is unknown. */
   const used = (n: number | undefined, max: number | null) => (max === null ? `${n ?? '—'}` : `${n ?? '—'} / ${max}`);
@@ -96,6 +92,12 @@ export function PlanSection() {
             </li>
           ))}
         </ul>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-[var(--border)] pt-3">
+          <p className="text-sm text-[var(--muted)]">Features you turn on or off, such as online booking and HR, are in Modules.</p>
+          <button type="button" className={pillAccent} onClick={onOpenModules}>
+            Open Modules
+          </button>
+        </div>
       </SectionCard>
     </div>
   );

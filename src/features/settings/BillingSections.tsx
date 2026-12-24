@@ -5,7 +5,7 @@ import { clinicShareLabels, type Clinic } from '@/domain/types';
 import type { TdsBasis } from '@/domain/split';
 import { clinicCareLocations } from '@/domain/careLocations';
 import { PlaceSplitFields, cleanPlaceSplits } from './PlaceSplitFields';
-import { btnSecondary, ConfirmDialog, ErrorNote, Field, inputCls, SectionCard, InfoTip } from '@/components/ui';
+import { btnSecondary, ConfirmDialog, ErrorNote, Field, inputCls, SectionCard, InfoTip, pillSmAccent } from '@/components/ui';
 import { planAndAbove } from '@/domain/plans';
 import { clinicDepartments, effectiveIpInvoicePrefix } from '@/domain/departments';
 import { fiscalYearOf } from '@/domain/fiscalYear';
@@ -415,7 +415,7 @@ export function PartnerSection({ onDirtyChange, allowed }: { onDirtyChange: (dir
                     No logo
                   </div>
                 )}
-                <label className="cursor-pointer text-xs font-semibold text-[var(--teal)] hover:underline">
+                <label className={`${pillSmAccent} cursor-pointer`}>
                   Upload logo
                   <input
                     type="file"
@@ -474,13 +474,13 @@ export function PartnerSection({ onDirtyChange, allowed }: { onDirtyChange: (dir
             <div className="sm:col-span-2">
               <button
                 type="button"
-                className="min-h-9 rounded-md px-2 text-xs font-semibold text-[var(--teal)] hover:bg-[var(--paper)]"
+                className={pillSmAccent}
                 aria-expanded={moreOpen}
                 onClick={() => setMoreOpen((v) => !v)}
               >
                 {moreOpen ? 'Fewer options' : 'More options'}
               </button>
-              <span className="block px-2 text-hint text-[var(--muted)]">Report column names{form.taxPct > 0 ? ' and how TDS is worked out' : ''}</span>
+              <span className="mt-1 block text-hint text-[var(--muted)]">Report column names{form.taxPct > 0 ? ' and how TDS is worked out' : ''}</span>
             </div>
             {moreOpen && (
               <>

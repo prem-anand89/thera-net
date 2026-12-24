@@ -9,8 +9,8 @@ import {
 } from './sections';
 
 describe('parseSettingsSearch', () => {
-  it('accepts the six current tabs', () => {
-    for (const tab of ['general', 'notes', 'services', 'booking', 'billing', 'account']) {
+  it('accepts the seven current tabs', () => {
+    for (const tab of ['general', 'modules', 'notes', 'services', 'booking', 'billing', 'account']) {
       expect(parseSettingsSearch({ tab })).toEqual({ tab });
     }
   });
@@ -120,6 +120,22 @@ describe('matchSettingsCards', () => {
     expect(matchSettingsCards('staff can book outside').map((c) => c.id)).toEqual(['settings-card-booking-hours']);
   });
 
+  it('finds a module by its row, and one with its own card by that card', () => {
+    const ids = (q: string) => matchSettingsCards(q).map((c) => c.id);
+    expect(ids('acl')).toEqual(['settings-module-sports']);
+    expect(ids('home program')).toEqual(['settings-module-exercises']);
+    expect(ids('expenses')).toEqual(['settings-module-hr']);
+    expect(ids('admit')).toEqual(['settings-module-inpatient']);
+    expect(ids('online booking')).toEqual(['settings-card-booking-online']);
+    expect(ids('partner')).toEqual(['settings-card-billing-partner']);
+    expect(ids('preset wards')).toEqual(['settings-card-inpatient']);
+  });
+
+  it('finds the leave and attendance rules on the Team page', () => {
+    expect(matchSettingsCards('comp-off')).toEqual([expect.objectContaining({ id: 'team-card-attendance-rules', tab: 'team', teamTab: 'attendance', module: 'hr' })]);
+    expect(matchSettingsCards('minimum therapists').map((c) => c.id)).toEqual(['team-card-attendance-rules']);
+  });
+
   it('no longer offers words for settings that are gone', () => {
     expect(matchSettingsCards('weekly closed')).toEqual([]);
     expect(matchSettingsCards('buffer')).toEqual([]);
@@ -128,7 +144,7 @@ describe('matchSettingsCards', () => {
 
   it('lists cards in the order they appear on the page', () => {
     const tabsInOrder = SETTINGS_CARDS.map((c) => c.tab).filter((t, i, all) => all.indexOf(t) === i);
-    expect(tabsInOrder).toEqual(['general', 'notes', 'team', 'services', 'booking', 'billing', 'account']);
+    expect(tabsInOrder).toEqual(['general', 'modules', 'notes', 'team', 'services', 'booking', 'billing', 'account']);
     const booking = SETTINGS_CARDS.filter((c) => c.tab === 'booking').map((c) => c.id);
     expect(booking).toEqual([
       'settings-card-booking-hours',

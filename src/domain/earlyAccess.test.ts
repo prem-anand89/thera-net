@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { inpatientAvailableForClinic } from './careLocations';
+import { featureOpenToClinic, type EarlyAccessClinic } from './earlyAccess';
 import { hepAvailableForClinic } from './hep';
 import { sportsAvailableForClinic, sportsOnForClinic } from './sports/aclSwitch';
 
-const gates = { sports: sportsAvailableForClinic, exercises: hepAvailableForClinic, inpatient: inpatientAvailableForClinic };
+const gates = { sports: sportsAvailableForClinic, exercises: hepAvailableForClinic, inpatient: (clinic: EarlyAccessClinic) => featureOpenToClinic('inpatient', clinic) };
 
 describe.each(Object.entries(gates))('early access: %s', (_name, open) => {
   it('follows the mark on the clinic, never its name', () => {

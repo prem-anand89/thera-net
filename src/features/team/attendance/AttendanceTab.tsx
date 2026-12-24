@@ -64,7 +64,7 @@ function StatusLine({ row, zone, missing }: { row: AttendanceRow; zone: string; 
  * their day as a bar from tablet up, with the usual week's shifts (`shifts`) underneath; or the month register. What waits on a decision is in Approvals, not here. Reads
  * through `attendance_day` (HR managers). A manager's own ⋯ is disabled ("Ask an admin"), as the server refuses it.
  */
-export function AttendanceTab({ onOpenStaff, shifts }: { onOpenStaff?: () => void; shifts?: ReactNode }) {
+export function AttendanceTab({ onOpenStaff, shifts, onReady }: { onOpenStaff?: () => void; shifts?: ReactNode; /** Today's table (or why it cannot be read) is on screen. */ onReady?: () => void }) {
   const clinic = useClinic();
   const { isAdmin, canManageHr } = usePermissions();
   const { session: auth } = useSession();
@@ -127,6 +127,11 @@ export function AttendanceTab({ onOpenStaff, shifts }: { onOpenStaff?: () => voi
     [people, sessions, tracking, leave, today, india, now, clinic]
   );
   const byKey = useMemo(() => new Map((people ?? []).map((p) => [p.key, p])), [people]);
+
+  const ready = rows !== null || error !== null;
+  useEffect(() => {
+    if (ready) onReady?.();
+  }, [ready, onReady]);
 
   /** Admin only, as on the person's page. */
   async function startTracking(r: AttendanceRow) {
