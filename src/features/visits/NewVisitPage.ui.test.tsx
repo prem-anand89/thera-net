@@ -31,13 +31,14 @@ vi.mock('@/app/clinicContext', () => ({
 }));
 
 let mockRole: 'admin' | 'front_desk' = 'admin';
+let mockCanWriteNotes = true;
 vi.mock('@/app/usePermissions', () => ({
   usePermissions: () => ({
     canBill: true,
     canCollectPayment: true,
     role: mockRole,
     isAdmin: mockRole === 'admin',
-    canViewClinicalNotes: true,
+    canViewClinicalNotes: mockCanWriteNotes,
     therapistId: 't1',
   }),
 }));
@@ -131,6 +132,8 @@ const lastVisit: Visit = {
   updatedAt: '2026-10-01T10:00:00Z',
 } as unknown as Visit;
 
+let mockVisits: Visit[] = [lastVisit];
+let mockEpisodes: unknown[] = [];
 const createVisitMock = vi.fn().mockResolvedValue({ id: 'v-new', billPaise: 100000 });
 const logPaymentMock = vi.fn().mockResolvedValue({});
 const applyAdvanceMock = vi.fn().mockResolvedValue(undefined);
@@ -148,7 +151,7 @@ vi.mock('@/services', () => ({
     catalog: { list: () => mockCatalog },
     treatmentCatalog: { list: () => mockTreatments },
     visits: {
-      list: () => [lastVisit],
+      list: () => mockVisits,
       get: () => undefined,
       listByPackageGroup: () => [],
     },
@@ -161,6 +164,8 @@ vi.mock('@/services', () => ({
       listByVisit: () => [],
     },
     invoicePayments: { list: () => [] },
+    consultationNotes: { listByPatient: () => [] },
+    patientModuleEnrollments: { listByPatient: () => mockEpisodes },
     invoices: { get: () => undefined },
     appointments: {
       listByClinic: () => [],
@@ -225,6 +230,10 @@ import { NewVisitPage } from './NewVisitPage';
 
 beforeEach(() => {
   mockRole = 'admin';
+  mockCanWriteNotes = true;
+  mockVisits = [lastVisit];
+  mockEpisodes = [];
+  delete (mockClinic as { clinicalDocsEnabled?: boolean }).clinicalDocsEnabled;
   searchParams = {};
   createVisitMock.mockClear();
   logPaymentMock.mockClear();
@@ -241,6 +250,12 @@ async function selectPatient() {
   fireEvent.change(screen.getByPlaceholderText('Search ID, name or phone…'), { target: { value: 'Anita' } });
   const opt = await screen.findByText('Anita Roy');
   fireEvent.click(opt);
+}
+
+async function pickExerciseTherapy() {
+  const combobox = screen.getByRole('combobox', { name: 'Service' });
+  fireEvent.focus(combobox);
+  fireEvent.mouseDown(screen.getByRole('option', { name: /Exercise Therapy/ }));
 }
 
 describe('NewVisitPage — Brief A (always-open Treatments + unified + Share)', () => {
@@ -350,12 +365,6 @@ describe('NewVisitPage — Brief A (always-open Treatments + unified + Share)', 
 });
 
 describe('NewVisitPage — times done and repeat on other dates', () => {
-  async function pickExerciseTherapy() {
-    const combobox = screen.getByRole('combobox', { name: 'Service' });
-    fireEvent.focus(combobox);
-    fireEvent.mouseDown(screen.getByRole('option', { name: /Exercise Therapy/ }));
-  }
-
   it('a row done twice saves two identical lines and doubles the bill', async () => {
     render(<NewVisitPage />);
     await selectPatient();
@@ -531,6 +540,41 @@ describe('NewVisitPage — times done and repeat on other dates', () => {
     fireEvent.click(chip('Treatment C'));
     expect(chip('Treatment A')).toHaveAttribute('aria-pressed', 'true');
     expect(chip('Treatment C')).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('NewVisitPage — note buttons after saving', () => {
+  const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+  const save = async () => {
+    Object.assign(mockClinic, { clinicalDocsEnabled: true });
+    render(<NewVisitPage />);
+    await selectPatient();
+    await pickExerciseTherapy();
+    fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
+    await screen.findByText('Visit logged');
+  };
+
+  it('front desk, who cannot write notes, is offered none', async () => {
+    mockRole = 'front_desk';
+    mockCanWriteNotes = false;
+    mockVisits = [{ ...lastVisit, visitDate: daysAgo(0) }]; // names the therapist, and today is still their first day
+    await save();
+    expect(screen.queryByText('Quick note')).toBeNull();
+    expect(screen.queryByText(/clinical note|session note|^Add note$|^Assessment$/i)).toBeNull();
+  });
+
+  it("asks for the note by the patient's own review schedule", async () => {
+    mockVisits = [
+      { ...lastVisit, id: 'v1', visitDate: daysAgo(8) },
+      { ...lastVisit, id: 'v2', visitDate: daysAgo(4) },
+      { ...lastVisit, id: 'v-new', visitDate: daysAgo(0), clinicalStatus: 'pending' } as Visit,
+    ];
+    await save();
+    expect(screen.getByText('Add note')).toBeInTheDocument(); // the standard schedule is not due yet: a quiet tile
+    cleanup();
+    mockEpisodes = [{ status: 'active', progressEvery: { visits: 3, days: null } }];
+    await save();
+    expect(await screen.findByText('Add session note')).toBeInTheDocument();
   });
 });
 

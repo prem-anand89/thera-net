@@ -1,10 +1,8 @@
 import { Button } from '@/components/Button';
-import { inputCls } from '@/components/ui';
+import { inputCls, linkChip, pillSmNeutral } from '@/components/ui';
 import { currencySymbol, formatAmount, paiseToRupees, type Paise } from '@/domain/money';
 import { paymentReferenceField } from '@/domain/paymentMethods';
 import { splitTotals, type SplitMethod, type SplitRow } from '@/domain/splitPayment';
-
-const link = 'min-h-9 text-xs font-medium text-[var(--teal)] hover:underline disabled:opacity-50';
 
 /** Amount and method per part. With two rows, typing the first fills an untouched second with the rest of the bill. */
 export function SplitPaymentFields({
@@ -72,7 +70,7 @@ export function SplitPaymentFields({
               ))}
             </select>
             {rows.length > 1 && (
-              <Button type="button" aria-label={`Remove payment ${i + 1}`} className={link} disabled={disabled} onClick={() => onChange(rows.filter((_, idx) => idx !== i))}>
+              <Button type="button" aria-label={`Remove payment ${i + 1}`} className={pillSmNeutral} disabled={disabled} onClick={() => onChange(rows.filter((_, idx) => idx !== i))}>
                 Remove
               </Button>
             )}
@@ -97,11 +95,11 @@ export function SplitPaymentFields({
             ? ` · ${formatAmount(duePaise)} stays due`
             : ' · paid in full'}
       </p>
-      <div className="flex flex-wrap gap-4">
-        <Button type="button" className={link} disabled={disabled} onClick={() => onChange([...rows, { method: options.find((o) => !rows.some((r) => r.method === o.value))?.value ?? 'cash', amountRupees: '', reference: '' }])}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" className={linkChip} disabled={disabled} onClick={() => onChange([...rows, { method: options.find((o) => !rows.some((r) => r.method === o.value))?.value ?? 'cash', amountRupees: '', reference: '' }])}>
           + Add another method
         </Button>
-        <Button type="button" className={link} disabled={disabled} onClick={onClose}>
+        <Button type="button" className={pillSmNeutral} disabled={disabled} onClick={onClose}>
           Use one method
         </Button>
       </div>

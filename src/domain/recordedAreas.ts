@@ -22,7 +22,7 @@ export interface RecordedArea {
 const WORDS: readonly (readonly [RegExp, ComplaintAreaKey])[] = [
   [/\binter ?-?scapula|\bupper back\b|\bthoracic\b|\bmid ?back\b/, 'upperBack'],
   [/\bscapula/, 'scapula'],
-  [/\bshoulders?\b|\brotator cuff\b|\bimpingement\b/, 'shoulder'],
+  [/\bshoulders?\b|\brotator cuff\b/, 'shoulder'],
   [/\btennis elbow\b|\bgolfer'?s elbow\b|\belbows?\b/, 'elbow'],
   [/\bwrists?\b|\bcarpal tunnel\b/, 'wrist'],
   [/\bhands?\b|\bfingers?\b|\bthumbs?\b/, 'hand'],
@@ -44,6 +44,8 @@ const WORDS: readonly (readonly [RegExp, ComplaintAreaKey])[] = [
   // "Back pain" with nothing more is nearly always the low back; the therapist sees the label before tapping it.
   [/\bback\b|\blba\b|\blbp\b|\blumbar\b|\bsciatic/, 'lowBack'],
   [/\bsij?\b|\bsacro ?-?iliac\b/, 'sij'],
+  // Last: hips and ankles have impingement too, so it means the shoulder only when no area is named (and never a nerve's).
+  [/^(?!.*\bnerve\b).*\bimpingement\b/, 'shoulder'],
 ];
 
 function sideIn(text: string): RecordedArea['side'] {

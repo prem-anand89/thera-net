@@ -92,7 +92,7 @@ export function SessionContextCard({
                 to="/patients/$patientId/notes/new"
                 params={{ patientId }}
                 search={backSearch}
-                className="font-semibold underline"
+                className={`${linkChip} pointer-coarse:min-h-11`}
               >
                 Start re-assessment →
               </Link>
@@ -106,7 +106,7 @@ export function SessionContextCard({
             to="/patients/$patientId/notes/new"
             params={{ patientId }}
             search={{ ...(visitId ? { visitId } : {}), ...backSearch }}
-            className="inline-flex min-h-8 items-center font-semibold text-[var(--teal-strong)] underline pointer-coarse:min-h-11"
+            className={`${linkChip} pointer-coarse:min-h-11`}
           >
             {assessmentStarted ? 'Continue assessment →' : 'Start assessment →'}
           </Link>

@@ -13,6 +13,7 @@ insert into clinic_members values
   ('00000000-0000-0000-0000-0000000000c2', '00000000-0000-0000-0000-0000000000a2', 'front_desk'),
   ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000a3', 'manager');
 \ir ../migrations/20270103100000_front_desk_completed_notes.sql
+\ir ../migrations/20270105100000_front_desk_notes_summary.sql
 alter table consultation_notes enable row level security;
 
 \set c '''00000000-0000-0000-0000-0000000000c1'''
@@ -28,6 +29,7 @@ select ('00000000-0000-0000-0000-00000000000' || k)::uuid, :c, :p, :e, m, s, r, 
   (6, 'initial', 'archived', null, '{}'),
   (7, 'initial', 'completed', null, '{"screening":{"redFlags":{"x":"yes"},"yellowFlags":{"y":"some-concern"}}}'),
   (8, 'initial', 'completed', null, null)) v(k, m, s, r, a);
+update consultation_notes set notes_text = 'shoulder pain; psychosocial: fear' where right(id::text, 1) in ('1', '8');
 
 grant select on consultation_notes to authenticated;
 set role authenticated;
@@ -40,6 +42,8 @@ union all select 'an archived note does not', count(*) = 0 from front_desk_notes
 union all select 'psychosocial notes are removed, the rest stays', n #> '{assessment_payload,chiefComplaint}' = '{"side":"L"}' from front_desk_notes_for_print('00000000-0000-0000-0000-000000000001') n
 union all select 'older yellow flags are removed, red flags stay', n #> '{assessment_payload,screening}' = '{"redFlags":{"x":"yes"},"yellowFlags":{}}' from front_desk_notes_for_print('00000000-0000-0000-0000-000000000007') n
 union all select 'a note with no form still prints', count(*) = 1 from front_desk_notes_for_print('00000000-0000-0000-0000-000000000008')
+union all select 'the saved summary, which can name them, is not sent with a form', n ->> 'notes_text' is null from front_desk_notes_for_print('00000000-0000-0000-0000-000000000001') n
+union all select 'a note with no form keeps its text', n ->> 'notes_text' is not null from front_desk_notes_for_print('00000000-0000-0000-0000-000000000008') n
 union all select 'the session log holds completed session notes only', array_agg(right(n ->> 'id', 1)) = array['4'] from front_desk_notes_for_print(null, :e) n
 union all select 'nothing asked, nothing returned', count(*) = 0 from front_desk_notes_for_print()
 union all select 'the table itself stays closed', count(*) = 0 from consultation_notes;

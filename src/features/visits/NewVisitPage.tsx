@@ -54,7 +54,7 @@ import {
 import type { VisitLineInput } from '@/services/visitService';
 import type { ServiceUsageCountRow, TreatmentUsageRow } from '@/services/dashboardService';
 import { toFriendlyMessage } from '@/lib/errors';
-import { inputCls, btnPrimary, btnSecondary, ErrorNote, SectionCard, Pill, ConfirmDialog, pillSmAccent } from '@/components/ui';
+import { inputCls, btnPrimary, btnSecondary, ErrorNote, SectionCard, Pill, ConfirmDialog, linkChip, pillSmAccent } from '@/components/ui';
 import { EditPatientModal } from '@/features/patients/EditPatientModal';
 import { IssueInvoiceDialog, type IssueInvoiceTarget } from '@/components/IssueInvoiceDialog';
 import { TakePaymentDialog } from '@/components/TakePaymentDialog';
@@ -716,6 +716,15 @@ export function NewVisitPage() {
         : undefined,
     [clinic.id, clinic.clinicalDocsEnabled, justSaved?.patientId, justSaved?.visitId]
   );
+  const savedPatientEpisodes = useLiveQuery(
+    () =>
+      justSaved && clinic.clinicalDocsEnabled && canWriteNotes
+        ? repos.patientModuleEnrollments.listByPatient(clinic.id, justSaved.patientId, 'consultation_notes')
+        : undefined,
+    [clinic.id, clinic.clinicalDocsEnabled, canWriteNotes, justSaved?.patientId]
+  );
+  // This patient's own review schedule, where the therapist changed it.
+  const savedCadence = savedPatientEpisodes?.find((e) => e.status === 'active')?.progressEvery;
   const savedVisitNoteDue = useMemo(
     () =>
       Boolean(justSaved) &&
@@ -726,8 +735,9 @@ export function NewVisitPage() {
         notes: canWriteNotes ? savedPatientNotes : undefined,
         today: clinicToday(clinic),
         timeZone: clinicTimezone(clinic),
+        cadenceOf: savedCadence ? new Map([[justSaved!.patientId, savedCadence]]) : undefined,
       }).has(justSaved!.visitId),
-    [justSaved, clinic, patientVisits, canWriteNotes, savedPatientNotes]
+    [justSaved, clinic, patientVisits, canWriteNotes, savedPatientNotes, savedCadence]
   );
   const lastVisit = useMemo(() => {
     const rows = (patientVisits ?? []).filter((v) => !v.deleted);
@@ -1574,7 +1584,7 @@ export function NewVisitPage() {
           paymentDue={paymentDue}
           canBill={showBill}
           followUpSlot={<FollowUpQuickRow patientId={justSaved.patientId} therapistId={justSaved.therapistId} />}
-          clinicalDocsEnabled={Boolean(clinic.clinicalDocsEnabled)}
+          clinicalDocsEnabled={Boolean(clinic.clinicalDocsEnabled) && canWriteNotes}
           noteDue={savedVisitNoteDue}
           noteTarget={savedVisitNoteTarget(
             isFollowUpDate(justSaved.visitDate, firstVisitDates(patientVisits ?? []).get(justSaved.patientId)),
@@ -2514,7 +2524,7 @@ export function NewVisitPage() {
                 {paymentChoice === 'paid' && !splitRows && billPaise > 0 && (
                   <Button
                     type="button"
-                    className="min-h-9 text-xs font-medium text-[var(--teal)] hover:underline disabled:opacity-50"
+                    className={linkChip}
                     disabled={busy}
                     onClick={() => {
                       // An advance that falls short: use all of it and offer the rest to another method.
