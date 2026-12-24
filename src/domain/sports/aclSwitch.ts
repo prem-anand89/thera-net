@@ -1,10 +1,19 @@
 /**
- * Developer / per-user switch for the ACL pathway (off by default until the owner's physio review signs it off;
- * a clinic setting comes later). Remembered on this device only (localStorage), same pattern as `useShowUsage`.
+ * Whether sports (the ACL pathway and sport tests) is offered for NEW use. A patient already on a pathway keeps it either
+ * way. The clinic's own setting decides (`clinics.sports_enabled`, set by the Shell from the clinic row); while the
+ * database has no such column yet, the older per-device switch (localStorage) is used.
  */
 const KEY = 'theranet:acl-pathway-enabled';
 
+let clinicValue: boolean | null = null;
+
+/** Called with the signed-in clinic's setting; undefined or null = not known, use the device switch. */
+export function setClinicSports(value: boolean | null | undefined): void {
+  clinicValue = value ?? null;
+}
+
 export function isAclPathwayEnabled(): boolean {
+  if (clinicValue !== null) return clinicValue;
   try {
     return window.localStorage.getItem(KEY) === '1';
   } catch {

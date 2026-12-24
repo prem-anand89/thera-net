@@ -37,13 +37,15 @@ const GRAFT: Record<Graft, string> = {
  * straight into them, and the way on to the next phase. The same card sits in an assessment and in a session note.
  */
 export function ConditionCard({
-  payload, onChange, readOnly, place = 'assessment', onAttachPathway, episode = [], today, by, followUpOn, onSuggestFollowUp, onOpenReport,
+  payload, onChange, readOnly, place = 'assessment', inherited, onAttachPathway, episode = [], today, by, followUpOn, onSuggestFollowUp, onOpenReport,
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   readOnly: boolean;
   /** Where results are saved: the assessment's own cards, or a session note's test rows. */
   place?: EntryPlace;
+  /** Session note: the pathway as it stood before this visit, so a move made in it is not offered for undo here. */
+  inherited?: PathwayRecord | null;
   onAttachPathway?: () => void;
   episode?: readonly EpisodeNote[];
   /** The note's clinic date (YYYY-MM-DD). */
@@ -95,7 +97,7 @@ export function ConditionCard({
   const nextName = BASE_PHASES[pathway.phase + 1]?.name ?? '';
   const count = gates ? goalCount(gates) : { met: 0, total: 0, all: false };
   const rows = gates ? goalRows(gates) : [];
-  const moved = moveMadeHere(pathway, episode.map((e) => e.note));
+  const moved = moveMadeHere(pathway, [...episode.map((e) => e.note), ...(inherited ? [{ assessmentPayload: { pathway: inherited } }] : [])]);
   // One move per note: the goals of the new phase are for the visits to come.
   const canMove = Boolean(gates) && !readOnly && !moved && canMoveOn(pathway) && (pathway.phase > 0 || surgeryDone);
   const closed = pathway.status === 'discharged' || pathway.status === 'referred_back' || pathway.status === 'cleared';
@@ -225,7 +227,7 @@ export function ConditionCard({
 
   return (
     <section data-testid="condition-card" className="mb-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-lg font-bold text-[var(--ink)]">{config.label} · {side} knee
             {pathway.status !== 'active' && <span data-testid="status-chip" className="ml-2 inline-flex rounded-full bg-[var(--slate-light)] px-2 py-0.5 align-middle text-caption font-medium text-[var(--slate)]">{statusLabel(pathway.status)}</span>}
@@ -239,7 +241,7 @@ export function ConditionCard({
           </p>
         </div>
         {since && (
-          <div className="text-right" data-testid="condition-weeks">
+          <div className="shrink-0 text-right" data-testid="condition-weeks">
             <div className="text-2xl font-bold leading-none text-[var(--ink)]">{since.weeks < 0 ? `${-since.weeks} wk to go` : `${since.approximate ? '~' : ''}${since.weeks} wk`}</div>
             <div className="text-caption text-[var(--muted)]">{since.weeks < 0 ? 'until surgery' : 'since surgery'}</div>
           </div>

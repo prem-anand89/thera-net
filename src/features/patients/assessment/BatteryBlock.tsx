@@ -35,10 +35,10 @@ function noteWeight(payload: AssessmentPayloadV14): number | undefined {
   return Number.isFinite(w) && w > 0 ? w : undefined;
 }
 
-/** The block is for the ACL pathway (beta switch on) or a sport pack; otherwise it does not exist on the page. */
+/** The block is for the ACL pathway or, with sports switched on, a sport pack; otherwise it does not exist on the page. */
 export function batteryVisible(payload: AssessmentPayloadV14, patient?: PacksPatient | null): boolean {
-  if (!isAclPathwayEnabled()) return false;
   if (payload.pathway) return true;
+  if (!isAclPathwayEnabled()) return false;
   return unlockedPacks(payload, patient ?? null).some((p) => p.id === 'sport');
 }
 

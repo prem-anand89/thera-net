@@ -152,7 +152,8 @@ export function unlockedPacksDetailed(
   previous?: Partial<AssessmentPayloadV14> | null,
   opts: PacksOptions = {},
 ): PacksResult {
-  const aclOn = opts.aclEnabled ?? isAclPathwayEnabled();
+  // The switch stops new pathways; one already attached always shows.
+  const aclOn = opts.aclEnabled ?? (isAclPathwayEnabled() || !!payload?.pathway);
   const dismissed = new Set(payload?.packsDismissed ?? []);
   const now = compute(payload ?? {}, patient, aclOn);
   const packs = [...now.packs];

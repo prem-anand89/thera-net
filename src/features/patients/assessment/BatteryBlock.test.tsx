@@ -48,10 +48,10 @@ const out = () => JSON.parse(screen.getByTestId('payload-json').textContent!) as
 const type = (label: string, v: string) => fireEvent.change(screen.getByLabelText(label), { target: { value: v } });
 
 describe('Battery block visibility', () => {
-  it('is hidden with the switch off', () => {
+  it('stays for a pathway already attached when sports is switched off', () => {
     setAclPathwayEnabled(false);
     render(<Harness initial={aclPayload()} />);
-    expect(screen.queryByTestId('objective-block-battery')).toBeNull();
+    expect(screen.getByTestId('objective-block-battery')).toBeInTheDocument();
   });
   it('is hidden without a pathway or sport pack', () => {
     const p = emptyPayloadV14();

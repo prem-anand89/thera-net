@@ -3,19 +3,24 @@
  * assessment payload built from the session and the pathway as it stands, and only what changed is written back:
  * results to `tests`, and the pathway only when this visit changed it (so an ordinary session holds no copy). Pure.
  */
+import { latestPathwayNote } from '../assessment/freshAssessment';
 import { emptyPayloadV14 } from '../assessment/catalogs';
 import type { AssessmentPayloadV14 } from '../assessment/payload';
-import type { SessionMeasureEntry, SessionNotePayload } from '../sessionNote';
+import { upcastToV14 } from '../assessment/upcast';
+import { upcastSessionPayload, type SessionMeasureEntry, type SessionNotePayload } from '../sessionNote';
+import type { ConsultationNote } from '../types';
+import type { EpisodeNote } from './episode';
 import type { PathwayRecord } from './pathway';
 
-/** The stand-in: this session's results and the pathway (the session's own copy, else the one it inherits). */
-export function sessionAsAssessment(s: SessionNotePayload, inherited: PathwayRecord | null): AssessmentPayloadV14 | null {
+/** The stand-in: this session's results and the pathway (the session's own copy, else the one it inherits). `injuryDate` is the complaint's, used when the pathway has none. */
+export function sessionAsAssessment(s: SessionNotePayload, inherited: PathwayRecord | null, injuryDate?: string): AssessmentPayloadV14 | null {
   const pathway = s.pathway ?? inherited;
   if (!pathway) return null;
   const base = emptyPayloadV14(s.enrollmentId);
   return {
     ...base,
     pathway,
+    ...(injuryDate ? { chiefComplaint: { ...base.chiefComplaint, injuryDate } } : {}),
     objective: { ...base.objective, ...(s.tests?.length ? { tests: s.tests } : {}) },
     ...(s.outcomes?.length ? { outcomes: s.outcomes } : {}),
     // Read by readMeasure / readBodyWeight, which know a session's own fields.
@@ -67,4 +72,20 @@ export function applyMeasures(s: SessionNotePayload, measures: SessionMeasureEnt
   if (tests.length) next.tests = tests;
   else delete next.tests;
   return next;
+}
+
+/**
+ * What the phase report reads for a session note: this visit's results and pathway, with the complaint, impression and
+ * limits of the latest assessment before it. `upTo` is the episode up to and including the note.
+ */
+export function reportPayloadOf(note: ConsultationNote, upTo: readonly EpisodeNote<ConsultationNote>[]): AssessmentPayloadV14 | null {
+  if (!note.assessmentPayload) return null;
+  if (note.noteMode !== 'session') return upcastToV14(note.assessmentPayload);
+  const before = upTo.map((e) => e.note).filter((n) => n.id !== note.id);
+  const inherited = (latestPathwayNote(before, note.enrollmentId)?.assessmentPayload?.pathway as PathwayRecord | undefined) ?? null;
+  const own = sessionAsAssessment(upcastSessionPayload(note.assessmentPayload), inherited);
+  const last = [...before].reverse().find((n) => n.noteMode !== 'session' && n.assessmentPayload);
+  if (!own || !last) return own;
+  const from = upcastToV14(last.assessmentPayload!);
+  return { ...own, chiefComplaint: from.chiefComplaint, impression: from.impression, treatment: from.treatment };
 }

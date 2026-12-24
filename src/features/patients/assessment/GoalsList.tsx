@@ -69,7 +69,7 @@ function Goal({ row, payload, onChange, place, involved, today, readOnly, onTest
       const r = testRowOf(payload, place, t.measureId, t.fatigued);
       return rowHasResult(r) && !testComplete(r, libraryEntry(t.measureId)!, involved);
     });
-    testLabel = begun ? 'Continue' : state === 'met' && isToday ? '' : row.last || row.value ? 'Test again' : 'Test';
+    testLabel = begun ? 'Continue' : state === 'met' && isToday ? '' : state !== 'todo' ? 'Test again' : 'Test';
   }
   const when = isToday
     ? row.last ? `today, was ${row.last.text}` : 'today'
@@ -200,7 +200,7 @@ function NumberBox({ label, name, value, signed, onCommit }: {
     setText((t) => (parse(t) === (value ?? null) ? t : value === undefined ? '' : String(value)));
   }, [value]);
   return (
-    <label className="block text-caption text-[var(--muted)]">
+    <label className="flex flex-col items-start gap-1 text-caption text-[var(--muted)]">
       {label}
       <input
         inputMode={signed ? 'text' : 'decimal'}
@@ -213,7 +213,7 @@ function NumberBox({ label, name, value, signed, onCommit }: {
           // A lone "-" or "." is not a number yet; an emptied box clears the result.
           if (n !== null || t === '') onCommit(n);
         }}
-        className={`${assessmentInputCls} mt-0.5 !min-h-9 !w-24 text-base font-semibold tabular-nums pointer-coarse:!min-h-11`}
+        className={`${assessmentInputCls} !min-h-9 !w-24 text-base font-semibold tabular-nums pointer-coarse:!min-h-11`}
       />
     </label>
   );

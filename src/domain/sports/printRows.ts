@@ -3,6 +3,7 @@
  * `readMeasure` / `lsiOf`, so the print agrees with the Battery and the phase report. Pure.
  */
 import type { AssessmentPayloadV14 } from '../assessment/payload';
+import type { SessionNotePayload } from '../sessionNote';
 import { formatDateDMY } from '../fiscalYear';
 import { CONFIGS, phaseDef } from './aclTemplate';
 import { conditionsKey } from './balance';
@@ -36,7 +37,13 @@ function testLine(row: TestRow, involved: Side | null): string | null {
   const r = readMeasure({ id: 'print', updatedAt: '', assessmentPayload: { objective: { tests: [row] } } }, row.measureId, { date: row.date ?? '' });
   if (!def || !r) return null;
   const unit = def.unit === 'rating' || def.unit === 'grade' || def.unit === 'pass/fail' ? '' : ` ${r.unit ?? def.unit}`;
-  const leg = (s: SideReading | undefined, l: Side) => (hasNumber(s) ? `${l} ${Math.round(compareValue(s, row.measureId) * 10) / 10}${unit}` : null);
+  const leg = (s: SideReading | undefined, l: Side) => {
+    if (!hasNumber(s)) return null;
+    const n = Math.round(compareValue(s, row.measureId) * 10) / 10;
+    // Extension is stored as the joint angle: below zero is short of straight, above is hyperextension.
+    if (row.measureId === 'knee.ext.rom') return n < 0 ? `${l} lacks ${-n}°` : n > 0 ? `${l} hyperextension ${n}°` : `${l} 0°`;
+    return `${l} ${n}${unit}`;
+  };
   const pair = (rt: string | null | undefined, lt: string | null | undefined) => [rt ? `R ${rt}` : null, lt ? `L ${lt}` : null].filter(Boolean).join(', ');
   const legs = [leg(r.right, 'R'), leg(r.left, 'L')].filter(Boolean).join(', ');
   const lsi = involved && def.scoring === 'lsi' ? lsiOf(r, involved).lsi : null;
@@ -60,4 +67,17 @@ export function batteryPrintLines(p: AssessmentPayloadV14): string[] {
   const cc = p.chiefComplaint.side;
   const involved: Side | null = p.pathway?.side ?? (cc === 'Right' ? 'R' : cc === 'Left' ? 'L' : (p.objective.testsInvolvedSide ?? null));
   return (p.objective.tests ?? []).map((t) => testLine(t, involved)).filter((x): x is string => x !== null);
+}
+
+/** What a session note adds to the session log: its tests, and a change of phase or a decision made at that visit. */
+export function sessionSportsLines(s: Pick<SessionNotePayload, 'tests' | 'pathway'>, side: Side | null): string[] {
+  const tests = (s.tests ?? []).map((t) => testLine(t, s.pathway?.side ?? side)).filter((x): x is string => x !== null);
+  // A session holds the pathway only when that visit changed it.
+  const w = s.pathway;
+  const c = w?.confirmations?.at(-1);
+  const now = w ? `${w.phase === 0 ? '' : `phase ${w.phase}: `}${phaseDef(w.kind, w.phase).name}` : '';
+  const change = !w ? null
+    : w.clearance && c?.kind === 'clearance' ? `Return to sport: ${clearanceOutcomeLabel(w.clearance.outcome).toLowerCase()}${w.clearance.level ? `, ${clearanceLevelLabel(w.clearance.level).toLowerCase()}` : ''}${w.clearance.limits ? `, limits: ${w.clearance.limits}` : ''}`
+    : `Rehabilitation pathway: ${now}`;
+  return [...(tests.length ? [`Tests: ${tests.join('; ')}`] : []), ...(change ? [change] : [])];
 }

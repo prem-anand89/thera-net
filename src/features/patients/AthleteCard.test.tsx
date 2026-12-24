@@ -86,12 +86,12 @@ afterEach(() => {
 });
 
 describe('AthleteCard', () => {
-  it('renders nothing when the sports/ACL switch is off', () => {
+  it('with sports off, an athlete without a pathway has no card, and a pathway stays visible', () => {
     setAclPathwayEnabled(false);
     const { container } = render(
       <AthleteCard
         patient={athletePatient}
-        notes={[makeAclNote()]}
+        notes={[]}
         activeEnrollmentId="enr-1"
         visitDates={new Map()}
         today="2026-12-10"
@@ -99,6 +99,9 @@ describe('AthleteCard', () => {
       />,
     );
     expect(container).toBeEmptyDOMElement();
+    cleanup();
+    render(<AthleteCard patient={athletePatient} notes={[makeAclNote()]} activeEnrollmentId="enr-1" visitDates={new Map()} today="2026-12-10" backTo="/ledger" />);
+    expect(screen.getByTestId('athlete-stepper')).toBeInTheDocument();
   });
 
   it('renders nothing when the switch is on but the patient has no athlete profile or pathway', () => {
@@ -151,11 +154,12 @@ describe('AthleteCard', () => {
 
     expect(screen.getByTestId('athlete-identity')).toHaveTextContent('30 wk post-op ACL');
     expect(screen.getByTestId('athlete-status-strip')).toHaveTextContent('Modified');
-    expect(screen.getByTestId('athlete-status-strip')).toHaveTextContent('Phase check due');
+    // Tested two days ago, so testing is not due yet.
+    expect(screen.getByTestId('athlete-status-strip')).not.toHaveTextContent('Testing due');
 
     const stepper = screen.getByTestId('athlete-stepper');
     expect(within(stepper).getByText('3 Running and landing')).toHaveAttribute('aria-current', 'step');
-    expect(screen.getByTestId('athlete-phase-summary')).toHaveTextContent(/Phase 3:/);
+    expect(screen.getByTestId('athlete-phase-summary')).toHaveTextContent(/\d of \d goals met/);
 
     const tiles = screen.getByTestId('athlete-tiles');
     expect(within(tiles).getByText('84%')).toBeInTheDocument();
@@ -186,6 +190,17 @@ describe('AthleteCard', () => {
     raw.pathway.clearance = { outcome: 'cleared_with_limits', level: 'sport', limits: 'no pivoting', reviewOn: '2027-01-20', date: '2026-12-08', by: 'AK', at: '2026-12-08T09:00:00Z' };
     render(<AthleteCard patient={athletePatient} notes={[note]} activeEnrollmentId="enr-1" visitDates={new Map()} today="2026-12-10" backTo="/ledger" />);
     expect(screen.getByTestId('athlete-clearance')).toHaveTextContent('Return to sport: Cleared with limits · return to sport · limits: no pivoting · review 20/01');
+  });
+
+  it('a move on made in a session is what the card shows', () => {
+    const assessment = makeAclNote({ date: '2026-11-01' });
+    const pathway = (assessment.assessmentPayload as unknown as { pathway: { events: unknown[] } }).pathway;
+    const session = {
+      ...makeAclNote({ id: 'note-2', date: '2026-12-01' }), noteMode: 'session',
+      assessmentPayload: { clinicalDate: '2026-12-01', pathway: { ...pathway, phase: 4, events: [...pathway.events, { type: 'phase_confirmed', date: '2026-12-01', phase: 4 }] } },
+    } as unknown as ConsultationNote;
+    render(<AthleteCard patient={athletePatient} notes={[assessment, session]} activeEnrollmentId="enr-1" visitDates={new Map()} today="2026-12-10" backTo="/ledger" />);
+    expect(screen.getByText('Open phase 4 note')).toBeInTheDocument();
   });
 
   it('a session test newer than the assessment is the one shown', () => {

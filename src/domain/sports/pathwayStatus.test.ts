@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { emptyPayloadV14 } from '../assessment/catalogs';
 import type { AssessmentPayloadV14 } from '../assessment/payload';
-import { buildPathwayStatus, phaseSummaryLine } from './pathwayStatus';
+import { goalSummary } from './goals';
+import { buildPathwayStatus } from './pathwayStatus';
 import { loadEpisodeNotes } from './episode';
 import { ENROLLMENT, note, row, tests } from './__fixtures__/aclEpisode';
 import type { NoteLike } from './readMeasure';
@@ -86,50 +87,22 @@ describe('buildPathwayStatus', () => {
   });
 });
 
-describe('phaseSummaryLine', () => {
-  it('keeps not tested apart from not met', () => {
-    const none = phaseSummaryLine(build(payload({})).gates!)!;
-    expect(none).toMatchObject({ metCount: 0, blockingCount: 3, notTestedCount: 3, notMetCount: 0 });
-    expect(none.text).toContain('Phase 3: 0 of 3 gates met');
-    expect(none.text).toContain('3 not tested');
-    expect(none.text).not.toContain('not met ·');
-    expect(none.hurdles.length).toBeGreaterThan(0);
-
-    const some = phaseSummaryLine(build(payload({}, hops(85, 100))).gates!)!;
-    expect(some.notMetCount).toBe(1);
-    expect(some.notTestedCount).toBe(2);
-    expect(some.text).toContain('1 not met');
-    expect(some.text).toContain('2 not tested');
+describe('goalSummary', () => {
+  it('counts every goal and keeps to do apart from to work on', () => {
+    const none = goalSummary(build(payload({})).gates!)!;
+    expect(none.met).toBe(0);
+    expect(none.text).toMatch(/^0 of \d+ goals met\. To do: /);
+    expect(none.text).not.toContain('To work on');
+    const some = goalSummary(build(payload({}, hops(85, 100))).gates!)!;
+    expect(some.total).toBe(none.total);
+    expect(some.text).toMatch(/To work on: Hop distance \(.*85%.*\)/);
   });
 
-  it('names the next gate with its value and target', () => {
-    const line = phaseSummaryLine(build(payload({ phase: 4, lsiTarget: 95 }, hops(85, 100))).gates!)!;
-    expect(line.next).toMatch(/85%; needs at least 95%/);
+  it('pre-op counts targets', () => {
+    expect(goalSummary(build(payload({ phase: 0 }, [hop(95, 100)])).gates!)).toMatchObject({ met: 1, total: 5, noun: 'targets' });
   });
 
-  it('pre-op counts targets, not gates', () => {
-    const line = phaseSummaryLine(build(payload({ phase: 0 }, [hop(95, 100)])).gates!)!;
-    expect(line.kind).toBe('targets');
-    expect(line.text).toMatch(/^Pre-op targets: 1 of 5 met/);
-    expect(line.blockingCount).toBe(5);
-  });
-
-  it('phase 5 has nothing to check, so no line', () => {
-    expect(phaseSummaryLine(build(payload({ phase: 5 })).gates!)).toBeNull();
-  });
-
-  it('flags a gate met by symmetry but below an endurance floor', () => {
-    const endurance = [
-      row('endurance.bridge', [10], [11]),
-      row('endurance.calfraise', [10], [11]),
-      row('endurance.sidebridge', [20], [22]),
-      row('endurance.slrise', [5], [5]),
-    ];
-    const line = phaseSummaryLine(build(payload({ phase: 2 }, endurance)).gates!)!;
-    const gate = build(payload({ phase: 2 }, endurance)).gates!.results.find((r) => r.gateId === 'endurance')!;
-    expect(gate.status).toBe('met');
-    expect(gate.amber).toBe(true);
-    expect(line.amberCount).toBe(1);
-    expect(line.text).toContain('1 met with a note');
+  it('phase 5 has nothing to check', () => {
+    expect(goalSummary(build(payload({ phase: 5 })).gates!)).toBeNull();
   });
 });

@@ -7,7 +7,8 @@ import { recordClearance } from './clearance';
 import { loadEpisodeNotes } from './episode';
 import { applyConfirmation, manualTicksOf } from './overrides';
 import type { PathwayRecord } from './pathway';
-import { buildPathwayStatus, phaseSummaryLine } from './pathwayStatus';
+import { goalSummary } from './goals';
+import { buildPathwayStatus } from './pathwayStatus';
 import { batteryPrintLines, pathwayPrintText } from './printRows';
 import { canRecordReinjury, recordReinjury, reinjuryLine, restartPhases, type ReinjuryInput } from './reinjury';
 import { pathwayReminders } from './reminders';
@@ -220,12 +221,12 @@ describe('re-injury', () => {
 });
 
 describe('report, timeline and print', () => {
-  it('counts criteria the way the condition card does: hurdles are listed, not counted', () => {
+  it('counts criteria the way the condition card does: every goal, the earlier ones too', () => {
     const p = payload(pathway({ phase: 3 }), [quad(330, 340), ...hops(180, 190)]);
     const r = buildPhaseReport({ payload: p, episode: [], noteId: 'n', noteDate: '2026-06-01' })!;
-    const line = phaseSummaryLine(buildPathwayStatus({ payload: p, episode: [], onDate: '2026-06-01' }).gates!)!;
-    expect(r.summaryLine).toContain(`${line.metCount} of ${line.blockingCount} criteria met`);
-    expect(r.gates.some((g) => g.hurdle)).toBe(true);
+    const line = goalSummary(buildPathwayStatus({ payload: p, episode: [], onDate: '2026-06-01' }).gates!)!;
+    expect(r.summaryLine).toContain(`${line.met} of ${line.total} criteria met`);
+    expect(r.gates).toHaveLength(line.total);
   });
 
   it('a phase check that ended in a re-injury is not reported as moving on', () => {

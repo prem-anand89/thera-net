@@ -1,3 +1,6 @@
+import { latestPathwayNote } from '@/domain/assessment/freshAssessment';
+import { sessionSportsLines } from '@/domain/sports/printRows';
+import type { Side } from '@/domain/sports/types';
 import { useEffect, useMemo, useState } from 'react';
 import { fmTreatmentLine } from '@/domain/fm/fmPrint';
 import { Link, useParams, useSearch } from '@tanstack/react-router';
@@ -61,7 +64,7 @@ function isReviewSession(payload: SessionNotePayload): boolean {
 }
 
 /** One compact line of the daily charting: safety, daily measures, response, HEP, memo, home block. '' when none. */
-export function sessionDetailLine(payload: SessionNotePayload): string {
+export function sessionDetailLine(payload: SessionNotePayload, side: Side | null = null): string {
   const parts: string[] = [];
   const safety = payload.safety;
   if (safety && !safety.ok) {
@@ -78,6 +81,7 @@ export function sessionDetailLine(payload: SessionNotePayload): string {
         .join('; ')}`
     );
   }
+  parts.push(...sessionSportsLines(payload, side));
   const tracked = (payload.trackedSymptoms ?? []).filter(
     (t) => t.label?.trim() && typeof t.value === 'number'
   );
@@ -127,6 +131,8 @@ export interface SessionLogSession {
   clinicalDate: string;
   /** Last-edited date (YYYY-MM-DD) from note.updatedAt. */
   editedDate: string;
+  /** The injured knee of the ACL pathway, for the symmetry of tests done at a session. */
+  side: Side | null;
 }
 
 /** Shared derivation for both this page and InsurerPacketPage.tsx — one
@@ -143,6 +149,7 @@ export function buildSessionLog(
   therapistById: Map<string, Therapist>;
   treatingTherapists: Therapist[];
 } {
+  const side = (latestPathwayNote(enrollmentNotes, enrollmentNotes[0]?.enrollmentId)?.assessmentPayload?.pathway as { side?: Side } | undefined)?.side ?? null;
   const sessions = enrollmentNotes
     .filter((n) => n.noteMode === 'session' && n.status === 'completed')
     .map((n) => ({
@@ -150,6 +157,7 @@ export function buildSessionLog(
       payload: upcastSessionPayload(n.assessmentPayload ?? {}),
       clinicalDate: clinicalDateFor(n, visitDates, timeZone),
       editedDate: clinicalDateFor({ visitId: null, updatedAt: n.updatedAt }, undefined, timeZone),
+      side,
     }))
     .sort(
       (a, b) =>
@@ -352,17 +360,17 @@ export function SessionLogContent({
           )}
 
           {/* Daily charting beyond the trend grid — one compact line per session. */}
-          {sessions.some(({ payload }) => sessionDetailLine(payload)) && (
+          {sessions.some(({ payload, side }) => sessionDetailLine(payload, side)) && (
             <section className="mt-5">
               <h2 className="border-b border-[var(--border)] pb-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
                 Session details
               </h2>
               <div className="mt-2 space-y-1.5">
                 {sessions
-                  .filter(({ payload }) => sessionDetailLine(payload))
-                  .map(({ note, payload, clinicalDate }) => (
+                  .filter(({ payload, side }) => sessionDetailLine(payload, side))
+                  .map(({ note, payload, clinicalDate, side }) => (
                     <p key={`det-${note.id}`} className="break-inside-avoid text-xs text-[var(--ink)]">
-                      <span className="font-semibold">{formatDateDMY(clinicalDate)}</span> — {sessionDetailLine(payload)}
+                      <span className="font-semibold">{formatDateDMY(clinicalDate)}</span> — {sessionDetailLine(payload, side)}
                     </p>
                   ))}
               </div>

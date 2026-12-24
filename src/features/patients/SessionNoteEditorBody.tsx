@@ -1,8 +1,8 @@
 import { useMediaQuery } from '@/components/useMediaQuery';
 import { SessionFmPanel } from './SessionFmPanel';
 import { fmTreatmentLine } from '@/domain/fm/fmPrint';
-import { useState, type ReactNode } from 'react';
-import { Link } from '@tanstack/react-router';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Link, useNavigate } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
 import { useClinic } from '@/app/clinicContext';
 import { Button } from '@/components/Button';
@@ -30,8 +30,10 @@ import { toFriendlyMessage } from '@/lib/errors';
 import { repos } from '@/services';
 import { revealChipCls } from './assessment/AssessmentControls';
 import { isAclPathwayEnabled } from '@/domain/sports/aclSwitch';
-import { phaseBattery } from '@/domain/sports/batteryPlan';
 import { unlockedPacks } from '@/domain/sports/packs';
+import { applyMeasures, applyToSession, sessionAsAssessment } from '@/domain/sports/sessionPathway';
+import { FollowUpDialog } from '@/features/followUp/FollowUpDialog';
+import { ConditionCard } from './assessment/ConditionCard';
 import { SessionContextCard } from './SessionContextCard';
 import { SessionMeasuresCard, type SessionSportsContext } from './SessionMeasuresCard';
 import { SessionSportsStrip } from './SessionSportsStrip';
@@ -198,7 +200,16 @@ export function SessionNoteEditorView({
   const [checklistMissing, setChecklistMissing] = useState<string[] | null>(null);
   const [followUpFeedback, setFollowUpFeedback] = useState<string | null>(null);
 
-  const { ready, patient, therapists, canViewClinicalNotes, therapistId, payload } = editor;
+  const [followUpSuggestion, setFollowUpSuggestion] = useState<{ on: string; note: string } | null>(null);
+  const navigate = useNavigate();
+
+  const { ready, patient, therapists, canViewClinicalNotes, therapistId, payload, inheritedPathway } = editor;
+  // The same condition card as the assessment, working on a stand-in built from this session (sessionPathway.ts).
+  const complaintInjury = editor.latestAssessment?.chiefComplaint.injuryDate;
+  const pathwayPayload = useMemo(
+    () => sessionAsAssessment(payload, inheritedPathway, complaintInjury),
+    [payload, inheritedPathway, complaintInjury]
+  );
   // Pain starts collapsed across every lens, but opens automatically if a score is already recorded.
   const painScaleOpen = showPainScale || payload.subjective.painNrs !== null;
   const progRespOpen =
@@ -263,19 +274,19 @@ export function SessionNoteEditorView({
   const isHomeVisit = careSetting === 'home';
   const pins = latestAssessment ? pinnedMeasures(latestAssessment) : [];
   const safety = payload.safety ?? null;
-  // Sports tests in the Objective card: beta switch on, and the episode has a pathway or the patient a sport pack.
-  const pathway = latestAssessment?.pathway;
+  // Sports tests in the Objective card: the patient has a pathway, or (sports switched on) a sport pack.
+  const pathway = pathwayPayload?.pathway;
   const sportsOn =
-    isAclPathwayEnabled() &&
-    !!latestAssessment &&
-    (!!pathway || unlockedPacks(latestAssessment, patient ?? null).some((p) => p.id === 'sport'));
+    !!pathway ||
+    (isAclPathwayEnabled() &&
+      !!latestAssessment &&
+      unlockedPacks(latestAssessment, patient ?? null).some((p) => p.id === 'sport'));
   const complaintSide = latestAssessment?.chiefComplaint.side;
   const sports: SessionSportsContext | undefined = sportsOn
     ? {
         involved: pathway?.side ?? (complaintSide === 'Right' ? 'R' : complaintSide === 'Left' ? 'L' : null),
         episode: editor.earlierEpisode,
-        date: editor.visitDate ?? dateInZone(new Date(), clinicTimezone(clinic)),
-        suggestedMeasureIds: pathway ? phaseBattery(pathway.kind, pathway.phase).map((b) => b.measureId) : [],
+        date: editor.visitDate ?? editor.fmEpisode.clinicalDate,
       }
     : undefined;
   const safetyOpen = safety !== null && !safety.ok;
@@ -1024,6 +1035,40 @@ export function SessionNoteEditorView({
             </div>
           </section>
 
+          {pathwayPayload && (
+            <ConditionCard
+              place="session"
+              payload={pathwayPayload}
+              inherited={inheritedPathway}
+              onChange={(u) => editor.setPayload((s) => applyToSession(s, inheritedPathway, u))}
+              readOnly={readOnly}
+              episode={editor.earlierEpisode}
+              today={editor.visitDate ?? editor.fmEpisode.clinicalDate}
+              by={therapists?.find((t) => t.id === therapistId)?.name ?? 'Therapist'}
+              followUpOn={patient?.followUpOn ?? null}
+              onSuggestFollowUp={setFollowUpSuggestion}
+              onOpenReport={
+                editor.persistedNoteId && readOnly && editor.status === 'completed' && !batchMode && canPrintNotes
+                  ? () =>
+                      void navigate({
+                        to: '/patients/$patientId/notes/$noteId/acl-report',
+                        params: { patientId, noteId: editor.persistedNoteId! },
+                        search: backTo ? { from: backTo } : {},
+                      })
+                  : undefined
+              }
+            />
+          )}
+          {followUpSuggestion && (
+            <FollowUpDialog
+              open
+              patientId={patientId}
+              defaultTherapistId={therapistId}
+              initial={followUpSuggestion}
+              onClose={() => setFollowUpSuggestion(null)}
+            />
+          )}
+
           {sports && (
             <SessionSportsStrip
               weightKg={payload.weightKg}
@@ -1048,7 +1093,7 @@ export function SessionNoteEditorView({
             isProgressReview={isProgressReview}
             readOnly={readOnly}
             sports={sports}
-            onChangeMeasures={(m) => update('measures', m)}
+            onChangeMeasures={(m) => editor.setPayload((s) => applyMeasures(s, m))}
             onChangeObjective={(o) => update('objective', o)}
             onChangeOutcomes={(oc) => update('outcomes', oc)}
           />

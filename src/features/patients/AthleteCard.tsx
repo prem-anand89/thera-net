@@ -13,7 +13,8 @@ import { BASE_PHASES, keyTiles, phaseDef, type TileDef, type TileValue } from '@
 import { loadEpisodeNotes, type EpisodeNote } from '@/domain/sports/episode';
 import { measureDef } from '@/domain/sports/measures';
 import { latestParticipation, PARTICIPATION_LABELS, type ParticipationStatus } from '@/domain/sports/participation';
-import { buildPathwayStatus, phaseSummaryLine } from '@/domain/sports/pathwayStatus';
+import { goalSummary } from '@/domain/sports/goals';
+import { buildPathwayStatus } from '@/domain/sports/pathwayStatus';
 import type { PathwayRecord } from '@/domain/sports/pathway';
 import { reinjuryLine } from '@/domain/sports/reinjury';
 import { daysUntil, pathwayReminders } from '@/domain/sports/reminders';
@@ -95,9 +96,9 @@ function identitySegments(
 
 /**
  * Athlete card on Patient Profile (Sports Step 3a, spec §5).
- * Shown only when the ACL/sports switch is on and the patient has an athlete profile or an ACL pathway.
+ * Shown for an ACL pathway, and (with sports switched on) for an athlete profile.
  * Reads all metrics through the existing sports domain helpers (`loadEpisodeNotes`, `buildPathwayStatus`,
- * `phaseSummaryLine`, `keyTiles`, `pathwayReminders`, `latestParticipation`) — never re-derives rules.
+ * `goalSummary`, `keyTiles`, `pathwayReminders`, `latestParticipation`) — never re-derives rules.
  */
 export function AthleteCard({
   patient,
@@ -119,8 +120,6 @@ export function AthleteCard({
   const sportsOn = isAclPathwayEnabled();
 
   const derived = useMemo(() => {
-    if (!sportsOn) return null;
-
     // Resolve the episode: prefer the active consultation_notes enrollment, else the latest completed assessment's enrollment.
     const completedAssessments = notes.filter(
       (n) => n.status === 'completed' && !n.reopenedAt && n.noteMode !== 'session' && n.assessmentPayload,
@@ -130,11 +129,13 @@ export function AthleteCard({
       [...completedAssessments].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]?.enrollmentId ??
       null;
 
+    // The pathway as it stands now: an assessment's, or a later session's that moved it on.
+    const pathwayNote = enrollmentId ? latestPathwayNote(notes, enrollmentId) : undefined;
+    const pathway = pathwayNote?.assessmentPayload?.pathway as PathwayRecord | undefined;
+    const profile = patient.athleteProfile ?? null;
+    if (!pathway && !(sportsOn && profile)) return null;
     const episode: EpisodeNote<ConsultationNote>[] = enrollmentId
-      ? loadEpisodeNotes(notes, enrollmentId, {
-          visitDates, timezone,
-          pathway: (latestPathwayNote(notes, enrollmentId)?.assessmentPayload?.pathway as PathwayRecord | undefined) ?? null,
-        })
+      ? loadEpisodeNotes(notes, enrollmentId, { visitDates, timezone, pathway: pathway ?? null })
       : [];
 
     // Pick the newest assessment note in the episode (preferring one with an attached pathway).
@@ -148,16 +149,13 @@ export function AthleteCard({
     }
 
     const chosen = latestWithPathway ?? latestAssessment;
-    const pathway = chosen?.payload.pathway;
-    const profile = patient.athleteProfile ?? null;
-    if (!profile && !pathway) return null;
 
     // The assessment stays in the episode at its own date, so a newer session's result is not beaten by it.
     const status = chosen
-      ? buildPathwayStatus({ payload: chosen.payload, episode, onDate: today, noteInEpisode: true })
+      ? buildPathwayStatus({ payload: pathway ? { ...chosen.payload, pathway } : chosen.payload, episode, onDate: today, noteInEpisode: true })
       : null;
     const gates = status?.gates ?? null;
-    const summary = gates ? phaseSummaryLine(gates) : null;
+    const summary = gates ? goalSummary(gates) : null;
     const def = pathway ? phaseDef(pathway.kind, pathway.phase) : null;
     const tiles = pathway && gates ? keyTiles(pathway.kind, pathway.phase, gates.ctx) : [];
     const reminders = pathway
@@ -169,7 +167,9 @@ export function AthleteCard({
     return {
       profile,
       pathway,
-      latestNoteId: chosen?.note.note.id ?? null,
+      latestNoteId: pathwayNote?.id ?? chosen?.note.note.id ?? null,
+      // The report as things stand: the newest completed visit on the pathway (a session counts).
+      reportNoteId: [...episode].reverse().find((e) => e.note.noteMode === 'session' || e.note.assessmentPayload?.pathway)?.note.id ?? null,
       summary,
       def,
       tiles,
@@ -181,7 +181,7 @@ export function AthleteCard({
 
   if (!derived) return null;
 
-  const { profile, pathway, latestNoteId, summary, def, tiles, reminders, participation, restrictions } = derived;
+  const { profile, pathway, latestNoteId, reportNoteId, summary, def, tiles, reminders, participation, restrictions } = derived;
   const reinjured = reinjuryLine(pathway);
   const identity = identitySegments(profile, pathway, today);
 
@@ -204,10 +204,10 @@ export function AthleteCard({
             </p>
           )}
         </div>
-        {latestNoteId && pathway && (
+        {reportNoteId && pathway && (
           <Link
             to="/patients/$patientId/notes/$noteId/acl-report"
-            params={{ patientId: patient.id, noteId: latestNoteId }}
+            params={{ patientId: patient.id, noteId: reportNoteId }}
             search={{ from: backTo }}
             className={linkChip}
           >
@@ -233,7 +233,7 @@ export function AthleteCard({
           {clearanceOutcomeLabel(pathway.clearance.outcome)}
           {pathway.clearance.level ? ` · ${clearanceLevelLabel(pathway.clearance.level).toLowerCase()}` : ''}
           {pathway.clearance.limits ? ` · limits: ${pathway.clearance.limits}` : ''}
-          {pathway.clearance.reviewOn ? ` · review ${formatDateDM(pathway.clearance.reviewOn)}` : ''}
+          {pathway.clearance.reviewOn ? ` · ${pathway.clearance.outcome === 'not_yet' ? 'test again' : 'review'} ${formatDateDM(pathway.clearance.reviewOn)}` : ''}
         </p>
       )}
       {reinjured && <p className="text-xs font-medium text-[var(--ink)]" data-testid="athlete-reinjury">{reinjured}</p>}
@@ -263,13 +263,13 @@ export function AthleteCard({
         </div>
       )}
 
-      {/* Phase stepper + gate summary */}
+      {/* Phase stepper + goals */}
       {pathway && def && (
         <div className="space-y-1.5" data-testid="athlete-stepper">
           {/* Phone compact stepper */}
           <p className="text-xs font-semibold text-[var(--teal-strong)] sm:hidden">
             {pathway.phase === 0 ? 'Pre-op' : `Phase ${pathway.phase} · ${def.name}`}
-            {summary ? ` · ${summary.metCount}/${summary.blockingCount} ${summary.kind}` : ''}
+            {summary ? ` · ${summary.met}/${summary.total} ${summary.noun}` : ''}
           </p>
           {/* Desktop full stepper */}
           <ol className="hidden sm:flex flex-wrap items-center gap-1 text-xs">

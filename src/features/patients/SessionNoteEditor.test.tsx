@@ -634,3 +634,42 @@ describe('SessionNoteEditor — Fascial Manipulation block', () => {
     expect(within(box).getByTestId('session-tracked-trend').textContent).toBe('7 → 4');
   });
 });
+
+describe('ACL pathway in a session note', () => {
+  beforeEach(() => {
+    const a = mockNotes[0]!.assessmentPayload as unknown as { pathway: unknown };
+    a.pathway = {
+      kind: 'aclr', status: 'active', side: 'R', surgeryDate: '2026-10-10', graft: 'hamstring', procedures: [], phase: 1,
+      templateVersion: 'aclTemplate@1', attachedAt: '2026-10-12', events: [], confirmations: [],
+    };
+  });
+  const payloadOf = () => saveSessionNoteMock.mock.calls.at(-1)![1] as Record<string, unknown>;
+
+  it('shows the goals, saves a typed result as a test, and holds no pathway copy for an ordinary visit', async () => {
+    render(<SessionNoteEditorPage />);
+    const card = await screen.findByTestId('condition-card');
+    expect(within(card).getByText(/of \d goals met/)).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole('button', { name: /trace/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete anyway' }));
+    await waitFor(() => expect(saveSessionNoteMock).toHaveBeenCalled());
+    expect(payloadOf().tests).toEqual([expect.objectContaining({ measureId: 'knee.effusion', grade: 'Trace' })]);
+    expect(payloadOf()).not.toHaveProperty('pathway');
+  });
+
+  it('moves on from an ordinary visit with one reason, and Undo takes it back', async () => {
+    render(<SessionNoteEditorPage />);
+    const card = await screen.findByTestId('condition-card');
+    fireEvent.click(within(card).getByRole('button', { name: /move on anyway/i }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Surgeon agreed' }));
+    expect(await within(card).findByText(/^Moved on to/)).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(within(card).queryByText(/^Moved on to/)).toBeNull());
+    fireEvent.click(within(card).getByRole('button', { name: /move on anyway/i }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Surgeon agreed' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete anyway' }));
+    await waitFor(() => expect(saveSessionNoteMock).toHaveBeenCalled());
+    expect(payloadOf().pathway).toMatchObject({ phase: 2, attachedAt: '2026-10-12' });
+  });
+});

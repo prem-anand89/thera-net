@@ -106,7 +106,9 @@ describe('unlockedPacks edge cases', () => {
   });
   it('switch defaults off and reads local storage', () => {
     expect(isAclPathwayEnabled()).toBe(false);
-    expect(ids(unlockedPacks({ ...knee(), pathway: record() }, null))).toEqual(['region']);
+    // Off stops a suggested pathway; one already attached stays.
+    expect(ids(unlockedPacks({ ...knee(), impression: { workingDiagnosis: 'ACL tear' } } as P, null))).toEqual(['region']);
+    expect(ids(unlockedPacks({ ...knee(), pathway: record() }, null))).toEqual(['region', 'pathway']);
     setAclPathwayEnabled(true);
     expect(isAclPathwayEnabled()).toBe(true);
     expect(ids(unlockedPacks({ ...knee(), pathway: record() }, null))).toEqual(['region', 'pathway']);

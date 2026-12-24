@@ -166,3 +166,24 @@ describe('SessionLogContent edited-after-completion print line (Part 5)', () => 
     expect(lines[0]).toHaveTextContent('Edited after completion on 8 Dec 2026');
   });
 });
+
+describe('sports tests in the session log', () => {
+  it('prints the tests with symmetry, extension in clinical words, and a change of phase', () => {
+    const p = {
+      ...emptySessionPayload('enr-1'),
+      tests: [
+        { measureId: 'strength.quad', unit: 'N', right: { trials: [400] }, left: { trials: [500] } },
+        { measureId: 'knee.ext.rom', right: { value: -4 }, left: { value: 0 } },
+      ],
+      pathway: { kind: 'aclr', side: 'R', phase: 3, status: 'active', confirmations: [] },
+    };
+    const line = sessionDetailLine(p as never);
+    expect(line).toMatch(/R 400 N, L 500 N; LSI 80%/);
+    expect(line).toContain('R lacks 4°, L 0°');
+    expect(line).toContain('Rehabilitation pathway: phase 3: Running and landing');
+    const { pathway: _pathway, ...ordinary } = p;
+    void _pathway;
+    expect(sessionDetailLine(ordinary as never, 'R')).toMatch(/LSI 80%/);
+    expect(sessionDetailLine(ordinary as never, 'R')).not.toContain('pathway');
+  });
+});

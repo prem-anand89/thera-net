@@ -30,8 +30,6 @@ export function reportDate(iso: string): string {
 
 export interface ReportGate {
   label: string; status: 'met' | 'not_met' | 'not_tested'; value?: string;
-  /** A hurdle still open: listed, but not in the "criteria met" count (the condition card counts the same way). */
-  hurdle?: boolean;
 }
 
 export interface ReportTestRow {
@@ -188,14 +186,13 @@ export function buildPhaseReport(i: {
   const snap = forward && (check ? p.phase > check.phase : !heldElsewhere(forward.at, prior.map((e) => e.note))) ? forward : undefined;
   const moved = Boolean(snap);
   const phase = snap ? snap.phase : p.phase;
-  const isHurdle = (id: string) => phaseDef(p.kind, phase).gates.find((g) => g.id === id)?.role === 'hurdle';
+  // Every goal of the phase, counted as the condition card counts them (the earlier must-pass ones included).
   const gates: ReportGate[] = snap
-    ? snap.gates.filter((g) => !isHurdle(g.gateId) || g.status !== 'met').map((g) => ({
-        label: g.label, status: g.status, ...(g.value ? { value: g.value } : {}), ...(isHurdle(g.gateId) ? { hurdle: true } : {}),
+    ? snap.gates.map((g) => ({
+        label: g.label, status: g.status, ...(g.value ? { value: g.value } : {}),
       }))
-    : (status.gates?.results ?? []).filter((r) => r.role !== 'hurdle' || r.status !== 'met').map((r) => ({
+    : (status.gates?.results ?? []).map((r) => ({
         label: r.label, status: r.status, ...(r.valueText ?? (r.value !== undefined ? String(r.value) : undefined) ? { value: r.valueText ?? String(r.value) } : {}),
-        ...(r.role === 'hurdle' ? { hurdle: true } : {}),
       }));
   const weeks = weeksSinceSurgery(p.surgeryDate, i.noteDate);
   const months = weeks ? Math.round((weeks.weeks * 7 / 30.44) * 10) / 10 : null;
@@ -215,12 +212,11 @@ export function buildPhaseReport(i: {
     if (due) next.push(`Testing due around ${reportDate(due.dueOn)}`);
   }
 
-  const counted = gates.filter((g) => !g.hurdle);
-  const metCount = counted.filter((g) => g.status === 'met').length;
-  const untested = counted.filter((g) => g.status === 'not_tested').length;
+  const metCount = gates.filter((g) => g.status === 'met').length;
+  const untested = gates.filter((g) => g.status === 'not_tested').length;
   const summaryLine = [
     `Phase ${phase} of ${BASE_PHASES.filter((b) => b.phase >= 1).length}${moved ? ' completed' : ''}`,
-    counted.length ? `${metCount} of ${counted.length} criteria met${untested ? ` (${untested} not tested)` : ''}` : null,
+    gates.length ? `${metCount} of ${gates.length} criteria met${untested ? ` (${untested} not tested)` : ''}` : null,
     `Return to sport: ${p.clearance ? clearanceOutcomeLabel(p.clearance.outcome).toLowerCase() : 'not yet decided'}`,
   ].filter(Boolean).join(' · ');
   const imp = i.payload.impression;

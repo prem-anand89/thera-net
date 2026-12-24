@@ -5,7 +5,7 @@ import { latestPathwayNote } from '../assessment/freshAssessment';
 import type { AssessmentPayloadV14 } from '../assessment/payload';
 import { emptySessionPayload } from '../sessionNote';
 import type { ConsultationNote } from '../types';
-import type { EpisodeNote } from './episode';
+import { loadEpisodeNotes, type EpisodeNote } from './episode';
 import { row } from './__fixtures__/aclEpisode';
 import { noteReading, testRowOf, writeEffusion, writeLeg, writeNumber, writeSquat, writeTestRow } from './goalEntry';
 import { goalCount, goalRows, testsLeft } from './goals';
@@ -14,7 +14,7 @@ import type { PathwayRecord } from './pathway';
 import { buildPathwayStatus } from './pathwayStatus';
 import { pathwayReminders } from './reminders';
 import { buildPhaseReport } from './report';
-import { applyMeasures, applyToSession, sessionAsAssessment } from './sessionPathway';
+import { applyMeasures, applyToSession, reportPayloadOf, sessionAsAssessment } from './sessionPathway';
 
 const DATE = '2026-06-20';
 const path = (over: Partial<PathwayRecord> = {}): PathwayRecord => ({
@@ -289,5 +289,22 @@ describe('Testing due', () => {
     const at = (episode: EpisodeNote[]) => pathwayReminders({ pathway: path(), episode, today: '2026-06-25' }).find((r) => r.kind === 'phase_check');
     expect(at([])).toMatchObject({ label: 'Testing due', dueOn: '2026-06-16' });
     expect(at([ep('2026-06-20', { kind: 'session', tests: [{ measureId: 'knee.effusion', grade: 'Trace' }] })])!.dueOn).toBe('2026-07-04');
+  });
+});
+
+describe('the report of a session note', () => {
+  it('uses the pathway, impression and limits as they stood before that visit', () => {
+    const at = (id: string, day: string, noteMode: string, assessmentPayload: unknown) =>
+      ({ id, clinicId: 'c', patientId: 'p', enrollmentId: 'enr', therapistId: 't', noteMode, status: 'completed', updatedAt: `${day}T10:00:00Z`, assessmentPayload }) as unknown as ConsultationNote;
+    const a = emptyPayloadV14('enr');
+    a.pathway = { kind: 'aclr', status: 'active', side: 'R', surgeryDate: '2026-05-12', procedures: [], phase: 2, templateVersion: 'aclTemplate@1', attachedAt: '2026-05-20', events: [], confirmations: [] } as unknown as NonNullable<typeof a.pathway>;
+    a.impression = { ...a.impression, workingDiagnosis: 'ACL reconstruction' } as typeof a.impression;
+    a.treatment.loadManagement = { restrictions: 'No pivoting' };
+    const session = at('s', '2026-08-10', 'session', { ...emptySessionPayload('enr'), tests: [{ measureId: 'strength.quad', unit: 'N', right: { trials: [300] }, left: { trials: [400] } }] });
+    const upTo = loadEpisodeNotes([at('a', '2026-08-01', 'initial', a), session], 'enr');
+    const payload = reportPayloadOf(session, upTo)!;
+    const r = buildPhaseReport({ payload, episode: upTo, noteId: 's', noteDate: '2026-08-10' })!;
+    expect(r).toMatchObject({ phase: 2, limits: 'No pivoting', impression: { workingDiagnosis: 'ACL reconstruction' } });
+    expect(r.tests.find((t) => t.measureId === 'strength.quad')).toMatchObject({ involved: 300, lsi: 75 });
   });
 });

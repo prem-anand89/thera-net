@@ -10,14 +10,16 @@ import { LockedPrintScreen } from '@/features/settings/settingsShared';
 import { PrintLetterhead } from '@/features/invoices/printChrome';
 import { btnPrimary, btnSecondary } from '@/components/ui';
 import { printedRegistrationNo, printedSignature } from '@/domain/documentIdentity';
-import { upcastToV14 } from '@/domain/assessment/upcast';
 import { PAYLOAD_VERSION_V14 } from '@/domain/assessment/payload';
 import { ageFromDateOfBirth, athleteLine } from '@/domain/athleteProfile';
 import { clinicTimezone } from '@/domain/clinicRegion';
 import { loadEpisodeNotes } from '@/domain/sports/episode';
+import { latestPathwayNote } from '@/domain/assessment/freshAssessment';
+import type { PathwayRecord } from '@/domain/sports/pathway';
+import { reportPayloadOf } from '@/domain/sports/sessionPathway';
 import { noteClinicalDate } from '@/domain/sports/readMeasure';
 import {
-  buildPhaseReport, clearanceLevelLabel, clearanceOutcomeLabel, episodeUpTo, MILESTONE_LABELS, reportDate,
+  buildPhaseReport, clearanceLevelLabel, clearanceOutcomeLabel, MILESTONE_LABELS, reportDate,
   type PhaseReport, type ReportTestRow,
 } from '@/domain/sports/report';
 import { publicLogoUrl } from '@/lib/supabase';
@@ -301,14 +303,18 @@ export function SportsReportPrintPage() {
 
   const completed = Boolean(note && note.status === 'completed' && !note.reopenedAt);
   const report = useMemo(() => {
-    if (!note || !completed || !note.enrollmentId || note.assessmentPayload?.version !== PAYLOAD_VERSION_V14) return null;
+    if (!note || !completed || !note.enrollmentId || (note.noteMode !== 'session' && note.assessmentPayload?.version !== PAYLOAD_VERSION_V14)) return null;
     const visitDates = new Map<string, string>();
     for (const v of visits ?? []) if (v.id && v.visitDate) visitDates.set(v.id, v.visitDate);
     const timezone = clinicTimezone(clinic);
-    const all = loadEpisodeNotes(patientNotes ?? [], note.enrollmentId, { visitDates, timezone, pathway: upcastToV14(note.assessmentPayload).pathway });
-    const upTo = episodeUpTo(all, note.id);
+    const own = note.assessmentPayload?.pathway as PathwayRecord | undefined;
+    const pathway = own ?? (note.noteMode === 'session' ? (latestPathwayNote(patientNotes ?? [], note.enrollmentId)?.assessmentPayload?.pathway as PathwayRecord | undefined) : undefined);
+    const all = loadEpisodeNotes(patientNotes ?? [], note.enrollmentId, { visitDates, timezone, pathway });
+    const upTo = all.slice(0, all.findIndex((e) => e.note.id === note.id) + 1 || all.length);
+    const payload = reportPayloadOf(note, upTo);
+    if (!payload) return null;
     return buildPhaseReport({
-      payload: upcastToV14(note.assessmentPayload), episode: upTo, noteId: note.id,
+      payload, episode: upTo, noteId: note.id,
       noteDate: noteClinicalDate(note, visitDates, timezone),
     });
   }, [note, completed, patientNotes, visits, clinic]);
@@ -329,11 +335,11 @@ export function SportsReportPrintPage() {
 
   const back = (
     <Link to="/patients/$patientId/notes/$noteId" params={{ patientId: patient.id, noteId: note.id }} search={backTo ? { from: backTo } : undefined} className={`${btnSecondary} ${PRINT_BACK_TOUCH}`}>
-      ← Back to assessment
+      ← Back to note
     </Link>
   );
   if (!completed) {
-    return <div className={`${PRINT_EARLY_RETURN_SAFE} space-y-3 text-sm text-[var(--muted)]`} data-testid="report-needs-completed"><p>Reports are built from completed notes. Complete this assessment first.</p>{back}</div>;
+    return <div className={`${PRINT_EARLY_RETURN_SAFE} space-y-3 text-sm text-[var(--muted)]`} data-testid="report-needs-completed"><p>Reports are built from completed notes. Complete this note first.</p>{back}</div>;
   }
   if (!report) {
     return <div className={`${PRINT_EARLY_RETURN_SAFE} space-y-3 text-sm text-[var(--muted)]`} data-testid="report-no-pathway"><p>This note has no ACL pathway, so there is no phase report.</p>{back}</div>;

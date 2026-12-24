@@ -209,6 +209,20 @@ export function goalCount(g: PathwayGates): { met: number; total: number; all: b
   return { met, total: items.length, all: items.length > 0 && met === items.length };
 }
 
+/** "Goals: 3 of 5 met. To work on: Quad strength (84%). To do: Hop distance."; null in a phase with nothing to check. */
+export function goalSummary(g: PathwayGates): { met: number; total: number; noun: 'goals' | 'targets'; text: string } | null {
+  const { met, total } = goalCount(g);
+  if (total === 0) return null;
+  const noun = g.results.some((r) => r.blocking) ? 'goals' : 'targets';
+  const rows = goalRows(g);
+  const work = rows.filter((r) => r.state === 'not_yet').map((r) => (r.value ? `${r.label} (${r.value})` : r.label));
+  const todo = rows.filter((r) => r.state === 'todo' || r.state === 'retest').map((r) => (r.state === 'retest' ? `${r.label} (test again)` : r.label));
+  return {
+    met, total, noun,
+    text: [`${met} of ${total} ${noun} met.`, work.length ? `To work on: ${work.join(', ')}.` : '', todo.length ? `To do: ${todo.join(', ')}.` : ''].filter(Boolean).join(' '),
+  };
+}
+
 /**
  * What a test day still has to cover: the tests of goals not met that are not good enough on their own yet, and that
  * were not finished today, and any test left halfway. `left` counts the sport fitness tests as the number still needed, not all those offered.

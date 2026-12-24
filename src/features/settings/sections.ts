@@ -120,6 +120,7 @@ export const SETTINGS_CARDS: SettingsCard[] = [
   { id: 'settings-card-account-included', title: "What's included", tab: 'account', keywords: ['plan', 'features', 'included', 'tier'] },
   { id: 'settings-card-account-backup', title: 'Data backup', tab: 'account', keywords: ['backup', 'restore', 'export', 'download'] },
   { id: 'settings-card-account-historical', title: 'Import Historical Data', tab: 'account', keywords: ['import', 'historical', 'visits', 'csv', 'migrate'] },
+  { id: 'settings-card-account-sports', title: 'Sports', tab: 'account', keywords: ['sports', 'acl', 'pathway', 'athlete', 'return to sport'] },
   { id: 'settings-card-account-danger', title: 'Danger zone', tab: 'account', keywords: ['wipe', 'delete', 'reset', 'danger', 'clear', 'delete clinic'] },
 ];
 

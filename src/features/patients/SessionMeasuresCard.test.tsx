@@ -42,7 +42,7 @@ const hopEntry: SessionMeasureEntry = {
   measureId: 'acl.hop.single', name: 'Single hop for distance', unit: 'cm', value: '151', right: '151', left: '168',
 };
 function sportsCtx(over: Partial<SessionSportsContext> = {}): SessionSportsContext {
-  return { involved: 'R', episode: [], date: '2026-12-10', suggestedMeasureIds: [], ...over };
+  return { involved: 'R', episode: [], date: '2026-12-10', ...over };
 }
 
 describe('SessionMeasuresCard', () => {
@@ -98,8 +98,8 @@ describe('SessionMeasuresCard', () => {
   });
 
   describe('sports tests (beta)', () => {
-    it('hides + Add test and R / L entry when the switch is off', () => {
-      setup({ sports: sportsCtx(), measures: [hopEntry], pins: [] });
+    it('without sports tests, hides + Add test and shows a right / left entry read-only', () => {
+      setup({ measures: [hopEntry], pins: [] });
       expect(screen.queryByRole('button', { name: '+ Add test' })).toBeNull();
       expect(screen.queryByLabelText(/Single hop for distance right/)).toBeNull();
       // A right / left entry never turns into an editable one-box row (it would drift from right / left).
@@ -159,16 +159,6 @@ describe('SessionMeasuresCard', () => {
       expect(screen.getByText('R 120 · L 160 · 75%')).toBeInTheDocument();
     });
 
-    it('offers phase tests as chips and does not offer one already added', () => {
-      setAclPathwayEnabled(true);
-      setup({
-        sports: sportsCtx({ suggestedMeasureIds: ['acl.hop.single', 'acl.hop.triple'] }),
-        pins: [], measures: [hopEntry],
-      });
-      expect(screen.queryByRole('button', { name: '+ Single hop for distance' })).toBeNull();
-      expect(screen.getByRole('button', { name: '+ Triple hop for distance' })).toBeInTheDocument();
-    });
-
     it('leaves old entries and pins unchanged when sports tests are on', () => {
       setAclPathwayEnabled(true);
       const onChange = setup({
@@ -207,11 +197,10 @@ describe('SessionMeasuresCard', () => {
     });
 
     it('does not offer deficit or range measures as R / L session tests', () => {
-      setAclPathwayEnabled(true);
-      setup({ sports: sportsCtx({ suggestedMeasureIds: ['knee.ext.pronehang', 'knee.quadlag', 'acl.hop.triple'] }), pins: [] });
+      setup({ sports: sportsCtx(), pins: [] });
+      fireEvent.click(screen.getByRole('button', { name: '+ Add test' }));
       expect(screen.queryByRole('button', { name: /prone hang/i })).toBeNull();
       expect(screen.queryByRole('button', { name: /Quad lag/i })).toBeNull();
-      expect(screen.getByRole('button', { name: '+ Triple hop for distance' })).toBeInTheDocument();
     });
 
     it('bands the dot on the rounded LSI (89.6 reads 90%, green)', () => {

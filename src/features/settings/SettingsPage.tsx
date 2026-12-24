@@ -19,7 +19,7 @@ import { PatientCommsSection } from './BookingSections';
 import { cleanDepartmentHours, DepartmentHoursSection } from './DepartmentHoursSection';
 import { clinicDepartments } from '@/domain/departments';
 import { HistoricalData, DataBackup, DangerZone } from './DataSections';
-import { SportsBetaCard } from './SportsBetaCard';
+import { SportsCard } from './SportsCard';
 
 /** Sections that edit a slice of the clinic row and report unsaved edits.
  *  A tab can hold more than one (Payments & billing holds payments, invoicing and partner). */
@@ -556,7 +556,7 @@ export function SettingsPage() {
               <PlanSection />
               <DataBackup />
               <HistoricalData />
-              <SportsBetaCard />
+              <SportsCard />
               <DangerZone />
             </>
           )}
