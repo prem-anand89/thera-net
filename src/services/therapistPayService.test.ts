@@ -16,6 +16,7 @@ function setup(visits: Partial<Visit>[] = []) {
   const repos = {
     payMonths: {
       listAdjustments: async () => adjustments.filter((a) => !a.deleted),
+      listLossOfPay: async () => adjustments.filter((a) => !a.deleted && a.kind === 'loss_of_pay'),
       putAdjustment: async (a: PayAdjustment) => { const i = adjustments.findIndex((x) => x.id === a.id); if (i >= 0) adjustments[i] = a; else adjustments.push(a); },
       getMonth: async () => status,
       lines: async () => saved,
@@ -82,6 +83,14 @@ describe('therapistPayService', () => {
     await svc.addAdjustment('c', 't1', 2026, 5, { kind: 'advance_recovery', amountPaise: 5000, note: 'Advance' });
     const [row] = await svc.earnings('c', 2026, 5);
     expect(row).toMatchObject({ totalPaise: 72000 + 10000 - 5000, deductionsPaise: 5000, locked: false });
+  });
+
+  it('loss of pay keeps the days it stands for, and other adjustments send none', async () => {
+    const { svc } = setup();
+    const days = [{ date: '2026-05-12', part: 'full', why: 'unpaid' }] as const;
+    await svc.addAdjustment('c', 't1', 2026, 5, { kind: 'loss_of_pay', amountPaise: 140000, note: '1 day unpaid leave, 12 May', days: [...days] });
+    expect(await svc.listLossOfPay('c')).toEqual([expect.objectContaining({ therapistId: 't1', year: 2026, month: 5, days })]);
+    expect(await svc.addAdjustment('c', 't1', 2026, 5, { kind: 'bonus', amountPaise: 100, note: null })).not.toHaveProperty('days');
   });
 
   it('a locked month reads its snapshot, not the live visits, and diffAgainstSnapshot says what moved', async () => {

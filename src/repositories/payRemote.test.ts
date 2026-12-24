@@ -18,7 +18,7 @@ function builder() {
 
 vi.mock('@/lib/supabase', () => ({ getSupabase: () => client }));
 
-import { PAY_OFFLINE_MESSAGE, remoteTherapistPayPayments, remoteTherapistPayRules } from './payRemote';
+import { PAY_OFFLINE_MESSAGE, remotePayMonths, remoteTherapistPayPayments, remoteTherapistPayRules } from './payRemote';
 
 describe('server-only therapist pay repos', () => {
   beforeEach(() => {
@@ -41,6 +41,14 @@ describe('server-only therapist pay repos', () => {
     const upsert = calls.find((c) => c.op === 'upsert')!;
     expect(upsert.args[0]).toMatchObject({ clinic_id: 'c1', therapist_id: 't1', amount_paise: 100 });
     expect(upsert.args[0]).not.toHaveProperty('updated_at');
+  });
+
+  it('reads the loss-of-pay rows of every month, with their days', async () => {
+    const days = [{ date: '2026-11-12', part: 'full', why: 'unpaid' }];
+    result = { data: [{ id: 'a1', clinic_id: 'c1', therapist_id: 't1', year: 2026, month: 12, kind: 'loss_of_pay', amount_paise: 140000, days, deleted: false }], error: null };
+    const rows = await remotePayMonths.listLossOfPay('c1');
+    expect(calls.filter((c) => c.op === 'eq').map((c) => c.args)).toEqual([['clinic_id', 'c1'], ['kind', 'loss_of_pay'], ['deleted', false]]);
+    expect(rows[0]).toMatchObject({ therapistId: 't1', month: 12, days });
   });
 
   it('says pay needs a connection when there is no server client', async () => {

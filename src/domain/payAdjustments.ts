@@ -1,6 +1,7 @@
 import type { Paise } from './money';
 import type { UUID } from './types';
 import type { EarningsLine } from './therapistPay';
+import type { LeavePart } from './leave';
 
 /**
  * Bonuses, reimbursements and deductions against a therapist's month (plan 2026-12-11, step 3). The first two add
@@ -31,6 +32,13 @@ export function adjustmentKindsFor(india: boolean): PayAdjustmentKind[] {
 }
 export const isEarningKind = (k: PayAdjustmentKind) => k === 'bonus' || k === 'reimbursement';
 
+/** One day (or half) a loss-of-pay deduction stands for. */
+export interface LossDay {
+  date: string;
+  part: LeavePart;
+  why: 'unpaid' | 'absent';
+}
+
 export interface PayAdjustment {
   id: UUID;
   clinicId: UUID;
@@ -40,6 +48,8 @@ export interface PayAdjustment {
   kind: PayAdjustmentKind;
   amountPaise: Paise;
   note: string | null;
+  /** Loss of pay only: the days it stands for (the server refuses a day already deducted). None when typed by hand. */
+  days?: LossDay[] | null;
   deleted: boolean;
   updatedAt: string;
   createdBy?: UUID | null;
