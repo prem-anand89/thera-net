@@ -109,7 +109,7 @@ export function PatientNotesTab({
             search={{ visitIds: [...olderNeedsNoteVisitIds], from: effectiveBack }}
             className={linkChip}
           >
-            {olderDue} older without a note
+            {olderDue} older {olderDue === 1 ? 'needs' : 'need'} a note
           </Link>
         )}
         {noteButton}

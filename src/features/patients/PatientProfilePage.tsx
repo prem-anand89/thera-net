@@ -33,6 +33,7 @@ import { problemList } from '@/domain/problems';
 import { PatientAdmissionBar } from './PatientAdmissionBar';
 import { PatientFollowUpLine } from '@/features/followUp/PatientFollowUpLine';
 import { splitMissingNotes } from '@/domain/missingNotes';
+import { noteDueVisitIds, noteRemindersOf } from '@/domain/noteReminders';
 import { dayOfStay, openAdmissionOf } from '@/domain/admissions';
 import { useWorkspaceScope } from '@/app/useWorkspaceScope';
 import { useSession } from '@/app/useSession';
@@ -432,6 +433,22 @@ export function PatientProfilePage() {
   const ageNow = patientAge(patient);
   // From every visit, not the department-filtered rows.
   const firstVisitOn = useMemo(() => firstVisitDates(visits ?? []).get(patientId), [visits, patientId]);
+  // The clinic's reminder rule over every visit of the patient, so a department filter never makes a later visit "first".
+  const episodes = useLiveQuery(
+    () => (canViewClinicalNotes ? repos.patientModuleEnrollments.listByPatient(clinic.id, patientId, 'consultation_notes') : undefined),
+    [clinic.id, patientId, canViewClinicalNotes]
+  );
+  const noteDue = useMemo(() => {
+    const cadence = episodes?.find((e) => e.status === 'active')?.progressEvery;
+    return noteDueVisitIds({
+      mode: noteRemindersOf(clinic),
+      visits: visits ?? [],
+      notes,
+      today: clinicToday(clinic),
+      timeZone: clinicTimezone(clinic),
+      cadenceOf: cadence ? new Map([[patientId, cadence]]) : undefined,
+    });
+  }, [episodes, clinic, visits, notes, patientId]);
   const visitCardRows: VisitCardData[] = useMemo(
     () =>
       visitRows.map((v) => {
@@ -479,6 +496,7 @@ export function PatientProfilePage() {
           // admin can delete it.
           canDelete: !v.invoiceId && (isAdmin || v.therapistId === myTherapistId),
           needsNote,
+          noteDue: noteDue.has(v.id),
           canViewNotes: canViewClinicalNotes,
           consultationNoteId: linkedNote?.id ?? null,
           noteStatus: linkedNote?.status ?? null,
@@ -495,6 +513,7 @@ export function PatientProfilePage() {
       }),
     [
       visitRows,
+      noteDue,
       patientId,
       patient?.name,
       patient?.mrno,
@@ -638,11 +657,13 @@ export function PatientProfilePage() {
   const missingNotes = useMemo(
     () =>
       splitMissingNotes(
-        visitRows.map((v) => ({ id: v.id, visitDate: v.visitDate, clinicalStatus: v.clinicalStatus })),
+        visitRows
+          .filter((v) => noteDue.has(v.id))
+          .map((v) => ({ id: v.id, visitDate: v.visitDate, clinicalStatus: v.clinicalStatus })),
         todayIso,
         30
       ),
-    [visitRows, todayIso]
+    [visitRows, noteDue, todayIso]
   );
   const outstandingVisitRows = useMemo(
     () => selectableVisits.filter((r) => hasDue(r.paymentState)),

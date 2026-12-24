@@ -4,8 +4,8 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children, to, params, search }: { children: React.ReactNode; to: string; params: Record<string, string>; search?: Record<string, string> }) => (
-    <a href={`${to.replace('$patientId', params.patientId)}?visitId=${search?.visitId ?? ''}`}>{children}</a>
+  Link: ({ children, to, params, search, className, title }: { children: React.ReactNode; to: string; params: Record<string, string>; search?: Record<string, string>; className?: string; title?: string }) => (
+    <a href={`${to.replace('$patientId', params.patientId)}?visitId=${search?.visitId ?? ''}`} className={className} title={title}>{children}</a>
   ),
 }));
 
@@ -32,6 +32,15 @@ describe('VisitNoteLink', () => {
   it('keeps "+ Note" to the session note when the target is unknown', () => {
     render(<VisitNoteLink data={row({})} />);
     expect(screen.getByRole('link', { name: '+ Note' })).toHaveAttribute('href', '/patients/p1/notes/new-session?visitId=v1');
+  });
+
+  it('stays available, but plain, on a visit the clinic wants no reminder for', () => {
+    const { rerender } = render(<VisitNoteLink data={row({ noteTarget: 'session' })} />);
+    const amber = screen.getByRole('link', { name: '+ Session note' }).className;
+    rerender(<VisitNoteLink data={row({ noteTarget: 'session', noteDue: false })} />);
+    const plain = screen.getByRole('link', { name: '+ Session note' });
+    expect(plain.className).not.toBe(amber);
+    expect(plain).toHaveAttribute('title', 'Add a note for this visit (optional)');
   });
 
   it('is unchanged for a visit that already has a note', () => {

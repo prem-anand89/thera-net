@@ -129,6 +129,12 @@ describe('VisitLoggedCard', () => {
     expect(link()).toHaveTextContent('Assessment');
   });
 
+  it('a visit the clinic wants no reminder for keeps the note as a tile, so the bill leads', () => {
+    renderCard({ clinicalDocsEnabled: true, noteTarget: 'session', noteDue: false, canBill: true });
+    expect(screen.getByTestId('clinical-note-link')).toHaveTextContent('Add note');
+    expect(screen.getAllByRole('button', { name: 'Give bill' })).toHaveLength(1);
+  });
+
   it('a first visit also offers a quick note; a follow-up does not', () => {
     const { rerender, props } = renderCard({ clinicalDocsEnabled: true, noteTarget: 'assessment' });
     expect(screen.getByTestId('quick-note-link')).toHaveAttribute('href', '/patients/$patientId/notes/new-session');

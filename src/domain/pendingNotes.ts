@@ -5,6 +5,7 @@
  *  - `visits`: visits where I am the primary therapist, still `clinicalStatus: 'pending'`, dated within the last
  *    `windowDays` days counting today (so 7 means today and the 6 days before), newest first. `target` is the editor a
  *    "+ note" opens for that patient (`noteTargetFor`: that patient's notes, and whether the visit is a follow-up).
+ *  Both visit lists hold only the visits the clinic wants a reminder for (`noteDue`, from `noteReminders.ts`).
  *  - `olderCount`: my pending visits older than the window (the sheet's "+N older → Ledger" footer).
  * An admin who is not a therapist (no `myTherapistId`) has nothing here.
  */
@@ -47,8 +48,10 @@ export function pendingNotesFor(opts: {
   windowDays?: number;
   /** Each patient's first visit date, clinic-wide (`useFirstVisitDates`); `visits` is only one therapist's. */
   firstVisitOn?: ReadonlyMap<UUID, string>;
+  /** Visits that need a note (`useNoteReminders`). Omitted = every pending visit. */
+  noteDue?: ReadonlySet<UUID>;
 }): PendingNotes {
-  const { notes, visits, myTherapistId, today, windowDays = 7, firstVisitOn } = opts;
+  const { notes, visits, myTherapistId, today, windowDays = 7, firstVisitOn, noteDue } = opts;
   if (!myTherapistId) return { drafts: [], visits: [], olderCount: 0, total: 0 };
 
   const drafts: PendingDraft[] = notes
@@ -76,7 +79,12 @@ export function pendingNotesFor(opts: {
       .map((n) => n.visitId as UUID)
   );
   const mine = visits.filter(
-    (v) => !v.deleted && v.therapistId === myTherapistId && v.clinicalStatus === 'pending' && !draftVisitIds.has(v.id)
+    (v) =>
+      !v.deleted &&
+      v.therapistId === myTherapistId &&
+      v.clinicalStatus === 'pending' &&
+      !draftVisitIds.has(v.id) &&
+      (!noteDue || noteDue.has(v.id))
   );
   const inWindow = mine.filter((v) => v.visitDate >= start && v.visitDate <= today);
   const olderCount = mine.filter((v) => v.visitDate < start).length;

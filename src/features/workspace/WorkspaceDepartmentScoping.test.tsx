@@ -283,6 +283,7 @@ vi.mock('@/services', () => ({
     patients: { get: () => Promise.resolve(null), list: () => [] },
     treatmentCatalog: { list: () => [] },
     consultationNotes: { listByClinic: () => mockNotes },
+    patientModuleEnrollments: { listByClinic: () => [] },
     feedbackRequests: { listByClinic: () => [] },
     feedbackResponses: { listByClinic: () => [] },
   },
@@ -425,6 +426,7 @@ describe('WorkspacePage "notes pending" (Needs you)', () => {
     mockClinic.clinicalDocsEnabled = true;
     mockNotes = [draft('n1', 'p1'), { id: 'n9', clinicId: 'c1', patientId: 'p2', therapistId: 'th-1', status: 'completed', noteMode: 'initial', updatedAt: '2026-11-01T08:00:00Z' }];
     mockMyVisits = [pendingVisit('v1', 'p2'), pendingVisit('v2', 'p2')];
+    mockWardVisits = [...mockMyVisits] as typeof mockWardVisits;
     render(<WorkspacePage />);
     const item = within(needsYou()!).getByText('3 notes pending');
     fireEvent.click(item);

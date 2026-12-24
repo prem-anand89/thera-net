@@ -47,7 +47,7 @@ import { requestWants } from '@/components/schedule/RequestsInbox';
 import { InstallAppBanner } from '@/components/InstallAppBanner';
 import { noteForVisit } from '@/domain/noteLinks';
 import { isFollowUpDate, noteTargetFor } from '@/domain/noteEntry';
-import { useFirstVisitDates } from '@/lib/useFirstVisitDates';
+import { useNoteReminders } from '@/lib/useNoteReminders';
 import { clinicCountryCode, clinicTimezone, clinicToday } from '@/domain/clinicRegion';
 import { buildToCollect, type ToCollectRow } from '@/components/schedule/toCollect';
 import { pendingNotesFor, type ArrivedNoteContext } from '@/domain/pendingNotes';
@@ -172,7 +172,8 @@ export function todayRowToCardData(
   _offersChoice = false,
   isManager = false,
   mistake?: { userId: string | null; today: string },
-  firstVisitOn?: ReadonlyMap<string, string>
+  firstVisitOn?: ReadonlyMap<string, string>,
+  noteDue?: ReadonlySet<string>
 ): VisitCardData {
   const { canModify, canDelete } = visitPermissions({
     isAdmin,
@@ -247,6 +248,7 @@ export function todayRowToCardData(
     canDelete: canDelete || canRemoveOwnLog,
     removeAsMistakenLog: canRemoveOwnLog,
     needsNote: row.needsNote,
+    noteDue: !noteDue || noteDue.has(row.visitId),
     canViewNotes: canViewClinicalNotes,
     consultationNoteId: linkedNote?.id ?? null,
     noteStatus: linkedNote?.status ?? null,
@@ -751,7 +753,7 @@ export function WorkspacePage() {
     () => (canViewClinicalNotes ? repos.consultationNotes.listByClinic(clinic.id) : undefined),
     [clinic.id, canViewClinicalNotes]
   );
-  const firstVisitOn = useFirstVisitDates(clinic.id, canViewClinicalNotes);
+  const { firstVisitOn, noteDue } = useNoteReminders(clinic, consultationNotes, canViewClinicalNotes);
   // "N notes pending" (Needs you): this therapist's open drafts plus their recent visits still without a note.
   // Clinical roles with clinical docs on only; an admin who is not a therapist has none.
   const showPendingNotes = canViewClinicalNotes && Boolean(clinic.clinicalDocsEnabled) && Boolean(scope.myTherapistId);
@@ -766,11 +768,12 @@ export function WorkspacePage() {
         visits: showPendingNotes ? (myVisits ?? []) : [],
         myTherapistId: scope.myTherapistId,
         firstVisitOn,
+        noteDue,
         // The clinic's calendar day (not the device's). Same formula as clinicToday in useHepData, which is not imported
         // here because it pulls the whole sync engine into this page's module graph.
         today: new Intl.DateTimeFormat('en-CA', { timeZone: clinicTimezone(clinic), year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()),
       }),
-    [showPendingNotes, consultationNotes, myVisits, firstVisitOn, scope.myTherapistId, clinic]
+    [showPendingNotes, consultationNotes, myVisits, firstVisitOn, noteDue, scope.myTherapistId, clinic]
   );
   const [pendingNotesOpen, setPendingNotesOpen] = useState(false);
   // The note button on an arrived appointment: one lookup built from the notes already loaded, no per-row queries.
@@ -1015,7 +1018,8 @@ export function WorkspacePage() {
             offersLocationChoice(clinic),
             scope.isManager,
             { userId: session?.user?.id ?? null, today: clinicTodayStr },
-            firstVisitOn
+            firstVisitOn,
+            noteDue
           )
         )
         : [],
@@ -1035,6 +1039,7 @@ export function WorkspacePage() {
       invoicedSiblingGroupIds,
       consultationNotes,
       firstVisitOn,
+      noteDue,
       clinic,
       feedbackRequestByVisitId,
       responseByRequestId,

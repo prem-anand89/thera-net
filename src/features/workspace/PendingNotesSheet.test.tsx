@@ -77,7 +77,7 @@ describe('PendingNotesSheet', () => {
     expect(screen.queryByText(/older/)).toBeNull();
     unmount();
     renderSheet({ ...base, olderCount: 4 });
-    const link = screen.getByRole('link', { name: '+4 older → Ledger (Not documented)' });
+    const link = screen.getByRole('link', { name: '+4 older → Ledger (Needs a note)' });
     expect(link).toHaveAttribute('href', '/ledger');
     expect(search(link)).toEqual({ tab: 'visits', filter: 'not_documented' });
   });

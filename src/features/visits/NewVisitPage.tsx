@@ -29,6 +29,7 @@ import {
   therapistsInDepartment,
 } from '@/domain/departments';
 import { firstVisitDates, isFollowUpDate, savedVisitNoteTarget } from '@/domain/noteEntry';
+import { noteDueVisitIds, noteRemindersOf } from '@/domain/noteReminders';
 import { inpatientVisitBillingMode } from '@/domain/departmentMoney';
 import { VisitCapNotice } from '@/components/VisitCapNotice';
 import { packageSessionShares } from '@/domain/payBase';
@@ -100,7 +101,7 @@ import { RepeatOnDates, type RepeatEntry } from './RepeatOnDates';
 import { visitPermissions } from './visitPermissions';
 import { EditVisitModal } from './EditVisitModal';
 import { AlreadyLoggedBanner } from './AlreadyLoggedBanner';
-import { clinicToday } from '@/domain/clinicRegion';
+import { clinicTimezone, clinicToday } from '@/domain/clinicRegion';
 import { visitDateHint } from './visitDateHint';
 import { defaultPaymentMethod, paymentMethodOptions, paymentReferenceField, readLastPaymentMethod, rememberPaymentMethod } from '@/domain/paymentMethods';
 import { patientAge } from '@/domain/athleteProfile';
@@ -703,6 +704,19 @@ export function NewVisitPage() {
         ? repos.consultationNotes.listByPatient(clinic.id, justSaved.patientId)
         : undefined,
     [clinic.id, clinic.clinicalDocsEnabled, justSaved?.patientId, justSaved?.visitId]
+  );
+  const savedVisitNoteDue = useMemo(
+    () =>
+      Boolean(justSaved) &&
+      noteDueVisitIds({
+        mode: noteRemindersOf(clinic),
+        visits: patientVisits ?? [],
+        // Front desk holds no notes, which would read as "never reviewed".
+        notes: canWriteNotes ? savedPatientNotes : undefined,
+        today: clinicToday(clinic),
+        timeZone: clinicTimezone(clinic),
+      }).has(justSaved!.visitId),
+    [justSaved, clinic, patientVisits, canWriteNotes, savedPatientNotes]
   );
   const lastVisit = useMemo(() => {
     const rows = (patientVisits ?? []).filter((v) => !v.deleted);
@@ -1523,6 +1537,7 @@ export function NewVisitPage() {
           canBill={showBill}
           followUpSlot={<FollowUpQuickRow patientId={justSaved.patientId} therapistId={justSaved.therapistId} />}
           clinicalDocsEnabled={Boolean(clinic.clinicalDocsEnabled)}
+          noteDue={savedVisitNoteDue}
           noteTarget={savedVisitNoteTarget(
             isFollowUpDate(justSaved.visitDate, firstVisitDates(patientVisits ?? []).get(justSaved.patientId)),
             savedPatientNotes ?? [],

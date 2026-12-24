@@ -237,7 +237,7 @@ describe('PatientStatusStrip', () => {
 
     expect(screen.getByTestId('status-col-stay')).toHaveTextContent('Stay details');
     const attCol = screen.getByTestId('status-col-attention');
-    expect(attCol).toHaveTextContent('1 visit this month has no note');
+    expect(attCol).toHaveTextContent('1 visit this month needs a note');
     const att = within(attCol);
     const addLink = att.getByRole('link', { name: 'Add notes' });
     expect(addLink).toHaveAttribute('data-search', JSON.stringify({ visitIds: ['v1'], from: '/patients' }));
@@ -268,7 +268,7 @@ describe('PatientStatusStrip', () => {
         }}
       />
     );
-    expect(screen.getByTestId('status-col-attention')).toHaveTextContent('2 visits this month have no note');
+    expect(screen.getByTestId('status-col-attention')).toHaveTextContent('2 visits this month need a note');
 
     // Front desk (clinical: false) never sees Needs attention.
     rerender(

@@ -47,6 +47,8 @@ export interface VisitLoggedCardProps {
   /** Extra row between the receipt and the actions (the follow-up picker); the card itself stays free of data hooks. */
   followUpSlot?: React.ReactNode;
   clinicalDocsEnabled?: boolean;
+  /** The clinic wants a reminder for this visit (`domain/noteReminders.ts`): the note is the main button, else a tile. */
+  noteDue?: boolean;
   /** Which note the visit needs (`savedVisitNoteTarget`): session note for a follow-up, else the full assessment. */
   noteTarget?: NoteTarget;
   enablePatientComms?: boolean;
@@ -159,6 +161,7 @@ export function VisitLoggedCard({
   canBill: canBillProp,
   followUpSlot,
   clinicalDocsEnabled,
+  noteDue = true,
   noteTarget = 'assessment',
   enablePatientComms,
   feedbackRequested,
@@ -177,7 +180,7 @@ export function VisitLoggedCard({
 
   // Primary hero action: what is owed > clinical note > bill
   const primaryHero: 'payment' | 'note' | 'bill' | null =
-    paymentDue > 0 ? 'payment' : clinicalDocsEnabled ? 'note' : canBill ? 'bill' : null;
+    paymentDue > 0 ? 'payment' : clinicalDocsEnabled && noteDue ? 'note' : canBill ? 'bill' : null;
 
   // A first visit asks for the full assessment; a busy one can still leave a short note.
   const offerQuickNote = Boolean(clinicalDocsEnabled) && noteTarget === 'assessment';

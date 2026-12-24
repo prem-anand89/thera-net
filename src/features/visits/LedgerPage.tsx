@@ -25,7 +25,7 @@ import { computeVisitPaymentState, hasDue } from '@/domain/paymentState';
 import { summariseTotals } from './ledgerTotals';
 import { noteForVisit } from '@/domain/noteLinks';
 import { isFollowUpDate, noteTargetFor } from '@/domain/noteEntry';
-import { useFirstVisitDates } from '@/lib/useFirstVisitDates';
+import { useNoteReminders } from '@/lib/useNoteReminders';
 import { canAskForFeedbackOnVisit } from '@/domain/patientComms';
 import { syncFreshnessCaption } from '@/domain/syncCopy';
 import {
@@ -147,7 +147,8 @@ export function visitToCardData(
   _offersChoice = false,
   isManager = false,
   mistake?: { userId: string | null; today: string },
-  firstVisitOn?: ReadonlyMap<UUID, string>
+  firstVisitOn?: ReadonlyMap<UUID, string>,
+  noteDue?: ReadonlySet<UUID>
 ): VisitCardData {
   const p = patientById.get(v.patientId);
   const editedBy =
@@ -240,6 +241,7 @@ export function visitToCardData(
     canDelete: canDelete || canRemoveOwnLog,
     removeAsMistakenLog: canRemoveOwnLog,
     needsNote,
+    noteDue: needsNote && (!noteDue || noteDue.has(v.id)),
     canViewNotes: canViewClinicalNotes,
     consultationNoteId: linkedNote?.id ?? null,
     noteStatus: linkedNote?.status ?? null,
@@ -342,7 +344,7 @@ export function LedgerPage() {
   const search = useSearch({ strict: false }) as { patientId?: string; tab?: RecordsView; filter?: 'not_collected' | 'not_documented' };
   // Workspace's Dues tile lands here: unpaid visits, every date.
   const dueLanding = search.filter === 'not_collected';
-  // The pending-notes sheet's "+N older" lands here: visits without a note, every date.
+  // The pending-notes sheet's "+N older" lands here: visits that need a note, every date.
   const notDocumentedLanding = search.filter === 'not_documented';
   // Either landing wins over remembered filters and never overwrites them.
   const filterLanding = dueLanding || notDocumentedLanding;
@@ -542,7 +544,11 @@ export function LedgerPage() {
     () => (canViewClinicalNotes ? repos.consultationNotes.listByClinic(clinic.id) : undefined),
     [clinic.id, canViewClinicalNotes]
   );
-  const firstVisitOn = useFirstVisitDates(clinic.id, canViewClinicalNotes);
+  const { firstVisitOn, noteDue } = useNoteReminders(
+    clinic,
+    consultationNotes,
+    canViewClinicalNotes || Boolean(clinic.clinicalDocsEnabled)
+  );
 
   // Patient Communications, Slice 1 — same bulk-fetch-and-map shape as
   // consultationNotes above, skipped entirely when the module is off.
@@ -709,7 +715,8 @@ export function LedgerPage() {
           offersLocationChoice(clinic),
           isManager,
           { userId: session?.user?.id ?? null, today: clinicToday(clinic) },
-          firstVisitOn
+          firstVisitOn,
+          noteDue
         )
       ),
     [
@@ -735,6 +742,7 @@ export function LedgerPage() {
       invoicedSiblingGroupIds,
       consultationNotes,
       firstVisitOn,
+      noteDue,
       feedbackRequestByVisitId,
       responseByRequestId,
       googleReviewEligibleIds,
@@ -749,7 +757,7 @@ export function LedgerPage() {
         .filter((r) => !onlyCollectedNoReceipt || r.paymentState === 'collected_no_receipt')
         // Includes part-paid visits: they still owe the rest.
         .filter((r) => !onlyNotCollected || hasDue(r.paymentState))
-        .filter((r) => !onlyNotDocumented || r.needsNote),
+        .filter((r) => !onlyNotDocumented || r.noteDue),
     [cardRows, onlyCollectedNoReceipt, onlyNotCollected, onlyNotDocumented]
   );
 
@@ -869,7 +877,7 @@ export function LedgerPage() {
     therapistId ? (therapists?.find((t) => t.id === therapistId)?.name ?? 'Selected therapist') : null,
     onlyCollectedNoReceipt ? 'Collected, no invoice' : null,
     onlyNotCollected ? 'Not collected' : null,
-    onlyNotDocumented ? 'Not documented' : null,
+    onlyNotDocumented ? 'Needs a note' : null,
   ].filter(Boolean) as string[];
 
   // Compact toolbar controls (no field labels; aria-labels instead).
@@ -1070,7 +1078,7 @@ export function LedgerPage() {
                     checked={onlyNotDocumented}
                     onChange={(e) => setOnlyNotDocumented(e.target.checked)}
                   />
-                  <span>Not documented</span>
+                  <span>Needs a note</span>
                 </label>
               )}
             </div>

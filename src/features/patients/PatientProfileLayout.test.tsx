@@ -28,7 +28,7 @@ let searchState: Record<string, string> = {};
 vi.mock('@/app/DepartmentContext', () => ({
   useDepartment: () => ({ department: currentDept, departments: deptList, canSwitch: true, setDepartment: vi.fn() }),
 }));
-const mockClinic = { id: 'c1', name: 'Ortho Physio', careLocations: ['clinic', 'ward'], slotDurationMinutes: 30, timezone: 'Asia/Kolkata' };
+const mockClinic: Record<string, unknown> = { id: 'c1', name: 'Ortho Physio', careLocations: ['clinic', 'ward'], slotDurationMinutes: 30, timezone: 'Asia/Kolkata' };
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => mockClinic }));
 vi.mock('@/app/usePermissions', () => ({ usePermissions: () => perms }));
 const scopeState = {
@@ -119,7 +119,7 @@ vi.mock('@/services', () => ({
     visits: { list: () => liveVisits, get: () => undefined, softDelete: vi.fn() },
     visitItems: { listByVisitIds: () => [] },
     visitCredits: { listByVisitIds: () => [] },
-    patientModuleEnrollments: { getActive: () => undefined },
+    patientModuleEnrollments: { listByPatient: () => [], getActive: () => undefined },
     invoices: { list: () => [] },
     invoicePayments: { list: () => liveInvoicePayments },
     appointments: { listByClinic: () => liveAppointments },
@@ -170,6 +170,7 @@ beforeEach(() => {
   stubVisitList = false;
   lastListProps = null;
   mockClinic.timezone = 'Asia/Kolkata';
+  delete mockClinic.noteReminders;
 });
 afterEach(() => {
   cleanup();
@@ -441,7 +442,7 @@ describe('Needs attention (in status strip)', () => {
     ];
     render(<PatientProfilePage />);
     const col = screen.getByTestId('status-col-attention');
-    expect(col).toHaveTextContent('2 visits this month have no note');
+    expect(col).toHaveTextContent('2 visits this month need a note');
     const link = within(col).getByRole('link', { name: 'Add notes' });
     expect(link).toHaveAttribute('href', '/patients/$patientId/notes/session-batch');
     expect(JSON.parse(link.getAttribute('data-search')!)).toMatchObject({ visitIds: ['v1', 'v2'] });
@@ -539,6 +540,7 @@ describe('Notes tab and visit rows (no sidebar)', () => {
   });
 
   it('opens the Notes tab with all notes, session log / insurer packet links, and the batch link', () => {
+    mockClinic.noteReminders = 'every';
     // The batch link only covers recent visits, so pin "today" next to the fixed visit dates (it broke once the
     // calendar moved past them). The suite's afterEach restores real timers.
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -703,8 +705,19 @@ describe('Review fixes: collect, paging, clinic time, ward, notes, header', () =
     liveVisits = [visit('v1', { clinicalStatus: 'pending', visitDate: '2026-11-02' })];
     render(<PatientProfilePage />);
     const col = screen.getByTestId('status-col-attention');
-    expect(col).toHaveTextContent('1 older without a note');
+    expect(col).toHaveTextContent('1 older needs a note');
     expect(col).not.toHaveTextContent('this month');
+  });
+
+  it('by default asks only for key visits; the other visits keep a plain note button', () => {
+    const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
+    liveVisits = [visit('v1', { clinicalStatus: 'pending', visitDate: day(3) }), visit('v2', { clinicalStatus: 'pending', visitDate: day(1) })];
+    const { unmount } = render(<PatientProfilePage />);
+    expect(screen.getByTestId('status-col-attention')).toHaveTextContent('1 visit this month needs a note');
+    unmount();
+    mockClinic.noteReminders = 'every';
+    render(<PatientProfilePage />);
+    expect(screen.getByTestId('status-col-attention')).toHaveTextContent('2 visits this month need a note');
   });
 
   it('hides + Advance in the header on the ward, like the status strip does', () => {
@@ -723,7 +736,7 @@ describe('Review fixes: collect, paging, clinic time, ward, notes, header', () =
     render(<PatientProfilePage />);
     const tab = within(screen.getByRole('region', { name: 'Notes' }));
     expect(JSON.parse(tab.getByRole('link', { name: 'Add the missing note' }).getAttribute('data-search') ?? '{}').visitIds).toEqual(['v-new']);
-    expect(JSON.parse(tab.getByRole('link', { name: '1 older without a note' }).getAttribute('data-search') ?? '{}').visitIds).toEqual(['v-old']);
+    expect(JSON.parse(tab.getByRole('link', { name: '1 older needs a note' }).getAttribute('data-search') ?? '{}').visitIds).toEqual(['v-old']);
     expect(screen.getByRole('tab', { name: /Notes \(0 · 1 missing\)/ })).toBeInTheDocument();
   });
 
