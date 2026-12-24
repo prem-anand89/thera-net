@@ -6,7 +6,7 @@
  * Pure: reads notes already loaded. (Claude, 2026-11-30)
  */
 import { fmTreatmentLine } from './fm/fmPrint';
-import type { ConsultationNote, UUID } from './types';
+import type { ConsultationNote, UUID, Visit } from './types';
 import { ALL_SESSION_ASSESSMENT_OPTIONS, SESSION_PLAN_OPTIONS, upcastSessionPayload } from './sessionNote';
 import { upcastToV14 } from './assessment/upcast';
 
@@ -57,13 +57,41 @@ export function noteSummary(note: ConsultationNote): string {
 
 export type NoteTarget = 'assessment' | 'session';
 
+/** Each patient's first visit date (deleted visits ignored). Pass every visit of the patient, not a filtered list. */
+export function firstVisitDates(visits: readonly Pick<Visit, 'patientId' | 'visitDate' | 'deleted'>[]): Map<UUID, string> {
+  const first = new Map<UUID, string>();
+  for (const v of visits) {
+    if (v.deleted) continue;
+    const known = first.get(v.patientId);
+    if (!known || v.visitDate < known) first.set(v.patientId, v.visitDate);
+  }
+  return first;
+}
+
+/** A visit dated after the patient's first one. Two visits on the first day are both "first"; unknown reads as first. */
+export function isFollowUpDate(visitDate: string, firstVisitOn: string | null | undefined): boolean {
+  return Boolean(firstVisitOn) && visitDate > firstVisitOn!;
+}
+
 /**
- * What a generic "+ note" opens for this patient: the full assessment until the patient has one (completed or an open
- * draft), then a session note. Every entry point (visit row, Needs attention, Today, pending-notes sheet) uses this,
- * and its button names the result ("+ Assessment" / "+ Session note").
+ * What a generic "+ note" opens: a session note for a follow-up visit, or once the patient has an assessment (completed
+ * or an open draft); otherwise (a first visit) the full assessment. Every entry point (visit row, Needs attention,
+ * Today, pending-notes sheet) uses this, and its button names the result ("+ Assessment" / "+ Session note").
  */
-export function noteTargetFor(notes: readonly ConsultationNote[]): NoteTarget {
-  return notes.some((n) => isAssessment(n) && (n.status === 'completed' || n.status === 'draft')) ? 'session' : 'assessment';
+export function noteTargetFor(notes: readonly ConsultationNote[], followUp = false): NoteTarget {
+  return followUp || notes.some((n) => isAssessment(n) && (n.status === 'completed' || n.status === 'draft'))
+    ? 'session'
+    : 'assessment';
+}
+
+/**
+ * The note button on the "Visit logged" card. By the visit alone: a follow-up opens a session note, a first visit the
+ * full assessment (which reopens a draft started before the visit was logged). An assessment draft already linked to
+ * this visit is always continued.
+ */
+export function savedVisitNoteTarget(followUp: boolean, notes: readonly ConsultationNote[], visitId: UUID): NoteTarget {
+  const ownDraft = notes.some((n) => isAssessment(n) && n.status === 'draft' && n.visitId === visitId);
+  return followUp && !ownDraft ? 'session' : 'assessment';
 }
 
 export type HeaderNoteAction =

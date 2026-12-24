@@ -115,6 +115,18 @@ describe('VisitLoggedCard', () => {
     expect(screen.queryByTestId('clinical-note-link')).not.toBeInTheDocument();
   });
 
+  it('opens a session note for a follow-up and the full assessment otherwise, as the main button or a tile', () => {
+    const { rerender, props } = renderCard({ clinicalDocsEnabled: true, noteTarget: 'session' });
+    const link = () => screen.getByTestId('clinical-note-link');
+    expect(link()).toHaveTextContent('Add session note');
+    expect(link()).toHaveAttribute('href', '/patients/$patientId/notes/new-session');
+    rerender(<VisitLoggedCard {...props} noteTarget="session" paymentDue={5000} canBill />);
+    expect(link()).toHaveTextContent('Add note');
+    expect(link()).toHaveAttribute('href', '/patients/$patientId/notes/new-session');
+    rerender(<VisitLoggedCard {...props} noteTarget="assessment" />);
+    expect(link()).toHaveAttribute('href', '/patients/$patientId/notes/new');
+  });
+
   it('no Give bill for a free visit', () => {
     renderCard({ justSaved: { ...baseSaved(), billPaise: 0, alreadyCollected: false }, clinicalDocsEnabled: false });
     expect(screen.queryByRole('button', { name: /Give bill/ })).not.toBeInTheDocument();

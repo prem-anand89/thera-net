@@ -262,10 +262,12 @@ const mockTodayRows: TodayVisitRow[] = [
   todayRow('v-ward-1', 'Kavita Visit Ward', 'ward'),
 ];
 
-const mockWardVisits: Visit[] = [
+const initialWardVisits: Visit[] = [
   wardVisit('v-ward-1', 'adm-1', 120000),
   wardVisit('v-ward-2', 'adm-1', 80000),
 ];
+
+let mockWardVisits = initialWardVisits;
 
 vi.mock('@/services', () => ({
   repos: {
@@ -410,6 +412,7 @@ describe('WorkspacePage "notes pending" (Needs you)', () => {
     canViewClinicalNotes = true;
     mockNotes = [];
     mockMyVisits = [];
+    mockWardVisits = initialWardVisits;
     delete mockClinic.clinicalDocsEnabled;
   });
   const today = new Date().toLocaleDateString('en-CA');
@@ -428,6 +431,21 @@ describe('WorkspacePage "notes pending" (Needs you)', () => {
     const dialog = screen.getByRole('dialog', { name: 'Notes pending' });
     expect(within(dialog).getByText('Sulochana')).toBeInTheDocument();
     expect(within(dialog).getByRole('link', { name: 'Add the missing notes (2)' })).toBeInTheDocument();
+  });
+
+  it("offers a session note on a follow-up, even when the first visit was with another therapist", () => {
+    currentDept = 'clinic';
+    mockClinic.clinicalDocsEnabled = true;
+    mockMyVisits = [pendingVisit('v1', 'p1'), pendingVisit('v2', 'p2')];
+    mockWardVisits = [
+      { ...pendingVisit('v0', 'p1'), therapistId: 'th-2', visitDate: '2020-01-01' },
+      ...mockMyVisits,
+    ] as typeof mockWardVisits;
+    render(<WorkspacePage />);
+    fireEvent.click(within(needsYou()!).getByText('2 notes pending'));
+    const dialog = screen.getByRole('dialog', { name: 'Notes pending' });
+    expect(within(dialog).getAllByRole('link', { name: /Session note/ })).toHaveLength(1);
+    expect(within(dialog).getAllByRole('link', { name: /Assessment/ })).toHaveLength(1);
   });
 
   it('is hidden when nothing is pending', () => {

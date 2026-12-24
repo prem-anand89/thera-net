@@ -10,6 +10,7 @@ import { db } from '@/lib/db';
 import { repos, consultationNoteService } from '@/services';
 import { isNoteReopened } from '@/services/consultationNoteService';
 import { toFriendlyMessage } from '@/lib/errors';
+import { visitTreatmentLabels } from '@/domain/treatmentOptions';
 import {
   clinicalDateFor,
   clinicalPicture,
@@ -41,6 +42,24 @@ import {
   type ProgressReviewCadence,
   type Therapist,
 } from '@/domain/types';
+
+/** The treatments ticked on the visit, as Intervention labels. A failed read leaves the note blank, never blocks it. */
+async function loadVisitTreatments(clinicId: string, visitId: string | null): Promise<string[]> {
+  if (!visitId) return [];
+  try {
+    const ids = (await repos.visits.get(visitId))?.treatmentIds ?? [];
+    if (ids.length === 0) return [];
+    return visitTreatmentLabels(ids, await repos.treatmentCatalog.list(clinicId, true));
+  } catch {
+    return [];
+  }
+}
+
+const NO_TREATMENTS: string[] = [];
+
+function withTreatments(payload: SessionNotePayload, treatments: string[]): SessionNotePayload {
+  return treatments.length > 0 ? { ...payload, intervention: { ...payload.intervention, treatments } } : payload;
+}
 
 export interface UseSessionNoteEditorArgs {
   patientId: string;
@@ -120,6 +139,8 @@ export interface SessionNoteEditor {
   startOwnDraft: () => Promise<void>;
   /** The date of the visit this note documents, for starting a home program on that day. */
   visitDate: string | null;
+  /** The linked visit's ticked treatments: a new note starts with them, shown as "From this visit". */
+  visitTreatments: string[];
   completeVisitAppointment: Appointment | null;
   busy: boolean;
   error: string | null;
@@ -419,7 +440,8 @@ export function useSessionNoteEditor({
       );
       if (cancelled) return;
       setEnrollmentId(enrollment.id);
-      const fresh = emptySessionPayload(enrollment.id);
+      const fresh = withTreatments(emptySessionPayload(enrollment.id), await loadVisitTreatments(clinic.id, visitId));
+      if (cancelled) return;
       setPayload(fresh);
       savedSnapshotRef.current = JSON.stringify({
         payload: fresh,
@@ -452,13 +474,13 @@ export function useSessionNoteEditor({
       patientId
     );
     setEnrollmentId(enrollment.id);
-    const fresh = emptySessionPayload(enrollment.id);
+    const fresh = withTreatments(emptySessionPayload(enrollment.id), await loadVisitTreatments(clinic.id, visitId));
     setPayload(fresh);
     savedSnapshotRef.current = JSON.stringify({ payload: fresh, therapistId: myTherapistId });
     isDirtyRef.current = false;
     setSaveIndicator('saved');
     setReady(true);
-  }, [clinic.id, patientId, myTherapistId]);
+  }, [clinic.id, patientId, visitId, myTherapistId]);
 
   const persistDraft = useCallback(
     async (options: {
@@ -756,6 +778,9 @@ export function useSessionNoteEditor({
     };
   }, [notes, enrollmentId, persistedNoteId, currentClinicalDate, currentUpdatedAt, visitDates, zone]);
 
+  const visitTreatments =
+    useLiveQuery(() => loadVisitTreatments(clinic.id, linkedVisitId), [clinic.id, linkedVisitId]) ?? NO_TREATMENTS;
+
   const completeVisitAppointment =
     canCollectPayment && linkedAppointment && !linkedAppointment.visitId && !linkedVisitId
       ? linkedAppointment
@@ -806,6 +831,7 @@ export function useSessionNoteEditor({
     startOwnDraft,
     /** The date of the visit this note documents, for starting a home program on that day. */
     visitDate: linkedVisit?.visitDate ?? null,
+    visitTreatments,
     completeVisitAppointment,
     busy,
     error,

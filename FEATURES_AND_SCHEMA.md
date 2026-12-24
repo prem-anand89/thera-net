@@ -346,10 +346,15 @@ originally shipped this as a hard gate, "C8"; Phase 3 removed it — session
 logs are meant to stand on their own, unpaired from the Core Assessment
 episode.) A visit row's "+ Note" link (`VisitNoteLink` in
 `src/components/visit/VisitNotesFeedback.tsx`) routes by `VisitCardData.noteTarget`
-(`noteTargetFor` over the patient's notes, set by the Patient Profile, Ledger and
-Workspace row builders from notes they already load): "+ Assessment" opens
-`/notes/new` while the patient has no assessment (completed or draft), otherwise
-"+ Session note" opens the light editor; field absent = "+ Note" to the light editor. Patient Profile's own "New assessment" button always
+(`noteTargetFor`, set by the Patient Profile, Ledger and Workspace row builders):
+"+ Session note" opens the light editor for a **follow-up visit** (dated after the
+patient's first visit: `isFollowUpDate`) or once the patient has an assessment
+(completed or draft); otherwise, a first visit with no assessment, "+ Assessment" opens
+`/notes/new`. The first visit date is clinic-wide (`useFirstVisitDates`, `src/lib/`), never
+taken from a filtered or one-therapist list. The pending-notes sheet and the arrived-appointment
+button follow the same rule. The **Visit logged** card uses `savedVisitNoteTarget`: follow-up =
+session note, first visit = full assessment, and an assessment draft already linked to that
+visit is continued; field absent = "+ Note" to the light editor. Patient Profile's own "New assessment" button always
 opens the heavy editor (C5) — the two entry points are simply independent,
 not one gating the other.
 
@@ -3137,7 +3142,10 @@ behind `+ Pain (0–10)` by default unless already scored (owner decision, 2026-
 shows pinned assessment measures (`★`) when present plus `+ Add measure`
 quick pills (`ROM`, `Strength / MMT`, `Functional test`, `Balance`, `Tone (MAS)`,
 `Special test`, and `+ Custom measure`) with optional post-treatment values. **I — Intervention**
-supports standard pills, custom `+ Other` tags, free-text `intervention.note`
+starts a **new** note with the treatments ticked on its visit (`visitTreatmentLabels`; shown as
+"From this visit", tap to remove or put back; a name equal to a standard pill lights that pill).
+Only treatments are carried over: "since last session" and the safety screen are never
+pre-answered. Saved notes and drafts keep what they recorded. It supports standard pills, custom `+ Other` tags, free-text `intervention.note`
 (sufficient on its own for completion), `Repeat last session` carry-forward
 for both pills and note, and optional `+ Progression / response`. Clinical
 picture recency, progress-review cadence, and `SessionLogPrintPage` order
@@ -3630,7 +3638,7 @@ Four read it:
 | Surface | What `clinical_docs_enabled` gates |
 | --- | --- |
 | `visitService.ts` | auto-flags a new visit `clinicalStatus: 'pending'` |
-| `NewVisitPage.tsx` | the "Add clinical note" CTA on the post-save screen |
+| `NewVisitPage.tsx` | the "Add clinical note" / "Add session note" CTA on the post-save screen |
 | `LedgerPage.tsx` | the "Not documented" filter checkbox |
 | `ReportsOverviewPage.tsx` | the modality-usage chart (query, nav entry, section) |
 
@@ -4636,7 +4644,7 @@ A top-level page doesn't repeat its name as a big heading when a visible nav ite
 - **Post-save confirmation screen (`VisitLoggedCard`)**: Designed to eliminate mobile "button stack fatigue" (previously 6 stacked full-width outlines) with an aesthetic receipt card and tactile layout:
   1. **Celebratory Header**: Soft teal checkmark badge `[ ✓ ]` with `Visit logged` in `Inter` (`font-display`) alongside the formatted visit date (`25 Oct 2026`).
   2. **Recessed Receipt Card**: Includes Patient Name, Patient ID, repositioned top-right `[ ✎ Edit ]` subtle pill button, package progress indicator with filled/open visual dots (`● ● ○ Package session (2 of 3) · ₹0`), and metadata grid (Service, Date, Therapist).
-  3. **Primary Hero Action**: Single full-width solid teal CTA for the immediate priority action (`Take payment · ₹X` if owed, else `▤ Add clinical note`, else `🧾 Give bill`).
+  3. **Primary Hero Action**: Single full-width solid teal CTA for the immediate priority action (`Take payment · ₹X` if owed, else `▤ Add session note` on a follow-up / `▤ Add clinical note` on a first visit, else `🧾 Give bill`).
   4. **Compact Secondary Action Tile Grid**: 2- or 3-column tactile icon tiles for remaining patient actions (`[ 🧾 Give bill ]`, `[ ☆ Request review ]`, `[ 👤+ Another visit for Patient ]`) saving ~130px of vertical height.
   5. **Split Bottom Navigation**: Single split row pairing `[ Done ]` (4 cols) and `[ 👤+ Log visit for next patient ]` (8 cols) side-by-side.
 - **Phone header**: on phones the app header is hidden on `/visits/new` (`shouldShowPhoneAppHeader` in `Shell.tsx`; the bottom tab bar is hidden there too) and the page shows a slim sticky header — back arrow (asks before discarding), "Log visit · {patient}" and an amber dot while there are unsaved changes.

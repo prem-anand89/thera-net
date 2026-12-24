@@ -43,3 +43,21 @@ export const SESSION_INTERVENTION_OPTIONS = [
   ...THERAPEUTIC_EXERCISE_OPTIONS,
   ...MODALITY_OPTIONS,
 ] as const;
+
+/**
+ * The treatments ticked on a visit (clinic catalog ids) as session-note Intervention labels: catalog names, in ticked
+ * order, once each. A name that matches a standard option apart from letter case becomes that option, so its own pill
+ * lights up; any other name is kept as the clinic wrote it. Ids no longer in the catalog are skipped.
+ */
+export function visitTreatmentLabels(
+  treatmentIds: readonly string[],
+  catalog: readonly { id: string; name: string }[]
+): string[] {
+  const standard = new Map<string, string>(SESSION_INTERVENTION_OPTIONS.map((o) => [o.toLowerCase(), o]));
+  const nameById = new Map(catalog.map((t) => [t.id, t.name.trim()]));
+  const labels = treatmentIds
+    .map((id) => nameById.get(id))
+    .filter((n): n is string => Boolean(n))
+    .map((n) => standard.get(n.toLowerCase()) ?? n);
+  return [...new Set(labels)];
+}

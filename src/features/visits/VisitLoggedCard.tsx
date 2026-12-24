@@ -1,3 +1,4 @@
+import type { NoteTarget } from '@/domain/noteEntry';
 import { Link } from '@tanstack/react-router';
 import { formatAmount, currencySymbol } from '@/domain/money';
 import { ErrorNote } from '@/components/ui';
@@ -46,6 +47,8 @@ export interface VisitLoggedCardProps {
   /** Extra row between the receipt and the actions (the follow-up picker); the card itself stays free of data hooks. */
   followUpSlot?: React.ReactNode;
   clinicalDocsEnabled?: boolean;
+  /** Which note the visit needs (`savedVisitNoteTarget`): session note for a follow-up, else the full assessment. */
+  noteTarget?: NoteTarget;
   enablePatientComms?: boolean;
   feedbackRequested: boolean;
   onRequestFeedback: () => void;
@@ -156,6 +159,7 @@ export function VisitLoggedCard({
   canBill: canBillProp,
   followUpSlot,
   clinicalDocsEnabled,
+  noteTarget = 'assessment',
   enablePatientComms,
   feedbackRequested,
   onRequestFeedback,
@@ -338,14 +342,14 @@ export function VisitLoggedCard({
 
         {primaryHero === 'note' && (
           <Link
-            to="/patients/$patientId/notes/new"
+            to={noteTarget === 'session' ? '/patients/$patientId/notes/new-session' : '/patients/$patientId/notes/new'}
             params={{ patientId: justSaved.patientId }}
             search={{ visitId: justSaved.visitId }}
             className="w-full inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[var(--teal)] px-4 py-2.5 text-sm font-semibold text-white hover:opacity-95 transition-colors shadow-xs"
             data-testid="clinical-note-link"
           >
             <NoteIcon />
-            <span>Add clinical note</span>
+            <span>{noteTarget === 'session' ? 'Add session note' : 'Add clinical note'}</span>
           </Link>
         )}
 
@@ -365,7 +369,7 @@ export function VisitLoggedCard({
           {/* If Note was NOT the primary hero, show it in the grid */}
           {primaryHero !== 'note' && clinicalDocsEnabled && (
             <Link
-              to="/patients/$patientId/notes/new"
+              to={noteTarget === 'session' ? '/patients/$patientId/notes/new-session' : '/patients/$patientId/notes/new'}
               params={{ patientId: justSaved.patientId }}
               search={{ visitId: justSaved.visitId }}
               className="py-2.5 px-2 rounded-xl bg-[var(--surface)] hover:bg-[var(--paper)] border border-[var(--border)] text-[var(--ink)] transition flex flex-col items-center justify-center gap-1 shadow-2xs min-h-[4.25rem]"

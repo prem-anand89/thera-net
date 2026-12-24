@@ -28,6 +28,7 @@ import {
   servicesInDepartment,
   therapistsInDepartment,
 } from '@/domain/departments';
+import { firstVisitDates, isFollowUpDate, savedVisitNoteTarget } from '@/domain/noteEntry';
 import { inpatientVisitBillingMode } from '@/domain/departmentMoney';
 import { VisitCapNotice } from '@/components/VisitCapNotice';
 import { packageSessionShares } from '@/domain/payBase';
@@ -694,6 +695,14 @@ export function NewVisitPage() {
   const patientVisits = useLiveQuery(
     () => (patient ? repos.visits.list({ clinicId: clinic.id, patientId: patient.id }) : undefined),
     [clinic.id, patient?.id]
+  );
+  // Only for the note button on the saved card: a draft assessment already linked to this visit is continued.
+  const savedPatientNotes = useLiveQuery(
+    () =>
+      justSaved && clinic.clinicalDocsEnabled
+        ? repos.consultationNotes.listByPatient(clinic.id, justSaved.patientId)
+        : undefined,
+    [clinic.id, clinic.clinicalDocsEnabled, justSaved?.patientId, justSaved?.visitId]
   );
   const lastVisit = useMemo(() => {
     const rows = (patientVisits ?? []).filter((v) => !v.deleted);
@@ -1514,6 +1523,11 @@ export function NewVisitPage() {
           canBill={showBill}
           followUpSlot={<FollowUpQuickRow patientId={justSaved.patientId} therapistId={justSaved.therapistId} />}
           clinicalDocsEnabled={Boolean(clinic.clinicalDocsEnabled)}
+          noteTarget={savedVisitNoteTarget(
+            isFollowUpDate(justSaved.visitDate, firstVisitDates(patientVisits ?? []).get(justSaved.patientId)),
+            savedPatientNotes ?? [],
+            justSaved.visitId
+          )}
           enablePatientComms={Boolean(clinic.enablePatientComms)}
           feedbackRequested={feedbackRequested}
           onRequestFeedback={() => {

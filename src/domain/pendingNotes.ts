@@ -4,12 +4,12 @@
  *  - `drafts`: my open drafts, any age, newest first.
  *  - `visits`: visits where I am the primary therapist, still `clinicalStatus: 'pending'`, dated within the last
  *    `windowDays` days counting today (so 7 means today and the 6 days before), newest first. `target` is the editor a
- *    "+ note" opens for that patient (`noteTargetFor` over that patient's notes).
+ *    "+ note" opens for that patient (`noteTargetFor`: that patient's notes, and whether the visit is a follow-up).
  *  - `olderCount`: my pending visits older than the window (the sheet's "+N older → Ledger" footer).
  * An admin who is not a therapist (no `myTherapistId`) has nothing here.
  */
 import type { ConsultationNote, Visit, UUID } from './types';
-import { noteTargetFor, headerNoteAction, type NoteTarget } from './noteEntry';
+import { isFollowUpDate, noteTargetFor, headerNoteAction, type NoteTarget } from './noteEntry';
 
 export interface PendingDraft {
   noteId: UUID;
@@ -45,8 +45,10 @@ export function pendingNotesFor(opts: {
   myTherapistId: UUID | null | undefined;
   today: string;
   windowDays?: number;
+  /** Each patient's first visit date, clinic-wide (`useFirstVisitDates`); `visits` is only one therapist's. */
+  firstVisitOn?: ReadonlyMap<UUID, string>;
 }): PendingNotes {
-  const { notes, visits, myTherapistId, today, windowDays = 7 } = opts;
+  const { notes, visits, myTherapistId, today, windowDays = 7, firstVisitOn } = opts;
   if (!myTherapistId) return { drafts: [], visits: [], olderCount: 0, total: 0 };
 
   const drafts: PendingDraft[] = notes
@@ -83,7 +85,7 @@ export function pendingNotesFor(opts: {
       visitId: v.id,
       patientId: v.patientId,
       visitDate: v.visitDate,
-      target: noteTargetFor(notesByPatient.get(v.patientId) ?? []),
+      target: noteTargetFor(notesByPatient.get(v.patientId) ?? [], isFollowUpDate(v.visitDate, firstVisitOn?.get(v.patientId))),
     }))
     .sort((a, b) => b.visitDate.localeCompare(a.visitDate));
 
@@ -100,15 +102,19 @@ export function arrivedNoteAction(opts: {
   notes: readonly ConsultationNote[];
   isAdmin: boolean;
   myTherapistId: UUID | null | undefined;
+  /** The patient has a visit before today. */
+  followUp?: boolean;
 }): ArrivedNoteAction {
   const header = headerNoteAction({ ...opts, reassessDue: false });
   if (header.kind === 'continue') return { kind: 'continue', noteId: header.noteId };
-  return { kind: noteTargetFor(opts.notes) };
+  return { kind: noteTargetFor(opts.notes, opts.followUp) };
 }
 
 /** What the Today list / appointment panel need to name the arrived-appointment note button; omit it to hide the button. */
 export interface ArrivedNoteContext {
   notesFor: (patientId: UUID) => readonly ConsultationNote[];
+  /** Whether the patient has a visit before today. */
+  isFollowUp?: (patientId: UUID) => boolean;
   isAdmin: boolean;
   myTherapistId: UUID | null | undefined;
 }

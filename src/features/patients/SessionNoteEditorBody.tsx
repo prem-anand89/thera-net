@@ -203,8 +203,14 @@ export function SessionNoteEditorView({
   const painScaleOpen = showPainScale || payload.subjective.painNrs !== null;
   const progRespOpen =
     showProgResp || Boolean(payload.intervention.progression) || Boolean(payload.sessionResponse);
+  // The visit's own treatments get a group at the top; ones named like a standard pill light up that pill instead.
+  // Tapping one off keeps the pill, so it can be put back. A read-only note shows only what was recorded.
+  const fromVisit = editor.visitTreatments.filter(
+    (tx) =>
+      !KNOWN_TREATMENT_OPTIONS.has(tx) && (!editor.readOnly || payload.intervention.treatments.includes(tx))
+  );
   const customTreatments = payload.intervention.treatments.filter(
-    (tx) => !KNOWN_TREATMENT_OPTIONS.has(tx)
+    (tx) => !KNOWN_TREATMENT_OPTIONS.has(tx) && !fromVisit.includes(tx)
   );
 
   if (!ready || patient === undefined) return null;
@@ -1096,6 +1102,17 @@ export function SessionNoteEditorView({
             </div>
 
             <div className="space-y-3 p-4">
+              {fromVisit.length > 0 &&
+                groupForOptions(
+                  'From this visit',
+                  fromVisit,
+                  payload.intervention.treatments,
+                  carriedTx,
+                  true,
+                  readOnly,
+                  () => undefined,
+                  toggleTx
+                )}
               {(
                 [
                   ['Manual therapy', MANUAL_THERAPY_OPTIONS],

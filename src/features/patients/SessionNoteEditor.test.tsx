@@ -75,6 +75,8 @@ vi.mock('dexie-react-hooks', async () => {
   };
 });
 
+let mockTreatmentIds: string[] = [];
+
 vi.mock('@/services', () => ({
   repos: {
     patients: {
@@ -84,7 +86,10 @@ vi.mock('@/services', () => ({
       list: async () => [{ id: 'th-1', name: 'Dr. Dheeraj' }] as Therapist[],
     },
     visits: {
-      get: async () => ({ id: 'v1', visitDate: '2026-11-30', therapistId: 'th-1' }),
+      get: async () => ({ id: 'v1', visitDate: '2026-11-30', therapistId: 'th-1', treatmentIds: mockTreatmentIds }),
+    },
+    treatmentCatalog: {
+      list: async () => [{ id: 't1', name: 'Exercise Therapy' }, { id: 't2', name: 'Taping' }],
     },
     appointments: { get: async () => undefined },
     consultationNotes: {
@@ -123,6 +128,7 @@ import { SessionNoteEditorBody } from './SessionNoteEditorBody';
 
 beforeEach(() => {
   mockCareSetting = 'clinic';
+  mockTreatmentIds = [];
   const assessPayload = emptyPayloadV14();
   assessPayload.chiefComplaint.anatomicalRegion = 'Knee';
   assessPayload.impression = { ...assessPayload.impression, workingDiagnosis: 'Post-TKR stiffness' };
@@ -473,6 +479,22 @@ describe('SessionNoteEditor review fixes', () => {
     expect(saved.goalCheckins).toHaveLength(2);
     expect(saved.goalCheckins.map((c) => c.description).sort()).toEqual(['Return to run', 'Walk 1 km']);
     expect(saved.goalCheckins.every((c) => /^goal-\d+-/.test(c.goalId))).toBe(true);
+  });
+
+  it("shows the visit's treatments under From this visit; tapping one off keeps the pill so it can be put back", async () => {
+    mockTreatmentIds = ['t1', 't2'];
+    render(<SessionNoteEditorPage />);
+    const group = (await screen.findByText('From this visit')).parentElement!;
+    const pill = within(group).getByRole('button', { name: 'Exercise Therapy' });
+    expect(pill).toHaveAttribute('aria-pressed', 'true');
+    // "Taping" is a standard option: its own pill lights up, and it is not listed twice.
+    expect(within(group).queryByRole('button', { name: 'Taping' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Taping' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText('Other techniques')).toBeNull();
+    fireEvent.click(pill);
+    expect(pill).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(pill);
+    expect(pill).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('Repeat last session adds to today\'s treatments instead of replacing them (A3)', async () => {
