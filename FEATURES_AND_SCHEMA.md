@@ -399,6 +399,12 @@ episode, not a changing chief complaint. A new area never closes another, and re
 - *Session note:* **What are you treating today?** (`SessionProblems.tsx`) starts with the last session's problems, or the
   assessment's main one; nothing after 90 days unseen. **+ New area** adds one. Settled, main and link are set here, so the
   Patient page's **Problems** card (`PatientProblems.tsx`) is read-only.
+- *Known areas without a completed note (`domain/recordedAreas.ts`):* most patients have none, so the note also offers the areas
+  named in unfinished notes and in the visits' free-text condition ("ORIF rt shoulder" = Right shoulder; no side given = the
+  side is asked). Offered only: never preselected, saved or shown on the Patient page, because the words are free text. The
+  latest condition is shown as typed under the question. Such an area counts as ongoing ("Improved / Worse"), not "New".
+- *Progress review with nothing to compare:* with no completed note or assessment before it, the "review due" bar is replaced by
+  a suggestion to start (or continue) the assessment.
 - *Always change them through `withProblems`:* it derives the note's `painNrs` (highest) and `sinceLast` (worst), which
   `nrs_score`, FM and summaries read. With no problem picked the note-wide questions are asked as before.
 - *One pain trend only for one problem:* `sessionFollowUp` returns no `painTrend` when the scores span several.

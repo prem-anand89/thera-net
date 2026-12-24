@@ -1,4 +1,5 @@
 import { useUnsavedWorkProbe } from '@/lib/unsavedWork';
+import { recordedAreas, type RecordedArea } from '@/domain/recordedAreas';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBlocker } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -142,6 +143,9 @@ export interface SessionNoteEditor {
   followUp: SessionFollowUp;
   /** The patient's problems as they stood before this note. */
   problems: Problem[];
+  /** Areas known from unfinished notes and visit conditions but not in `problems`, and the latest condition's own words. */
+  recordedAreas: RecordedArea[];
+  conditionOnFile: string;
   /** When the patient was last seen, and the visits logged since the last note. */
   sinceLastNote: SinceLastNote | null;
   /** The patient has no completed assessment (null = it has one, or notes are loading). */
@@ -807,6 +811,27 @@ export function useSessionNoteEditor({
     [notesBefore, visitsBefore, currentClinicalDate, progressEvery, visitDates, zone]
   );
   const problems = useMemo(() => problemList(notesBefore, visitDates, zone), [notesBefore, visitDates, zone]);
+  const conditions = useMemo(
+    () => [
+      { text: linkedVisit?.condition, earlier: false },
+      ...[...visitsBefore]
+        .sort((a, b) => b.visitDate.localeCompare(a.visitDate))
+        .map((v) => ({ text: v.condition, earlier: true })),
+      { text: patient?.primaryCondition, earlier: visitsBefore.length > 0 },
+    ],
+    [linkedVisit, visitsBefore, patient]
+  );
+  const known = useMemo(
+    () =>
+      recordedAreas({
+        drafts: notes.filter((n) => n.status === 'draft' && n.id !== persistedNoteId),
+        conditions,
+        seenBefore: visitsBefore.length > 0,
+        known: problems.map((p) => p.key),
+      }),
+    [notes, persistedNoteId, conditions, visitsBefore, problems]
+  );
+  const conditionOnFile = conditions.find((c) => c.text?.trim())?.text?.trim() ?? '';
   const catalog = useLiveQuery(
     // A failed read only leaves the treatment names out of "visits since the last note".
     async () => {
@@ -935,6 +960,8 @@ export function useSessionNoteEditor({
     picture,
     followUp,
     problems,
+    recordedAreas: known,
+    conditionOnFile,
     sinceLastNote,
     assessmentMissing,
     latestAssessment,

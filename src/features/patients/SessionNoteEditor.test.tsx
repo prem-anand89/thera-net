@@ -8,6 +8,8 @@ import type { ConsultationNote, Patient, PatientModuleEnrollment, Therapist } fr
 
 let mockCareSetting: 'clinic' | 'home' = 'clinic';
 let mockNotes: ConsultationNote[] = [];
+/** Unset: the visit list cannot be read, so a note starts with no problems. */
+let mockVisits: unknown[] | undefined;
 const saveSessionNoteMock = vi.fn();
 const enrollmentPutMock = vi.fn();
 const navigateMock = vi.fn();
@@ -87,6 +89,9 @@ vi.mock('@/services', () => ({
     },
     visits: {
       get: async () => ({ id: 'v1', visitDate: '2026-11-30', therapistId: 'th-1', treatmentIds: mockTreatmentIds }),
+      get list() {
+        return mockVisits ? async () => mockVisits : undefined;
+      },
     },
     treatmentCatalog: {
       list: async () => [{ id: 't1', name: 'Exercise Therapy' }, { id: 't2', name: 'Taping' }],
@@ -128,6 +133,7 @@ import { SessionNoteEditorBody } from './SessionNoteEditorBody';
 
 beforeEach(() => {
   mockCareSetting = 'clinic';
+  mockVisits = undefined;
   mockTreatmentIds = [];
   const assessPayload = emptyPayloadV14();
   assessPayload.chiefComplaint.anatomicalRegion = 'Knee';
@@ -559,6 +565,17 @@ describe('SessionNoteEditor review fixes', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Add progress review' }));
     const row = within(screen.getByTestId('progress-review-card')).getByText('Pain (NRS)').closest('tr')!;
     expect(within(row).getAllByRole('cell')[2]).toHaveTextContent('4/10');
+  });
+
+  it('with nothing to compare, a due review becomes a suggestion to assess', async () => {
+    mockNotes = [];
+    mockVisits = ['12', '14', '17', '19', '21', '24', '26'].map((day) => ({
+      id: `old-${day}`, clinicId: 'c1', patientId: 'p1', visitDate: `2026-11-${day}`, condition: 'Shoulder Pain', treatmentIds: [], deleted: false,
+    }));
+    render(<SessionNoteEditorPage />);
+    expect(await screen.findByTestId('assessment-suggested-bar')).toHaveTextContent('No initial assessment yet.');
+    expect(screen.getByTestId('condition-on-file')).toHaveTextContent('Shoulder Pain');
+    expect(screen.queryByTestId('progress-review-due-bar')).toBeNull();
   });
 
   it('Repeat last session adds to today\'s treatments instead of replacing them (A3)', async () => {
