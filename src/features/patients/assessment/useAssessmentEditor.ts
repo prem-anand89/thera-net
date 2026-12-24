@@ -15,7 +15,7 @@ import { sameAthleteProfile } from '@/domain/athleteProfile';
 import { unlockedPacks } from '@/domain/sports/packs';
 import { upcastToV14 } from '@/domain/assessment/upcast';
 import { attendingSourceLabel, defaultAttendingTherapist, type AttendingSource } from '@/domain/assessment/attendingTherapist';
-import { buildFreshAssessment, latestCompletedAssessment } from '@/domain/assessment/freshAssessment';
+import { buildFreshAssessment, latestCompletedAssessment, latestPathwayNote } from '@/domain/assessment/freshAssessment';
 import type { Appointment, ConsultationNote, Patient, Therapist } from '@/domain/types';
 import { syncFailureHeadline } from '@/domain/syncCopy';
 import { db } from '@/lib/db';
@@ -438,6 +438,7 @@ export function useAssessmentEditor({
         enrollmentId: enrollment.id,
         mode,
         latestSigned,
+        pathwayFrom: latestPathwayNote(priorAll, enrollment.id),
         today: clinicToday({ timezone: clinic.timezone }),
       });
       if (cancelled) return;
@@ -497,6 +498,7 @@ export function useAssessmentEditor({
       enrollmentId: enrollment.id,
       mode,
       latestSigned: latestCompletedAssessment(priorAll),
+      pathwayFrom: latestPathwayNote(priorAll, enrollment.id),
       today: clinicToday({ timezone: clinic.timezone }),
     });
     setEnrollmentId(enrollment.id);
@@ -784,6 +786,7 @@ export function useAssessmentEditor({
     return { earlierFmVisits: visits, fmVisitDate: date };
   }, [episodeNotes, episodeVisits, enrollmentId, persistedNoteId, existingNote, linkedVisit, clinic]);
 
+  const pathway = payload.pathway;
   const episodeBatteryNotes = useMemo(() => {
     if (!enrollmentId) return [];
     const visitDates = new Map<string, string>();
@@ -791,10 +794,10 @@ export function useAssessmentEditor({
     const exceptId = persistedNoteId ?? existingNote?.id;
     // Only notes before this one (same rule as the session editor): a note dated later must not feed "last" or the baseline.
     const updatedAt = existingNote?.updatedAt ?? '\uffff';
-    return loadEpisodeNotes(episodeNotes ?? [], enrollmentId, { visitDates, timezone: clinicTimezone(clinic) }).filter(
+    return loadEpisodeNotes(episodeNotes ?? [], enrollmentId, { visitDates, timezone: clinicTimezone(clinic), pathway }).filter(
       (e) => e.note.id !== exceptId && (e.date < fmVisitDate || (e.date === fmVisitDate && e.note.updatedAt < updatedAt)),
     );
-  }, [episodeNotes, episodeVisits, enrollmentId, persistedNoteId, existingNote, fmVisitDate, clinic]);
+  }, [episodeNotes, episodeVisits, enrollmentId, persistedNoteId, existingNote, fmVisitDate, clinic, pathway]);
 
   return {
     ready,

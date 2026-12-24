@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyStep, firstOpenStep, runnerKind, runnerQueue, secondsFromMs, sideOrder, stepsFor, stepValue, timerFor,
+  applyStep, firstOpenStep, runnerKind, runnerTests, secondsFromMs, sideOrder, stepsFor, stepValue, testComplete, timerFor, trialsDone,
   type RunnerStep,
 } from './runner';
 import { libraryEntry } from './testLibrary';
@@ -15,7 +15,7 @@ describe('runnerKind', () => {
     expect(runnerKind(hop)).toBe('trials');
     expect(runnerKind(entry('endurance.calfraise'))).toBe('trials');
     expect(runnerKind(entry('speed.sprint20'))).toBe('single');
-    expect(runnerKind(entry('strength.quad'))).toBe('card');
+    expect(runnerKind(entry('strength.quad'))).toBe('trials');
     expect(runnerKind(entry('knee.lachman'))).toBe('card');
     expect(runnerKind(entry('balance.sebt'))).toBe('row');
     expect(runnerKind(entry('balance.vestibular'))).toBe('row');
@@ -23,28 +23,26 @@ describe('runnerKind', () => {
   });
 });
 
-describe('runnerQueue', () => {
-  it('follows the library order and marks what each test needs', () => {
-    const q = runnerQueue('aclr', 3);
-    expect(q.length).toBeGreaterThan(0);
-    const ids = q.map((t) => t.measureId);
-    expect(new Set(ids).size).toBe(ids.length);
-    expect(q.every((t) => !t.fatigued)).toBe(true);
-    const strengthAt = ids.indexOf('strength.quad');
-    const hopAt = ids.indexOf('acl.hop.single');
-    if (strengthAt >= 0 && hopAt >= 0) expect(strengthAt).toBeLessThan(hopAt);
-    expect(q.find((t) => t.measureId === 'strength.quad')?.kind).toBe('card');
+describe('runnerTests', () => {
+  it('puts the tests in station order, fatigued ones last, and leaves out quick checks and own-row tests', () => {
+    const t = (measureId: string, fatigued = false) => ({ measureId, fatigued });
+    const q = runnerTests([t('acl.hop.triple', true), t('acl.hop.single'), t('fitness.ttest'), t('strength.quad'), t('knee.effusion'), t('movement.slsquat')]);
+    expect(q.map((x) => `${x.measureId}${x.fatigued ? ' f' : ''}`)).toEqual(['strength.quad', 'acl.hop.single', 'fitness.ttest', 'acl.hop.triple f']);
+    expect(q[0]!.kind).toBe('trials');
   });
+});
 
-  it('a fatigued run is only the fatigued hops of return to sport', () => {
-    const q = runnerQueue('aclr', 4, { fatigued: true });
-    expect(q.length).toBeGreaterThan(0);
-    expect(q.every((t) => t.fatigued && t.required)).toBe(true);
-    expect(q.map((t) => t.measureId)).toContain('acl.hop.single');
+describe('testComplete and trialsDone', () => {
+  it('a hop needs every trial and both landings; pain is an extra', () => {
+    const row: TestRow = { measureId: 'acl.hop.single', right: { trials: [120, 122] }, left: { trials: [130, 131, 133] }, landing: { R: { quality: 'good' }, L: { quality: 'good' } } };
+    expect(testComplete(row, hop, 'R')).toBe(false);
+    expect(trialsDone(row, hop, 'R')).toEqual({ done: 5, total: 6 });
+    expect(testComplete({ ...row, right: { trials: [120, 122, 121] } }, hop, 'R')).toBe(true);
   });
-
-  it('a fatigued run is empty in a phase that never re-tests fatigued', () => {
-    expect(runnerQueue('aclr', 2, { fatigued: true })).toEqual([]);
+  it('a fitness test is done once it is passed or failed', () => {
+    const e = libraryEntry('fitness.ttest')!;
+    expect(testComplete({ measureId: 'fitness.ttest', value: 11 }, e, 'R')).toBe(false);
+    expect(testComplete({ measureId: 'fitness.ttest', grade: 'Pass' }, e, 'R')).toBe(true);
   });
 });
 
@@ -75,7 +73,8 @@ describe('sideOrder and stepsFor', () => {
 
   it('a one-number test has a value step and pain; card and row tests have none', () => {
     expect(stepsFor(entry('speed.sprint20'), 'R').map((s) => s.type)).toEqual(['value', 'pain']);
-    expect(stepsFor(entry('strength.quad'), 'R')).toEqual([]);
+    expect(stepsFor(entry('knee.lachman'), 'R')).toEqual([]);
+    expect(stepsFor(entry('strength.quad'), 'R').map((s) => s.type)).toEqual(Array(6).fill('trial'));
     expect(stepsFor(entry('balance.sebt'), 'R')).toEqual([]);
   });
 });

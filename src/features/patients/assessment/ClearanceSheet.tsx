@@ -91,13 +91,13 @@ export function ClearanceSheet({ existing, gatesText, today, onSubmit, onClose }
         )}
         {outcome === 'not_yet' && (
           <label className="block text-xs text-[var(--muted)]">
-            Next step and test date
+            Next step (optional with a date)
             <input aria-label="Next step" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. re-test hops on 20 Dec" className={`${assessmentInputCls} !min-h-11`} />
           </label>
         )}
         {outcome && (
           <label className="block text-xs text-[var(--muted)]">
-            {outcome === 'not_yet' ? 'Review on (optional)' : 'Review limits or decision on (optional)'}
+            {outcome === 'not_yet' ? 'Test again on' : 'Review limits or decision on (optional)'}
             <input type="date" aria-label="Review date" min={today} value={reviewOn} onChange={(e) => setReviewOn(e.target.value)} className={`${assessmentInputCls} !min-h-11`} />
           </label>
         )}

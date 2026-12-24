@@ -27,7 +27,9 @@ import { upcastToV14 } from '@/domain/assessment/upcast';
 import { episodeFmVisits, latestEpisodeAssessment, latestEpisodePain } from '@/domain/fm/fmEpisode';
 import type { EarlierVisit } from '@/domain/fm/fmGrid';
 import { clinicTimezone } from '@/domain/clinicRegion';
+import { latestPathwayNote } from '@/domain/assessment/freshAssessment';
 import { loadEpisodeNotes, type EpisodeNote } from '@/domain/sports/episode';
+import type { PathwayRecord } from '@/domain/sports/pathway';
 import {
   emptySessionPayload,
   isProgressReviewPayload,
@@ -165,6 +167,8 @@ export interface SessionNoteEditor {
   previousReview: { note: ConsultationNote; payload: SessionNotePayload; clinicalDate: string } | null;
   /** Completed notes of this episode (assessments and sessions) that came before this note, oldest first (sports readings). */
   earlierEpisode: EpisodeNote[];
+  /** The ACL pathway as it stood before this visit (from an assessment or an earlier session); null when there is none. */
+  inheritedPathway: PathwayRecord | null;
   visitNumber: number;
   status: 'draft' | 'completed';
   reopened: boolean;
@@ -882,16 +886,25 @@ export function useSessionNoteEditor({
       : null;
   }, [completedSessions, visitDates, zone]);
 
+  const inheritedPathway = useMemo(() => {
+    const before = notes.filter((n) => {
+      const d = clinicalDateFor(n, visitDates, zone);
+      return d < currentClinicalDate || (d === currentClinicalDate && n.updatedAt < currentUpdatedAt);
+    });
+    const from = latestPathwayNote(before, enrollmentId, persistedNoteId);
+    return (from?.assessmentPayload?.pathway as PathwayRecord | undefined) ?? null;
+  }, [notes, enrollmentId, visitDates, zone, persistedNoteId, currentClinicalDate, currentUpdatedAt]);
+
   const earlierEpisode = useMemo(
     () =>
       enrollmentId
-        ? loadEpisodeNotes(notes, enrollmentId, { visitDates, timezone: zone }).filter(
+        ? loadEpisodeNotes(notes, enrollmentId, { visitDates, timezone: zone, pathway: inheritedPathway }).filter(
             (e) =>
               e.note.id !== persistedNoteId &&
               (e.date < currentClinicalDate || (e.date === currentClinicalDate && e.note.updatedAt < currentUpdatedAt))
           )
         : [],
-    [notes, enrollmentId, visitDates, zone, persistedNoteId, currentClinicalDate, currentUpdatedAt]
+    [notes, enrollmentId, visitDates, zone, persistedNoteId, currentClinicalDate, currentUpdatedAt, inheritedPathway]
   );
 
   // Which visit of the patient's this is, by visit date: most visits have no note, so counting notes would call a
@@ -969,6 +982,7 @@ export function useSessionNoteEditor({
     previousSession,
     previousReview,
     earlierEpisode,
+    inheritedPathway,
     visitNumber,
     status,
     reopened,

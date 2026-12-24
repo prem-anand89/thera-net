@@ -6,7 +6,6 @@ import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14, RegionKey } from '@/domain/assessment/payload';
 import type { PinnedMeasure } from '@/domain/assessment/pins';
 import type { SessionMeasureEntry } from '@/domain/sessionNote';
-import { isAclPathwayEnabled } from '@/domain/sports/aclSwitch';
 import { summariseReading } from '@/domain/sports/derive';
 import { latestReading, type EpisodeNote } from '@/domain/sports/episode';
 import { measureDef } from '@/domain/sports/measures';
@@ -47,7 +46,7 @@ function carriedAfter(existing: SessionMeasureEntry | undefined, patch: Partial<
   return changed ? false : Boolean(existing?.carried);
 }
 
-/** Sports tests in the session card (beta): present only when the ACL switch is on and the patient has a pathway or sport pack. */
+/** Sports tests in the session card (beta): present only when the patient has a pathway, or a sport pack with sports switched on. */
 export interface SessionSportsContext {
   /** The involved leg, when the pathway or the complaint names it. */
   involved: Side | null;
@@ -55,8 +54,6 @@ export interface SessionSportsContext {
   episode: readonly EpisodeNote[];
   /** This note's clinical date (YYYY-MM-DD). */
   date: string;
-  /** Tests the current pathway phase asks for, offered as chips. */
-  suggestedMeasureIds: readonly string[];
 }
 
 const LSI_DOT: Record<'red' | 'amber' | 'green', string> = {
@@ -231,7 +228,7 @@ export function SessionMeasuresCard({
     return s;
   });
 
-  const sportsOn = !!sports && isAclPathwayEnabled();
+  const sportsOn = !!sports;
   const [chosenSide, setChosenSide] = useState<Side | null>(null);
   const [showAddTest, setShowAddTest] = useState(false);
   const [testQuery, setTestQuery] = useState('');
@@ -244,7 +241,6 @@ export function SessionMeasuresCard({
   /** A library test already on this note (added, or standing in for a pinned knee strength finding). */
   const hasTest = (measureId: string) =>
     measures.some((m) => m.measureId === measureId) || pins.some((p) => pinMeasureId(p) === measureId);
-  const suggestions = (sports?.suggestedMeasureIds ?? []).filter((id) => isSessionTest(id) && !hasTest(id));
   const isOpen = isProgressReview || expanded;
   const isKneeCase = /knee/i.test(assessmentRegion);
 
@@ -992,23 +988,6 @@ export function SessionMeasuresCard({
                         }`}
                       >
                         {side === 'R' ? 'Right' : 'Left'}
-                      </Button>
-                    ))}
-                  </div>
-                )}
-                {suggestions.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">
-                      This phase
-                    </span>
-                    {suggestions.map((id) => (
-                      <Button
-                        key={id}
-                        type="button"
-                        onClick={() => addTest(id)}
-                        className="min-h-8 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--ink)] hover:border-[var(--teal)]"
-                      >
-                        + {testName(id)}
                       </Button>
                     ))}
                   </div>

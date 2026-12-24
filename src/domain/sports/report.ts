@@ -9,9 +9,12 @@ import { getOutcomeScale, outcomeLine } from '../assessment/outcomes';
 import { clearanceLevelLabel, clearanceOutcomeLabel } from './clearance';
 import { baselineFrom, compareValue, lsiOf, lsiVsBaseline } from './derive';
 import { readingsOf, type EpisodeNote } from './episode';
+import { heldElsewhere } from './overrides';
 import { buildPathwayStatus } from './pathwayStatus';
 import { aclRsiBand, BASE_PHASES, phaseDef } from './aclTemplate';
 import { lsiBasisOf, MEASURES } from './measures';
+import { limitLine, openLimits } from './limits';
+import { reinjuryLine } from './reinjury';
 import { pathwayReminders } from './reminders';
 import { MILESTONE_LABELS } from './timeline';
 import { weeksSinceSurgery } from './time';
@@ -26,7 +29,9 @@ export function reportDate(iso: string): string {
   return d ? `${Number(d)} ${MONTHS[Number(m) - 1] ?? m} ${y}` : `${MONTHS[Number(m) - 1] ?? m} ${y}`;
 }
 
-export interface ReportGate { label: string; status: 'met' | 'not_met' | 'not_tested'; value?: string }
+export interface ReportGate {
+  label: string; status: 'met' | 'not_met' | 'not_tested'; value?: string;
+}
 
 export interface ReportTestRow {
   measureId: string;
@@ -82,6 +87,8 @@ export interface PhaseReport {
   tests: ReportTestRow[];
   questionnaires: ReportQuestionnaire[];
   limits: string | null;
+  /** "Re-injury on 3 Dec 2026, previously cleared 1 Oct 2026", until the athlete is cleared again. */
+  reinjury?: string;
   clearance?: ClearanceRecord;
   milestones: (PathwayMilestone & { week: number | null })[];
   /** What happens next, in words. */
@@ -173,29 +180,38 @@ export function buildPhaseReport(i: {
   const involved = p.side;
   const prior = i.episode.filter((e) => e.note.id !== i.noteId);
   const status = buildPathwayStatus({ payload: i.payload, episode: prior, onDate: i.noteDate });
+  // Only a move forward made in this note completes a phase; a step back or a re-injury reports the phase the athlete is
+  // in now. Notes from before 2026-12-23 say it with their phase check; since then the confirmation itself does.
   const check = i.payload.phaseCheck;
-  const moved = check && p.phase !== check.phase;
-  const phase = moved ? check!.phase : p.phase;
-  const snap = moved ? [...(p.confirmations ?? [])].reverse().find((c) => c.kind === 'phase_change' || c.kind === 'clearance') : undefined;
+  const forward = [...(p.confirmations ?? [])].reverse().find((c) => (c.kind === 'phase_change' || c.kind === 'clearance') && c.toPhase === p.phase);
+  const snap = forward && (check ? p.phase > check.phase : !heldElsewhere(forward.at, prior.map((e) => e.note))) ? forward : undefined;
+  const moved = Boolean(snap);
+  const phase = snap ? snap.phase : p.phase;
+  // Every goal of the phase, counted as the condition card counts them (the earlier must-pass ones included).
   const gates: ReportGate[] = snap
-    ? snap.gates.map((g) => ({ label: g.label, status: g.status, ...(g.value ? { value: g.value } : {}) }))
-    : (status.gates?.results ?? []).filter((r) => r.role !== 'hurdle' || r.status !== 'met').map((r) => ({
+    ? snap.gates.map((g) => ({
+        label: g.label, status: g.status, ...(g.value ? { value: g.value } : {}),
+      }))
+    : (status.gates?.results ?? []).map((r) => ({
         label: r.label, status: r.status, ...(r.valueText ?? (r.value !== undefined ? String(r.value) : undefined) ? { value: r.valueText ?? String(r.value) } : {}),
       }));
   const weeks = weeksSinceSurgery(p.surgeryDate, i.noteDate);
   const months = weeks ? Math.round((weeks.weeks * 7 / 30.44) * 10) / 10 : null;
   const def = phaseDef(p.kind, phase);
-  const limits = i.payload.treatment?.loadManagement?.restrictions?.trim() || p.clearance?.limits || null;
+  const open = openLimits(p).map((l) => limitLine(l, i.noteDate, reportDate));
+  const limits = [...open, i.payload.treatment?.loadManagement?.restrictions?.trim() || (open.length ? '' : p.clearance?.limits)].filter(Boolean).join('; ') || null;
+
+  const again = reinjuryLine(p, reportDate);
 
   const next: string[] = [];
   if (p.clearance?.outcome === 'not_yet' && p.clearance.note) next.push(p.clearance.note);
-  if (p.clearance?.reviewOn) next.push(`Review ${p.clearance.outcome === 'not_yet' ? 'the decision' : 'the limits'} on ${reportDate(p.clearance.reviewOn)}`);
-  const open = gates.filter((g) => g.status !== 'met');
-  if (!moved && open.length) next.push(`Still to meet: ${open.map((g) => g.label).join('; ')}`);
+  if (p.clearance?.reviewOn) next.push(p.clearance.outcome === 'not_yet' ? `Test again on ${reportDate(p.clearance.reviewOn)}` : `Review the limits on ${reportDate(p.clearance.reviewOn)}`);
+  const unmet = gates.filter((g) => g.status !== 'met');
+  if (!moved && unmet.length) next.push(`Still to meet: ${unmet.map((g) => g.label).join('; ')}`);
   if (moved) next.push(`Moved on to phase ${p.phase}: ${phaseDef(p.kind, p.phase).name}`);
   if (p.status === 'active') {
     const due = pathwayReminders({ pathway: p, episode: i.episode, today: i.noteDate }).find((r) => r.kind === 'phase_check');
-    if (due) next.push(`Next phase check around ${reportDate(due.dueOn)}`);
+    if (due) next.push(`Testing due around ${reportDate(due.dueOn)}`);
   }
 
   const metCount = gates.filter((g) => g.status === 'met').length;
@@ -238,6 +254,7 @@ export function buildPhaseReport(i: {
     tests: testRows(i.episode, involved, p),
     questionnaires: questionnaireRows(i.episode, months),
     limits,
+    ...(again ? { reinjury: again } : {}),
     ...(p.clearance ? { clearance: p.clearance } : {}),
     milestones: [...(p.milestones ?? [])].sort((a, b) => a.date.localeCompare(b.date)).map((m) => ({ ...m, week: weeksSinceSurgery(p.surgeryDate, m.date)?.weeks ?? null })),
     next,

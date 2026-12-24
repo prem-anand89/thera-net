@@ -4,12 +4,12 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
-import { setAclPathwayEnabled } from '@/domain/sports/aclSwitch';
+import { setClinicSports } from '@/domain/sports/aclSwitch';
 import { AssessmentUndoProvider } from './AssessmentRefinements';
 import { ChiefComplaintSection } from './ChiefComplaintSection';
 import { ContextCard } from './ContextCard';
 
-beforeEach(() => setAclPathwayEnabled(true));
+beforeEach(() => setClinicSports(true));
 afterEach(() => {
   cleanup();
   window.localStorage.clear();
@@ -130,7 +130,7 @@ describe('ContextCard pathway edit', () => {
 
 describe('Sports beta switch off', () => {
   it('Context card renders nothing and the check-up chip is hidden', () => {
-    setAclPathwayEnabled(false);
+    setClinicSports(false);
     render(<Harness initial={withKnee()} patient={footballer} />);
     expect(screen.queryByTestId('context-card')).toBeNull();
     cleanup();

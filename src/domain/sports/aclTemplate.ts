@@ -5,7 +5,7 @@
  * on is `aclTemplate@2`, never an edit of @1. Criteria decide, never dates (time notes are soft and never block).
  */
 import type { FloorDef, GateDef, GateContext, Metric } from './gates';
-import { effusionThreshold } from './gates';
+import { effectiveGate, effusionThreshold, evaluateGate } from './gates';
 import { latestReading, readingsOf } from './episode';
 import { baselineFrom, lsiOf, lsiVsBaseline } from './derive';
 import { measureDef } from './measures';
@@ -54,7 +54,8 @@ const asRole = (g: GateDef, role: GateDef['role']): GateDef => ({ ...g, role });
 
 const ENDURANCE = ['endurance.bridge', 'endurance.calfraise', 'endurance.sidebridge', 'endurance.slrise'];
 const HOPS = ['acl.hop.single', 'acl.hop.triple'];
-const SPORT_FITNESS = ['fitness.shuttle', 'speed.sprint20', 'speed.505', 'fitness.ttest', 'fitness.run'];
+/** Sport fitness tests: the physio records Pass or Fail on each. */
+export const SPORT_FITNESS = ['fitness.shuttle', 'speed.sprint20', 'speed.505', 'fitness.ttest', 'fitness.run'];
 
 // Extension: prone hang (cm difference between heels, 1 cm or less), else goniometer: within 3 degrees of the
 // other knee (4-5 degrees amber, more red). Confirmed by the owner 10 Dec 2026; physio review still to sign off.
@@ -106,6 +107,8 @@ export interface TileDef {
   label: string;
   measureId: string;
   kind: 'lsi' | 'value' | 'grade' | 'involved' | 'landing';
+  /** Read instead when it is the only one recorded, or the newer one (extension: goniometer beside prone hang). */
+  orMeasureId?: string;
   fatigued?: boolean;
 }
 
@@ -124,7 +127,7 @@ export interface PhaseDef {
 }
 
 const T = {
-  extension: { label: 'Extension', measureId: 'knee.ext.pronehang', kind: 'value' } as TileDef,
+  extension: { label: 'Extension', measureId: 'knee.ext.pronehang', orMeasureId: 'knee.ext.rom', kind: 'involved' } as TileDef,
   effusion: { label: 'Effusion', measureId: 'knee.effusion', kind: 'grade' } as TileDef,
   quadLag: { label: 'Quad lag', measureId: 'knee.quadlag', kind: 'involved' } as TileDef,
   pain: { label: 'Pain', measureId: 'knee.pain', kind: 'value' } as TileDef,
@@ -257,34 +260,43 @@ export interface RtsTargetDef {
   id: string;
   label: string;
   measureId: string;
+  /** The phase 4 criterion that sets the target. */
+  gateId: string;
   fatigued?: boolean;
   /** Joins once safe: from this many weeks after surgery... */
   joinsWeek?: number;
-  /** ...or only from this phase. */
-  joinsPhase?: PhaseNumber;
-  /** Shown while not yet safe, e.g. "from ~week 6 to 8". */
-  joinsLabel: string;
+  /** ...or from this phase, whichever comes first (the only rule without a surgery date). */
+  joinsPhase: PhaseNumber;
+  /** Shown while not yet safe. */
+  joinsLabel?: string;
 }
 
 export const RTS_TARGETS: readonly RtsTargetDef[] = [
-  { id: 'quad', label: 'Quad strength', measureId: 'strength.quad', joinsWeek: 6, joinsLabel: 'from ~week 6 to 8' },
-  { id: 'hamstring', label: 'Hamstring strength', measureId: 'strength.hamstring', joinsWeek: 6, joinsLabel: 'from ~week 6 to 8' },
-  { id: 'hop_single', label: 'Single hop', measureId: 'acl.hop.single', joinsWeek: 12, joinsLabel: 'from ~week 12 to 16' },
-  { id: 'hop_triple', label: 'Triple hop', measureId: 'acl.hop.triple', joinsWeek: 12, joinsLabel: 'from ~week 12 to 16' },
-  { id: 'rsi', label: 'ACL-RSI', measureId: 'acl.rsi', joinsWeek: 17, joinsLabel: 'from ~4 months' },
-  { id: 'tsk11', label: 'TSK-11', measureId: 'tsk11', joinsWeek: 17, joinsLabel: 'from ~4 months' },
-  { id: 'fitness', label: 'Sport fitness tests', measureId: 'fitness.shuttle', joinsPhase: 4, joinsLabel: 'from phase 4' },
-  { id: 'fatigued_hops', label: 'Fatigued hops', measureId: 'acl.hop.single', fatigued: true, joinsPhase: 4, joinsLabel: 'from phase 4' },
+  { id: 'quad', label: 'Quad strength', measureId: 'strength.quad', gateId: 'quad', joinsWeek: 6, joinsPhase: 3, joinsLabel: 'from about week 6' },
+  { id: 'hamstring', label: 'Hamstring strength', measureId: 'strength.hamstring', gateId: 'hamstring', joinsWeek: 6, joinsPhase: 3, joinsLabel: 'from about week 6' },
+  { id: 'hop_single', label: 'Single hop', measureId: 'acl.hop.single', gateId: 'hops', joinsWeek: 12, joinsPhase: 3, joinsLabel: 'from about week 12' },
+  { id: 'hop_triple', label: 'Triple hop', measureId: 'acl.hop.triple', gateId: 'hops', joinsWeek: 12, joinsPhase: 3, joinsLabel: 'from about week 12' },
+  { id: 'rsi', label: 'Confidence (ACL-RSI)', measureId: 'acl.rsi', gateId: 'rsi', joinsWeek: 17, joinsPhase: 4, joinsLabel: 'from about 4 months' },
+  { id: 'tsk11', label: 'Fear of movement (TSK-11)', measureId: 'tsk11', gateId: 'tsk11', joinsWeek: 17, joinsPhase: 4, joinsLabel: 'from about 4 months' },
+  { id: 'fitness', label: 'Sport fitness tests', measureId: 'fitness.shuttle', gateId: 'fitness', joinsPhase: 4 },
+  { id: 'fatigued_hops', label: 'Hops when fatigued', measureId: 'acl.hop.single', gateId: 'fatigued_hops', fatigued: true, joinsPhase: 4 },
 ];
 
 export interface RtsTargetStatus {
   id: string;
   label: string;
   joined: boolean;
-  /** "from ~week N" while not yet safe. */
+  /** At the target the return-to-sport phase asks for. */
+  met: boolean;
+  /** "from about week N" while not yet safe. */
   waitingText?: string;
   latest?: number;
   previous?: number;
+  /** The number to reach, how it reads ("of 90%", "above 75 needed"), and whether a bar out of 100 makes sense. */
+  target: number;
+  need: string;
+  unit: '%' | '';
+  bar: boolean;
 }
 
 /** The value of a reading for the track: LSI for bilateral measures, else the score. */
@@ -294,18 +306,40 @@ function trackValue(measureId: string, involved: GateContext['involved'], r: Ret
   return r.value;
 }
 
+/** A criterion asked of one of its tests alone. */
+export function gateForTest(def: GateDef, measureId: string): GateDef {
+  return {
+    ...def,
+    metrics: def.metrics.map((m): Metric =>
+      m.type === 'lsi' ? { ...m, measureIds: [measureId], minTested: undefined }
+      : m.type === 'landing' ? { ...m, measureIds: [measureId] }
+      : m.type === 'fitness' ? { ...m, measureIds: [measureId], minCount: 1 } : m),
+  };
+}
+
+/** Where the athlete stands against the phase 4 criteria at any earlier phase; the targets and the judging are phase 4's own. */
 export function rtsTargetsTrack(ctx: GateContext, phase: PhaseNumber): RtsTargetStatus[] {
   const weeks = weeksSinceSurgery(ctx.surgeryDate, ctx.onDate)?.weeks ?? null;
   return RTS_TARGETS.map((t) => {
     const fatigued = t.fatigued === true;
-    const all = readingsOf(ctx.episode, t.measureId, ctx.sinceDate).filter((r) => !!r.fatigued === fatigued);
-    const values = all.map((r) => trackValue(t.measureId, ctx.involved, r)).filter((v): v is number => v !== undefined);
-    const safe =
-      (t.joinsWeek !== undefined && weeks !== null && weeks >= t.joinsWeek) ||
-      (t.joinsPhase !== undefined && phase >= t.joinsPhase);
+    const raw = PHASE_4.gates.find((g) => g.id === t.gateId)!;
+    const fitness = t.id === 'fitness';
+    const gate = evaluateGate(fitness ? raw : gateForTest(raw, t.measureId), { ...ctx, manualTicks: [] });
+    const target = effectiveGate(raw, ctx.lsiTarget).threshold;
+    const lsiMeasure = raw.metrics[0]!.type === 'lsi';
+    const values = fitness
+      // Any two of the five: the count passed, once one has been judged Pass or Fail.
+      ? (SPORT_FITNESS.some((id) => latestReading(ctx.episode, id, ctx.sinceDate)?.grade)
+        ? [SPORT_FITNESS.filter((id) => latestReading(ctx.episode, id, ctx.sinceDate)?.grade?.toLowerCase() === 'pass').length] : [])
+      : readingsOf(ctx.episode, t.measureId, ctx.sinceDate).filter((r) => !!r.fatigued === fatigued)
+        .map((r) => trackValue(t.measureId, ctx.involved, r)).filter((v): v is number => v !== undefined);
+    const safe = (t.joinsWeek !== undefined && weeks !== null && weeks >= t.joinsWeek) || phase >= t.joinsPhase;
+    const waitingText = weeks !== null && t.joinsLabel ? t.joinsLabel : `in ${BASE_PHASES[t.joinsPhase]!.name}`;
     return {
-      id: t.id, label: t.label, joined: safe,
-      ...(safe ? {} : { waitingText: t.joinsLabel }),
+      id: t.id, label: t.label, joined: safe, met: gate.status === 'met', target,
+      need: lsiMeasure ? `of ${target}%` : fitness ? `of ${target} passed` : raw.comparison === 'lte' ? `needs ${target} or less` : `needs above ${target}`,
+      unit: lsiMeasure ? '%' : '', bar: lsiMeasure || t.id === 'rsi',
+      ...(safe ? {} : { waitingText }),
       ...(values.length ? { latest: values[values.length - 1]! } : {}),
       ...(values.length > 1 ? { previous: values[values.length - 2]! } : {}),
     };
@@ -327,7 +361,10 @@ export interface TileValue {
 }
 
 export function keyTiles(kind: PathwayKind, phase: PhaseNumber, ctx: GateContext): TileValue[] {
-  return phaseDef(kind, phase).tiles.map((t) => {
+  return phaseDef(kind, phase).tiles.map((def) => {
+    const main = latestReading(ctx.episode, def.measureId, ctx.sinceDate, def.fatigued === true);
+    const other = def.orMeasureId ? latestReading(ctx.episode, def.orMeasureId, ctx.sinceDate, def.fatigued === true) : null;
+    const t: TileDef = other && (!main || other.date > main.date) ? { ...def, measureId: def.orMeasureId! } : def;
     const fatigued = t.fatigued === true;
     const all = readingsOf(ctx.episode, t.measureId, ctx.sinceDate).filter((r) => !!r.fatigued === fatigued);
     const r = all[all.length - 1] ?? null;

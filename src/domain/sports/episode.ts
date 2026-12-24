@@ -8,6 +8,7 @@ import {
   noteClinicalDate, readBodyWeight, readMeasures,
   type MeasureReading, type NoteLike,
 } from './readMeasure';
+import type { PathwayRecord } from './pathway';
 import type { WeightPoint } from './derive';
 
 export interface EpisodeNote<N extends NoteLike = NoteLike> {
@@ -26,6 +27,25 @@ export interface EpisodeOptions {
   currentNoteId?: string;
   /** The clinic's time zone: a note with no clinical date or visit falls on the clinic day it was saved. Clinic default when absent. */
   timezone?: string | null;
+  /**
+   * The attached pathway: a pathway carried into a new treatment episode keeps the results (and healthy baseline) of the
+   * episodes it was attached in, and of the pathways it replaced after a re-injury.
+   */
+  pathway?: Pick<PathwayRecord, 'attachedAt' | 'previousPathways'> | null;
+}
+
+type AttachedPathway = { attachedAt?: unknown } | undefined;
+
+/** The enrollments the pathway has been part of, beside the current one. */
+function pathwayEnrollments(notes: readonly NoteLike[], pathway: EpisodeOptions['pathway']): Set<string> {
+  const keys = new Set([pathway?.attachedAt, ...(pathway?.previousPathways ?? []).map((p) => p.attachedAt)].filter(Boolean));
+  const out = new Set<string>();
+  if (keys.size === 0) return out;
+  for (const n of notes) {
+    const at = (n.assessmentPayload?.pathway as AttachedPathway)?.attachedAt;
+    if (n.enrollmentId && typeof at === 'string' && keys.has(at)) out.add(n.enrollmentId);
+  }
+  return out;
 }
 
 /** A completed note counts even when reopened for edit only if it is not currently open (reopenedAt null). */
@@ -37,8 +57,9 @@ function isFinal(n: NoteLike): boolean {
 export function loadEpisodeNotes<N extends NoteLike = ConsultationNote>(
   notes: readonly N[], enrollmentId: string, opts: EpisodeOptions = {},
 ): EpisodeNote<N>[] {
+  const also = pathwayEnrollments(notes, opts.pathway);
   return notes
-    .filter((n) => n.enrollmentId === enrollmentId && (isFinal(n) || n.id === opts.currentNoteId))
+    .filter((n) => (n.enrollmentId === enrollmentId || (!!n.enrollmentId && also.has(n.enrollmentId))) && (isFinal(n) || n.id === opts.currentNoteId))
     .map((note) => ({ note, date: noteClinicalDate(note, opts.visitDates, opts.timezone) }))
     .sort((a, b) => a.date.localeCompare(b.date) || a.note.updatedAt.localeCompare(b.note.updatedAt));
 }

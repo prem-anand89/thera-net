@@ -86,8 +86,8 @@ describe('golden: full primary ACLR episode, pre-op to clearance', () => {
 
   it('the RTS-targets track joins tests as they become safe', () => {
     const early = rtsTargetsTrack(ctx([PRE_OP_NOTE, P1], '2026-01-26'), 1);
-    expect(early.find((t) => t.id === 'quad')).toMatchObject({ joined: false, waitingText: 'from ~week 6 to 8' });
-    expect(early.find((t) => t.id === 'fitness')!.waitingText).toBe('from phase 4');
+    expect(early.find((t) => t.id === 'quad')).toMatchObject({ joined: false, waitingText: 'from about week 6' });
+    expect(early.find((t) => t.id === 'fitness')!.waitingText).toBe('in Return to sport');
     const late = rtsTargetsTrack(ctx(FULL_EPISODE, '2026-10-24'), 4);
     expect(late.every((t) => t.joined)).toBe(true);
     const quad = late.find((t) => t.id === 'quad')!;
@@ -154,7 +154,7 @@ describe('not_tested vs not_met, and like-with-like', () => {
     expect(ticked).toMatchObject({ status: 'met', manualTick: true });
     const poor = note('p', '2026-04-01', { objective: { functionalScreen: [{ name: 'Single-leg squat', side: 'R', value: 'Poor' }] } });
     expect(evaluateGate(squatGate, ctx([poor], '2026-04-01'))).toMatchObject({ status: 'not_met', band: 'red' });
-    expect(evaluateGate(squatGate, ctx([], '2026-04-01')).reason).toBe('Single-leg squat rating not yet rated Good');
+    expect(evaluateGate(squatGate, ctx([], '2026-04-01')).reason).toBe('Single-leg squat rating not yet rated');
   });
   it('a manual tick counts only in the phase it was given in', () => {
     const fair = note('f', '2026-04-01', { objective: { functionalScreen: [{ name: 'Single-leg squat', side: 'R', value: 'Fair' }] } });
@@ -315,15 +315,17 @@ describe('phase shape matches the spec', () => {
     const ids = phaseDef('aclr', 4).gates.filter((g) => g.role === 'hurdle').map((g) => g.id);
     expect(ids).toEqual(expect.arrayContaining(['extension', 'effusion', 'tsk11', 'rsi_floor']));
   });
-  it('timed fitness tests: no more than 10% slower than the earlier time passes', () => {
-    const t = (id: string, date: string, v: number, grade?: string) =>
-      note(`${id}${date}`, date, tests(row(id, undefined, undefined, { value: v, ...(grade ? { grade } : {}) })));
+  it('sport fitness: the physio decides Pass or Fail; times alone, or the same slow time twice, never pass', () => {
+    const t = (id: string, date: string, v: number, extra: Record<string, unknown> = {}) =>
+      note(`${id}${date}`, date, tests(row(id, undefined, undefined, { value: v, ...extra })));
     const g = phaseDef('aclr', 4).gates.find((x) => x.id === 'fitness')!;
-    const pass = t('speed.505', '2026-09-01', 3, 'pass');
-    const ok = [t('fitness.shuttle', '2026-01-01', 10), t('fitness.shuttle', '2026-09-01', 10.9), pass];
-    expect(evaluateGate(g, ctx(ok, '2026-09-02')).status).toBe('met');
-    const slow = [t('fitness.shuttle', '2026-01-01', 10), t('fitness.shuttle', '2026-09-01', 11.5), pass];
-    expect(evaluateGate(g, ctx(slow, '2026-09-02')).status).toBe('not_met');
+    const agility = t('speed.505', '2026-09-01', 3, { grade: 'Pass' });
+    const slowTwice = [t('fitness.shuttle', '2026-08-01', 60), t('fitness.shuttle', '2026-09-01', 60), agility];
+    const undecided = evaluateGate(g, ctx(slowTwice, '2026-09-02'));
+    expect(undecided.status).toBe('not_tested');
+    expect(undecided.reason).toMatch(/Shuttle run: choose Pass or Fail/);
+    expect(evaluateGate(g, ctx([agility, t('fitness.shuttle', '2026-09-01', 60, { grade: 'Pass', preInjury: 48 })], '2026-09-02')).status).toBe('met');
+    expect(evaluateGate(g, ctx([agility, t('fitness.shuttle', '2026-09-01', 48, { grade: 'Fail' })], '2026-09-02')).status).toBe('not_met');
   });
   it('phase 3 keeps full extension as a hurdle', () => {
     expect(phaseDef('aclr', 3).gates.find((g) => g.id === 'extension')?.role).toBe('hurdle');

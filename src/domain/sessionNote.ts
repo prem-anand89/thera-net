@@ -197,6 +197,8 @@ export interface SessionNotePayload {
   /** Tracked symptom check-ins recorded under "Since last session" (C10). */
   trackedSymptoms?: SessionTrackedSymptom[];
   hepAdherence?: SessionHepAdherence | null;
+  /** ACL pathway: how the knee was the morning after the last visit. */
+  morningAfter?: import('./sports/postOp').MorningAfter;
   safety?: SessionSafetyCheck | null;
   objective: string;
   measures?: SessionMeasureEntry[];
@@ -220,6 +222,12 @@ export interface SessionNotePayload {
   weightKg?: number;
   /** Sports participation at this visit (sports context only; asked fresh each note). */
   participation?: import('./sports/participation').ParticipationStatus;
+  /** Sports tests and goal checks done at this visit (same rows as the assessment's `objective.tests`). */
+  tests?: import('./sports/types').TestRow[];
+  /** The injured leg those tests are compared on, kept with them so the note prints right on its own (front desk holds no assessment). */
+  testsInvolvedSide?: import('./sports/types').Side;
+  /** The ACL pathway, only when this visit changed it (moved on, went back, recorded a decision); see sessionPathway.ts. */
+  pathway?: import('./sports/pathway').PathwayRecord;
 }
 
 export function emptySessionPayload(enrollmentId: string): SessionNotePayload {

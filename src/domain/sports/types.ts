@@ -52,7 +52,8 @@ export type PathwayEventType =
   | 'clearance'
   | 'reinjury'
   | 'status_change'
-  | 'joined';
+  | 'joined'
+  | 'limit';
 
 export interface PathwayEvent {
   type: PathwayEventType;
@@ -60,6 +61,23 @@ export interface PathwayEvent {
   date: string;
   phase?: PhaseNumber;
   note?: string;
+}
+
+export type LimitKind = 'weight_bearing' | 'flexion' | 'brace' | 'exercise' | 'other';
+export type LimitSetBy = 'surgeon' | 'clinic';
+
+/** Something the athlete may not do yet (see limits.ts). Lifted ones stay in the list. */
+export interface PathwayLimit {
+  id: string;
+  kind: LimitKind;
+  text: string;
+  /** The day it is due to end (YYYY-MM-DD); absent = until the surgeon reviews. */
+  until?: string;
+  setBy: LimitSetBy;
+  /** YYYY-MM-DD */
+  setOn: string;
+  /** YYYY-MM-DD */
+  liftedOn?: string;
 }
 
 /** The return-to-sport decision (spec 6.10): cleared, cleared with limits, or not yet. */
@@ -82,6 +100,13 @@ export interface ClearanceRecord {
   by: string;
   /** ISO timestamp. */
   at: string;
+}
+
+/** A clearance that no longer stands (a re-injury): kept with why and when it was closed, never deleted. */
+export interface ClosedClearance extends ClearanceRecord {
+  /** YYYY-MM-DD */
+  closedOn: string;
+  closedReason: string;
 }
 
 export interface Pathway {
@@ -111,6 +136,10 @@ export interface Pathway {
   confirmations?: ConfirmationSnapshot[];
   /** The latest return-to-sport decision (a "not yet" stays here until a clearance replaces it). */
   clearance?: ClearanceRecord;
+  /** Post-op and other limits, in the order they were set. */
+  limits?: PathwayLimit[];
+  /** Clearances closed by a re-injury, oldest first (see reinjury.ts). */
+  previousClearances?: ClosedClearance[];
 }
 
 export type LandingQuality = 'good' | 'fair' | 'poor';
@@ -195,8 +224,10 @@ export interface TestRow {
   vestibular?: { R?: VestibularLeg; L?: VestibularLeg };
   /** Body weight at the test, when typed on the row. */
   bodyWeightKg?: number;
-  /** Free-text grade (e.g. effusion "Trace"). */
+  /** Free-text grade (e.g. effusion "Trace"). Sport fitness tests: "Pass" or "Fail", chosen by the physio. */
   grade?: string;
+  /** Sport fitness tests: the athlete's own result before the injury, when known (shown beside the result; never decides). */
+  preInjury?: number;
   /** 'external' for results typed in from another clinic (join mid-rehab). */
   source?: 'external';
   /** Date for an external result (YYYY-MM-DD). */
@@ -208,7 +239,8 @@ export type ConfirmationKind =
   | 'step_back'
   | 'clearance'
   | 'manual_tick'
-  | 'proceed_anyway';
+  | 'proceed_anyway'
+  | 'reinjury';
 
 export interface ConfirmationGateRecord {
   gateId: string;
@@ -231,10 +263,12 @@ export interface ConfirmationSnapshot {
   by: string;
   /** ISO timestamp. */
   at: string;
-  /** The reason chip chosen (see overrides.ts); required for a tick, "Proceed anyway" and a step back. */
+  /** The reason chip chosen (see overrides.ts); required for a tick, "Proceed anyway", a step back and a move with goals open. */
   reasonCode?: string;
   /** Free-text note (required when the chip is "other"). */
   reason?: string;
   /** The gate ticked (manual_tick only). */
   gateId?: string;
+  /** The status before, when a move changed it (pre-op: planned surgery to active), so the move can be undone. */
+  fromStatus?: PathwayStatus;
 }

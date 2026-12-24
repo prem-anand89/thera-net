@@ -5,16 +5,16 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
-import { setAclPathwayEnabled } from '@/domain/sports/aclSwitch';
+import { setClinicSports } from '@/domain/sports/aclSwitch';
 import { loadEpisodeNotes } from '@/domain/sports/episode';
 import { readMeasure } from '@/domain/sports/readMeasure';
 import { ObjectiveSection } from './ObjectiveSection';
 import { AssessmentUndoProvider } from './AssessmentRefinements';
 
-beforeEach(() => setAclPathwayEnabled(true));
+beforeEach(() => setClinicSports(true));
 afterEach(() => {
   cleanup();
-  setAclPathwayEnabled(false);
+  setClinicSports(false);
   window.localStorage.clear();
 });
 
@@ -48,10 +48,10 @@ const out = () => JSON.parse(screen.getByTestId('payload-json').textContent!) as
 const type = (label: string, v: string) => fireEvent.change(screen.getByLabelText(label), { target: { value: v } });
 
 describe('Battery block visibility', () => {
-  it('is hidden with the switch off', () => {
-    setAclPathwayEnabled(false);
+  it('stays for a pathway already attached when sports is switched off', () => {
+    setClinicSports(false);
     render(<Harness initial={aclPayload()} />);
-    expect(screen.queryByTestId('objective-block-battery')).toBeNull();
+    expect(screen.getByTestId('objective-block-battery')).toBeInTheDocument();
   });
   it('is hidden without a pathway or sport pack', () => {
     const p = emptyPayloadV14();
@@ -225,29 +225,6 @@ describe('Old notes', () => {
   });
 });
 
-describe('Phase summary line', () => {
-  it('shows for a pathway, with not tested counted apart from not met', () => {
-    render(<Harness initial={aclPayload()} />);
-    const line = screen.getByTestId('battery-phase-summary');
-    expect(line).toHaveTextContent('Phase 3: 0 of 3 gates met');
-    expect(line).toHaveTextContent('3 not tested');
-    expect(line).not.toHaveTextContent('not met');
-    // A tested-and-missed hop moves one gate from "not tested" to "not met".
-    fireEvent.click(screen.getByRole('button', { name: /\+ Single hop for distance/ }));
-    ['160', '170', '168'].forEach((v, i) => type(`Single hop for distance Left trial ${i + 1}`, v));
-    ['140', '150', '145'].forEach((v, i) => type(`Single hop for distance Right trial ${i + 1}`, v));
-    expect(screen.getByTestId('battery-phase-summary')).toHaveTextContent('1 not met');
-    expect(screen.getByTestId('battery-phase-summary')).toHaveTextContent('next: Single hop for distance 87.3%');
-  });
-  it('is absent without a pathway', () => {
-    const p = emptyPayloadV14();
-    p.chiefComplaint.anatomicalRegion = 'Knee';
-    render(<Harness initial={p} patient={{ athleteProfile: { sport: 'Football' } }} />);
-    expect(screen.getByTestId('objective-block-battery')).toBeInTheDocument();
-    expect(screen.queryByTestId('battery-phase-summary')).toBeNull();
-  });
-});
-
 describe('Open all phase tests', () => {
   it('opens every suggested row in one tap and stores nothing', () => {
     render(<Harness initial={aclPayload()} />);
@@ -292,7 +269,6 @@ describe('Saved involved side', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Right' }));
     expect(out().objective.testsInvolvedSide).toBe('R');
     expect(screen.getByRole('button', { name: 'Right' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('battery-phase-summary')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Right' }));
     expect('testsInvolvedSide' in out().objective).toBe(false);
   });
@@ -302,5 +278,21 @@ describe('Saved involved side', () => {
     p.objective.testsInvolvedSide = 'L';
     render(<Harness initial={p} patient={{ athleteProfile: { sport: 'Football' } }} />);
     expect(screen.getByRole('button', { name: 'Left' })).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('Battery sport fitness tests', () => {
+  it('the physio chooses Pass or Fail; the before-the-injury figure is optional and only compares', () => {
+    const p = aclPayload(4);
+    p.objective.tests = [{ measureId: 'speed.505', unit: 's', value: 2.6 }];
+    render(<Harness initial={p} />);
+    const row = within(screen.getByTestId('test-row-speed.505'));
+    fireEvent.click(row.getByRole('button', { name: 'Pass' }));
+    expect(out().objective.tests![0]).toMatchObject({ value: 2.6, grade: 'Pass' });
+    fireEvent.change(row.getByLabelText('5-0-5 agility before the injury'), { target: { value: '2.5' } });
+    expect(out().objective.tests![0]).toMatchObject({ value: 2.6, grade: 'Pass', preInjury: 2.5 });
+    expect(row.getByTestId('vs-pre-injury')).toHaveTextContent('104% of the 2.5 s before the injury');
+    fireEvent.click(row.getByRole('button', { name: 'Pass' }));
+    expect(out().objective.tests![0]!.grade).toBeUndefined();
   });
 });

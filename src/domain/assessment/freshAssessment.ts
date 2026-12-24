@@ -7,6 +7,7 @@
  * Pure. (Claude, 2026-11-30)
  */
 import { readFm, withFm } from '../fm/fmPayload';
+import type { PathwayRecord } from '../sports/pathway';
 import type { ConsultationNote } from '../types';
 import { emptyPayloadV14 } from './catalogs';
 import { carryChiefComplaint, hasCarriableComplaint } from './carryForward';
@@ -24,6 +25,40 @@ export function latestCompletedAssessment(
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
 }
 
+/** The patient left or was referred back: that pathway stays with its own episode and is not brought into a new one. */
+const ENDED: readonly PathwayRecord['status'][] = ['discharged', 'referred_back'];
+
+const pathwayIn = (n: ConsultationNote): PathwayRecord | undefined => {
+  const p = n.assessmentPayload?.pathway as PathwayRecord | undefined;
+  return p?.status ? p : undefined;
+};
+const steps = (p: PathwayRecord) => (p.events?.length ?? 0) + (p.confirmations?.length ?? 0);
+
+/**
+ * The completed note that holds the pathway as it stands now: an assessment, or a session note that changed it (a move on
+ * from an ordinary visit). Looked up on its own because an unrelated assessment (a sore shoulder in between) has none, and
+ * the pathway must not be lost behind it. Every change adds an event, so of the copies of one pathway the one with most
+ * recorded wins, then the last saved: saving an old assessment again never takes back a later move. Another episode's
+ * pathway counts only while it is still open or cleared.
+ */
+export function latestPathwayNote(
+  notes: readonly ConsultationNote[],
+  enrollmentId: string | null | undefined,
+  exceptId?: string
+): ConsultationNote | undefined {
+  const newest = new Map<string, ConsultationNote>();
+  for (const n of notes) {
+    const p = pathwayIn(n);
+    if (!p || n.id === exceptId || n.status !== 'completed') continue;
+    const held = newest.get(p.attachedAt);
+    const by = held ? steps(p) - steps(pathwayIn(held)!) : 1;
+    if (!held || by > 0 || (by === 0 && n.updatedAt > held.updatedAt)) newest.set(p.attachedAt, n);
+  }
+  return [...newest.values()]
+    .filter((n) => n.enrollmentId === enrollmentId || !ENDED.includes(pathwayIn(n)!.status))
+    .sort((a, b) => (pathwayIn(b)!.attachedAt ?? '').localeCompare(pathwayIn(a)!.attachedAt ?? ''))[0];
+}
+
 export interface FreshAssessment {
   payload: AssessmentPayloadV14;
   /** The latest completed assessment's payload, for the "last:" values; null when there is none. */
@@ -36,11 +71,17 @@ export function buildFreshAssessment(opts: {
   enrollmentId: string;
   mode: 'initial' | 'followup';
   latestSigned: ConsultationNote | undefined;
+  /** Where the pathway comes from (`latestPathwayNote`). */
+  pathwayFrom?: ConsultationNote;
   /** Clinic today (YYYY-MM-DD) used when re-deriving Since on carry-forward (C12). */
   today?: string;
 }): FreshAssessment {
-  const { enrollmentId, mode, latestSigned, today } = opts;
+  const { enrollmentId, mode, latestSigned, pathwayFrom, today } = opts;
   const payload = emptyPayloadV14(enrollmentId, mode);
+  // The attached pathway (attachedAt, milestones, events, last confirmed phase) continues into the new visit, also into a
+  // new treatment episode.
+  const pathway = pathwayFrom ? pathwayIn(pathwayFrom) : undefined;
+  if (pathway) payload.pathway = structuredClone(pathway);
   const previous = latestSigned?.assessmentPayload ? upcastToV14(latestSigned.assessmentPayload) : null;
   if (latestSigned && previous) {
     const from = latestSigned.updatedAt.slice(0, 10);
@@ -60,8 +101,6 @@ export function buildFreshAssessment(opts: {
       payload.historyCarried = { from, confirmed: false };
     }
     if (mode === 'followup') {
-      // The attached pathway (attachedAt, milestones, events, last confirmed phase) continues into the new visit.
-      if (previous.pathway) payload.pathway = structuredClone(previous.pathway);
       const carried = carryOutcomes(previous.outcomes);
       if (carried.length) payload.outcomes = carried;
       if (hasCarriableComplaint(previous.chiefComplaint)) {

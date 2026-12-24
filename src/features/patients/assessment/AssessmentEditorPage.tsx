@@ -34,7 +34,6 @@ import { ChiefComplaintSection } from './ChiefComplaintSection';
 import { ConditionCard } from './ConditionCard';
 import { ContextCard } from './ContextCard';
 import { AttachPathwaySheet } from './AttachPathwaySheet';
-import { clinicToday } from '@/domain/clinicRegion';
 import {
   areaForRegion,
   secondaryFromArea,
@@ -575,9 +574,9 @@ function AssessmentEditorInner() {
   // Header alerts omit Impression Precaution (usually multi-sentence patient dos/don'ts; kept in Impression,
   // Intervention risk strip, rail, and print) so true medical contraindications stay front and centre (H1).
   const alerts = useMemo(() => {
-    const all = safetyAlerts(editor.payload, { includePrecaution: false });
+    const all = safetyAlerts(editor.payload, { includePrecaution: false, onDate: editor.fmVisitDate });
     return [...all.filter((a) => a.tone === 'concern'), ...all.filter((a) => a.tone !== 'concern')];
-  }, [editor.payload]);
+  }, [editor.payload, editor.fmVisitDate]);
 
   const safetyHeaderState = useMemo<'concern' | 'clear' | undefined>(() => {
     const rf = editor.payload.screening.redFlags;
@@ -2024,9 +2023,8 @@ function AssessmentEditorInner() {
             onChange={editor.updatePayload}
             readOnly={editor.readOnly}
             onAttachPathway={() => setPathwaySheetOpen(true)}
-            onPhaseCheckStarted={() => { if (!openSections.has('objective')) toggleSection('objective'); }}
             episode={editor.episodeBatteryNotes}
-            today={clinicToday({ timezone: editor.clinicTimezone })}
+            today={editor.fmVisitDate}
             by={editor.therapists?.find((t) => t.id === editor.therapistId)?.name ?? 'Therapist'}
             onOpenReport={editor.persistedNoteId && editor.readOnly ? () => void navigate({
               to: '/patients/$patientId/notes/$noteId/acl-report',
@@ -2049,7 +2047,7 @@ function AssessmentEditorInner() {
             open={pathwaySheetOpen}
             payload={editor.payload}
             patient={editor.patient}
-            today={clinicToday({ timezone: editor.clinicTimezone })}
+            today={editor.fmVisitDate}
             onClose={() => setPathwaySheetOpen(false)}
             onConfirm={(record, outsideRows) => {
               editor.updatePayload((prev) => ({

@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/Button';
-import { lsiBasisOf } from '@/domain/sports/measures';
+import { SPORT_FITNESS } from '@/domain/sports/aclTemplate';
+import { isStrengthMeasure, lsiBasisOf } from '@/domain/sports/measures';
 import {
-  applyStep, firstOpenStep, secondsFromMs, stepsFor, stepValue, timerFor,
+  applyStep, firstOpenStep, secondsFromMs, sideOrder, stepsFor, stepValue, testComplete, timerFor, trialsDone,
   type RunnerStep, type RunnerTest, type StepInput,
 } from '@/domain/sports/runner';
 import { libraryEntry, testName, type TestLibraryEntry } from '@/domain/sports/testLibrary';
-import type { LandingEntry, LandingFault, Side, TestRow } from '@/domain/sports/types';
-import { rowHasData } from './TestRow';
+import type { FatigueProtocol, LandingEntry, LandingFault, Side, TestRow } from '@/domain/sports/types';
+import { goalChoice, goalPill } from './goalStyles';
+import { FitnessResult, PROTOCOLS } from './TestRow';
 
 const SIDE_NAME: Record<Side, string> = { R: 'Right', L: 'Left' };
 const QUALITY: { id: NonNullable<LandingEntry['quality']>; label: string }[] = [
@@ -17,27 +19,25 @@ const FAULTS: { id: LandingFault; label: string }[] = [
   { id: 'knee_collapse', label: 'Knee collapse' }, { id: 'stiff_landing', label: 'Stiff' }, { id: 'trunk_lean', label: 'Trunk lean' },
 ];
 const keyCls = 'inline-flex min-h-[54px] items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xl font-semibold';
-const smallKeyCls = `${keyCls} !text-base bg-[var(--bg)]`;
+const smallKeyCls = `${keyCls} !text-base bg-[var(--paper)]`;
 const chipCls = 'inline-flex min-h-11 items-center rounded-full border px-4 text-label';
 
 export interface TestRunnerProps {
-  /** The tests of this run, in order (from `runnerQueue`). */
+  /** The tests of this run, in order (from `testsLeft`). */
   queue: readonly RunnerTest[];
-  /** Involved side (injured leg); null asks once at the start. */
-  involved: Side | null;
-  onChooseSide: (s: Side) => void;
+  startAt?: number;
+  involved: Side;
   /** The row now held for a test (stored, draft or blank). */
   rowFor: (t: RunnerTest) => TestRow;
-  /** Writes the row back (the Battery's own change path). */
   onChangeRow: (t: RunnerTest, next: TestRow) => void;
-  /** "Target ≥ 90%" for a test, when the phase sets one. */
-  targetText?: (t: RunnerTest) => string | null;
-  /** True when a test kept elsewhere (a card, its own row) already has a result. */
-  doneElsewhere?: (t: RunnerTest) => boolean;
-  /** Leaves the runner and goes to the card (linked tests) or to the test's own row (star excursion etc.). */
-  onOpenElsewhere: (t: RunnerTest) => void;
+  /** The LSI goal of a test, when the phase sets one. */
+  targetText?: (t: RunnerTest) => { text: string; met: (lsi: number) => boolean } | null;
+  /** How the athlete was tired for the fatigued re-tests; asked once. */
+  protocol?: FatigueProtocol;
+  onProtocol: (p: FatigueProtocol) => void;
+  /** Shown after the last test. */
+  results: ReactNode;
   onClose: () => void;
-  title?: string;
 }
 
 /** Mean of a leg's trials, or the best trial for peak-based tests (strength). */
@@ -49,132 +49,85 @@ function legNumber(row: TestRow, side: Side, measureId: string): number | null {
 
 const fmt = (n: number) => String(Math.round(n * 10) / 10);
 
-function testDone(t: RunnerTest, row: TestRow, elsewhere?: (t: RunnerTest) => boolean): boolean {
-  return t.kind === 'trials' || t.kind === 'single' ? rowHasData(row) : (elsewhere?.(t) ?? false);
-}
+const entryOf = (t: RunnerTest) => libraryEntry(t.measureId)!;
 
-export function TestRunner(props: TestRunnerProps) {
-  const { queue, involved, onChooseSide, rowFor, onChangeRow, onOpenElsewhere, onClose } = props;
-  const [idx, setIdx] = useState(0);
-  const safeIdx = Math.min(idx, Math.max(0, queue.length - 1));
-  const test = queue[safeIdx];
-  const doneCount = queue.filter((t) => testDone(t, rowFor(t), props.doneElsewhere)).length;
-  const isLast = safeIdx >= queue.length - 1;
+/** The test-day screen: one test at a time on a number pad, then the results. */
+export function TestRunner({ queue, startAt = 0, involved, rowFor, onChangeRow, targetText, protocol, onProtocol, results, onClose }: TestRunnerProps) {
+  const [idx, setIdx] = useState(startAt);
+  const test = queue[idx];
+  const done = queue.map((t) => testComplete(rowFor(t), entryOf(t), involved));
+  const doneCount = done.filter(Boolean).length;
+  const next = queue.findIndex((_, i) => i > idx && !done[i]);
 
-  // The page behind stays still while the runner is open; Escape goes back to the form.
+  // The page behind stays still while the test day is open; Escape goes back to the note. On the results a sheet may be
+  // open above (the return-to-sport decision), and Escape belongs to that.
+  const onResults = !test;
   useEffect(() => {
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !onResults) onClose(); };
     window.addEventListener('keydown', onKey);
     return () => { document.body.style.overflow = prev; window.removeEventListener('keydown', onKey); };
-  }, [onClose]);
+  }, [onClose, onResults]);
+
+  const label = (t: RunnerTest) => `${testName(t.measureId)}${t.fatigued ? ', fatigued' : ''}`;
+  const railCls = (on: boolean) => `flex min-h-11 items-center gap-2 rounded-lg border-2 px-3 text-left text-sm ${on ? 'border-[var(--teal-mid)] bg-[var(--teal-mist)] font-semibold' : 'border-transparent'}`;
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Test runner" data-testid="test-runner" className="fixed inset-0 z-50 flex bg-[var(--bg)]">
+    <div role="dialog" aria-modal="true" aria-label="Test day" data-testid="test-runner" className="fixed inset-0 z-50 flex bg-[var(--paper)]">
       <aside className="hidden w-64 shrink-0 flex-col gap-1 overflow-y-auto border-r border-[var(--border)] bg-[var(--surface)] p-3 md:flex">
-        <Button type="button" onClick={onClose} className="min-h-11 px-2 text-left text-sm font-semibold text-[var(--teal-mid)]">
-          ← Back to the form
-        </Button>
-        <p className="px-2 pb-1 text-sm font-semibold">{props.title ?? 'Phase tests'} · {doneCount} of {queue.length} done</p>
+        <Button type="button" onClick={onClose} className={`${goalPill} self-start`}>← Back to the note</Button>
+        <p className="px-2 pt-2 pb-1 text-sm font-semibold">Test day · {doneCount} of {queue.length} done</p>
         {queue.map((t, i) => {
-          const done = testDone(t, rowFor(t), props.doneElsewhere);
+          const n = trialsDone(rowFor(t), entryOf(t), involved);
           return (
-            <Button
-              key={`${t.measureId}|${t.fatigued}`}
-              type="button"
-              data-testid={`runner-rail-${t.measureId}`}
-              aria-current={i === safeIdx ? 'true' : undefined}
-              onClick={() => setIdx(i)}
-              className={`flex min-h-11 items-center gap-2 rounded-lg px-3 text-left text-sm ${i === safeIdx ? 'border-2 border-[var(--teal-mid)] bg-[var(--teal-bg,#E1F2F0)] font-bold' : ''}`}
-            >
-              <span aria-hidden="true">{done ? '✓' : i === safeIdx ? '●' : '○'}</span>
-              <span>{testName(t.measureId)}</span>
-              {t.kind === 'card' && <span className="ml-auto text-xs text-[var(--muted)]">on card</span>}
-              {t.kind === 'row' && <span className="ml-auto text-xs text-[var(--muted)]">own row</span>}
-              {!t.required && t.kind !== 'card' && t.kind !== 'row' && <span className="ml-auto text-xs text-[var(--muted)]">optional</span>}
+            <Button key={`${t.measureId}|${t.fatigued}`} type="button" data-testid={`runner-rail-${t.measureId}${t.fatigued ? '-fatigued' : ''}`} aria-current={i === idx ? 'true' : undefined} onClick={() => setIdx(i)} className={railCls(i === idx)}>
+              <span aria-hidden="true">{done[i] ? '✓' : '○'}</span>
+              <span>{label(t)}</span>
+              {!done[i] && n.done > 0 && <span className="ml-auto text-xs font-normal text-[var(--muted)]">{n.done} of {n.total}</span>}
             </Button>
           );
         })}
+        {queue.some((t) => SPORT_FITNESS.includes(t.measureId)) && <p className="px-3 text-caption text-[var(--muted)]">Any two sport fitness tests are enough.</p>}
+        <Button type="button" data-testid="runner-rail-results" aria-current={onResults ? 'true' : undefined} onClick={() => setIdx(queue.length)} className={railCls(onResults)}>
+          <span aria-hidden="true">→</span> Results
+        </Button>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col overflow-y-auto p-4 md:p-8">
         <div className="mb-3 flex items-center justify-between gap-2 md:hidden">
-          <Button type="button" onClick={onClose} className="min-h-11 text-sm font-semibold text-[var(--teal-mid)]">← Back to the form</Button>
-          <span className="text-sm text-[var(--muted)]">Test {queue.length ? safeIdx + 1 : 0} of {queue.length}</span>
+          <Button type="button" onClick={onClose} className={goalPill}>← Back</Button>
+          <span className="text-sm text-[var(--muted)]">{doneCount} of {queue.length} done</span>
         </div>
 
         {!test ? (
-          <EmptyRun onClose={onClose} />
-        ) : involved === null && (test.kind === 'trials' || test.kind === 'single') ? (
-          <SideAsk onChoose={onChooseSide} />
-        ) : test.kind === 'card' || test.kind === 'row' ? (
-          <Elsewhere
-            key={`${test.measureId}|${test.fatigued}`}
-            test={test}
-            onOpen={() => onOpenElsewhere(test)}
-            onSkip={() => (isLast ? onClose() : setIdx(safeIdx + 1))}
-          />
+          <div className="w-full max-w-4xl space-y-4" data-testid="runner-results">
+            <h2 className="text-3xl font-bold leading-tight">Results</h2>
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3">{results}</div>
+            <Button type="button" data-testid="runner-close" onClick={onClose} className={goalPill}>Back to the note</Button>
+          </div>
+        ) : test.fatigued && !protocol && !rowFor(test).fatigueProtocol ? (
+          <div className="space-y-3" data-testid="runner-fatigue-ask">
+            <h2 className="text-3xl font-bold leading-tight">{label(test)}</h2>
+            <p className="text-base font-semibold">How was the athlete tired out?</p>
+            <div className="flex flex-wrap gap-2">
+              {PROTOCOLS.map((p) => <Button key={p.key} type="button" onClick={() => onProtocol(p.key)} className={goalPill}>{p.label}</Button>)}
+            </div>
+            <p className="text-sm text-[var(--muted)]">Asked once, used for every fatigued test today.</p>
+          </div>
         ) : (
           <TestScreen
             key={`${test.measureId}|${test.fatigued}`}
             test={test}
-            entry={libraryEntry(test.measureId)!}
+            entry={entryOf(test)}
             involved={involved}
             row={rowFor(test)}
-            index={safeIdx}
-            total={queue.length}
-            target={props.targetText?.(test) ?? null}
-            onApply={(next) => onChangeRow(test, next)}
-            onNext={() => (isLast ? onClose() : setIdx(safeIdx + 1))}
-            isLast={isLast}
+            target={targetText?.(test) ?? null}
+            onApply={(row) => onChangeRow(test, row)}
+            onNext={() => setIdx(next < 0 ? queue.length : next)}
+            nextName={next < 0 ? null : label(queue[next]!)}
           />
         )}
-      </div>
-    </div>
-  );
-}
-
-function EmptyRun({ onClose }: { onClose: () => void }) {
-  return (
-    <div className="space-y-3">
-      <p className="text-lg font-semibold">Nothing to run here.</p>
-      <p className="text-sm text-[var(--muted)]">This phase has no tests of this kind.</p>
-      <Button type="button" onClick={onClose} className={`${chipCls} border-[var(--teal-mid)] text-[var(--teal-mid)]`}>Back to the form</Button>
-    </div>
-  );
-}
-
-function SideAsk({ onChoose }: { onChoose: (s: Side) => void }) {
-  return (
-    <div className="space-y-3" data-testid="runner-side-ask">
-      <p className="text-lg font-semibold">Which leg is the injured one?</p>
-      <p className="text-sm text-[var(--muted)]">The runner tests the other leg first.</p>
-      <div className="flex gap-3">
-        {(['R', 'L'] as const).map((s) => (
-          <Button key={s} type="button" onClick={() => onChoose(s)} className={`${keyCls} min-w-32 px-6`}>{SIDE_NAME[s]}</Button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function Elsewhere({ test, onOpen, onSkip }: { test: RunnerTest; onOpen: () => void; onSkip: () => void }) {
-  const entry = libraryEntry(test.measureId)!;
-  return (
-    <div className="space-y-3" data-testid="runner-elsewhere">
-      <h2 className="text-3xl font-bold">{testName(test.measureId)}</h2>
-      <p className="max-w-xl text-sm text-[var(--muted)]">{entry.howTo}</p>
-      <p className="text-base">
-        {test.kind === 'card'
-          ? `Record this on the ${entry.linkedCard} card; it is not entered here.`
-          : 'This test has its own layout, so it is entered on its row in the Battery.'}
-      </p>
-      <div className="flex flex-wrap gap-3">
-        <Button type="button" data-testid="runner-open-elsewhere" onClick={onOpen} className={`${chipCls} border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white`}>
-          {test.kind === 'card' ? `Open the ${entry.linkedCard} card` : 'Open this test’s row'}
-        </Button>
-        <Button type="button" data-testid="runner-skip" onClick={onSkip} className={`${chipCls} border-[var(--border)]`}>Next test</Button>
       </div>
     </div>
   );
@@ -183,21 +136,25 @@ function Elsewhere({ test, onOpen, onSkip }: { test: RunnerTest; onOpen: () => v
 interface TestScreenProps {
   test: RunnerTest;
   entry: TestLibraryEntry;
-  involved: Side | null;
+  involved: Side;
   row: TestRow;
-  index: number;
-  total: number;
-  target: string | null;
+  target: { text: string; met: (lsi: number) => boolean } | null;
   onApply: (next: TestRow) => void;
   onNext: () => void;
-  isLast: boolean;
+  /** The next test still open; null when the results come next. */
+  nextName: string | null;
 }
 
-function TestScreen({ test, entry, involved, row, index, total, target, onApply, onNext, isLast }: TestScreenProps) {
+const TOOLS: { id: string; label: string }[] = [{ id: 'hhd', label: 'Hand-held' }, { id: '1rm', label: '1RM' }, { id: 'isokinetic', label: 'Isokinetic' }];
+const UNITS = ['N', 'kg', 'lb'];
+
+function TestScreen({ test, entry, involved, row, target, onApply, onNext, nextName }: TestScreenProps) {
   const steps = useMemo(() => stepsFor(entry, involved), [entry, involved]);
   const [at, setAt] = useState(() => firstOpenStep(row, entry, steps));
   const step: RunnerStep | undefined = steps[at];
   const [buffer, setBuffer] = useState('');
+  const strength = isStrengthMeasure(test.measureId);
+  const [resumed] = useState(() => { const n = trialsDone(row, entry, involved); return n.done > 0 && n.done < n.total ? n : null; });
   const lastStepKey = useRef<string>('');
 
   // Show what is already stored for the step (Back, resume); only when the step changes, not on every keystroke.
@@ -210,6 +167,9 @@ function TestScreen({ test, entry, involved, row, index, total, target, onApply,
   }, [at, step, row, entry]);
 
   const apply = (input: StepInput) => step && onApply(applyStep(row, entry, step, input));
+  /** Pass / Fail and the before-the-injury figure; a cleared one leaves no empty key behind. */
+  const patchFitness = (patch: Partial<TestRow>) =>
+    onApply(Object.fromEntries(Object.entries({ ...row, ...patch }).filter(([, v]) => v !== undefined)) as unknown as TestRow);
   const advance = () => setAt((a) => Math.min(a + 1, steps.length));
   const back = () => setAt((a) => Math.max(0, a - 1));
 
@@ -246,12 +206,14 @@ function TestScreen({ test, entry, involved, row, index, total, target, onApply,
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  const ord = involved === 'R' ? (['L', 'R'] as const) : involved === 'L' ? (['R', 'L'] as const) : (['R', 'L'] as const);
+  const ord = sideOrder(involved);
   const trialSteps = steps.filter((s): s is Extract<RunnerStep, { type: 'trial' }> => s.type === 'trial');
   const legs = ord.map((s) => ({ side: s, mean: legNumber(row, s, test.measureId) }));
-  const inv = involved ? legs.find((l) => l.side === involved)?.mean ?? null : null;
-  const uninv = involved ? legs.find((l) => l.side !== involved)?.mean ?? null : null;
-  const lsi = inv != null && uninv != null && uninv > 0 ? Math.round((inv / uninv) * 100) : null;
+  const inv = legs.find((l) => l.side === involved)?.mean ?? null;
+  const uninv = legs.find((l) => l.side !== involved)?.mean ?? null;
+  const lsi = inv != null && uninv != null && uninv > 0 ? Math.round((inv / uninv) * 1000) / 10 : null;
+  const unit = strength ? row.unit ?? entry.unit : entry.unit;
+  const reached = lsi !== null && target ? target.met(lsi) : null;
   const timer = timerFor(entry);
   /** A faulted attempt only makes sense on a distance hop. */
   const noJump = entry.hop === true && entry.unit === 'cm';
@@ -261,22 +223,34 @@ function TestScreen({ test, entry, involved, row, index, total, target, onApply,
   return (
     <div className="flex max-w-4xl flex-1 flex-col gap-4" data-testid="runner-test">
       <div>
-        <p className="text-xs font-semibold text-[var(--muted)]">{entry.group} · test {index + 1} of {total}{test.fatigued ? ' · fatigued re-test' : ''}</p>
-        <h2 className="text-3xl font-bold leading-tight">{testName(test.measureId)}</h2>
+        {resumed && <p role="status" data-testid="runner-resumed" className="mb-2 rounded-lg bg-[var(--teal-mist)] px-3 py-2 text-sm">Picked up where you stopped: {resumed.done} of {resumed.total} trials are saved.</p>}
+        <p className="text-xs font-semibold text-[var(--muted)]">{entry.group}</p>
+        <h2 className="text-3xl font-bold leading-tight">{testName(test.measureId)}{test.fatigued ? ', fatigued' : ''}</h2>
         <p className="max-w-xl text-sm text-[var(--muted)]">{entry.howTo}</p>
-        {target && <p className="text-sm text-[var(--muted)]">Target {target}</p>}
+        {target && <p className="text-sm text-[var(--muted)]">Goal: {target.text} of the other leg</p>}
       </div>
+
+      {strength && (
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2" data-testid="runner-strength">
+          <div role="group" aria-label="Tool" className="flex flex-wrap gap-2">
+            {TOOLS.map((t) => <Button key={t.id} type="button" aria-pressed={row.tool === t.id} className={goalChoice(row.tool === t.id)} onClick={() => onApply({ ...row, tool: t.id })}>{t.label}</Button>)}
+          </div>
+          <div role="group" aria-label="Unit" className="flex flex-wrap gap-2">
+            {UNITS.map((u) => <Button key={u} type="button" aria-pressed={unit === u} className={goalChoice(unit === u)} onClick={() => onApply({ ...row, unit: u })}>{u}</Button>)}
+          </div>
+        </div>
+      )}
 
       {trialSteps.length > 0 && (
         <div className="flex flex-wrap items-center gap-2" aria-label="Trials">
-          <span className="w-24 text-xs text-[var(--muted)]">{involved ? 'Healthy leg first' : 'Trials'}</span>
+          <span className="w-24 text-xs text-[var(--muted)]">Healthy leg first</span>
           {trialSteps.map((s) => {
             const v = stepValue(row, entry, s);
             const current = step === s || (step?.type === 'trial' && step.side === s.side && step.index === s.index);
             return (
               <span
                 key={`${s.side}${s.index}`}
-                className={`flex h-12 min-w-16 flex-col items-center justify-center rounded-lg border px-2 text-xs ${current ? 'border-2 border-[var(--teal-mid)] bg-[var(--teal-bg,#E1F2F0)]' : 'border-[var(--border)] bg-[var(--surface)]'}`}
+                className={`flex h-12 min-w-16 flex-col items-center justify-center rounded-lg border px-2 text-xs ${current ? 'border-2 border-[var(--teal-mid)] bg-[var(--teal-light)]' : 'border-[var(--border)] bg-[var(--surface)]'}`}
               >
                 {s.side}{s.index + 1}
                 <b className="text-base text-[var(--ink)]">{v === 'nojump' ? 'no jump' : typeof v === 'number' ? v : ''}</b>
@@ -293,19 +267,20 @@ function TestScreen({ test, entry, involved, row, index, total, target, onApply,
             return (
               <div key={l.side} data-testid={`runner-leg-${l.side}`} className={`min-w-40 flex-1 rounded-2xl bg-[var(--surface)] p-4 ${active ? 'border-[3px] border-[var(--teal-mid)]' : 'border border-[var(--border)]'}`}>
                 <p className={`text-sm font-semibold ${active ? 'text-[var(--teal-mid)]' : 'text-[var(--muted)]'}`}>
-                  {SIDE_NAME[l.side].toUpperCase()}{involved ? (l.side === involved ? ' · injured' : ' · healthy') : ''}
+                  {SIDE_NAME[l.side].toUpperCase()}{l.side === involved ? ' · injured' : ' · healthy'}
                   {active && step?.type === 'trial' ? ` · trial ${step.index + 1}` : ''}
                 </p>
                 <p className="text-4xl font-bold">
                   {active && buffer !== '' ? buffer : l.mean != null ? fmt(l.mean) : '–'}
-                  <span className="ml-2 text-lg font-normal text-[var(--muted)]">{entry.unit}{active ? '' : ' mean'}</span>
+                  <span className="ml-2 text-lg font-normal text-[var(--muted)]">{unit}{active ? '' : lsiBasisOf(test.measureId) === 'peak' ? ' best' : ' mean'}</span>
                 </p>
               </div>
             );
           })}
-          <div className="min-w-40 rounded-2xl bg-[var(--amber-bg,#FDEBC8)] p-4">
-            <p className="text-sm font-semibold text-[var(--amber-strong)]">Injured vs healthy so far</p>
-            <p data-testid="runner-lsi" className="text-3xl font-bold text-[var(--amber-strong)]">{lsi != null ? `${lsi}%` : '–'}</p>
+          <div className={`min-w-40 rounded-2xl p-4 ${reached === null ? 'bg-[var(--surface)] text-[var(--ink)]' : reached ? 'bg-[var(--teal-light)] text-[var(--teal-strong)]' : 'bg-[var(--amber-light)] text-[var(--amber-strong)]'}`}>
+            <p className="text-sm font-semibold">Injured vs healthy so far</p>
+            <p data-testid="runner-lsi" className="text-3xl font-bold">{lsi != null ? `${lsi}%` : '–'}</p>
+            {reached !== null && <p className="text-caption">{reached ? 'Goal met' : 'Not there yet'}</p>}
           </div>
         </div>
       )}
@@ -314,6 +289,10 @@ function TestScreen({ test, entry, involved, row, index, total, target, onApply,
         <div className="rounded-2xl border-[3px] border-[var(--teal-mid)] bg-[var(--surface)] p-4">
           <p className="text-4xl font-bold">{buffer !== '' ? buffer : '–'}<span className="ml-2 text-lg font-normal text-[var(--muted)]">{entry.unit}</span></p>
         </div>
+      )}
+
+      {SPORT_FITNESS.includes(test.measureId) && (
+        <FitnessResult name={testName(test.measureId)} unit={entry.unit} row={row} readOnly={false} onPatch={patchFitness} />
       )}
 
       {step?.type === 'practice' && (
@@ -368,10 +347,10 @@ function TestScreen({ test, entry, involved, row, index, total, target, onApply,
               ? <Button type="button" data-testid="runner-nojump" className={smallKeyCls} onClick={() => { apply('nojump'); advance(); }}>No jump</Button>
               : <span aria-hidden="true" />}
             {keys.slice(6, 9).map((k) => <Button key={k} type="button" className={keyCls} onClick={() => setBuffer((b) => b + k)}>{k}</Button>)}
-            <Button type="button" data-testid="runner-next" className={`${smallKeyCls} !bg-[var(--teal-bg,#E1F2F0)] text-[var(--teal-mid)]`} onClick={commitNumber}>Next ↵</Button>
+            <Button type="button" data-testid="runner-next" className={`${smallKeyCls} !bg-[var(--teal-light)] text-[var(--teal-mid)]`} onClick={commitNumber}>Next ↵</Button>
             <Button type="button" className={`${keyCls} col-span-2`} onClick={() => setBuffer((b) => b + '0')}>0</Button>
             <Button type="button" className={keyCls} onClick={() => setBuffer((b) => (b.includes('.') ? b : (b === '' ? '0.' : b + '.')))}>.</Button>
-            <Button type="button" className={smallKeyCls} onClick={() => { flush(); setAt(steps.findIndex((s) => s.type === 'pain')); }}>Pain…</Button>
+            {strength ? <span aria-hidden="true" /> : <Button type="button" className={smallKeyCls} onClick={() => { flush(); setAt(steps.findIndex((s) => s.type === 'pain')); }}>Pain…</Button>}
           </div>
           {timer && <Timer key={at} mode={timer} onUse={(sec) => setBuffer(String(sec))} />}
         </div>
@@ -380,7 +359,7 @@ function TestScreen({ test, entry, involved, row, index, total, target, onApply,
       <div className="flex flex-wrap gap-3 border-t border-[var(--border)] pt-3">
         <Button type="button" data-testid="runner-back" onClick={back} disabled={at === 0} className={`${chipCls} border-[var(--border)] disabled:opacity-40`}>← Back</Button>
         <Button type="button" data-testid="runner-save-next" onClick={saveAndNext} className={`${chipCls} border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white`}>
-          {isLast ? 'Finish' : 'Save & next test'}
+          {nextName ? `Save, next: ${nextName}` : 'Save and see results'}
         </Button>
         {!done && (
           <Button type="button" data-testid="runner-skip" onClick={onNext} className={`${chipCls} border-[var(--border)]`}>Skip this test</Button>
@@ -407,7 +386,7 @@ function LandingPanel({ side, value, onChange, onNext }: {
             type="button"
             aria-pressed={quality === q.id}
             onClick={() => set(quality === q.id ? undefined : q.id, faults)}
-            className={`${chipCls} ${quality === q.id ? 'border-2 border-[var(--teal-mid)] bg-[var(--teal-bg,#E1F2F0)] font-bold text-[var(--teal-mid)]' : 'border-[var(--border)]'}`}
+            className={`${chipCls} ${quality === q.id ? 'border-2 border-[var(--teal-mid)] bg-[var(--teal-light)] font-bold text-[var(--teal-mid)]' : 'border-[var(--border)]'}`}
           >
             {q.label}
           </Button>

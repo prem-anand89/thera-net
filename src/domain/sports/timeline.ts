@@ -17,7 +17,7 @@ export const MILESTONE_LABELS: Record<MilestoneKind, string> = {
 };
 export const MILESTONE_KINDS: readonly MilestoneKind[] = ['return_to_running', 'return_to_training', 'first_match', 'return_to_performance'];
 
-export type TimelineKind = 'surgery' | 'phase' | 'step_back' | 'flare' | 'override' | 'status' | 'joined' | 'clearance' | 'reinjury' | 'milestone' | 'questionnaire';
+export type TimelineKind = 'surgery' | 'phase' | 'step_back' | 'flare' | 'override' | 'status' | 'joined' | 'limit' | 'clearance' | 'reinjury' | 'milestone' | 'questionnaire';
 
 export interface TimelineEntry {
   /** YYYY-MM-DD (a month-only surgery date sits on the 15th and is marked approximate). */
@@ -31,7 +31,7 @@ export interface TimelineEntry {
 }
 
 const ORDER: Record<TimelineKind, number> = {
-  surgery: 0, joined: 1, phase: 2, step_back: 2, flare: 3, override: 3, status: 4, questionnaire: 5, milestone: 6, clearance: 7, reinjury: 7,
+  surgery: 0, joined: 1, phase: 2, step_back: 2, flare: 3, override: 3, status: 4, limit: 4, questionnaire: 5, milestone: 6, clearance: 7, reinjury: 7,
 };
 
 const SCORES: { id: string; name: string }[] = [
@@ -47,12 +47,14 @@ function eventEntry(kind: PathwayKind, e: PathwayEvent): { kind: TimelineKind; l
     case 'phase_confirmed': return { kind: 'phase', label: `Moved to ${name(e.phase)}`, ...(e.note ? { detail: e.note } : {}) };
     case 'step_back': return { kind: 'step_back', label: `Stepped back to ${name(e.phase)}`, ...(e.note ? { detail: e.note } : {}) };
     case 'flare': return { kind: 'flare', label: 'Flare', ...(e.note ? { detail: e.note } : {}) };
-    case 'override': return { kind: 'override', label: 'Proceeded anyway', ...(e.note ? { detail: e.note } : {}) };
+    case 'override': if (e.note?.startsWith('Ticked: ')) return { kind: 'override', label: 'Counted by hand', detail: e.note.slice('Ticked: '.length) };
+      return { kind: 'override', label: 'Proceeded anyway', ...(e.note ? { detail: e.note } : {}) };
     case 'joined': return { kind: 'joined', label: `Joined at ${name(e.phase)}`, ...(e.note ? { detail: e.note } : {}) };
     case 'clearance': return { kind: 'clearance', label: 'Cleared for return to sport', ...(e.note ? { detail: e.note } : {}) };
-    case 'reinjury': return { kind: 'reinjury', label: 'Re-injury', ...(e.note ? { detail: e.note } : {}) };
+    case 'reinjury': return { kind: 'reinjury', label: e.phase === undefined ? 'Re-injury' : `Re-injury: rehab from ${name(e.phase)}`, ...(e.note ? { detail: e.note } : {}) };
     case 'surgery': return { kind: 'surgery', label: 'Surgery', ...(e.note ? { detail: e.note } : {}) };
     case 'questionnaire': return { kind: 'questionnaire', label: e.note ?? 'Questionnaire' };
+    case 'limit': return { kind: 'limit', label: e.note ?? 'Limit changed' };
     case 'status_change': return { kind: 'status', label: e.note ?? 'Status changed' };
   }
 }
@@ -106,9 +108,12 @@ const ENDED = new Set(['cleared', 'discharged', 'referred_back']);
  */
 export function timeInPhases(pathway: PathwayRecord, today: string): { spans: PhaseSpan[]; daysByPhase: Partial<Record<PhaseNumber, number>> } {
   const events = pathway.events ?? [];
+  const lastReinjury = events.filter((e) => e.type === 'reinjury' && e.phase !== undefined).map((e) => e.date).sort().at(-1);
   const moves = events
     .map((e, i) => ({ e, i }))
-    .filter((x) => x.e.type === 'phase_confirmed' || x.e.type === 'step_back')
+    // A clearance opens phase 5; it needs its own span only when a re-injury later ended it.
+    .filter((x) => x.e.type === 'phase_confirmed' || x.e.type === 'step_back' || (x.e.type === 'reinjury' && x.e.phase !== undefined)
+      || (x.e.type === 'clearance' && !!lastReinjury && x.e.date <= lastReinjury))
     .sort((a, b) => a.e.date.localeCompare(b.e.date) || a.i - b.i)
     .map((x) => x.e);
   const firstFrom = (pathway.confirmations ?? []).find((c) => c.toPhase !== undefined && c.toPhase !== c.phase)?.phase;

@@ -24,12 +24,14 @@ const CARD_TITLE = 'text-hint font-bold uppercase tracking-wider text-[var(--mut
  */
 function VisitSnapshotPane({
   payload,
+  today,
   onJump,
 }: {
   payload: AssessmentPayloadV14;
+  today?: string;
   onJump: (key: AssessmentSectionKey) => void;
 }) {
-  const alerts = safetyAlerts(payload).filter((a) => a.label !== 'Red flag');
+  const alerts = safetyAlerts(payload, { onDate: today }).filter((a) => a.label !== 'Red flag');
   const red = redFlagStatus(payload);
   const impression = payload.impression;
   const findings = keyFindings(payload).filter((f) => f.kind !== 'subj');
@@ -321,7 +323,7 @@ export function AssessmentRightRail({
             onRemoveMark={onRemoveMark}
           />
         ) : (
-          <VisitSnapshotPane payload={payload} onJump={onJump} />
+          <VisitSnapshotPane payload={payload} today={today} onJump={onJump} />
         )}
       </div>
     </div>

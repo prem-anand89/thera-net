@@ -4,6 +4,7 @@
  * the only way into phase 5 (Prevention) and the only way the status becomes "cleared"; "not yet" keeps the athlete in
  * phase 4. A snapshot of the gates is saved with it (spec 6.12). Pure: the caller passes the clock and the user.
  */
+import { formatDateDMY } from '../fiscalYear';
 import { confirmationSnapshot, type GateResult } from './gates';
 import type { PathwayRecord } from './pathway';
 import type { ClearanceLevel, ClearanceOutcome, ClearanceRecord } from './types';
@@ -71,7 +72,7 @@ export function recordClearance(pathway: PathwayRecord, i: ClearanceInput): Clea
   const limits = i.limits?.trim();
   if (i.outcome === 'cleared_with_limits' && !limits) return { ok: false, error: 'Say what the limits are' };
   const note = i.note?.trim();
-  if (i.outcome === 'not_yet' && !note) return { ok: false, error: 'Note the next step and test date' };
+  if (i.outcome === 'not_yet' && !note && !i.reviewOn) return { ok: false, error: 'Say when to test again, or the next step' };
   if (i.reviewOn) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(i.reviewOn)) return { ok: false, error: 'Enter a valid review date' };
     if (i.reviewOn < i.onDate) return { ok: false, error: 'The review date cannot be in the past' };
@@ -100,7 +101,7 @@ export function recordClearance(pathway: PathwayRecord, i: ClearanceInput): Clea
   });
   const event = cleared
     ? { type: 'clearance' as const, date: i.onDate, phase: 5 as const, note: editing ? `Clearance updated: ${summary(record)}` : summary(record) }
-    : { type: 'status_change' as const, date: i.onDate, phase: 4 as const, note: `Return to sport: not yet (${note})` };
+    : { type: 'status_change' as const, date: i.onDate, phase: 4 as const, note: `Return to sport: not yet (${[i.reviewOn ? `test again ${formatDateDMY(i.reviewOn)}` : null, note].filter(Boolean).join('; ')})` };
   return {
     ok: true,
     pathway: {

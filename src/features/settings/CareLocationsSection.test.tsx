@@ -22,7 +22,7 @@ vi.mock('@/lib/supabase', () => ({ getSupabase: () => null, publicLogoUrl: () =>
 import { CareLocationsSection } from './ClinicSections';
 
 beforeEach(() => {
-  clinicRef.current = { id: 'c1', name: 'Physio Clinic' };
+  clinicRef.current = { id: 'c1', name: 'Physio Clinic', earlyAccess: true };
   put.mockClear();
   inpatientOnPlan.current = true;
 });
@@ -65,13 +65,13 @@ describe('Places you see patients', () => {
     unmount();
 
     inpatientOnPlan.current = false;
-    clinicRef.current = { id: 'c1', name: 'Physio Clinic' };
+    clinicRef.current = { id: 'c1', name: 'Physio Clinic', earlyAccess: true };
     render(<CareLocationsSection onDirtyChange={vi.fn()} />);
     expect(screen.queryByRole('switch', { name: /Inpatient/ })).toBeNull();
     expect(screen.getByText('Practice and above')).toBeInTheDocument();
   });
 
-  it('disables the Inpatient toggle with Coming soon for clinics other than Physio Clinic', () => {
+  it('disables the Inpatient toggle with Coming soon for a clinic without early access', () => {
     clinicRef.current = { id: 'c2', name: 'Apex Physio' };
     inpatientOnPlan.current = true;
     render(<CareLocationsSection onDirtyChange={vi.fn()} />);

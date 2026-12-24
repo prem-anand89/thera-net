@@ -43,8 +43,8 @@ export function ContextCard({
   onAttachPathway?: () => void;
 }) {
   const notifyRemove = useUndoRemove();
-  // Part of the sports beta: a general physio sees no change until the owner signs it off.
-  if (!isAclPathwayEnabled()) return null;
+  // Sports switched off: nothing new is offered, but a patient already on a pathway keeps the card.
+  if (!isAclPathwayEnabled() && !payload.pathway) return null;
   const packs = unlockedPacks(payload, patient, previous);
   if (packs.length === 0) return null;
 

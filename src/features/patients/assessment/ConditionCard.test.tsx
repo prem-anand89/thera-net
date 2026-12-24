@@ -5,11 +5,12 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
-import { setAclPathwayEnabled } from '@/domain/sports/aclSwitch';
+import { setClinicSports } from '@/domain/sports/aclSwitch';
+import type { EpisodeNote } from '@/domain/sports/episode';
 import type { PathwayRecord } from '@/domain/sports/pathway';
 import { ConditionCard } from './ConditionCard';
 
-beforeEach(() => setAclPathwayEnabled(true));
+beforeEach(() => setClinicSports(true));
 afterEach(() => { cleanup(); window.localStorage.clear(); });
 
 function record(over: Partial<PathwayRecord> = {}): PathwayRecord {
@@ -18,82 +19,102 @@ function record(over: Partial<PathwayRecord> = {}): PathwayRecord {
     surgeryDate: '2026-05-12', attachedAt: '2026-12-01T00:00:00Z', milestones: [], events: [], ...over,
   };
 }
-/** Most tests are inside a phase check (the only place a phase moves forward); pass `check = false` for one outside it. */
-function payloadWith(p?: PathwayRecord, check = true): AssessmentPayloadV14 {
+function payloadWith(p?: PathwayRecord): AssessmentPayloadV14 {
   const x = emptyPayloadV14();
-  if (p) {
-    x.pathway = p;
-    if (check) x.phaseCheck = { phase: p.phase, startedOn: '2026-12-10', by: 'AK' };
-  }
+  if (p) x.pathway = p;
   return x;
 }
 
-function Harness({ initial, readOnly = false }: { initial: AssessmentPayloadV14; readOnly?: boolean }) {
+function Harness({ initial, readOnly = false, episode }: { initial: AssessmentPayloadV14; readOnly?: boolean; episode?: EpisodeNote[] }) {
   const [payload, setPayload] = useState(initial);
   return (
     <>
-      <ConditionCard payload={payload} onChange={(u) => setPayload(u)} readOnly={readOnly} today="2026-12-10" by="AK" />
+      <ConditionCard payload={payload} onChange={(u) => setPayload(u)} readOnly={readOnly} episode={episode} today="2026-12-10" by="AK" />
       <pre data-testid="pathway-json">{JSON.stringify(payload.pathway ?? null)}</pre>
+      <pre data-testid="payload-json">{JSON.stringify(payload)}</pre>
     </>
   );
 }
+const whole = () => JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+const more = () => fireEvent.click(screen.getByTestId('open-more'));
 const saved = () => JSON.parse(screen.getByTestId('pathway-json').textContent!) as PathwayRecord;
 
-describe('ConditionCard phase check', () => {
-  it('outside a check there is no way to move forward, count a gate or proceed; step back stays', () => {
-    render(<Harness initial={payloadWith(record(), false)} />);
-    expect(screen.getByTestId('start-phase-check')).toBeTruthy();
-    expect(screen.queryByTestId('advance-phase')).toBeNull();
-    expect(screen.queryByTestId('tick-gate')).toBeNull();
-    expect(screen.queryByTestId('phase-check-banner')).toBeNull();
-    expect(screen.getByTestId('step-back')).toBeTruthy();
+describe('Goals on the card', () => {
+  const week2 = () => payloadWith(record({ phase: 1, surgeryDate: '2026-11-26' }));
+  const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const state = (id: string) => screen.getByTestId(`goal-${id}`).getAttribute('data-state');
+
+  it('results are typed into the goals, land on the objective cards, and Move on appears when all are met', () => {
+    render(<Harness initial={week2()} />);
+    expect(screen.getByTestId('goals-count')).toHaveTextContent('0 of 4 goals met.');
+    expect(screen.queryByTestId('move-on')).toBeNull();
+    type('Full knee extension, healthy leg', '-1');
+    expect(screen.getByText('Type the injured leg too.')).toBeTruthy();
+    type('Full knee extension, injured leg', '1.5');
+    expect(state('extension')).toBe('met');
+    expect(whole().objective.rom).toContainEqual({ region: 'Knee', movement: 'Extension', side: 'L', unit: 'deg', passive: 1 });
+    expect(whole().objective.rom).toContainEqual({ region: 'Knee', movement: 'Extension', side: 'R', unit: 'deg', passive: -1.5 });
+    type('Knee flexion, injured leg', '85');
+    expect(state('flexion')).toBe('not_yet');
+    type('Knee flexion, injured leg', '95');
+    fireEvent.click(screen.getByRole('button', { name: '1+' }));
+    type('Quad lag, injured leg', '0');
+    expect(screen.getByTestId('goals-count')).toHaveTextContent('Ready for Strength and control. All 4 goals met.');
+    fireEvent.click(screen.getByTestId('move-on'));
+    expect(saved().phase).toBe(2);
+    // The new phase's goals show at once; this note offers no second move, only Undo.
+    expect(screen.getByTestId('moved-line')).toHaveTextContent('Moved on to Strength and control');
+    expect(screen.getByTestId('goal-endurance')).toBeTruthy();
+    expect(screen.queryByTestId('move-anyway')).toBeNull();
+    fireEvent.click(screen.getByTestId('undo-move'));
+    expect(saved().phase).toBe(1);
+    expect(screen.getByTestId('move-on')).toBeTruthy();
   });
-  it('starting one marks carried sections Still the same, shows the banner and unlocks the actions', () => {
-    const p = payloadWith(record(), false);
-    p.chiefComplaintCarried = { from: '2026-11-20', confirmed: false };
-    p.historyCarried = { from: '2026-11-20', confirmed: false };
-    let seen: AssessmentPayloadV14 = p;
-    let started = 0;
-    function H() {
-      const [x, setX] = useState(p);
-      seen = x;
-      return <ConditionCard payload={x} onChange={(u) => setX(u)} readOnly={false} today="2026-12-10" by="AK" onPhaseCheckStarted={() => { started += 1; }} />;
-    }
-    render(<H />);
-    fireEvent.click(screen.getByTestId('start-phase-check'));
-    expect(started).toBe(1);
-    expect(seen.phaseCheck).toMatchObject({ phase: 3, startedOn: '2026-12-10', by: 'AK' });
-    expect(seen.chiefComplaintCarried?.confirmed).toBe(true);
-    expect(seen.historyCarried?.confirmed).toBe(true);
-    expect(screen.queryByTestId('start-phase-check')).toBeNull();
-    expect(screen.getByTestId('phase-check-banner').textContent).toContain('started at phase 3 on 10/12/26');
-    expect(screen.getByTestId('tick-gate')).toBeTruthy();
+
+  it('an emptied box clears the result; a half-typed figure stays on screen', () => {
+    render(<Harness initial={week2()} />);
+    type('Knee flexion, injured leg', '9.');
+    expect((screen.getByLabelText('Knee flexion, injured leg') as HTMLInputElement).value).toBe('9.');
+    type('Knee flexion, injured leg', '');
+    expect(state('flexion')).toBe('todo');
+    expect(whole().objective.rom ?? []).toEqual([]);
   });
-  it('Cancel check undoes a mistaken start', () => {
-    const p = payloadWith(record(), false);
-    p.chiefComplaintCarried = { from: '2026-11-20', confirmed: false };
-    let seen: AssessmentPayloadV14 = p;
-    function H() {
-      const [x, setX] = useState(p);
-      seen = x;
-      return <ConditionCard payload={x} onChange={(u) => setX(u)} readOnly={false} today="2026-12-10" by="AK" />;
-    }
-    render(<H />);
-    fireEvent.click(screen.getByTestId('start-phase-check'));
-    fireEvent.click(screen.getByTestId('cancel-phase-check'));
-    expect(seen.phaseCheck).toBeUndefined();
-    expect(seen.chiefComplaintCarried?.confirmed).toBe(false);
-    expect(screen.getByTestId('start-phase-check')).toBeTruthy();
+
+  it('Move on anyway saves with one tap on a reason; Other needs a few words', () => {
+    render(<Harness initial={week2()} />);
+    fireEvent.click(screen.getByTestId('move-anyway'));
+    fireEvent.click(screen.getByRole('button', { name: 'Other (say why)' }));
+    fireEvent.click(screen.getByTestId('move-other'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Say why in a few words');
+    fireEvent.click(screen.getByRole('button', { name: 'Surgeon agreed' }));
+    expect(saved()).toMatchObject({ phase: 2, confirmations: [{ kind: 'phase_change', reasonCode: 'surgeon_agreed' }] });
+    expect(screen.getByTestId('moved-line')).toHaveTextContent('Surgeon agreed. 4 goals to keep working on.');
   });
-  it('is not offered for a read-only note, in Prevention, or after leaving', () => {
-    render(<Harness initial={payloadWith(record(), false)} readOnly />);
-    expect(screen.queryByTestId('start-phase-check')).toBeNull();
-    cleanup();
-    render(<Harness initial={payloadWith(record({ phase: 5 }), false)} />);
-    expect(screen.queryByTestId('start-phase-check')).toBeNull();
-    cleanup();
-    render(<Harness initial={payloadWith(record({ status: 'discharged', dischargeReason: 'moved' }), false)} />);
-    expect(screen.queryByTestId('start-phase-check')).toBeNull();
+
+  it('a result from an earlier visit counts, with its date; its boxes open on Check again', () => {
+    const episode: EpisodeNote[] = [{ date: '2026-12-05', note: { id: 'n1', updatedAt: '2026-12-05T09:00:00Z', assessmentPayload: { kind: 'session', tests: [{ measureId: 'knee.flex.rom', right: { value: 100 } }] } } }];
+    render(<Harness initial={week2()} episode={episode} />);
+    const goal = within(screen.getByTestId('goal-flexion'));
+    expect(goal.getByText('100°')).toBeTruthy();
+    expect(goal.getByText('05/12')).toBeTruthy();
+    expect(screen.queryByLabelText('Knee flexion, injured leg')).toBeNull();
+    fireEvent.click(screen.getByTestId('goal-check-flexion'));
+    type('Knee flexion, injured leg', '104');
+    expect(goal.getByText('today, was 100°')).toBeTruthy();
+  });
+
+  it('shows every goal of the phase, the earlier ones included, and none of the old wording', () => {
+    render(<Harness initial={payloadWith(record())} />);
+    expect(within(screen.getByTestId('goals-list')).getAllByRole('listitem')).toHaveLength(9);
+    expect(screen.getByText('Earlier goals that still have to hold')).toBeTruthy();
+    expect(screen.getByTestId('condition-card').textContent).not.toMatch(/gate|hurdle|phase check|criteria/i);
+  });
+
+  it('a note from before, with a phase check in it, still opens and can move on', () => {
+    const p = payloadWith(record({ phase: 1 }));
+    p.phaseCheck = { phase: 1, startedOn: '2026-12-10', by: 'AK' };
+    render(<Harness initial={p} />);
+    expect(screen.getByTestId('move-anyway')).toBeTruthy();
   });
 });
 
@@ -102,7 +123,7 @@ describe('ConditionCard joined mid-rehab', () => {
     render(<Harness initial={payloadWith(record({ events: [{ type: 'joined', date: '2026-12-01', phase: 3, note: 'Joined mid-rehab' }] }))} />);
     expect(screen.getByTestId('phase-step-1').textContent).toContain('not seen here');
     expect(screen.getByTestId('phase-step-2').textContent).toContain('not seen here');
-    expect(screen.getByTestId('condition-joined').textContent).toContain('Joined at phase 3 on 01/12/26');
+    expect(screen.getByTestId('condition-joined').textContent).toContain('Joined at Running and landing on 01/12/26');
   });
   it('lists outside results and can remove one without touching the other rows', () => {
     const p = payloadWith(record({ events: [{ type: 'joined', date: '2026-12-01', phase: 3 }] }));
@@ -128,13 +149,13 @@ describe('ConditionCard joined mid-rehab', () => {
 });
 
 describe('ConditionCard', () => {
-  it('renders nothing without a pathway or with the beta switch off', () => {
+  it('renders nothing without a pathway; an existing one stays visible with the switch off', () => {
     render(<Harness initial={payloadWith()} />);
     expect(screen.queryByTestId('condition-card')).toBeNull();
     cleanup();
-    setAclPathwayEnabled(false);
+    setClinicSports(false);
     render(<Harness initial={payloadWith(record())} />);
-    expect(screen.queryByTestId('condition-card')).toBeNull();
+    expect(screen.getByTestId('condition-card')).toBeTruthy();
   });
 
   it('shows the condition, weeks since surgery, the stepper and the phase summary', () => {
@@ -143,10 +164,10 @@ describe('ConditionCard', () => {
     expect(card.textContent).toContain('Primary ACL reconstruction · Right knee');
     expect(card.textContent).toContain('hamstring graft');
     expect(card.textContent).toContain('30 wk');
-    expect(screen.getAllByRole('listitem').length).toBe(6);
+    expect(within(screen.getByRole('list', { name: 'Pathway phases' })).getAllByRole('listitem').length).toBe(6);
     expect(screen.getByTestId('phase-step-3').getAttribute('aria-current')).toBe('step');
     expect(screen.getByTestId('phase-step-2').textContent).toContain('✓');
-    expect(screen.getByTestId('condition-summary').textContent).toContain('Phase 3: 0 of 3 gates met');
+    expect(screen.getByTestId('phase-step-3').textContent).toContain('0 of 9 goals');
   });
 
   it('a non-operative pathway has no pre-op step', () => {
@@ -156,50 +177,35 @@ describe('ConditionCard', () => {
 
   it('step back asks why, then moves a phase back and saves the snapshot', () => {
     render(<Harness initial={payloadWith(record())} />);
+    more();
     fireEvent.click(screen.getByTestId('step-back'));
-    fireEvent.click(screen.getByTestId('override-confirm'));
+    fireEvent.click(screen.getByTestId('step-back-confirm'));
     expect(screen.getByRole('alert').textContent).toBe('Pick a reason');
     expect(saved().phase).toBe(3);
     fireEvent.click(screen.getByRole('button', { name: 'Effusion flare' }));
-    fireEvent.click(screen.getByTestId('override-confirm'));
+    fireEvent.click(screen.getByTestId('step-back-confirm'));
     const p = saved();
     expect(p.phase).toBe(2);
     expect(p.confirmations![0]).toMatchObject({ kind: 'step_back', reasonCode: 'effusion_flare', by: 'AK' });
     expect(p.events!.at(-1)).toMatchObject({ type: 'step_back' });
-    expect(screen.queryByTestId('override-panel')).toBeNull();
+    expect(screen.queryByTestId('step-back-panel')).toBeNull();
   });
 
   it('"Other" needs a note', () => {
     render(<Harness initial={payloadWith(record())} />);
+    more();
     fireEvent.click(screen.getByTestId('step-back'));
     fireEvent.click(screen.getByRole('button', { name: 'Other (say why)' }));
-    fireEvent.click(screen.getByTestId('override-confirm'));
+    fireEvent.click(screen.getByTestId('step-back-confirm'));
     expect(screen.getByRole('alert').textContent).toBe('Say why in a few words');
     fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'New pain on stairs' } });
-    fireEvent.click(screen.getByTestId('override-confirm'));
+    fireEvent.click(screen.getByTestId('step-back-confirm'));
     expect(saved().phase).toBe(2);
-  });
-
-  it('counts a gate by hand with a reason', () => {
-    render(<Harness initial={payloadWith(record())} />);
-    fireEvent.change(screen.getByTestId('tick-gate'), { target: { value: 'landing' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Fair landing accepted' }));
-    fireEvent.click(screen.getByTestId('override-confirm'));
-    expect(saved().confirmations![0]).toMatchObject({ kind: 'manual_tick', gateId: 'landing' });
-    expect(screen.getByTestId('condition-summary').textContent).toContain('1 of 3 gates met');
-  });
-
-  it('proceed anyway is offered only while a hurdle is paused, and is remembered', () => {
-    render(<Harness initial={payloadWith(record({ phase: 4 }))} />);
-    fireEvent.click(screen.getByTestId('proceed-anyway'));
-    fireEvent.click(screen.getByRole('button', { name: 'Surgeon agreed' }));
-    fireEvent.click(screen.getByTestId('override-confirm'));
-    expect(saved().confirmations![0]).toMatchObject({ kind: 'proceed_anyway' });
-    expect(screen.queryByTestId('proceed-anyway')).toBeNull();
   });
 
   it('the status can be changed; leaving before clearance asks why', () => {
     render(<Harness initial={payloadWith(record())} />);
+    more();
     fireEvent.change(screen.getByTestId('pathway-status'), { target: { value: 'paused' } });
     expect(saved().status).toBe('paused');
     expect(saved().events!.at(-1)).toMatchObject({ type: 'status_change' });
@@ -212,40 +218,43 @@ describe('ConditionCard', () => {
 
   it('a read-only note has no actions', () => {
     render(<Harness initial={payloadWith(record())} readOnly />);
-    expect(screen.queryByTestId('step-back')).toBeNull();
-    expect((screen.getByTestId('pathway-status') as HTMLSelectElement).disabled).toBe(true);
+    for (const id of ['open-more', 'move-anyway', 'open-test-day', 'goal-test-quad']) expect(screen.queryByTestId(id)).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
   });
 
   it('a non-operative pathway cannot step back below phase 1', () => {
     render(<Harness initial={payloadWith(record({ kind: 'nonop', surgeryDate: undefined, phase: 1 }))} />);
+    more();
     expect(screen.queryByTestId('step-back')).toBeNull();
   });
 
   it('pre-op moves on once the surgery date has passed, whatever the status; not before', () => {
     render(<Harness initial={payloadWith(record({ phase: 0, status: 'planned_surgery' }))} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Surgery done: move to phase 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Surgery done: start Recovery' }));
     expect(saved().phase).toBe(1);
-    // One move per check, and nothing left to cancel once a phase was confirmed.
-    expect(screen.getByTestId('phase-check-banner').textContent).toContain('Now in phase 1; one phase move per check.');
-    expect(screen.queryByTestId('cancel-phase-check')).toBeNull();
+    expect(saved().status).toBe('active');
     cleanup();
     render(<Harness initial={payloadWith(record({ phase: 0, status: 'paused', surgeryDate: '2027-01-20' }))} />);
-    expect(screen.queryByTestId('advance-phase')).toBeNull();
+    expect(screen.queryByTestId('move-on')).toBeNull();
+    expect(screen.getByTestId('goals-count')).toHaveTextContent('0 of 5 targets met.');
   });
 
   it('planned surgery stays selectable in pre-op', () => {
     render(<Harness initial={payloadWith(record({ phase: 0, status: 'active', surgeryDate: '2027-01-20' }))} />);
+    more();
     fireEvent.change(screen.getByTestId('pathway-status'), { target: { value: 'planned_surgery' } });
     expect(saved().status).toBe('planned_surgery');
   });
 
-  it('phase 4 never moves on with a plain phase change (clearance comes later)', () => {
+  it('phase 4 has no Move on: it ends with the return-to-sport decision', () => {
     render(<Harness initial={payloadWith(record({ phase: 4 }))} />);
-    expect(screen.queryByTestId('advance-phase')).toBeNull();
+    expect(screen.queryByTestId('move-anyway')).toBeNull();
+    expect(screen.getByTestId('open-clearance')).toHaveTextContent('Record decision');
   });
 
   it('leaving before clearance saves nothing until a reason; a changed reason adds no second event', () => {
     render(<Harness initial={payloadWith(record())} />);
+    more();
     fireEvent.change(screen.getByTestId('pathway-status'), { target: { value: 'discharged' } });
     expect(saved().status).toBe('active');
     fireEvent.change(screen.getByTestId('discharge-reason'), { target: { value: 'cost' } });
@@ -293,7 +302,7 @@ describe('Timeline and milestones', () => {
 describe('ConditionCard due lines', () => {
   function Due({ followUpOn = null, readOnly = false, onSuggest }: { followUpOn?: string | null; readOnly?: boolean; onSuggest?: (s: { on: string; note: string }) => void }) {
     return (
-      <ConditionCard payload={payloadWith(record(), false)} onChange={() => {}} readOnly={readOnly} today="2026-12-10" by="AK" followUpOn={followUpOn} onSuggestFollowUp={onSuggest} />
+      <ConditionCard payload={payloadWith(record())} onChange={() => {}} readOnly={readOnly} today="2026-12-10" by="AK" followUpOn={followUpOn} onSuggestFollowUp={onSuggest} />
     );
   }
 
@@ -302,7 +311,7 @@ describe('ConditionCard due lines', () => {
     render(<Due onSuggest={(s) => got.push(s)} />);
     const box = screen.getByTestId('condition-due');
     expect(within(box).getByText(/KOOS due \(6 months\) · 30 days overdue/)).toBeTruthy();
-    expect(within(box).getByText(/Next: Phase check · in 19 days/)).toBeTruthy();
+    expect(within(box).getByText(/Next: Testing · in 19 days/)).toBeTruthy();
     fireEvent.click(screen.getByTestId('suggest-follow-up'));
     expect(got).toHaveLength(1);
     expect(got[0]!.on >= '2026-12-10').toBe(true);
@@ -318,20 +327,17 @@ describe('ConditionCard due lines', () => {
     expect(screen.queryByTestId('condition-due')).toBeNull();
   });
 
-  it('a phase check started on the open note clears "Phase check due"', () => {
-    const p = payloadWith(record(), true);
+  it('testing done on the open note moves "Testing due" on', () => {
+    const p = payloadWith(record());
+    p.objective.tests = [{ measureId: 'acl.hop.single', right: { trials: [100] }, left: { trials: [120] } }];
     render(<ConditionCard payload={p} onChange={() => {}} readOnly={false} today="2026-12-10" by="AK" />);
-    expect(screen.queryByText(/Phase check due/)).toBeNull();
-    expect(screen.getByText(/Next: Phase check · in 28 days/)).toBeTruthy();
+    expect(screen.getByText(/Next: Testing · in 28 days/)).toBeTruthy();
   });
 });
 
 describe('ConditionCard clearance', () => {
-  it('phase 4: outside a phase check there is no decision button; inside one, record "cleared with limits" and land in phase 5', () => {
-    const { unmount } = render(<Harness initial={payloadWith(record({ phase: 4 }), false)} />);
-    expect(screen.queryByTestId('open-clearance')).toBeNull();
-    unmount();
-    render(<Harness initial={payloadWith(record({ phase: 4 }), true)} />);
+  it('phase 4: record "cleared with limits" and land in phase 5', () => {
+    render(<Harness initial={payloadWith(record({ phase: 4 }))} />);
     fireEvent.click(screen.getByTestId('open-clearance'));
     fireEvent.click(screen.getByTestId('clearance-save'));
     expect(screen.getByRole('alert')).toHaveTextContent('Pick a decision');
@@ -350,17 +356,18 @@ describe('ConditionCard clearance', () => {
     expect(screen.queryByTestId('step-back')).toBeNull();
   });
 
-  it('"not yet" needs the next step and keeps phase 4; a read-only note shows the decision but no button', () => {
-    render(<Harness initial={payloadWith(record({ phase: 4 }), true)} />);
+  it('"not yet" needs a date or a next step and keeps phase 4; a read-only note shows the decision but no button', () => {
+    render(<Harness initial={payloadWith(record({ phase: 4 }))} />);
     fireEvent.click(screen.getByTestId('open-clearance'));
     fireEvent.click(screen.getByTestId('clearance-not_yet'));
     fireEvent.click(screen.getByTestId('clearance-save'));
-    expect(screen.getByRole('alert')).toHaveTextContent('Note the next step and test date');
+    expect(screen.getByRole('alert')).toHaveTextContent('Say when to test again, or the next step');
     fireEvent.change(screen.getByLabelText('Next step'), { target: { value: 'Re-test hops on 20 Dec' } });
     fireEvent.click(screen.getByTestId('clearance-save'));
     expect(saved()).toMatchObject({ status: 'active', phase: 4, clearance: { outcome: 'not_yet' } });
+    expect(screen.getByTestId('clearance-line')).toHaveTextContent('Not yet · Re-test hops on 20 Dec');
     cleanup();
-    render(<Harness readOnly initial={payloadWith(record({ phase: 5, status: 'cleared', clearance: { outcome: 'cleared', level: 'sport', date: '2026-12-01', by: 'AK', at: '2026-12-01T09:00:00Z' } }), false)} />);
+    render(<Harness readOnly initial={payloadWith(record({ phase: 5, status: 'cleared', clearance: { outcome: 'cleared', level: 'sport', date: '2026-12-01', by: 'AK', at: '2026-12-01T09:00:00Z' } }))} />);
     expect(screen.getByTestId('clearance-line')).toHaveTextContent('Return to sport: Cleared · return to sport');
     expect(screen.queryByTestId('open-clearance')).toBeNull();
   });
@@ -369,11 +376,112 @@ describe('ConditionCard clearance', () => {
 describe('ConditionCard report link', () => {
   it('offers the phase report only when the page passes it (a completed note)', () => {
     let opened = 0;
-    const { unmount } = render(<ConditionCard payload={payloadWith(record(), false)} onChange={() => {}} readOnly today="2026-12-10" by="AK" onOpenReport={() => { opened += 1; }} />);
+    const { unmount } = render(<ConditionCard payload={payloadWith(record())} onChange={() => {}} readOnly today="2026-12-10" by="AK" onOpenReport={() => { opened += 1; }} />);
     fireEvent.click(screen.getByTestId('open-report'));
     expect(opened).toBe(1);
     unmount();
-    render(<ConditionCard payload={payloadWith(record(), false)} onChange={() => {}} readOnly={false} today="2026-12-10" by="AK" />);
+    render(<ConditionCard payload={payloadWith(record())} onChange={() => {}} readOnly={false} today="2026-12-10" by="AK" />);
     expect(screen.queryByTestId('open-report')).toBeNull();
+  });
+});
+
+describe('ConditionCard re-injury', () => {
+  const clearance = { outcome: 'cleared' as const, level: 'sport' as const, date: '2026-10-01', by: 'AK', at: '2026-10-01T09:00:00Z' };
+  it('closes the clearance, restarts in the picked phase and keeps the old decision on the card', () => {
+    render(<Harness initial={payloadWith(record({ phase: 5, status: 'cleared', clearance }))} />);
+    more();
+    fireEvent.click(screen.getByTestId('open-reinjury'));
+    const sheet = within(screen.getByRole('dialog', { name: 'Record re-injury' }));
+    fireEvent.change(sheet.getByLabelText('Date of the re-injury'), { target: { value: '2026-12-03' } });
+    fireEvent.change(sheet.getByLabelText('What happened'), { target: { value: 'twisted on landing' } });
+    fireEvent.click(sheet.getByRole('button', { name: 'No' }));
+    fireEvent.click(sheet.getByTestId('reinjury-save'));
+    expect(sheet.getByRole('alert')).toHaveTextContent('Pick the phase to start again from');
+    fireEvent.click(sheet.getByRole('button', { name: '2 · Strength and control' }));
+    fireEvent.click(sheet.getByTestId('reinjury-save'));
+    expect(screen.queryByTestId('reinjury-sheet')).toBeNull();
+    expect(saved()).toMatchObject({ status: 'active', phase: 2 });
+    expect(saved().clearance).toBeUndefined();
+    expect(screen.queryByTestId('clearance-line')).toBeNull();
+    expect(screen.getByTestId('reinjury-line')).toHaveTextContent('Re-injury on 03/12/26, previously cleared 01/10/26');
+    expect(screen.getByTestId('previous-clearance')).toHaveTextContent('Earlier decision: Cleared · return to sport · AK, 01/10/26 · closed 03/12/26');
+  });
+  it('new surgery starts a revision at pre-op and lists the earlier pathway', () => {
+    render(<Harness initial={payloadWith(record({ phase: 5, status: 'cleared', clearance }))} />);
+    more();
+    fireEvent.click(screen.getByTestId('open-reinjury'));
+    fireEvent.change(screen.getByLabelText('What happened'), { target: { value: 're-tear' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Yes' }));
+    expect(screen.getByTestId('reinjury-new-pathway')).toHaveTextContent('A new pathway starts for the right knee at pre-op');
+    fireEvent.click(screen.getByTestId('reinjury-save'));
+    expect(saved()).toMatchObject({ kind: 'revision', status: 'planned_surgery', phase: 0 });
+    expect(screen.getByTestId('previous-pathway')).toHaveTextContent('Earlier pathway: Primary ACL reconstruction · Right knee');
+  });
+  it('is not offered on a signed note or before the first surgery', () => {
+    const { unmount } = render(<Harness readOnly initial={payloadWith(record())} />);
+    expect(screen.queryByTestId('open-reinjury')).toBeNull();
+    unmount();
+    render(<Harness initial={payloadWith(record({ phase: 0, status: 'planned_surgery', surgeryDate: '2027-01-12' }))} />);
+    expect(screen.queryByTestId('open-reinjury')).toBeNull();
+  });
+});
+
+describe('Limits on the card', () => {
+  const week2 = (over: Partial<PathwayRecord> = {}) => payloadWith(record({ phase: 1, surgeryDate: '2026-11-26', procedures: ['meniscus_repair'], ...over }));
+  const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+
+  it('a common limit is added with one tap and shows beside its goal', () => {
+    render(<Harness initial={week2()} />);
+    click('+ Knee flexion up to 90°, to week 6');
+    expect(saved().limits).toMatchObject([{ kind: 'flexion', until: '2027-01-07', setBy: 'surgeon', setOn: '2026-12-10' }]);
+    expect(saved().events).toMatchObject([{ type: 'limit' }]);
+    expect(screen.getByTestId('limit')).toHaveTextContent('Until 07/01/27, week 6 · Surgeon');
+    expect(screen.getByTestId('goal-limit-flexion')).toHaveTextContent('Knee flexion up to 90° until 07/01/27');
+    expect(screen.queryByRole('button', { name: '+ Knee flexion up to 90°, to week 6' })).toBeNull();
+  });
+
+  it('a new limit needs its words and an end, and can wait for the surgeon', () => {
+    render(<Harness initial={week2()} />);
+    fireEvent.click(screen.getByTestId('add-limit'));
+    fireEvent.change(screen.getByLabelText('Limit'), { target: { value: 'Partial, two crutches' } });
+    expect(screen.getByTestId('save-limit')).toBeDisabled();
+    click('Surgeon review');
+    fireEvent.click(screen.getByTestId('save-limit'));
+    expect(screen.getByTestId('limit')).toHaveTextContent('Weight-bearing: partial, two crutches');
+    expect(screen.getByTestId('limit')).toHaveTextContent('Until surgeon review · Surgeon');
+    expect(screen.queryByTestId('add-limit-form')).toBeNull();
+  });
+
+  it('on its last day the limit asks; lifting can be put back at the same visit', () => {
+    const limits = [{ id: 'a', kind: 'flexion' as const, text: 'Up to 90°', until: '2026-12-10', setBy: 'surgeon' as const, setOn: '2026-11-26' }];
+    render(<Harness initial={week2({ limits })} />);
+    expect(screen.getByTestId('limit')).toHaveTextContent('Ends today, week 2');
+    expect(screen.queryByTestId('goal-limit-flexion')).toBeNull();
+    click(/^Lift it/);
+    expect(screen.getByTestId('limit-lifted')).toHaveTextContent('Lifted today: Knee flexion up to 90°.');
+    click(/^Put back/);
+    click(/^Extend 2 weeks/);
+    expect(screen.getByTestId('limit')).toHaveTextContent('Until 24/12/26, week 4');
+  });
+
+  it('a signed note shows its limits and offers nothing', () => {
+    render(<Harness readOnly initial={week2({ limits: [{ id: 'a', kind: 'other', text: 'No kneeling', setBy: 'clinic', setOn: '2026-12-01' }] })} />);
+    expect(screen.getByTestId('limit')).toHaveTextContent('No kneeling');
+    expect(within(screen.getByTestId('limits')).queryByRole('button')).toBeNull();
+  });
+});
+
+describe('Return-to-sport targets on the card', () => {
+  it('are one folded line before the last phase, and gone in it', () => {
+    render(<Harness initial={payloadWith(record())} />);
+    const box = screen.getByTestId('rts-targets');
+    expect(box).toHaveTextContent('0 of 8 at target');
+    expect(screen.queryByTestId('rts-quad')).toBeNull();
+    fireEvent.click(within(box).getByRole('button'));
+    expect(screen.getByTestId('rts-quad')).toHaveTextContent('ready to test');
+    expect(screen.getByTestId('rts-fitness')).toHaveTextContent('in Return to sport');
+    cleanup();
+    render(<Harness initial={payloadWith(record({ phase: 4 }))} />);
+    expect(screen.queryByTestId('rts-targets')).toBeNull();
   });
 });

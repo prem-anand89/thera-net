@@ -29,6 +29,14 @@ describe('rowMapping (Phase 1.5 Therapist.joinedDate)', () => {
   });
 });
 
+describe('rowMapping (early access on clinics)', () => {
+  it('is read from the server and never sent back', () => {
+    const c = rowToDomain<Clinic>({ id: 'c-1', early_access: true, updated_at: '2026-12-25T00:00:00Z' });
+    expect(c.earlyAccess).toBe(true);
+    expect('early_access' in domainToRow({ ...c })).toBe(false);
+  });
+});
+
 describe('rowMapping (attendance settings on clinics)', () => {
   it('round-trips the buffer, last-chance and late-grace minutes', () => {
     const c = rowToDomain<Clinic>({

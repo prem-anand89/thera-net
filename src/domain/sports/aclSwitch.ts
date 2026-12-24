@@ -1,22 +1,26 @@
-/**
- * Developer / per-user switch for the ACL pathway (off by default until the owner's physio review signs it off;
- * a clinic setting comes later). Remembered on this device only (localStorage), same pattern as `useShowUsage`.
- */
-const KEY = 'theranet:acl-pathway-enabled';
+import { featureOpenToClinic, type EarlyAccessClinic } from '../earlyAccess';
 
-export function isAclPathwayEnabled(): boolean {
-  try {
-    return window.localStorage.getItem(KEY) === '1';
-  } catch {
-    return false;
-  }
+/** Whether this clinic may turn Sports on at all (it is still being tested: `clinics.early_access`). */
+export function sportsAvailableForClinic(clinic: EarlyAccessClinic): boolean {
+  return featureOpenToClinic('sports', clinic);
 }
 
-export function setAclPathwayEnabled(on: boolean): void {
-  try {
-    if (on) window.localStorage.setItem(KEY, '1');
-    else window.localStorage.removeItem(KEY);
-  } catch {
-    // Storage blocked: the switch stays off.
-  }
+/** Sports is on: the clinic may use it and has turned it on (`clinics.sports_enabled`). */
+export function sportsOnForClinic(clinic: { earlyAccess?: boolean | null; sportsEnabled?: boolean | null } | null | undefined): boolean {
+  return sportsAvailableForClinic(clinic) && clinic?.sportsEnabled === true;
+}
+
+let clinicValue = false;
+
+/** Called by the Shell with `sportsOnForClinic` of the signed-in clinic. */
+export function setClinicSports(on: boolean): void {
+  clinicValue = on;
+}
+
+/**
+ * Whether sports (the ACL pathway and sport tests) is offered for NEW use. A patient already on a pathway keeps it either
+ * way.
+ */
+export function isAclPathwayEnabled(): boolean {
+  return clinicValue;
 }

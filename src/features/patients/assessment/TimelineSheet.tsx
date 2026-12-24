@@ -11,12 +11,13 @@ import {
 } from '@/domain/sports/timeline';
 import { phaseDef } from '@/domain/sports/aclTemplate';
 import type { MilestoneKind, PhaseNumber } from '@/domain/sports/types';
+import { pillSmDanger } from '@/components/ui';
 import { assessmentInputCls } from './AssessmentControls';
 
 const chip = 'inline-flex min-h-11 items-center rounded-full border px-4 text-label font-medium';
 const DOT: Record<string, string> = {
   surgery: 'bg-[var(--ink)]', phase: 'bg-[var(--teal-mid)]', step_back: 'bg-[var(--amber-strong)]', flare: 'bg-[var(--amber-strong)]',
-  override: 'bg-[var(--amber-strong)]', status: 'bg-[var(--muted)]', joined: 'bg-[var(--muted)]', clearance: 'bg-[var(--teal-mid)]',
+  override: 'bg-[var(--amber-strong)]', status: 'bg-[var(--muted)]', limit: 'bg-[var(--amber-strong)]', joined: 'bg-[var(--muted)]', clearance: 'bg-[var(--teal-mid)]',
   reinjury: 'bg-[var(--rust)]', milestone: 'bg-[var(--teal-mid)]', questionnaire: 'bg-[var(--muted)]',
 };
 
@@ -103,7 +104,7 @@ export function TimelineSheet({ pathway, episode, today, readOnly, onChangePathw
                     <span className="flex gap-1">
                       <Button type="button" data-testid={`milestone-${k}`} onClick={() => startAdding(k)} className={`${chip} border-[var(--border)]`}>{m ? 'Change' : 'Record'}</Button>
                       {m && (
-                        <Button type="button" aria-label={`Remove ${MILESTONE_LABELS[k]}`} onClick={() => onChangePathway(removeMilestone(pathway, k))} className="min-h-11 px-2 text-[var(--rust)] underline">Remove</Button>
+                        <Button type="button" aria-label={`Remove ${MILESTONE_LABELS[k]}`} onClick={() => onChangePathway(removeMilestone(pathway, k))} className={`${pillSmDanger} min-h-11`}>Remove</Button>
                       )}
                     </span>
                   )}

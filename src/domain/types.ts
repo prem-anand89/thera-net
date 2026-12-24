@@ -107,6 +107,10 @@ export interface Clinic {
   compOffExpiryDays?: number;
   /** Leave calendar: warn when approving leave leaves fewer treating therapists in than this (`clinics.min_therapists_in`, 1 to 50, null = no warning). */
   minTherapistsIn?: number | null;
+  /** Sees features still being tested (`clinics.early_access`, `domain/earlyAccess.ts`). Set only by SQL; the app never sends it. */
+  earlyAccess?: boolean;
+  /** Sports (ACL pathway, sport tests) is turned on in this clinic. Read it through `sportsOnForClinic`. */
+  sportsEnabled?: boolean | null;
   /** Legacy "Billing module" switch: no longer read or offered — billing is always on. Column kept (all rows true). */
   billingEnabled?: boolean;
   /** The partner (e.g. a hospital) collects patients' payments at its own counter and settles with the clinic. Only meaningful with `hasPartner`. */

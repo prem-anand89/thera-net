@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ConsultationNote } from '../types';
 import { emptyPayloadV14 } from './catalogs';
-import { buildFreshAssessment, latestCompletedAssessment } from './freshAssessment';
+import { buildFreshAssessment, latestCompletedAssessment, latestPathwayNote } from './freshAssessment';
 import type { AssessmentPayloadV14 } from './payload';
 
 function note(id: string, updatedAt: string, payload: AssessmentPayloadV14 | null, over: Partial<ConsultationNote> = {}): ConsultationNote {
@@ -128,17 +128,32 @@ describe('buildFreshAssessment — lenses (C6)', () => {
     expect(re.payload.lenses).toEqual({ msk: true, neuro: false, cardio: false, internal: false });
   });
 
-  it('a re-assessment carries the attached pathway forward (a first assessment does not)', () => {
+  it('the attached pathway carries forward, past an unrelated assessment and into a new treatment episode', () => {
     const prev = withHistory();
     prev.pathway = {
       kind: 'aclr', status: 'active', side: 'R', phase: 2, templateVersion: 'aclTemplate@1',
       attachedAt: '2026-10-01T00:00:00.000Z', surgeryDate: '2026-09-01',
     };
+    const knee = note('knee', '2026-11-01T09:00:00Z', prev);
+    const shoulder = note('shoulder', '2026-11-20T09:00:00Z', withHistory());
+    const all = [knee, shoulder];
+    const start = (enrollmentId: string, mode: 'initial' | 'followup') => buildFreshAssessment({
+      enrollmentId, mode, latestSigned: latestCompletedAssessment(all), pathwayFrom: latestPathwayNote(all, enrollmentId),
+    }).payload.pathway;
+    expect(start('e', 'followup')).toEqual(prev.pathway);
+    expect(start('e', 'followup')).not.toBe(prev.pathway);
+    expect(start('new', 'initial')).toEqual(prev.pathway);
+  });
+
+  it('a pathway the patient left stays with its own episode', () => {
+    const prev = withHistory();
+    prev.pathway = {
+      kind: 'aclr', status: 'discharged', dischargeReason: 'moved', side: 'R', phase: 2, templateVersion: 'aclTemplate@1',
+      attachedAt: '2026-10-01T00:00:00.000Z',
+    };
     const n = note('a', '2026-11-01T09:00:00Z', prev);
-    const r = buildFreshAssessment({ enrollmentId: 'enr', mode: 'followup', latestSigned: n });
-    expect(r.payload.pathway).toEqual(prev.pathway);
-    expect(r.payload.pathway).not.toBe(prev.pathway);
-    expect(buildFreshAssessment({ enrollmentId: 'enr', mode: 'initial', latestSigned: n }).payload.pathway).toBeUndefined();
+    expect(latestPathwayNote([n], 'e')?.id).toBe('a');
+    expect(latestPathwayNote([n], 'new')).toBeUndefined();
   });
 
   it('a phase check belongs to its own note: the next visit starts without one', () => {

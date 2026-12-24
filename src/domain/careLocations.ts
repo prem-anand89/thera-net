@@ -1,3 +1,4 @@
+import { featureOpenToClinic, type EarlyAccessClinic } from './earlyAccess';
 import type { CareLocation } from './types';
 
 /** Screen words for where a patient is seen. */
@@ -19,12 +20,9 @@ export function clinicCareLocations(clinic: { careLocations?: readonly string[] 
   return set.length > 0 ? set : ['clinic'];
 }
 
-/**
- * Inpatient stays & rounds toggle is currently restricted to Physio Clinic for testing
- * before general release to other clinics.
- */
-export function inpatientAvailableForClinic(clinic: { name?: string | null } | null | undefined): boolean {
-  return (clinic?.name ?? '').trim().toLowerCase() === 'physio clinic';
+/** Inpatient stays and rounds are still being tested: open to clinics with early access (`domain/earlyAccess.ts`). */
+export function inpatientAvailableForClinic(clinic: EarlyAccessClinic): boolean {
+  return featureOpenToClinic('inpatient', clinic);
 }
 
 /**

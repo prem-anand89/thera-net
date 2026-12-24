@@ -1,3 +1,4 @@
+import { setClinicSports, sportsOnForClinic } from '@/domain/sports/aclSwitch';
 import {
   Suspense,
   useEffect,
@@ -402,6 +403,9 @@ export function Shell() {
       />
     );
   }
+
+  // Set while rendering, so the pages below read the right value on their first render.
+  setClinicSports(sportsOnForClinic(clinic));
 
   // Print views render without app chrome
   if (isChromelessPrintRoute(pathname)) {

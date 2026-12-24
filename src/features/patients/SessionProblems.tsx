@@ -72,6 +72,7 @@ export function SessionProblems({
   conditionOnFile,
   sinceLastNote,
   readOnly,
+  inRow,
   onChange,
 }: {
   /** The patient's problems before this note. */
@@ -84,6 +85,8 @@ export function SessionProblems({
   conditionOnFile?: string;
   sinceLastNote: SinceLastNote | null;
   readOnly: boolean;
+  /** Something more to ask in one problem's row (the operated knee's morning after). */
+  inRow?: (key: string) => React.ReactNode;
   onChange: (next: SessionProblem[]) => void;
 }) {
   const [adding, setAdding] = useState(false);
@@ -326,6 +329,8 @@ export function SessionProblems({
                 )}
               </>
             )}
+
+            {inRow?.(x.key)}
 
             {more === x.key && !readOnly && others.length > 0 && (
               <div className="space-y-2 border-t border-[var(--border)] pt-2.5">

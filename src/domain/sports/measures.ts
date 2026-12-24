@@ -55,6 +55,7 @@ export const MEASURES: readonly MeasureDef[] = [
   m('knee.lachman', "Lachman's", 'knee_exam', 'grade', 'grade', 'bilateral', false),
   m('knee.pivotshift', 'Pivot shift', 'knee_exam', 'grade', 'grade', 'bilateral', false),
   m('knee.pain', 'Knee pain', 'knee_exam', '/10', 'absolute', 'single', false),
+  m('knee.givingway', 'Giving-way episodes', 'knee_exam', 'episodes', 'absolute', 'single', false),
   // Strength
   m('strength.quad', 'Quadriceps strength', 'strength', 'N', 'lsi', 'bilateral'),
   m('strength.hamstring', 'Hamstring strength', 'strength', 'N', 'lsi', 'bilateral'),

@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
-import { setAclPathwayEnabled } from '@/domain/sports/aclSwitch';
+import { setClinicSports } from '@/domain/sports/aclSwitch';
 import { loadEpisodeNotes } from '@/domain/sports/episode';
 import { ENROLLMENT, note, row, tests } from '@/domain/sports/__fixtures__/aclEpisode';
 import type { NoteLike } from '@/domain/sports/readMeasure';
@@ -14,8 +14,8 @@ import { AssessmentUndoProvider } from './AssessmentRefinements';
 import { ObjectiveSection } from './ObjectiveSection';
 import { TrendSheet } from './TrendSheet';
 
-beforeEach(() => setAclPathwayEnabled(true));
-afterEach(() => { cleanup(); setAclPathwayEnabled(false); window.localStorage.clear(); });
+beforeEach(() => setClinicSports(true));
+afterEach(() => { cleanup(); setClinicSports(false); window.localStorage.clear(); });
 
 const hop = (r: number, l: number, extra: Record<string, unknown> = {}) => ({ ...row('acl.hop.single', [r], [l]), ...extra });
 const episode = (...n: ReturnType<typeof note>[]) => loadEpisodeNotes<NoteLike>(n, ENROLLMENT);
