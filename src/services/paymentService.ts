@@ -129,11 +129,12 @@ export function createPaymentService(repos: Repos) {
     clinicId: UUID,
     invoice: Invoice,
     method: PaymentMethod,
-    receivedDate: string
+    receivedDate: string,
+    notes: string | null = null
   ): Promise<void> {
     const { remainingPaise } = await invoiceBalance(clinicId, invoice);
     if (remainingPaise > 0) {
-      await recordInvoicePayment(clinicId, invoice, remainingPaise, method, receivedDate, null);
+      await recordInvoicePayment(clinicId, invoice, remainingPaise, method, receivedDate, notes);
     }
     await setStatus(invoice.id, clinicId, 'paid');
   }

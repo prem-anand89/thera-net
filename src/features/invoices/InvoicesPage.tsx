@@ -9,7 +9,8 @@ import { useDepartment } from '@/app/DepartmentContext';
 import { inDepartment, invoiceDepartment } from '@/domain/departments';
 import { formatAmount } from '@/domain/money';
 import { formatDateDM, currentWeekRange } from '@/domain/fiscalYear';
-import { type Invoice, type PaymentStatus } from '@/domain/types';
+import { invoiceModeLabel } from '@/domain/invoicePaymentLedger';
+import { type Invoice, type Payment, type PaymentStatus } from '@/domain/types';
 
 const toIsoDate = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -102,6 +103,21 @@ export function InvoicesPage({ canIssue = true }: { canIssue?: boolean } = {}) {
     (invoiceId: string) => invoiceRowStatus(statusByInvoiceId.get(invoiceId)),
     [statusByInvoiceId]
   );
+
+  /** Every payment behind each invoice, so the list says how it was really paid, not the mode picked at issue. */
+  const paymentsByInvoiceId = useMemo(() => {
+    const invoiceOf = new Map((visits ?? []).filter((v) => !v.deleted && v.invoiceId).map((v) => [v.id, v.invoiceId!]));
+    const map = new Map<string, Payment[]>();
+    for (const p of directPayments ?? []) {
+      const id = invoiceOf.get(p.visitId);
+      if (id) map.set(id, [...(map.get(id) ?? []), p]);
+    }
+    return map;
+  }, [visits, directPayments]);
+  const modeOf = (inv: Invoice) =>
+    visits === undefined || directPayments === undefined
+      ? ''
+      : invoiceModeLabel(paymentsByInvoiceId.get(inv.id) ?? [], inv, invoiceStatus(inv.id), clinic);
 
   const directPaymentByVisitId = useMemo(() => {
     const map = new Map<string, number>();
@@ -539,7 +555,7 @@ export function InvoicesPage({ canIssue = true }: { canIssue?: boolean } = {}) {
                   <div className="mt-2 flex flex-wrap items-center gap-1.5">
                     <Pill tone="slate">{inv.invoiceNo}</Pill>
                     <Pill tone="slate">{formatDateDM(inv.issuedAt)}</Pill>
-                    <Pill tone="slate">{inv.paymentMode}</Pill>
+                    {!['', '—'].includes(modeOf(inv)) && <Pill tone="slate">{modeOf(inv)}</Pill>}
                   </div>
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
@@ -564,13 +580,13 @@ export function InvoicesPage({ canIssue = true }: { canIssue?: boolean } = {}) {
           </div>
 
           <div className="hidden tab:block overflow-x-auto">
-            <table className="w-full min-w-[860px] table-fixed text-sm">
+            <table className="w-full min-w-[892px] table-fixed text-sm">
               <colgroup>
                 <col className="w-32" />
                 <col className="w-24" />
                 <col className="w-48" />
                 <col className="w-28" />
-                <col className="w-24" />
+                <col className="w-32" />
                 <col className="w-36" />
                 <col className="w-52" />
               </colgroup>
@@ -580,7 +596,7 @@ export function InvoicesPage({ canIssue = true }: { canIssue?: boolean } = {}) {
                   <SortHeader label="Date" k="date" sort={sort} firstDir="desc" />
                   <SortHeader label="Patient" k="patient" sort={sort} />
                   <SortHeader label="Total" k="total" sort={sort} numeric firstDir="desc" />
-                  <th className={th}>Mode</th>
+                  <th className={th}>Paid by</th>
                   <SortHeader label="Status" k="status" sort={sort} />
                   <th className={`${th} text-right`}>Actions</th>
                 </tr>
@@ -603,7 +619,7 @@ export function InvoicesPage({ canIssue = true }: { canIssue?: boolean } = {}) {
                         <div className="text-xs text-[var(--muted)]">{inv.patientSnapshot.mrno}</div>
                       </td>
                       <td className={tdNum}>{formatAmount(inv.totalPaise)}</td>
-                      <td className={td}>{inv.paymentMode}</td>
+                      <td className={`${td} whitespace-normal break-words`}>{modeOf(inv)}</td>
                       <td className={td}>
                         <Pill tone={display.tone}>{display.label}</Pill>
                         {isPartial && (

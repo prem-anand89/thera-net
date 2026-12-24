@@ -14,7 +14,7 @@ const PLAIN_LABELS: Record<Exclude<PaymentMethod, 'partner'>, string> = {
   cheque: 'Cheque',
 };
 
-type PartnerNames = Partial<Pick<Clinic, 'hasPartner' | 'partnerHospitalName' | 'partnerShareLabel'>>;
+export type PartnerNames = Partial<Pick<Clinic, 'hasPartner' | 'partnerHospitalName' | 'partnerShareLabel'>>;
 
 /** The partner's name as staff know it: hospital name, else the share label, else a plain word. */
 export function partnerName(clinic: PartnerNames): string {

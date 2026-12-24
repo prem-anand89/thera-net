@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildInvoicePaymentLedger, condensePaymentRows } from './invoicePaymentLedger';
+import { buildInvoicePaymentLedger, condensePaymentRows, invoiceModeLabel, printedBillStatus } from './invoicePaymentLedger';
 import type { Invoice, InvoicePayment, Payment } from './types';
 
 const invoice = { totalPaise: 250000, issuedAt: '2026-11-06T10:00:00Z', paymentMode: 'UPI' } as unknown as Invoice;
@@ -31,13 +31,13 @@ describe('buildInvoicePaymentLedger', () => {
       undefined,
       new Map([['adv-123456-xyz', { id: 'adv-123456-xyz', receivedDate: '2026-11-01' }]])
     );
-    expect(l.rows[0].mode).toBe('Advance');
+    expect(l.rows[0].mode).toBe('Advance (Cash)');
     expect(l.rows[0].reference).toBe('ADV-20261101-ADV-12');
   });
 
   it('an advance whose record is not on this device still reads as an advance', () => {
     const l = buildInvoicePaymentLedger(invoice, [], [pay({ advanceId: 'gone', notes: 'Applied from advance' })]);
-    expect(l.rows[0]).toMatchObject({ mode: 'Advance', reference: null });
+    expect(l.rows[0]).toMatchObject({ mode: 'Advance (UPI)', reference: null });
   });
 
   it('shows what was received beyond the bill, with the balance staying at zero', () => {
@@ -54,6 +54,35 @@ describe('buildInvoicePaymentLedger', () => {
   it('an unpaid invoice has no rows and owes the total', () => {
     const l = buildInvoicePaymentLedger(invoice, [], [], { status: 'outstanding' } as InvoicePayment);
     expect([l.rows.length, l.paidPaise, l.balancePaise]).toEqual([0, 0, 250000]);
+  });
+});
+
+describe('how a payment reads', () => {
+  it('names the partner that collected it', () => {
+    const l = buildInvoicePaymentLedger(invoice, [], [pay({ method: 'partner' })], undefined, new Map(), { hasPartner: true, partnerHospitalName: 'City Hospital' });
+    expect(l.rows[0].mode).toBe('Collected by City Hospital');
+  });
+
+  it('tells an insurance settlement from the patient\'s own bank transfer', () => {
+    const l = buildInvoicePaymentLedger(invoice, [], [pay({ method: 'bank_transfer', notes: 'Insurance' }), pay({ method: 'bank_transfer', notes: 'NEFT 12' })]);
+    expect(l.rows.map((r) => [r.mode, r.reference])).toEqual([['Insurance', null], ['Bank transfer', 'NEFT 12']]);
+  });
+
+  it('lists every way an invoice was paid, whatever mode was picked at issue', () => {
+    const rows = [pay({ method: 'upi', receivedDate: '2026-11-09' }), pay({ method: 'cash' }), pay({ method: 'upi', advanceId: 'a' })];
+    expect(invoiceModeLabel(rows, { paymentMode: 'Card' }, 'paid')).toBe('Cash + Advance (UPI) + UPI');
+    expect(invoiceModeLabel([], { paymentMode: 'Card' }, 'paid')).toBe('Card');
+    expect(invoiceModeLabel([], { paymentMode: 'Card' }, 'outstanding')).toBe('—');
+  });
+});
+
+describe('printedBillStatus', () => {
+  it('never says paid while a balance is due', () => {
+    expect(printedBillStatus({ balancePaise: 0, paidPaise: 100 }, false)).toBe('paid');
+    expect(printedBillStatus({ balancePaise: 50, paidPaise: 50 }, false)).toBe('partial');
+    expect(printedBillStatus({ balancePaise: 100, paidPaise: 0 }, false)).toBe('due');
+    expect(printedBillStatus({ balancePaise: 0, paidPaise: 100 }, true)).toBe('void');
+    expect(printedBillStatus(undefined, false)).toBe('due');
   });
 });
 

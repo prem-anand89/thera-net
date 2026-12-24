@@ -93,8 +93,11 @@ import { PickerMenu } from './PickerMenu';
 import { FollowUpQuickRow } from '@/features/followUp/FollowUpQuickRow';
 import { therapistColor } from '@/components/schedule/scheduleColors';
 import { patientDue } from '@/domain/patientDue';
-import { formatAmount, currencySymbol } from '@/domain/money';
+import { paiseToRupees, formatAmount, currencySymbol } from '@/domain/money';
 import { treatmentsDisplayText } from '@/components/visit/formatters';
+import { Button } from '@/components/Button';
+import { SplitPaymentFields } from './SplitPaymentFields';
+import { splitParts, type PaymentPart, type SplitMethod, type SplitRow } from '@/domain/splitPayment';
 import { PaymentMethodChips, type PaymentChipValue } from './PaymentMethodChips';
 import { VisitLoggedCard, type SavedVisitInfo } from './VisitLoggedCard';
 import { RepeatOnDates, type RepeatEntry } from './RepeatOnDates';
@@ -522,6 +525,14 @@ export function NewVisitPage() {
   );
   const advanceBalancePaise = (openAdvances ?? []).reduce((sum, a) => sum + a.remainingPaise, 0);
   const showAdvancePayment = canCollectPayment && advanceBalancePaise > 0;
+  /** Set while the payment is entered as several amounts or a part payment; null = one method for the whole bill. */
+  const [splitRows, setSplitRows] = useState<SplitRow[] | null>(null);
+  const splitOptions: { value: SplitMethod; label: string }[] = [
+    ...(showAdvancePayment ? [{ value: 'advance' as const, label: 'Advance' }] : []),
+    ...paymentMethods,
+  ];
+  // An advance belongs to one patient and place: a split drawn up for another must not carry over.
+  useEffect(() => setSplitRows(null), [patient?.id, visitDept]);
   useEffect(() => {
     paymentMethodTouchedRef.current = false;
   }, [patient?.id, visitDept]);
@@ -1133,6 +1144,11 @@ export function NewVisitPage() {
     adjustmentReason,
   ]);
 
+  const partsNow = paymentParts();
+  const partPaise = (method: SplitMethod) => partsNow.reduce((n, p) => n + (p.method === method ? p.amountPaise : 0), 0);
+  const upiPaise = partPaise('upi');
+  const advanceUsedPaise = Math.min(partPaise('advance'), advanceBalancePaise);
+
   /**
    * Back to a blank visit after "Visit logged". Date and therapist stay (back-to-back entry);
    * everything the last visit filled in goes, and payment method re-evaluates patient advance / clinic default.
@@ -1156,6 +1172,7 @@ export function NewVisitPage() {
         : defaultPaymentMethod(clinic, readLastPaymentMethod(clinic.id))
     );
     setPaymentRef('');
+    setSplitRows(null);
     setLocation(startingLocation(department));
     locationDecidedRef.current = false;
     setCustomConditionOpen(false);
@@ -1208,6 +1225,13 @@ export function NewVisitPage() {
     selectPatientFromSearch(created);
   }
 
+  /** What was collected at the visit, one entry per method. */
+  function paymentParts(): PaymentPart[] {
+    if (!splitRows) return [{ method: paymentMethod, amountPaise: billPaise, reference: paymentRef.trim() }];
+    const split = splitParts(splitRows, billPaise, advanceBalancePaise);
+    return 'parts' in split ? split.parts : [];
+  }
+
   /**
    * Billed and marked paid on the spot — log the cash/UPI/etc payment immediately so it counts toward "collected"
    * without needing an invoice. A ₹0 continuation session or an explicit "collect later" choice skips this; the
@@ -1222,37 +1246,40 @@ export function NewVisitPage() {
   ): Promise<{ paymentError?: string; paidFromAdvancePaise: number }> {
     let paymentError: string | undefined;
     let paidFromAdvancePaise = 0;
-    if (billPaise > 0 && canCollectPayment && paymentChoice === 'paid') {
+    if (!(billPaise > 0 && canCollectPayment && paymentChoice === 'paid')) return { paymentError, paidFromAdvancePaise };
+    // Cash taken at the visit; a future-dated visit can't have been paid yet.
+    const received = receivedDateAtVisit(onDate, today);
+    // One failing part must not lose the others: each is recorded on its own and the first problem is reported.
+    for (const part of paymentParts()) {
       try {
-        if (paymentMethod === 'advance') {
+        if (part.method === 'advance') {
           const open = await advanceService.openAdvancesWithBalance(clinic.id, patient!.id, visitDept);
           if (open.length === 0) throw new Error('No advance balance on file.');
           const ordered = [...open].sort((a, b) => a.advance.receivedDate.localeCompare(b.advance.receivedDate));
-          const advanceOnFile = open.reduce((sum, a) => sum + a.remainingPaise, 0);
-          let toApply = Math.min(billPaise, advanceOnFile);
-          const received = receivedDateAtVisit(onDate, today);
+          let toApply = part.amountPaise;
+          let applied = 0;
           for (const { advance, remainingPaise } of ordered) {
             if (toApply <= 0) break;
             const slice = Math.min(remainingPaise, toApply);
             await advanceService.applyAdvance(clinic.id, advance, [visit], slice, received);
+            applied += slice;
             paidFromAdvancePaise += slice;
             toApply -= slice;
           }
-          if (paidFromAdvancePaise <= 0) throw new Error('Could not apply advance.');
+          if (applied <= 0) throw new Error('Could not apply advance.');
         } else {
           await directPaymentService.logPayment(
             clinic.id,
             visit.id,
-            billPaise,
-            paymentMethod,
-            // Cash taken at the visit; a future-dated visit can't have been paid yet.
-            receivedDateAtVisit(onDate, today),
-            withReference && paymentReferenceField(paymentMethod) ? paymentRef.trim() || null : null
+            part.amountPaise,
+            part.method,
+            received,
+            withReference && paymentReferenceField(part.method) ? part.reference || null : null
           );
-          rememberPaymentMethod(clinic.id, paymentMethod);
+          if (!splitRows) rememberPaymentMethod(clinic.id, part.method);
         }
       } catch (paymentFailure) {
-        paymentError = toFriendlyMessage(paymentFailure);
+        paymentError ??= toFriendlyMessage(paymentFailure);
       }
     }
     return { paymentError, paidFromAdvancePaise };
@@ -1320,6 +1347,11 @@ export function NewVisitPage() {
     if (adjustmentPaise !== 0 && !adjustmentReason.trim()) {
       return setError('Add a reason for the discount or extra.');
     }
+    const collecting = billPaise > 0 && canCollectPayment && paymentChoice === 'paid';
+    if (collecting && splitRows) {
+      const split = splitParts(splitRows, billPaise, advanceBalancePaise);
+      if ('error' in split) return setError(split.error);
+    }
     if (visitDept === 'ward' && !activeAdmission) {
       return setError('Inpatient visits require an active admission. Admit this patient first or switch to OP / Home.');
     }
@@ -1368,6 +1400,7 @@ export function NewVisitPage() {
       // Skipped entirely without billing access — the visit saves as
       // genuinely unbilled, for whoever does handle billing to collect
       // from later (same Workspace pending-list path).
+      const parts = paymentParts();
       const { paymentError, paidFromAdvancePaise } = await collectPayment(visit, visitDate);
       const repeatOutcome = await saveRepeats(extraEntries, built.lines);
 
@@ -1418,23 +1451,22 @@ export function NewVisitPage() {
         packageSessionNumber,
         packageTotalSessions,
         alreadyCollected:
-          billPaise > 0 &&
-          canCollectPayment &&
-          paymentChoice === 'paid' &&
+          collecting &&
           !paymentError &&
-          (paymentMethod !== 'advance' ||
-            paidFromAdvancePaise >= billPaise),
+          parts.reduce((n, p) => n + p.amountPaise, 0) >= billPaise &&
+          paidFromAdvancePaise >= parts.reduce((n, p) => n + (p.method === 'advance' ? p.amountPaise : 0), 0),
         byPartner:
-          billPaise > 0 &&
-          canCollectPayment &&
-          paymentChoice === 'paid' &&
-          paymentMethod === 'partner' &&
-          !paymentError,
+          collecting &&
+          !paymentError &&
+          parts.reduce((n, p) => n + (p.method === 'partner' ? p.amountPaise : 0), 0) >= billPaise,
         paymentError,
-        collectedLabel:
-          paymentMethod === 'advance'
-            ? 'Patient advance'
-            : paymentMethods.find((m) => m.value === paymentMethod)?.label,
+        collectedLabel: [
+          ...new Set(
+            parts.map((p) =>
+              p.method === 'advance' ? 'Patient advance' : (paymentMethods.find((m) => m.value === p.method)?.label ?? '')
+            )
+          ),
+        ].join(' + '),
         therapistId,
         billPaise,
         visitDate,
@@ -2415,7 +2447,7 @@ export function NewVisitPage() {
                       { value: 'pending', label: 'Take payment later' },
                     ]}
                   />
-                  {paymentChoice === 'paid' ? (
+                  {paymentChoice === 'paid' && splitRows ? null : paymentChoice === 'paid' ? (
                     <PaymentMethodChips
                       value={paymentMethod}
                       onChange={(method) => {
@@ -2436,16 +2468,31 @@ export function NewVisitPage() {
                   )}
                 </div>
 
+                {paymentChoice === 'paid' && splitRows && (
+                  <SplitPaymentFields
+                    rows={splitRows}
+                    onChange={setSplitRows}
+                    onClose={() => setSplitRows(null)}
+                    options={splitOptions}
+                    billPaise={billPaise}
+                    disabled={busy}
+                  />
+                )}
+
                 {showAdvancePayment && paymentChoice === 'paid' && (
-                  <p className="text-xs text-[var(--muted)]">
+                  <p className="text-xs text-[var(--muted)]" data-testid="advance-line">
                     {formatAmount(advanceBalancePaise)} advance on file
-                    {paymentMethod === 'advance' && billPaise > advanceBalancePaise
+                    {advanceUsedPaise > 0
+                      ? ` · ${formatAmount(Math.max(0, advanceBalancePaise - advanceUsedPaise))} left after this visit`
+                      : ''}
+                    {!splitRows && paymentMethod === 'advance' && billPaise > advanceBalancePaise
                       ? ` · ${formatAmount(billPaise - advanceBalancePaise)} still due after save`
                       : ''}
                   </p>
                 )}
 
                 {paymentChoice === 'paid' &&
+                  !splitRows &&
                   paymentMethod !== 'advance' &&
                   paymentReferenceField(paymentMethod) && (
                   <input
@@ -2458,17 +2505,36 @@ export function NewVisitPage() {
                   />
                 )}
 
-                {paymentChoice === 'paid' && paymentMethod === 'upi' && patient && (
+                {paymentChoice === 'paid' && !splitRows && billPaise > 0 && (
+                  <Button
+                    type="button"
+                    className="min-h-9 text-xs font-medium text-[var(--teal)] hover:underline disabled:opacity-50"
+                    disabled={busy}
+                    onClick={() => {
+                      // An advance that falls short: use all of it and offer the rest to another method.
+                      const short = paymentMethod === 'advance' && advanceBalancePaise < billPaise;
+                      const other = splitOptions.find((o) => o.value !== paymentMethod && o.value !== 'advance');
+                      setSplitRows([
+                        { method: paymentMethod, amountRupees: short ? String(paiseToRupees(advanceBalancePaise)) : '', reference: paymentRef },
+                        { method: other?.value ?? 'cash', amountRupees: short ? String(paiseToRupees(billPaise - advanceBalancePaise)) : '', reference: '' },
+                      ]);
+                    }}
+                  >
+                    Split or part payment
+                  </Button>
+                )}
+
+                {paymentChoice === 'paid' && upiPaise > 0 && patient && (
                   <div className="flex items-center gap-2.5 pt-0.5">
                     <ShowUpiQrButton
-                      amountPaise={billPaise}
+                      amountPaise={upiPaise}
                       mrno={patient.mrno}
                       visitDate={visitDate}
                       patientName={patient.name}
                       className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--teal)] hover:border-[var(--teal)] hover:bg-[var(--paper)] transition-colors shadow-2xs"
                     />
                     <span className="text-xs text-[var(--muted)]">
-                      Scan to collect {formatAmount(billPaise)} directly to clinic UPI
+                      Scan to collect {formatAmount(upiPaise)} directly to clinic UPI
                     </span>
                   </div>
                 )}
