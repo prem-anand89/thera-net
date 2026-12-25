@@ -9,6 +9,8 @@ const h = vi.hoisted(() => ({
   staff: [] as { userId: string | null; active: boolean; deleted: boolean }[],
   memberUpdates: [] as Record<string, unknown>[],
   invokes: [] as { name: string; body: Record<string, unknown> }[],
+  /** The login the server holds for the roster row; 'error' = it cannot be read. */
+  serverLogin: null as string | null,
 }));
 
 vi.mock('@/services', () => ({
@@ -25,6 +27,13 @@ vi.mock('@/services', () => ({
 vi.mock('@/lib/supabase', () => ({
   getSupabase: () => ({
     from: () => ({
+      select: () => ({
+        eq: () => ({
+          eq: () => ({
+            maybeSingle: async () => (h.serverLogin === 'error' ? { data: null, error: { message: 'x' } } : { data: { user_id: h.serverLogin }, error: null }),
+          }),
+        }),
+      }),
       update: (row: Record<string, unknown>) => {
         h.memberUpdates.push(row);
         return { eq: () => ({ eq: async () => ({ error: null }) }) };
@@ -60,6 +69,7 @@ beforeEach(() => {
   h.staff = [];
   h.memberUpdates = [];
   h.invokes = [];
+  h.serverLogin = null;
 });
 
 describe('treats patients', () => {
@@ -173,6 +183,31 @@ describe('saveAccess', () => {
     h.invokes = [];
     await saveAccess(ctx({ loginsLocked: true }), person(null, unlinked), access({ inviteEmail: 'new@x.test' }));
     expect(h.invokes).toEqual([]);
+  });
+
+  it('keeps the login the invite linked on the server, instead of saving the older row over it', async () => {
+    const unlinked = therapist({ userId: null });
+    h.roster = [unlinked];
+    h.serverLogin = 'new-login';
+    await saveAccess(ctx(), person(null, unlinked), access({ inviteEmail: 'new@x.test' }));
+    expect(h.puts).toEqual([expect.objectContaining({ id: 't1', userId: 'new-login' })]);
+  });
+
+  it('writes no roster row when the new link cannot be read', async () => {
+    const unlinked = therapist({ userId: null });
+    h.roster = [unlinked];
+    h.serverLogin = 'error';
+    expect(await saveAccess(ctx(), person(null, unlinked), access({ inviteEmail: 'new@x.test' }))).toBeNull();
+    expect(h.puts).toEqual([]);
+  });
+
+  it('clears a revoked login left on the row before inviting again', async () => {
+    const loose = therapist({ userId: 'revoked' });
+    h.roster = [loose];
+    h.serverLogin = 'new-login';
+    await saveAccess(ctx(), person(null, loose), access({ inviteEmail: 'new@x.test' }));
+    expect(h.memberUpdates).toEqual([{ user_id: null }]);
+    expect(h.puts[0]).toMatchObject({ userId: 'new-login' });
   });
 
   it('never writes the other cards’ fields (name, colour, phone come from the fresh row)', async () => {

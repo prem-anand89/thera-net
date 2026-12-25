@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { TherapistColorPicker } from '@/components/schedule/TherapistColorPicker';
 import { THERAPIST_PALETTE, THERAPIST_PALETTE_NAMES, therapistColor } from '@/components/schedule/scheduleColors';
@@ -80,14 +80,14 @@ function AddLink({ onClick, children }: { onClick?: () => void; children: ReactN
   );
 }
 
-function EditFooter({ saving, onCancel, onSave }: { saving: boolean; onCancel: () => void; onSave: () => void }) {
+function EditFooter({ saving, onCancel, onSave, saveLabel = 'Save' }: { saving: boolean; onCancel: () => void; onSave: () => void; saveLabel?: string }) {
   return (
     <div className="mt-4 flex justify-end gap-2 border-t border-[var(--border)] pt-3">
       <button type="button" className={CANCEL_BTN} disabled={saving} onClick={onCancel}>
         Cancel
       </button>
       <button type="button" className={SAVE_BTN} disabled={saving} onClick={onSave}>
-        {saving ? 'Saving…' : 'Save'}
+        {saving ? 'Saving…' : saveLabel}
       </button>
     </div>
   );
@@ -230,8 +230,11 @@ export function AccessCard({
   isLastAdmin,
   footer,
   flat,
+  startInvite,
 }: {
   flat?: boolean;
+  /** Open ready to type the email, once it is known this person has no login. */
+  startInvite?: boolean;
   person: TeamPerson;
   env: CardEnv;
   extras: AccessExtras;
@@ -266,6 +269,18 @@ export function AccessCard({
     setError(null);
     setEditing(true);
   }
+  const emailRef = useRef<HTMLInputElement>(null);
+  const inviteOpened = useRef(false);
+  useEffect(() => {
+    if (!startInvite || !unlinked || inviteOpened.current) return;
+    inviteOpened.current = true;
+    open();
+  });
+  // After the render that shows the box.
+  useEffect(() => {
+    if (editing && inviteOpened.current) emailRef.current?.focus();
+  }, [editing]);
+  const inviting = unlinked && !env.ctx.loginsLocked && email.trim() !== '';
   async function save() {
     setSaving(true);
     setError(null);
@@ -295,7 +310,18 @@ export function AccessCard({
       {!editing ? (
         <dl className="divide-y divide-[var(--border)]">
           <Fact label="Role">{roleKnown ? CLINIC_ROLE_LABELS[role] : '…'}</Fact>
-          <Fact label="Login">{member ? member.email : 'No login yet'}</Fact>
+          <Fact label="Login">
+            {member ? member.email : (
+              <span className="inline-flex flex-wrap items-center justify-end gap-2">
+                No login yet
+                {unlinked && (
+                  <button type="button" className={pillSmNeutral} onClick={() => { inviteOpened.current = true; open(); }}>
+                    Invite to log in
+                  </button>
+                )}
+              </span>
+            )}
+          </Fact>
           {showDepartments && <Fact label="Works in">{worksIn}</Fact>}
           {member?.sharedDesk ? <Fact label="Shared desk login">Yes · not a person</Fact> : <Fact label="Treats patients">{treatsNow ? 'Yes' : 'No'}</Fact>}
         </dl>
@@ -320,6 +346,7 @@ export function AccessCard({
           {unlinked && (
             <Field label="Email for login">
               <input
+                ref={emailRef}
                 type="email"
                 aria-label="Email for login"
                 className={inputCls}
@@ -377,7 +404,7 @@ export function AccessCard({
             </div>
           )}
           <ErrorNote message={error} />
-          <EditFooter saving={saving} onCancel={() => setEditing(false)} onSave={() => void save()} />
+          <EditFooter saving={saving} onCancel={() => setEditing(false)} onSave={() => void save()} saveLabel={inviting ? 'Send invite' : undefined} />
         </div>
       )}
       {!editing && footer}

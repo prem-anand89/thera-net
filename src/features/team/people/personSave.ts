@@ -71,6 +71,21 @@ async function updateMember(clinicId: string, userId: string, patch: Record<stri
   if (error) throw error;
 }
 
+/**
+ * Clears a login from the clinic's therapist roster, on the server. Not from the local roster: right after an invite this
+ * device has not read the row the invite created, and a link left behind blocks the next invite from finding it.
+ */
+export async function unlinkRosterLogin(clinicId: string, userId: string): Promise<void> {
+  const { error } = await supabaseOrThrow().from('therapists').update({ user_id: null }).eq('clinic_id', clinicId).eq('user_id', userId);
+  if (error) throw error;
+}
+
+/** The login the server holds for a roster row (null = none), or undefined when it could not be read. */
+async function rosterLoginOnServer(clinicId: string, therapistId: string): Promise<string | null | undefined> {
+  const { data, error } = await supabaseOrThrow().from('therapists').select('user_id').eq('clinic_id', clinicId).eq('id', therapistId).maybeSingle();
+  return error ? undefined : ((data as { user_id: string | null } | null)?.user_id ?? null);
+}
+
 // ─── Profile ────────────────────────────────────────────────────────────────
 
 export interface ProfileDraft {
@@ -151,7 +166,11 @@ export async function saveAccess(ctx: PersonSaveContext, person: TeamPerson, dra
     if (therapistAddBlocked(all, ctx.therapistLimit, fresh?.id)) return therapistLimitMessage(ctx.therapistLimit);
   }
 
+  // undefined = no invite sent, so the roster row keeps the login it has.
+  let invitedLogin: string | null | undefined;
   if (isUnlinked(person, ctx.membersLoaded) && inviteEmail) {
+    // A login that was revoked but still sits on the row would stop the invite linking to it.
+    if (fresh?.userId) await unlinkRosterLogin(clinicId, fresh.userId);
     const { data, error } = await supabaseOrThrow().functions.invoke('invite-therapist', {
       body: {
         action: 'invite',
@@ -165,6 +184,11 @@ export async function saveAccess(ctx: PersonSaveContext, person: TeamPerson, dra
     if (error) throw new Error(await edgeFunctionErrorMessage(error));
     const payload = data as { error?: string } | null;
     if (payload?.error) throw new Error(payload.error);
+    // The invite linked the new login to this row on the server. Saving the local copy without it would unlink them.
+    if (fresh) {
+      invitedLogin = await rosterLoginOnServer(clinicId, fresh.id);
+      if (invitedLogin === undefined) return null; // The invite is out; leave the row to the next sync.
+    }
   } else if (member) {
     // Only touch role when the admin actually changed it; a stale draft must never silently demote or promote.
     const patch: Record<string, unknown> = {
@@ -178,6 +202,7 @@ export async function saveAccess(ctx: PersonSaveContext, person: TeamPerson, dra
   if (fresh) {
     await repos.therapists.put({
       ...fresh,
+      ...(invitedLogin !== undefined ? { userId: invitedLogin } : {}),
       active: treats,
       publicBookable: treats ? fresh.publicBookable : false,
       ...(frontDesk ? { registrationNo: null, qualification: null, designation: null } : {}),

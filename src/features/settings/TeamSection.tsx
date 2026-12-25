@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { loginCapReached, loginLimitMessage, loginsUsed } from '@/domain/seatCap';
 import { clinicStaffService, repos, therapistService } from '@/services';
-import { saveSharedDesk } from '@/features/team/people/personSave';
+import { saveSharedDesk, unlinkRosterLogin } from '@/features/team/people/personSave';
 import { nextUnusedColor, therapistColor } from '@/components/schedule/scheduleColors';
 import { useClinic } from '@/app/clinicContext';
 import { useEntitlements } from '@/app/useEntitlements';
@@ -366,6 +366,7 @@ export function Therapists({
   filter: filterProp,
   onFilterChange,
   person,
+  startInvite,
 }: {
   canAdmin?: boolean;
   /** Admins and managers with HR on: the support-staff roster is read and shown as rows. */
@@ -375,6 +376,8 @@ export function Therapists({
   onFilterChange?: (next: PeopleFilter) => void;
   /** Set on a person's page: show that person instead of the list. */
   person?: { kind: PersonKind; id: string };
+  /** Opens that person's Access card ready to type the email to invite (the list's "Invite to log in"). */
+  startInvite?: boolean;
 } = {}) {
   const navigate = useNavigate();
   const clinic = useClinic();
@@ -663,6 +666,7 @@ export function Therapists({
 
       if (error) throw error;
 
+      await unlinkRosterLogin(clinic.id, userId);
       const linked = (rawTherapists ?? []).filter((t) => t.userId === userId);
       for (const t of linked) {
         await repos.therapists.put({
@@ -977,6 +981,7 @@ export function Therapists({
         <PersonView
           row={row}
           filter={filterProp}
+          startInvite={startInvite}
           canAdmin={canAdmin}
           isLastAdmin={Boolean(lastAdmin)}
           membersLoaded={membersLoaded}
