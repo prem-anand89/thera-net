@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { loginCapReached, loginLimitMessage, loginsUsed } from '@/domain/seatCap';
 import { clinicStaffService, repos, therapistService } from '@/services';
+import { adminCountNote, countAdmins } from '@/domain/adminCount';
 import { saveSharedDesk, unlinkRosterLogin } from '@/features/team/people/personSave';
 import { nextUnusedColor, therapistColor } from '@/components/schedule/scheduleColors';
 import { useClinic } from '@/app/clinicContext';
@@ -63,9 +64,12 @@ export function AddTeamMemberForm({
   therapistsMessage = '',
   canAddManager = false,
   canTrack = false,
+  adminCount = 0,
   kind,
 }: {
   clinicId: string;
+  /** Admins the clinic has now, for the note when adding another. */
+  adminCount?: number;
   onAdded: (added: { name: string; role: ClinicRole }) => void;
   /**
    * What the "+ Add staff" menu chose: a therapist (treats patients; login now or later), an admin or manager (always a
@@ -245,6 +249,9 @@ export function AddTeamMemberForm({
               {canAddManager && <option value="manager">Manager</option>}
               <option value="admin">Admin</option>
             </select>
+            {role === 'admin' && adminCountNote(adminCount) && (
+              <p role="status" className="mt-1 text-xs text-[var(--amber-strong)]">{adminCountNote(adminCount)}</p>
+            )}
           </Field>
         )}
       </div>
@@ -819,6 +826,7 @@ export function Therapists({
             <div className="max-h-[80vh] overflow-y-auto p-5 sm:p-6">
               <AddTeamMemberForm
                 key={loginsFull ? 'roster-only' : 'full'}
+                adminCount={countAdmins(members)}
                 clinicId={clinic.id}
                 loginsLocked={addKind === 'desk' ? deskFull : loginsFull}
                 loginsMessage={loginLimitMessage(entitlements, addKind === 'desk' ? 'front_desk' : 'therapist')}
@@ -998,6 +1006,7 @@ export function Therapists({
             loginsLocked: loginsFull,
             loginsHint,
             canAddManager: entitlements.can('hr'),
+            adminCount: countAdmins(members),
             usedBy: rowsAll.filter((r) => r.kind === 'staff' && r.staff?.roleKind === 'front_desk' && !r.staff.userId && r.tone !== 'off').map((r) => r.name),
             usedByStaff: rowsAll
               .filter((r) => r.kind === 'staff' && r.staff?.roleKind === 'front_desk' && !r.staff.userId && r.tone !== 'off')

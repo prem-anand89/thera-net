@@ -33,7 +33,7 @@ vi.mock('@/lib/supabase', () => ({
   publicLogoUrl: (p: string | null | undefined) => (p ? `https://cdn.test/${p}` : null),
 }));
 
-import { AccessCard, CalendarCard, ProfileCard, SignatureBlock, serviceLength, type CardEnv } from './PersonCards';
+import { AccessCard, CalendarCard, ProfileCard, SignatureBlock, serviceLength, type AccessExtras, type CardEnv } from './PersonCards';
 
 const clinic = { id: 'c1', name: 'Clinic', careLocations: ['clinic'] } as unknown as Clinic;
 const multi = { id: 'c1', name: 'Clinic', careLocations: ['clinic', 'home', 'ward'] } as unknown as Clinic;
@@ -42,7 +42,7 @@ const member = (role: string, over: Record<string, unknown> = {}) => ({ userId: 
 const person = (m: ReturnType<typeof member> | null, t: Therapist | null): TeamPerson => ({ key: 'p', member: m, therapist: t }) as unknown as TeamPerson;
 const env = (c: Clinic, over: Partial<CardEnv['ctx']> = {}, onSaved = vi.fn()): CardEnv => ({ clinic: c, onSaved, ctx: { clinic: c, membersLoaded: true, isLastAdmin: false, loginsLocked: false, therapistLimit: null, ...over } });
 const extras = { loginsHint: '', canAddManager: false, lastDeskWarning: false };
-const access = (p: TeamPerson, e: CardEnv, ex = extras, isLastAdmin = false) => (
+const access = (p: TeamPerson, e: CardEnv, ex: AccessExtras = extras, isLastAdmin = false) => (
   <AccessCard person={p} env={e} extras={ex} isLastAdmin={isLastAdmin} footer={null} />
 );
 const edit = () => fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
@@ -338,5 +338,22 @@ describe('Invite to log in', () => {
     render(<AccessCard startInvite person={person(member('therapist'), therapist())} env={env(clinic)} extras={extras} isLastAdmin={false} footer={null} />);
     expect(screen.queryByLabelText('Email for login')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Invite to log in' })).toBeNull();
+  });
+});
+
+describe('making another admin', () => {
+  const pickAdmin = (adminCount: number) => {
+    render(access(person(member('therapist'), therapist()), env(clinic), { ...extras, adminCount }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByLabelText('Role'), { target: { value: 'admin' } });
+  };
+  it('shows a note when the clinic already has three, and still lets it be saved', () => {
+    pickAdmin(3);
+    expect(screen.getByRole('status')).toHaveTextContent('already has 3 admins');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+  it('says nothing for a second or third admin', () => {
+    pickAdmin(2);
+    expect(screen.queryByRole('status')).toBeNull();
   });
 });

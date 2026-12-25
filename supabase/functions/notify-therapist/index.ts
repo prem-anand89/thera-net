@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.47.0';
 import { emailWording, formatWhen } from './format.ts';
 import { hookAllowed } from '../_shared/hookAuth.ts';
+import { appointmentEmail } from '../_shared/staffEmails.ts';
 
 /** Mirrors the `appointments` row shape the Postgres trigger forwards via
  *  `row_to_json(NEW)` — see the `trigger_notify_therapist` migration.
@@ -28,18 +29,6 @@ interface AppointmentPayload {
   duration_minutes: number | null;
   /** 'moved' when the same therapist's booking changed time; anything else reads as new to them. */
   notice?: string;
-}
-
-/** Same escaping brevo-mailer's own handler applies before interpolating
- *  into htmlContent — a patient/clinic name is free-text, not something to
- *  trust unescaped into an HTML email body. */
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
 }
 
 const corsHeaders = {
@@ -175,7 +164,7 @@ export default async function handler(req: Request): Promise<Response> {
     // The clinic's own zone (Settings → Region); formatWhen falls back to India when it is unset.
     const when = formatWhen(payload.scheduled_at, clinic?.timezone || undefined);
 
-    const wording = emailWording(payload.notice);
+    const mail = appointmentEmail({ ...emailWording(payload.notice), patientName: payload.patient_name, when, durationMinutes, clinicName });
 
     const ics = buildIcs({
       uid: payload.id,
@@ -195,15 +184,9 @@ export default async function handler(req: Request): Promise<Response> {
       body: JSON.stringify({
         sender: { email: BREVO_SENDER_EMAIL, name: clinicName },
         to: [{ email: therapistEmail, name: therapist.name }],
-        subject: `${wording.subject}: ${payload.patient_name} — ${when}`,
-        htmlContent: `
-          <h2>${wording.heading}</h2>
-          <p><strong>Patient:</strong> ${escapeHtml(payload.patient_name)}</p>
-          <p><strong>When:</strong> ${when}</p>
-          <p><strong>Duration:</strong> ${durationMinutes} minutes</p>
-          <p style="color:#666;font-size:12px;margin-top:20px;">${escapeHtml(clinicName)} · via TheraNet</p>
-        `,
-        textContent: `${wording.heading}\n\nPatient: ${payload.patient_name}\nWhen: ${when}\nDuration: ${durationMinutes} minutes`,
+        subject: mail.subject,
+        htmlContent: mail.html,
+        textContent: mail.text,
         attachment: [
           {
             content: base64EncodeUtf8(ics),

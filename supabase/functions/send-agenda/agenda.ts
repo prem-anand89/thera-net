@@ -1,4 +1,5 @@
 /** Pure builders for the daily agenda email, kept apart from the handler so they can be tested without a database. */
+import { emailShell, escapeHtml } from '../_shared/staffEmails.ts';
 
 export interface AgendaAppointment {
   id: string;
@@ -23,10 +24,6 @@ export interface AgendaFollowUp {
   /** YYYY-MM-DD */
   dueOn: string;
   note: string | null;
-}
-
-export function escapeHtml(value: string): string {
-  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
 }
 
 function icsEscape(value: string): string {
@@ -82,21 +79,21 @@ export function buildAgendaEmail(input: AgendaInput): { subject: string; html: s
   const dueLabel = (ymd: string) => (ymd < input.forDate ? `was due ${dayHeading(ymd)}` : `due ${dayHeading(ymd)}`);
   const appointmentsHtml = n
     ? `<p style="margin:0 0 16px;color:#555">${n} appointment${n === 1 ? '' : 's'} for ${escapeHtml(input.therapistName)}</p>
-    <table style="border-collapse:collapse;font-size:15px">
-      ${rows.map((r) => `<tr><td style="padding:6px 16px 6px 0;white-space:nowrap;color:#555">${escapeHtml(r.time)}</td><td style="padding:6px 16px 6px 0"><strong>${escapeHtml(r.name)}</strong></td><td style="padding:6px 0;color:#555">${escapeHtml(r.length)}</td></tr>`).join('')}
+    <table role="presentation" style="border-collapse:collapse;font-size:15px;line-height:1.4">
+      ${rows.map((r) => `<tr><td style="padding:7px 16px 7px 0;white-space:nowrap;vertical-align:top;color:#555">${escapeHtml(r.time)}</td><td style="padding:7px 0;vertical-align:top"><strong>${escapeHtml(r.name)}</strong><br><span style="color:#555;font-size:13px">${escapeHtml(r.length)}</span></td></tr>`).join('')}
     </table>`
     : `<p style="margin:0 0 16px;color:#555">No appointments for ${escapeHtml(input.therapistName)}.</p>`;
   const followUpsHtml = k
-    ? `<h3 style="margin:20px 0 6px">Follow-ups due (${k})</h3>
+    ? `<h3 style="margin:24px 0 6px;font-size:17px;">Follow-ups due (${k})</h3>
     <p style="margin:0 0 8px;color:#555">Patients you asked to come back. Message them from Workspace → Follow up.</p>
-    <table style="border-collapse:collapse;font-size:15px">
-      ${followUps.map((f) => `<tr><td style="padding:6px 16px 6px 0"><strong>${escapeHtml(f.patientName)}</strong></td><td style="padding:6px 16px 6px 0;color:#555;white-space:nowrap">${escapeHtml(dueLabel(f.dueOn))}</td><td style="padding:6px 0;color:#555">${escapeHtml(f.note ?? '')}</td></tr>`).join('')}
-    </table>`
+    ${followUps.map((f) => `<p style="margin:0;padding:7px 0;font-size:15px;line-height:1.4"><strong>${escapeHtml(f.patientName)}</strong><br><span style="color:#555;font-size:13px">${escapeHtml(dueLabel(f.dueOn))}${f.note ? ` · ${escapeHtml(f.note)}` : ''}</span></p>`).join('')}`
     : '';
-  const html = `
-    <h2 style="margin:0 0 4px">Tomorrow, ${escapeHtml(heading)}</h2>
-    ${appointmentsHtml}${followUpsHtml}
-    <p style="color:#666;font-size:12px;margin-top:20px">${escapeHtml(input.clinicName)} · via TheraNet.${n ? ' The attached file adds the appointments to your calendar.' : ''}</p>`;
+  const html = emailShell({
+    preview: `${input.clinicName} · ${heading}`,
+    title: `Tomorrow, ${heading}`,
+    body: `${appointmentsHtml}${followUpsHtml}`,
+    footer: `${escapeHtml(input.clinicName)} · via TheraNet.${n ? ' The attached file adds the appointments to your calendar.' : ''}`,
+  });
   const text = [
     `Tomorrow, ${heading}`,
     n ? `${n} appointment${n === 1 ? '' : 's'} for ${input.therapistName}` : `No appointments for ${input.therapistName}`,

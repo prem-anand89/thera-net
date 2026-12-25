@@ -1322,7 +1322,12 @@ Front desk's `visits_update` reach is the same as an admin's or the visit's own 
   `user_metadata.require_password_setup = true`; `Shell.tsx` redirects any
   signed-in user with that flag to `/reset-password` before they reach
   Workspace. `ResetPasswordPage.tsx` clears the flag when a password is chosen.
-- **Inviting someone who already has a TheraNet account** (`_shared/relinkEmail.ts`): they are added to the clinic and
+- **Staff emails share one look** (`_shared/staffEmails.ts`: `emailShell`, used by "added to a clinic", new / moved
+  appointment and the daily agenda). No patient's name goes in a subject or the inbox preview, which show on a locked
+  phone. Sign-up, invite and reset emails are templates pasted into Supabase (Authentication → Emails).
+- **No limit on admins** beyond the plan's logins. Making someone an admin when the clinic has three or more shows a note
+  (`domain/adminCount.ts`); it never blocks.
+- **Inviting someone who already has a TheraNet account** (`_shared/staffEmails.ts`): they are added to the clinic and
   emailed through Brevo (`BREVO_SENDER_EMAIL`) with a link to `/workspace` to sign in. Never link that email to
   `/reset-password`, which only works from an emailed token. If they never chose a password (`needsPasswordLink`), or
   Brevo fails, they get a password link from Supabase Auth instead. A new address is always emailed by Supabase Auth.
