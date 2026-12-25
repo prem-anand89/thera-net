@@ -153,3 +153,17 @@ describe('LoginPage from a "Choose a plan" link on the website', () => {
     expect(screen.queryByLabelText('Confirm Password')).toBeNull();
   });
 });
+
+describe('LoginPage after a dead confirmation link', () => {
+  afterEach(() => window.history.replaceState(null, '', '/'));
+
+  it('says why, once', () => {
+    window.history.replaceState(null, '', '/workspace#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid');
+    render(<LoginPage />);
+    expect(screen.getByText(/expired or was already used/)).toBeInTheDocument();
+    expect(window.location.hash).toBe('');
+    cleanup();
+    render(<LoginPage />);
+    expect(screen.queryByText(/expired or was already used/)).not.toBeInTheDocument();
+  });
+});

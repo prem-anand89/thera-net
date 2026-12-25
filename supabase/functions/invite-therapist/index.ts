@@ -1,4 +1,5 @@
 import { applyCors } from '../_shared/cors.ts';
+import { needsPasswordLink, relinkEmail } from '../_shared/relinkEmail.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.47.0';
 
 interface InviteRequest {
@@ -106,7 +107,7 @@ async function sendBrevoEmail(
       },
       body: JSON.stringify({
         to: [{ email: toEmail }],
-        sender: { email: senderEmail },
+        sender: { name: 'TheraNet', email: senderEmail },
         subject,
         htmlContent,
         textContent,
@@ -547,56 +548,33 @@ export default async function handler(req: Request): Promise<Response> {
     // nothing. Best-effort: the invite and clinic access already succeeded
     // above, so a failure here is reported but doesn't undo either --  the
     // existing manual roster path still works as a fallback.
+    let therapistWarning: string | null | undefined;
     if ((role === 'therapist' || bookable === true) && role !== 'front_desk') {
-      const therapistWarning = await linkTherapistRosterRow(
+      therapistWarning = await linkTherapistRosterRow(
         serviceClient,
         clinicId,
         newUserId,
         name!.trim()
       );
-      if (therapistWarning) {
-        return json(
-          {
-            success: true,
-            message: reLinkedExisting
-              ? `${email} was added to this clinic`
-              : `Invitation sent to ${email}`,
-            warning: therapistWarning,
-          },
-          200
-        );
-      }
     }
 
-    // Re-linking an existing auth account doesn't trigger inviteUserByEmail —
-    // try Brevo first for a proper invitation email; fall back to password
-    // reset email if Brevo isn't configured.
+    // Re-linking an existing auth account doesn't trigger inviteUserByEmail. Someone who already uses TheraNet gets a
+    // "you've been added, sign in" email (Brevo). Someone who never chose a password gets a link to choose one, and so
+    // does everyone when Brevo isn't configured.
     let relinkEmailed = false;
     if (reLinkedExisting && redirectTo) {
       const { data: existingUserData } =
         await serviceClient.auth.admin.getUserById(newUserId);
 
-      const clinicNameStr = clinicData?.name ?? 'TheraNet';
-      const inviterName = memberData?.display_name ?? 'Your clinic admin';
-
-      const brevoSent = await sendBrevoEmail(
-        serviceClient,
-        clinicId,
-        email,
-        `You've been added to ${clinicNameStr}`,
-        `
-          <h2>You've been added to ${clinicNameStr}!</h2>
-          <p>Your account has been added to <strong>${clinicNameStr}</strong> by <strong>${inviterName}</strong>.</p>
-          <p>You can now sign in at: <a href="${redirectTo}">${redirectTo}</a></p>
-          <p style="color: #666; font-size: 12px; margin-top: 20px;">You're receiving this because you were invited to join a clinic on TheraNet.</p>
-        `,
-        `You've been added to ${clinicNameStr}!\n\nYour account has been added by ${inviterName}.\n\nSign in here: ${redirectTo}`
-      );
-
-      if (brevoSent) {
-        relinkEmailed = true;
-      } else {
-        // Fall back to Supabase password reset email if Brevo isn't configured
+      if (!needsPasswordLink(existingUserData?.user)) {
+        const mail = relinkEmail({
+          clinicName: clinicData?.name ?? 'TheraNet',
+          inviterName: memberData?.display_name ?? 'Your clinic admin',
+          appOrigin: redirectOrigin!,
+        });
+        relinkEmailed = await sendBrevoEmail(serviceClient, clinicId, email, mail.subject, mail.html, mail.text);
+      }
+      if (!relinkEmailed) {
         const { error: notifyError } = await serviceClient.auth.resetPasswordForEmail(email, {
           redirectTo,
         });
@@ -625,6 +603,7 @@ export default async function handler(req: Request): Promise<Response> {
         message: reLinkedExisting
           ? notifyMessageForRelink(email, relinkEmailed)
           : `Invitation sent to ${email}`,
+        ...(therapistWarning ? { warning: therapistWarning } : {}),
       },
       200
     );
