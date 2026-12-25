@@ -767,7 +767,7 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     fireEvent.click(screen.getByRole('button', { name: /^\+ Notes$/ }));
 
     const headings = Array.from(container.querySelectorAll('h3')).map((h) => h.textContent?.trim());
-    expect(headings).toEqual(['Treatment today', 'Response & load', 'Notes']);
+    expect(headings).toEqual(['Treatment today', 'Response & load', 'Advice given', 'Notes']);
 
     // Only exercise cards, opened dose panels (and the dashed "+ Exercise" button) use rounded-xl border
     const nonExerciseCards = Array.from(container.querySelectorAll('[class*="rounded-xl border"]')).filter(
@@ -1384,5 +1384,30 @@ describe('InterventionSection — Fascial Manipulation (derived)', () => {
     expect(within(roLimits).queryByRole('group', { name: 'Weight-bearing status' })).toBeNull();
     expect(within(roLimits).queryByLabelText('ROM limit')).toBeNull();
     expect(within(roLimits).queryByLabelText('Brace')).toBeNull();
+  });
+});
+
+describe('Advice given', () => {
+  const saved = () => (JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14).treatment;
+  it('is saved apart from the treatment notes, and clearing it leaves nothing behind', () => {
+    render(<Harness />);
+    fireEvent.change(screen.getByLabelText("Or write today's treatment"), { target: { value: 'Mobilised R knee' } });
+    fireEvent.change(screen.getByLabelText('Advice given'), { target: { value: 'Avoid stairs today' } });
+    expect(saved()).toMatchObject({ notes: 'Mobilised R knee', adviceGiven: 'Avoid stairs today' });
+    fireEvent.change(screen.getByLabelText('Advice given'), { target: { value: ' ' } });
+    expect(saved()).not.toHaveProperty('adviceGiven');
+    expect(saved().notes).toBe('Mobilised R knee');
+  });
+  it('a finished note shows it when written and hides the box when not; the last visit is not copied in', () => {
+    const p = emptyPayloadV14();
+    p.treatment.adviceGiven = 'Avoid stairs today';
+    const { unmount } = render(<Harness initial={p} readOnly />);
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Advice given').value).toBe('Avoid stairs today');
+    unmount();
+    render(<Harness readOnly previous={p} />);
+    expect(screen.queryByLabelText('Advice given')).toBeNull();
+    cleanup();
+    render(<Harness previous={p} />);
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Advice given').value).toBe('');
   });
 });
