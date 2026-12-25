@@ -16,6 +16,8 @@ export const LIMIT_KINDS: readonly { kind: LimitKind; label: string; placeholder
   { kind: 'other', label: 'Other', placeholder: 'What to avoid or keep to' },
 ];
 
+export const SET_BY_LABEL: Record<LimitSetBy, string> = { surgeon: 'Surgeon', clinic: 'Clinic', protocol: 'Usual protocol, not confirmed' };
+
 const lowerFirst = (s: string) => (/^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 
 /** "Knee flexion up to 90°", "Avoid deep squats", "Brace: locked at 0° when walking". */
@@ -44,7 +46,7 @@ export function untilText(l: PathwayLimit, fmt: (iso: string) => string = format
 
 /** One line for alerts, print and the athlete card; a limit past its date says so instead of looking current. */
 export function limitLine(l: PathwayLimit, onDate?: string, fmt: (iso: string) => string = formatDateDMY): string {
-  return `${limitName(l)}, ${onDate && isEnded(l, onDate) ? `ended ${fmt(l.until!)}, to review` : untilText(l, fmt)}`;
+  return `${limitName(l)}, ${onDate && isEnded(l, onDate) ? `ended ${fmt(l.until!)}, to review` : untilText(l, fmt)}${l.setBy === 'protocol' ? ' (usual protocol, not confirmed)' : ''}`;
 }
 
 export interface UntilOption { label: string; until: string }
@@ -69,7 +71,7 @@ export function addLimit(p: PathwayRecord, n: NewLimit, onDate: string, id: stri
   if (!text) return { ok: false, error: 'Say what the limit is' };
   if (n.until && n.until <= onDate) return { ok: false, error: 'Pick a date that is still ahead' };
   const limit: PathwayLimit = { id, kind: n.kind, text, ...(n.until ? { until: n.until } : {}), setBy: n.setBy, setOn: onDate };
-  return withEvent(p, [...(p.limits ?? []), limit], onDate, `Limit: ${limitName(limit)}, ${untilText(limit)} (${n.setBy})`);
+  return withEvent(p, [...(p.limits ?? []), limit], onDate, `Limit: ${limitName(limit)}, ${untilText(limit)} (${SET_BY_LABEL[n.setBy].toLowerCase()})`);
 }
 
 export const EXTEND_DAYS = 14;
@@ -88,6 +90,11 @@ export function extendLimit(p: PathwayRecord, id: string, onDate: string): Limit
     (l) => ({ ...l, until: addDays(l.until && l.until > onDate ? l.until : onDate, EXTEND_DAYS) }),
     (l) => `Limit extended: ${limitName(l)}, ${untilText(l)}`,
   );
+}
+
+/** The surgeon has agreed to a limit that was only the usual protocol. */
+export function confirmLimit(p: PathwayRecord, id: string, onDate: string): LimitResult {
+  return change(p, id, onDate, (l) => ({ ...l, setBy: 'surgeon' }), (l) => `Limit confirmed by the surgeon: ${limitName(l)}`);
 }
 
 export function liftLimit(p: PathwayRecord, id: string, onDate: string): LimitResult {
@@ -131,7 +138,7 @@ export function suggestedLimits(p: PathwayRecord, today: string): LimitSuggestio
     const until = addDays(surgery, c.week * 7);
     // Already set, or set earlier and lifted: not offered again.
     if (until <= today || !c.when(p) || p.limits?.some(c.same)) return [];
-    const limit: NewLimit = { kind: c.kind, text: c.text, until, setBy: 'surgeon' };
+    const limit: NewLimit = { kind: c.kind, text: c.text, until, setBy: 'protocol' };
     return [{ label: `${limitName(limit)}, to week ${c.week}`, limit }];
   });
 }
@@ -142,4 +149,20 @@ export const takesLimits = (p: Pick<PathwayRecord, 'status'>): boolean => p.stat
 /** The flexion limit in force today, to show beside the Knee flexion goal. */
 export function flexionLimit(p: Pick<PathwayRecord, 'limits'>, onDate: string): PathwayLimit | undefined {
   return openLimits(p).find((l) => l.kind === 'flexion' && !isEnded(l, onDate));
+}
+
+/** The most bend a flexion limit allows, from its words ("Up to 90°", "0 to 60 deg"); null when it gives no angle. */
+export function flexionMax(text: string): number | null {
+  const angles = [...text.matchAll(/(\d{1,3})\s*(?:°|deg)/gi)].map((m) => Number(m[1]));
+  const all = angles.length ? angles : [...text.matchAll(/\d{1,3}/g)].map((m) => Number(m[0])).filter((n) => n >= 20);
+  const max = Math.max(...all, -1);
+  return max >= 0 && max <= 160 ? max : null;
+}
+
+/** "100° is past the limit: knee flexion up to 90°, until 07/01/27": said beside the result, never enforced. */
+export function pastFlexionLimit(p: Pick<PathwayRecord, 'limits'>, angle: number | undefined, onDate: string): string | null {
+  const l = flexionLimit(p, onDate);
+  const max = l && flexionMax(l.text);
+  if (!l || max === null || max === undefined || angle === undefined || angle <= max) return null;
+  return `${angle}° is past the limit: ${lowerFirst(limitName(l))}, ${untilText(l)}`;
 }

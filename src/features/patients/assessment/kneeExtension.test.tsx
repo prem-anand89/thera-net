@@ -85,3 +85,16 @@ describe('knee extension', () => {
     expect(screen.queryByRole('button', { name: /Extension R active: / })).toBeNull();
   });
 });
+
+describe('a bend past the limit in force', () => {
+  it('is said under that figure on the card', () => {
+    const past = (side: string, angle: number) => (side === 'R' && angle > 90 ? `${angle}° is past the limit` : null);
+    render(<ObjectiveRomCard region="Knee" readOnly={false} onChangeRows={() => {}} pastFlexionLimit={past} rows={[
+      { region: 'Knee', movement: 'Flexion', side: 'R', unit: 'deg', active: 85, passive: 100 },
+      { region: 'Knee', movement: 'Flexion', side: 'L', unit: 'deg', active: 140 },
+      { region: 'Knee', movement: 'Extension', side: 'R', unit: 'deg', active: 0 },
+    ]} />);
+    expect(screen.getByTestId('rom-past-limit-R')).toHaveTextContent('100° is past the limit');
+    expect(screen.queryByTestId('rom-past-limit-L')).toBeNull();
+  });
+});

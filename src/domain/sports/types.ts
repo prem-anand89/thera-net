@@ -64,7 +64,8 @@ export interface PathwayEvent {
 }
 
 export type LimitKind = 'weight_bearing' | 'flexion' | 'brace' | 'exercise' | 'other';
-export type LimitSetBy = 'surgeon' | 'clinic';
+/** `protocol`: a usual limit after this surgery that nobody has confirmed for this athlete yet. */
+export type LimitSetBy = 'surgeon' | 'clinic' | 'protocol';
 
 /** Something the athlete may not do yet (see limits.ts). Lifted ones stay in the list. */
 export interface PathwayLimit {

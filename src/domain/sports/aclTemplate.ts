@@ -9,8 +9,9 @@ import { effectiveGate, effusionThreshold, evaluateGate } from './gates';
 import { latestReading, readingsOf } from './episode';
 import { baselineFrom, lsiOf, lsiVsBaseline } from './derive';
 import { measureDef } from './measures';
+import { openLimits } from './limits';
 import { weeksSinceSurgery } from './time';
-import type { PathwayKind, PhaseNumber } from './types';
+import type { LimitKind, PathwayKind, PathwayLimit, PhaseNumber } from './types';
 
 export const ACL_TEMPLATE_V1 = 'aclTemplate@1';
 
@@ -163,7 +164,8 @@ const PHASE_1: PhaseDef = {
 const PHASE_2: PhaseDef = {
   phase: 2, name: 'Strength and control', typical: 'about week 3 to 12',
   gates: [
-    gExtension, gFullFlexion, gEffusion2, gSquat, gEndurance,
+    // Quad lag is asked here too (owner, 2026-12-25): an athlete often joins at week 3, past the phase that first asks it.
+    gExtension, gFullFlexion, gEffusion2, gQuadLag, gSquat, gEndurance,
   ],
   optionalMeasures: ['balance.unipedal', 'strength.quad'],
   tiles: [T.extension, T.effusion, T.squat, T.endurance],
@@ -269,17 +271,23 @@ export interface RtsTargetDef {
   joinsPhase: PhaseNumber;
   /** Shown while not yet safe. */
   joinsLabel?: string;
+  /** Jumping and landing: not ready while one of these limits is in force or waiting for a decision (owner, 2026-12-25). */
+  hop?: boolean;
 }
+
+const HOP_LIMITS: readonly { kind: LimitKind; name: string }[] = [
+  { kind: 'weight_bearing', name: 'weight-bearing' }, { kind: 'flexion', name: 'knee flexion' },
+];
 
 export const RTS_TARGETS: readonly RtsTargetDef[] = [
   { id: 'quad', label: 'Quad strength', measureId: 'strength.quad', gateId: 'quad', joinsWeek: 6, joinsPhase: 3, joinsLabel: 'from about week 6' },
   { id: 'hamstring', label: 'Hamstring strength', measureId: 'strength.hamstring', gateId: 'hamstring', joinsWeek: 6, joinsPhase: 3, joinsLabel: 'from about week 6' },
-  { id: 'hop_single', label: 'Single hop', measureId: 'acl.hop.single', gateId: 'hops', joinsWeek: 12, joinsPhase: 3, joinsLabel: 'from about week 12' },
-  { id: 'hop_triple', label: 'Triple hop', measureId: 'acl.hop.triple', gateId: 'hops', joinsWeek: 12, joinsPhase: 3, joinsLabel: 'from about week 12' },
+  { id: 'hop_single', label: 'Single hop', measureId: 'acl.hop.single', gateId: 'hops', joinsPhase: 3, hop: true },
+  { id: 'hop_triple', label: 'Triple hop', measureId: 'acl.hop.triple', gateId: 'hops', joinsPhase: 3, hop: true },
   { id: 'rsi', label: 'Confidence (ACL-RSI)', measureId: 'acl.rsi', gateId: 'rsi', joinsWeek: 17, joinsPhase: 4, joinsLabel: 'from about 4 months' },
   { id: 'tsk11', label: 'Fear of movement (TSK-11)', measureId: 'tsk11', gateId: 'tsk11', joinsWeek: 17, joinsPhase: 4, joinsLabel: 'from about 4 months' },
   { id: 'fitness', label: 'Sport fitness tests', measureId: 'fitness.shuttle', gateId: 'fitness', joinsPhase: 4 },
-  { id: 'fatigued_hops', label: 'Hops when fatigued', measureId: 'acl.hop.single', gateId: 'fatigued_hops', fatigued: true, joinsPhase: 4 },
+  { id: 'fatigued_hops', label: 'Hops when fatigued', measureId: 'acl.hop.single', gateId: 'fatigued_hops', fatigued: true, joinsPhase: 4, hop: true },
 ];
 
 export interface RtsTargetStatus {
@@ -288,7 +296,7 @@ export interface RtsTargetStatus {
   joined: boolean;
   /** At the target the return-to-sport phase asks for. */
   met: boolean;
-  /** "from about week N" while not yet safe. */
+  /** What it waits for while not yet safe: "from about week 6", "in Running and landing", "after the knee flexion limit". */
   waitingText?: string;
   latest?: number;
   previous?: number;
@@ -317,8 +325,13 @@ export function gateForTest(def: GateDef, measureId: string): GateDef {
   };
 }
 
-/** Where the athlete stands against the phase 4 criteria at any earlier phase; the targets and the judging are phase 4's own. */
-export function rtsTargetsTrack(ctx: GateContext, phase: PhaseNumber): RtsTargetStatus[] {
+/**
+ * Where the athlete stands against the phase 4 criteria at any earlier phase; the targets and the judging are phase 4's own.
+ * Hops wait for phase 3 and for open weight-bearing and flexion limits: weeks since surgery alone never make them ready.
+ */
+export function rtsTargetsTrack(ctx: GateContext, phase: PhaseNumber, limits?: readonly PathwayLimit[]): RtsTargetStatus[] {
+  const inForce = openLimits({ limits: limits ? [...limits] : [] });
+  const blocking = HOP_LIMITS.filter((h) => inForce.some((l) => l.kind === h.kind)).map((h) => h.name);
   const weeks = weeksSinceSurgery(ctx.surgeryDate, ctx.onDate)?.weeks ?? null;
   return RTS_TARGETS.map((t) => {
     const fatigued = t.fatigued === true;
@@ -333,8 +346,10 @@ export function rtsTargetsTrack(ctx: GateContext, phase: PhaseNumber): RtsTarget
         ? [SPORT_FITNESS.filter((id) => latestReading(ctx.episode, id, ctx.sinceDate)?.grade?.toLowerCase() === 'pass').length] : [])
       : readingsOf(ctx.episode, t.measureId, ctx.sinceDate).filter((r) => !!r.fatigued === fatigued)
         .map((r) => trackValue(t.measureId, ctx.involved, r)).filter((v): v is number => v !== undefined);
-    const safe = (t.joinsWeek !== undefined && weeks !== null && weeks >= t.joinsWeek) || phase >= t.joinsPhase;
-    const waitingText = weeks !== null && t.joinsLabel ? t.joinsLabel : `in ${BASE_PHASES[t.joinsPhase]!.name}`;
+    const timely = (t.joinsWeek !== undefined && weeks !== null && weeks >= t.joinsWeek) || phase >= t.joinsPhase;
+    const held = t.hop === true && blocking.length > 0;
+    const safe = timely && !held;
+    const waitingText = timely ? `after the ${blocking.join(' and ')} limit${blocking.length > 1 ? 's' : ''}` : weeks !== null && t.joinsLabel ? t.joinsLabel : `in ${BASE_PHASES[t.joinsPhase]!.name}`;
     return {
       id: t.id, label: t.label, joined: safe, met: gate.status === 'met', target,
       need: lsiMeasure ? `of ${target}%` : fitness ? `of ${target} passed` : raw.comparison === 'lte' ? `needs ${target} or less` : `needs above ${target}`,

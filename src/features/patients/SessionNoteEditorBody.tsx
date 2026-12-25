@@ -36,7 +36,7 @@ import { applyMeasures, applyToSession, sessionAsAssessment } from '@/domain/spo
 import { FollowUpDialog } from '@/features/followUp/FollowUpDialog';
 import { ConditionCard } from './assessment/ConditionCard';
 import { problemFor, withProblems } from '@/domain/problems';
-import { CALF_FLAG, CONTACTED_SURGEON, FLARE_FLAG, isMedicalFlag, safetyActionOptions, safetyFlagOptions } from '@/domain/sessionSafety';
+import { CONTACTED_SURGEON, FLARE_FLAG, isMedicalFlag, safetyActionOptions, safetyAdvice, safetyFlagOptions } from '@/domain/sessionSafety';
 import { morningAfterDue, postOpCheckDue } from '@/domain/sports/postOp';
 import { exerciseHistory, repeatExercises, type SessionExercise } from '@/domain/sessionExercises';
 import { MorningAfter } from './MorningAfter';
@@ -1141,11 +1141,11 @@ export function SessionNoteEditorView({
                         );
                       })}
                     </div>
-                    {safety.flags.includes(CALF_FLAG) && (
-                      <p data-testid="calf-advice" className="rounded-lg bg-[var(--rust-light)] px-3 py-2 font-medium text-[var(--rust-text)]">
-                        Possible clot. Arrange a medical review today.
+                    {safetyAdvice(safety.flags, postOp).map((line) => (
+                      <p key={line} data-testid="safety-advice" className="rounded-lg bg-[var(--rust-light)] px-3 py-2 font-medium text-[var(--rust-text)]">
+                        {line}
                       </p>
-                    )}
+                    ))}
                     <div>
                       <span className="mb-1 block font-medium text-[var(--muted)]">Action taken</span>
                       <div className="flex flex-wrap gap-1.5">

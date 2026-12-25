@@ -72,6 +72,15 @@ describe('Goals on the card', () => {
     expect(screen.getByTestId('move-on')).toBeTruthy();
   });
 
+  it('quad lag is asked in phase 2 as well', () => {
+    render(<Harness initial={payloadWith(record({ phase: 2, surgeryDate: '2026-11-19' }))} />);
+    expect(state('quadlag')).toBe('todo');
+    type('Quad lag, injured leg', '5');
+    expect(state('quadlag')).toBe('not_yet');
+    type('Quad lag, injured leg', '0');
+    expect(state('quadlag')).toBe('met');
+  });
+
   it('a single-leg squat rating shows on the goal and decides it', () => {
     render(<Harness initial={payloadWith(record({ phase: 2, surgeryDate: '2026-10-20' }))} />);
     const squat = within(screen.getByTestId('goal-squat'));
@@ -526,11 +535,20 @@ describe('Limits on the card', () => {
     expect(screen.getByRole('button', { name: 'Week 6' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText(/Root, radial and bucket-handle/)).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('save-limit'));
-    expect(saved().limits).toMatchObject([{ kind: 'flexion', until: '2027-01-07', setBy: 'surgeon', setOn: '2026-12-10' }]);
+    expect(saved().limits).toMatchObject([{ kind: 'flexion', until: '2027-01-07', setBy: 'protocol', setOn: '2026-12-10' }]);
     expect(saved().events).toMatchObject([{ type: 'limit' }]);
-    expect(screen.getByTestId('limit')).toHaveTextContent('Until 07/01/27, week 6 · Surgeon');
+    expect(screen.getByTestId('limit')).toHaveTextContent('Until 07/01/27, week 6 · Usual protocol, not confirmed');
     expect(screen.getByTestId('goal-limit-flexion')).toHaveTextContent('Knee flexion up to 90° until 07/01/27');
     expect(screen.queryByRole('button', { name: '+ Knee flexion up to 90°, to week 6' })).toBeNull();
+    // Past the limit: said beside the result, which still counts.
+    fireEvent.change(screen.getByLabelText('Knee flexion, injured leg'), { target: { value: '100' } });
+    expect(screen.getByTestId('goal-past-limit-flexion')).toHaveTextContent('100° is past the limit: knee flexion up to 90°, until 07/01/27');
+    expect(screen.getByTestId('goal-flexion')).toHaveAttribute('data-state', 'met');
+    fireEvent.change(screen.getByLabelText('Knee flexion, injured leg'), { target: { value: '90' } });
+    expect(screen.queryByTestId('goal-past-limit-flexion')).toBeNull();
+    click('Surgeon confirmed: Knee flexion up to 90°');
+    expect(screen.getByTestId('limit')).toHaveTextContent('Until 07/01/27, week 6 · Surgeon');
+    expect(screen.queryByRole('button', { name: /^Surgeon confirmed/ })).toBeNull();
   });
 
   it('a new limit needs its words and an end, and can wait for the surgeon', () => {

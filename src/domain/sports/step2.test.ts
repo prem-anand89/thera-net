@@ -3,12 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { emptyPayloadV14 } from '../assessment/catalogs';
 import { latestPathwayNote } from '../assessment/freshAssessment';
 import { safetyAlerts } from '../assessment/safetyAlerts';
-import { CALF_FLAG, safetyActionOptions, safetyFlagOptions } from '../sessionSafety';
+import { CALF_FLAG, safetyActionOptions, safetyAdvice, safetyFlagOptions } from '../sessionSafety';
 import { emptySessionPayload } from '../sessionNote';
 import type { ConsultationNote } from '../types';
 import { row } from './__fixtures__/aclEpisode';
 import { rtsTargetsTrack } from './aclTemplate';
-import { addLimit, extendLimit, flexionLimit, isEnded, liftLimit, limitLine, limitName, openLimits, repairNote, restoreLimit, suggestedLimits, untilOptions, type LimitResult } from './limits';
+import { addLimit, confirmLimit, extendLimit, flexionLimit, flexionMax, isEnded, liftLimit, limitLine, limitName, openLimits, pastFlexionLimit, repairNote, restoreLimit, suggestedLimits, untilOptions, type LimitResult } from './limits';
 import type { PathwayRecord } from './pathway';
 import { buildPathwayStatus } from './pathwayStatus';
 import { morningAfterDue, postOpCheckDue } from './postOp';
@@ -54,6 +54,9 @@ describe('post-op check and the morning after', () => {
     expect(both.filter((f) => f === CALF_FLAG)).toHaveLength(1);
     expect(both).toContain('Home hazard');
     expect(safetyFlagOptions({ home: false, postOp: false })).not.toContain(CALF_FLAG);
+    expect(safetyAdvice(['Fever or unwell', 'Wound concern'], true)).toEqual(['Contact the surgical team today.']);
+    expect(safetyAdvice([CALF_FLAG, 'Wound concern'], true)).toEqual(['Possible clot. Arrange a medical review today.', 'Contact the surgical team today.']);
+    expect(safetyAdvice(['Wound concern'], false)).toEqual([]);
     expect(safetyFlagOptions({ home: false, postOp: false, recorded: [CALF_FLAG] })).toContain(CALF_FLAG);
     expect(safetyActionOptions({ postOp: false })).not.toContain('Contacted surgeon');
     expect(safetyActionOptions({ postOp: true })[0]).toBe('Contacted surgeon');
@@ -92,6 +95,29 @@ describe('limits', () => {
       'Limit extended: Knee flexion up to 90°, until 04/02/27',
       'Limit lifted: Knee flexion up to 90°',
     ]);
+  });
+
+  it('a usual limit says nobody has confirmed it, until the surgeon has', () => {
+    const p = path({ procedures: ['meniscus_repair'] });
+    const s = suggestedLimits(p, DAY)[0]!.limit;
+    expect(s.setBy).toBe('protocol');
+    const set = ok(addLimit(p, s, DAY, 'a'));
+    expect(limitLine(set.limits![0]!)).toBe('Knee flexion up to 90°, until 21/01/27 (usual protocol, not confirmed)');
+    const confirmed = ok(confirmLimit(set, 'a', DAY));
+    expect(confirmed.limits![0]!.setBy).toBe('surgeon');
+    expect(limitLine(confirmed.limits![0]!)).toBe('Knee flexion up to 90°, until 21/01/27');
+    expect(buildTimeline(confirmed).filter((e) => e.kind === 'limit').map((e) => e.label)).toEqual([
+      'Limit: Knee flexion up to 90°, until 21/01/27 (usual protocol, not confirmed)',
+      'Limit confirmed by the surgeon: Knee flexion up to 90°',
+    ]);
+  });
+
+  it('a bend past the flexion limit in force is said, with the limit', () => {
+    expect(['Up to 90°', '0 to 60 deg', '0-90', 'Up to 90° for 6 weeks', 'As pain allows'].map(flexionMax)).toEqual([90, 60, 90, 90, null]);
+    expect(pastFlexionLimit(flex(), 100, DAY)).toBe('100° is past the limit: knee flexion up to 90°, until 21/01/27');
+    expect(pastFlexionLimit(flex(), 90, DAY)).toBeNull();
+    expect(pastFlexionLimit(flex(), 100, WEEK_6)).toBeNull();
+    expect(pastFlexionLimit(path(), 100, DAY)).toBeNull();
   });
 
   it('one long past its date is extended from today', () => {
@@ -156,6 +182,20 @@ describe('return-to-sport targets', () => {
     const p = path({ kind: 'nonop', surgeryDate: undefined, phase: 2 });
     expect(of(targets(p, [], DAY), 'hop_single')).toMatchObject({ joined: false, waitingText: 'in Running and landing' });
     expect(of(targets({ ...p, phase: 3 }, [], DAY), 'hop_single').joined).toBe(true);
+  });
+
+  it('hops wait for phase 3 and for open weight-bearing and flexion limits, whatever the week', () => {
+    const at = (p: PathwayRecord, id = 'hop_single') => of(rtsTargetsTrack(buildPathwayStatus({ payload: { ...emptyPayloadV14(), pathway: p }, episode: [], onDate: '2027-04-01' }).gates!.ctx, p.phase, p.limits), id);
+    expect(at(path({ phase: 2 }))).toMatchObject({ joined: false, waitingText: 'in Running and landing' });
+    expect(at(path({ phase: 3 })).joined).toBe(true);
+    const held = path({ phase: 3, limits: [
+      { id: 'a', kind: 'flexion', text: 'Up to 90°', until: '2027-03-01', setBy: 'surgeon', setOn: DAY },
+      { id: 'b', kind: 'weight_bearing', text: 'Partial', setBy: 'surgeon', setOn: DAY },
+    ] });
+    expect(at(held)).toMatchObject({ joined: false, waitingText: 'after the weight-bearing and knee flexion limits' });
+    expect(at(held, 'quad').joined).toBe(true);
+    const lifted = { ...held, limits: held.limits!.map((l) => ({ ...l, liftedOn: '2027-03-20' })) };
+    expect(at(lifted).joined).toBe(true);
   });
 
   it('sport fitness counts any of the five tests, not only the shuttle run', () => {

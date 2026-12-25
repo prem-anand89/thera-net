@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Button } from '@/components/Button';
 import { formatDateDMY } from '@/domain/fiscalYear';
 import {
-  addLimit, extendLimit, isEnded, liftLimit, LIMIT_KINDS, limitName, openLimits, repairNote, restoreLimit, suggestedLimits, takesLimits, untilOptions,
+  addLimit, confirmLimit, extendLimit, isEnded, liftLimit, LIMIT_KINDS, limitName, openLimits, repairNote, restoreLimit, SET_BY_LABEL, suggestedLimits, takesLimits, untilOptions,
   untilText, type LimitResult, type NewLimit,
 } from '@/domain/sports/limits';
 import type { PathwayRecord } from '@/domain/sports/pathway';
@@ -10,8 +10,6 @@ import { weeksSinceSurgery } from '@/domain/sports/time';
 import type { LimitKind, LimitSetBy, PathwayLimit } from '@/domain/sports/types';
 import { assessmentInputCls } from './AssessmentControls';
 import { goalChoice, goalPill, goalPillAccent, goalPillPrimary } from './goalStyles';
-
-const SET_BY: Record<LimitSetBy, string> = { surgeon: 'Surgeon', clinic: 'Clinic' };
 
 /** "week 6" when the date falls on a whole week after surgery. */
 function weekOf(pathway: PathwayRecord, date: string): string {
@@ -81,10 +79,11 @@ function Row({ limit, pathway, today, readOnly, onChange }: { limit: PathwayLimi
     <li data-testid="limit" data-ended={ended ? 'true' : undefined} className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2 ${ended ? 'bg-[var(--amber-light)]' : ''}`}>
       <span className="min-w-0">
         <span className="block text-sm font-semibold text-[var(--ink)]">{name}</span>
-        <span className={`block text-caption tabular-nums ${ended ? 'text-[var(--amber-strong)]' : 'text-[var(--muted)]'}`}>{when} · {SET_BY[limit.setBy]}</span>
+        <span className={`block text-caption tabular-nums ${ended ? 'text-[var(--amber-strong)]' : 'text-[var(--muted)]'}`}>{when} · {SET_BY_LABEL[limit.setBy]}</span>
       </span>
       {!readOnly && (
         <span className="flex flex-wrap gap-2">
+          {limit.setBy === 'protocol' && <Button type="button" aria-label={`Surgeon confirmed: ${name}`} className={goalPill} onClick={() => onChange((p) => confirmLimit(p, limit.id, today))}>Surgeon confirmed</Button>}
           {ended && <Button type="button" aria-label={`Extend 2 weeks: ${name}`} className={goalPill} onClick={() => onChange((p) => extendLimit(p, limit.id, today))}>Extend 2 weeks</Button>}
           <Button type="button" aria-label={`${ended ? 'Lift it' : 'End now'}: ${name}`} className={ended ? goalPillAccent : goalPill} onClick={() => onChange((p) => liftLimit(p, limit.id, today))}>
             {ended ? 'Lift it' : 'End now'}
@@ -132,7 +131,7 @@ function AddLimit({ start, pathway, today, onAdd, onClose }: { start: Partial<Ne
       <div>
         <p className={label}>Set by</p>
         <div role="group" aria-label="Set by" className="flex flex-wrap gap-2">
-          {(['surgeon', 'clinic'] as const).map((s) => <Button key={s} type="button" aria-pressed={setBy === s} className={goalChoice(setBy === s)} onClick={() => setSetBy(s)}>{SET_BY[s]}</Button>)}
+          {(['surgeon', 'clinic', ...(start.setBy === 'protocol' ? ['protocol' as const] : [])] as const).map((s) => <Button key={s} type="button" aria-pressed={setBy === s} className={goalChoice(setBy === s)} onClick={() => setSetBy(s)}>{SET_BY_LABEL[s]}</Button>)}
         </div>
       </div>
       {error && <p role="alert" className="text-sm text-[var(--rust-text)]">{error}</p>}

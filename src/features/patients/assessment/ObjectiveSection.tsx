@@ -67,6 +67,7 @@ import { BatteryBlock } from './BatteryBlock';
 import { VitalsBodyBlock } from './VitalsBodyBlock';
 import { weightsOf, type EpisodeNote } from '@/domain/sports/episode';
 import { resolveBodyWeight } from '@/domain/sports/derive';
+import { pastFlexionLimit, takesLimits } from '@/domain/sports/limits';
 import { clinicToday } from '@/domain/clinicRegion';
 import type { AthleteProfile } from '@/domain/athleteProfile';
 import type { PacksPatient } from '@/domain/sports/packs';
@@ -192,6 +193,7 @@ export function ObjectiveSection({
       ? payload.generalHealth.weightKg
       : undefined;
   const episodeWeights = useMemo(() => weightsOf([...(episode ?? [])]), [episode]);
+  const pathway = payload.pathway;
   const resolvedWeight = resolveBodyWeight(today ?? clinicToday({}), noteWeightRaw, episodeWeights);
   const noteWeightKg = resolvedWeight.kg ?? undefined;
   const noteWeightFrom = resolvedWeight.source === 'recent' ? resolvedWeight.from : undefined;
@@ -642,6 +644,7 @@ export function ObjectiveSection({
         onTogglePin={handleTogglePin}
         readOnly={readOnly}
         highlighted={isHighlighted('objective-block-rom')}
+        pastFlexionLimit={(side, angle) => (pathway && takesLimits(pathway) && side === pathway.side ? pastFlexionLimit(pathway, angle, today ?? clinicToday({})) : null)}
       />
 
       {/* Block 3: Strength / MMT */}

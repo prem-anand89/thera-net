@@ -228,6 +228,7 @@ export function ObjectiveRomCard({
   readOnly,
   heading = 'Range of motion',
   highlighted,
+  pastFlexionLimit,
 }: {
   region: string;
   primaryRegion?: RegionKey | '';
@@ -248,6 +249,8 @@ export function ObjectiveRomCard({
   readOnly: boolean;
   heading?: string;
   highlighted?: boolean;
+  /** Said under a knee flexion figure that is past the limit in force (ACL pathway); null when it is not. */
+  pastFlexionLimit?: (side: 'R' | 'L' | 'Value', angle: number) => string | null;
 }) {
   const notifyRemove = useUndoRemove();
   const nextIdRef = useRef(1);
@@ -688,6 +691,8 @@ export function ObjectiveRomCard({
                       const isPassiveOpen =
                         !cmRow && Boolean(passiveOpen[sideKey] || hasPassiveData);
                       const affected = isAffectedSide(sideFor ? sideFor(effectiveEntryRegion) : complaintSide, side);
+                      const bend = flexRange ? Math.max(sideRow?.active ?? -1, sideRow?.passive ?? -1) : -1;
+                      const pastLimit = bend >= 0 ? pastFlexionLimit?.(side, bend) : null;
                       const sideLabel =
                         side === 'Value' ? display || 'ROM' : `${display || 'ROM'} ${side}`;
 
@@ -814,6 +819,12 @@ export function ObjectiveRomCard({
                               </Button>
                             </div>
                           </div>
+
+                          {pastLimit && (
+                            <p role="status" data-testid={`rom-past-limit-${side}`} className="w-fit rounded bg-[var(--amber-light)] px-1.5 py-0.5 text-hint font-medium text-[var(--amber-strong)]">
+                              {pastLimit}
+                            </p>
+                          )}
 
                           {/* Faint read-only value from the latest earlier completed assessment */}
                           {prevRomText && (

@@ -829,7 +829,11 @@ describe('ACL pathway in a session note', () => {
     expect(screen.queryByRole('button', { name: 'Post-session soreness / flare' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /flag a concern/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Calf pain / swelling (DVT)' }));
-    expect(screen.getByTestId('calf-advice')).toHaveTextContent('Possible clot. Arrange a medical review today.');
+    expect(screen.getByTestId('safety-advice')).toHaveTextContent('Possible clot. Arrange a medical review today.');
+    fireEvent.click(screen.getByRole('button', { name: 'Fever or unwell' }));
+    expect(screen.getByText('Contact the surgical team today.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Fever or unwell' }));
+    expect(screen.queryByText('Contact the surgical team today.')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Contacted the surgeon' }));
     fireEvent.click(screen.getByRole('button', { name: 'Complete' }));
     fireEvent.click(screen.getByRole('button', { name: 'Complete anyway' }));

@@ -39,6 +39,8 @@ export interface GoalsListProps {
   readOnly: boolean;
   /** A limit in force beside a goal, by goal id. */
   limitTags?: Record<string, string>;
+  /** Said beside a goal when today's result is past its limit. */
+  limitPast?: Record<string, string>;
   /** Opens the test day at one of these tests. */
   onTest?: (tests: TestRef[]) => void;
   /** Opens the exercises for a goal not met; offered on the goals `exercisesFor` names. */
@@ -63,7 +65,7 @@ export function GoalsList(props: GoalsListProps) {
   );
 }
 
-function Goal({ row, payload, onChange, place, involved, today, readOnly, onTest, onExercises, exercisesFor, limitTags }: GoalsListProps & { row: GoalRow }) {
+function Goal({ row, payload, onChange, place, involved, today, readOnly, onTest, onExercises, exercisesFor, limitTags, limitPast }: GoalsListProps & { row: GoalRow }) {
   const [editing, setEditing] = useState(false);
   const { input, state } = row;
   const isToday = row.on === today;
@@ -105,7 +107,9 @@ function Goal({ row, payload, onChange, place, involved, today, readOnly, onTest
           </p>
         )}
         {row.ticked && <p className="text-caption text-[var(--muted)]">Counted by hand in an earlier note</p>}
-        {limitTags?.[row.gateId] && <p data-testid={`goal-limit-${row.gateId}`} className="w-fit rounded-md bg-[var(--amber-light)] px-2 py-0.5 text-caption tabular-nums text-[var(--amber-strong)]">{limitTags[row.gateId]}</p>}
+        {limitPast?.[row.gateId] ? (
+          <p role="status" data-testid={`goal-past-limit-${row.gateId}`} className="w-fit rounded-md bg-[var(--amber-light)] px-2 py-1 text-sm font-medium tabular-nums text-[var(--amber-strong)]">{limitPast[row.gateId]}</p>
+        ) : limitTags?.[row.gateId] && <p data-testid={`goal-limit-${row.gateId}`} className="w-fit rounded-md bg-[var(--amber-light)] px-2 py-0.5 text-caption tabular-nums text-[var(--amber-strong)]">{limitTags[row.gateId]}</p>}
         {row.notes.map((n) => <p key={n} className="text-caption text-[var(--amber-strong)]">{n}</p>)}
       </div>
       <div className="col-start-3 row-start-1 flex flex-col items-end gap-1 text-right tab:col-start-4">

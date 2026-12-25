@@ -5,7 +5,7 @@ import { formatDateDM, formatDateDMY } from '@/domain/fiscalYear';
 import { BASE_PHASES, CONFIGS, rtsTargetsTrack } from '@/domain/sports/aclTemplate';
 import { canRecordClearance, canUndoClearance, clearanceLevelLabel, clearanceOutcomeLabel, clearedWithGoalsOpen, recordClearance, undoClearance } from '@/domain/sports/clearance';
 import type { EpisodeNote } from '@/domain/sports/episode';
-import { testRowOf, type EntryPlace } from '@/domain/sports/goalEntry';
+import { noteReading, testRowOf, type EntryPlace } from '@/domain/sports/goalEntry';
 import { goalCount, goalRows, testsLeft, type TestRef } from '@/domain/sports/goals';
 import { goalExercises } from '@/domain/sports/treatmentSets';
 import { externalMeasureName, isExternalRow, joinedAtPhase, joinedOn } from '@/domain/sports/join';
@@ -14,7 +14,7 @@ import { DISCHARGE_REASONS, MANUAL_STATUSES, setPathwayStatus, statusLabel, type
 import { clinicDayOf } from '@/domain/sports/readMeasure';
 import { canRecordReinjury, recordReinjury, reinjuryLine } from '@/domain/sports/reinjury';
 import { daysUntil, pathwayReminders, suggestedFollowUp, type PathwayReminder } from '@/domain/sports/reminders';
-import { flexionLimit, limitName, openLimits, untilText } from '@/domain/sports/limits';
+import { flexionLimit, limitName, openLimits, pastFlexionLimit, untilText } from '@/domain/sports/limits';
 import { runnerTests, testComplete, type RunnerTest } from '@/domain/sports/runner';
 import { libraryEntry } from '@/domain/sports/testLibrary';
 import { weeksSinceSurgery } from '@/domain/sports/time';
@@ -203,9 +203,11 @@ export function ConditionCard({
   // The goal stays on the list with its limit beside it, so nobody works towards the angle before it is allowed.
   const flexLimit = closed ? undefined : flexionLimit(pathway, today);
   const limitTags = flexLimit ? { flexion: `${limitName(flexLimit)} ${untilText(flexLimit)}` } : undefined;
+  const flexToday = flexLimit ? noteReading(payload, 'knee.flex.rom') : null;
+  const pastLimit = flexToday && pastFlexionLimit(pathway, (pathway.side === 'R' ? flexToday.right : flexToday.left)?.value, today);
   const showLimits = pathway.phase >= 1 || surgeryDone || openLimits(pathway).length > 0;
   // In the last phase these are the goals themselves.
-  const targets = gates && !closed && pathway.phase >= 1 && pathway.phase <= 3 ? rtsTargetsTrack(gates.ctx, pathway.phase) : [];
+  const targets = gates && !closed && pathway.phase >= 1 && pathway.phase <= 3 ? rtsTargetsTrack(gates.ctx, pathway.phase, pathway.limits) : [];
 
   const phaseName = BASE_PHASES[pathway.phase]!.name;
   const movedDay = moved ? clinicDayOf(moved.at) : '';
@@ -369,7 +371,7 @@ export function ConditionCard({
       {rows.length > 0 && !(closed && pathway.phase === 5) && (
         <div className="mt-3">
           <h3 className="mb-1.5 text-base font-semibold text-[var(--ink)]">{pathway.phase === 0 ? 'Targets before surgery' : `Goals for ${phaseName}`}</h3>
-          <GoalsList rows={rows} payload={payload} onChange={onChange} place={place} involved={pathway.side} today={today} readOnly={readOnly || closed} onTest={openTestDay} limitTags={limitTags} onExercises={onExercises} exercisesFor={(id) => goalExercises(id, pathway.phase).length > 0} />
+          <GoalsList rows={rows} payload={payload} onChange={onChange} place={place} involved={pathway.side} today={today} readOnly={readOnly || closed} onTest={openTestDay} limitTags={limitTags} limitPast={pastLimit ? { flexion: pastLimit } : undefined} onExercises={onExercises} exercisesFor={(id) => goalExercises(id, pathway.phase).length > 0} />
         </div>
       )}
       {bar(false)}
