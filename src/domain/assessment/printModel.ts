@@ -1159,6 +1159,8 @@ function treatmentSection(p: AssessmentPayloadV14): PrintSection | null {
   if (load.length) rows.push({ label: 'Load management', lines: [joinLines(load, ' · ')] });
   const notes = trimmed(p.treatment.notes);
   if (notes) rows.push({ label: 'Notes', lines: one(t(notes)) });
+  const advice = trimmed(p.treatment.adviceGiven);
+  if (advice) rows.push({ label: 'Advice given', lines: one(t(advice)) });
   return rows.length ? { id: 'treatment', title: 'Treatment today', rows } : null;
 }
 

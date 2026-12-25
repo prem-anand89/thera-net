@@ -489,6 +489,8 @@ export interface TreatmentV14 {
     restrictions?: string;
   };
   notes?: string;
+  /** What the patient was told to do or avoid (owner, 2026-12-25). Separate from `notes`; never copied from the last visit. */
+  adviceGiven?: string;
 }
 
 export interface HepLineV14 {

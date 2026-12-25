@@ -731,15 +731,15 @@ export function InterventionSection({
     });
   }
 
-  function setTreatmentNotes(raw: string) {
+  function setTreatmentText(field: 'notes' | 'adviceGiven', raw: string) {
     updateTreatment((cur) => {
       if (!raw.trim()) {
-        if (cur.notes === undefined) return cur;
+        if (cur[field] === undefined) return cur;
         const rest = { ...cur };
-        delete rest.notes;
+        delete rest[field];
         return rest;
       }
-      return { ...cur, notes: raw };
+      return { ...cur, [field]: raw };
     });
   }
 
@@ -2077,7 +2077,7 @@ export function InterventionSection({
                 id="tx-notes"
                 rows={2}
                 value={tx.notes ?? ""}
-                onChange={(e) => setTreatmentNotes(e.target.value)}
+                onChange={(e) => setTreatmentText('notes', e.target.value)}
                 placeholder="e.g. Mobilised R knee, IFC to lumbar spine 15 min, taught quad sets"
                 className={`${assessmentInputCls} max-w-[75ch] field-sizing-content min-h-[3.25rem] max-h-36 resize-none overflow-y-auto`}
               />
@@ -2100,7 +2100,23 @@ export function InterventionSection({
         </div>
       </Block>
 
-      {/* 4. Notes — hidden while "Or write today's treatment" is showing */}
+      {/* 4. Advice given: its own box, so it is never mixed with what was done or how it went */}
+      {(!readOnly || Boolean(tx.adviceGiven?.trim())) && (
+        <Block title="Advice given" testId="tx-block-advice">
+          <textarea
+            id="tx-advice"
+            aria-label="Advice given"
+            rows={2}
+            disabled={readOnly}
+            value={tx.adviceGiven ?? ''}
+            onChange={(e) => setTreatmentText('adviceGiven', e.target.value)}
+            placeholder="e.g. Hot pack 10 min twice a day; avoid sitting over 30 min"
+            className={`${assessmentInputCls} max-w-[75ch] field-sizing-content min-h-[3.25rem] max-h-36 resize-none overflow-y-auto`}
+          />
+        </Block>
+      )}
+
+      {/* 5. Notes — hidden while "Or write today's treatment" is showing */}
       {!inlineWriteNotesOpen && (!readOnly || bottomNotesOpen) && (
         <Block title="Notes" testId="tx-block-notes">
           {bottomNotesOpen ? (
@@ -2126,7 +2142,7 @@ export function InterventionSection({
                 rows={2}
                 disabled={readOnly}
                 value={tx.notes ?? ''}
-                onChange={(e) => setTreatmentNotes(e.target.value)}
+                onChange={(e) => setTreatmentText('notes', e.target.value)}
                 placeholder="e.g. Tolerated well; stairs less painful after taping"
                 className={`${assessmentInputCls} max-w-[75ch] field-sizing-content min-h-[3.25rem] max-h-36 resize-none overflow-y-auto`}
               />

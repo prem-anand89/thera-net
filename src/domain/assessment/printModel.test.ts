@@ -1049,3 +1049,14 @@ describe('a finding typed without a side', () => {
     expect(JSON.stringify(assessmentPrintModel(p, { noteId: NOTE_ID }))).not.toContain('Value');
   });
 });
+
+describe('advice given', () => {
+  it('prints on its own line after Notes, and not at all when empty', () => {
+    const p = sample();
+    p.treatment = { ...p.treatment, notes: 'Tolerated well', adviceGiven: 'Hot pack 10 min twice a day' };
+    expect(rowText(section(p, 'treatment'), 'Notes')).toBe('Tolerated well');
+    expect(rowText(section(p, 'treatment'), 'Advice given')).toBe('Hot pack 10 min twice a day');
+    p.treatment = { ...p.treatment, adviceGiven: '  ' };
+    expect(rowText(section(p, 'treatment'), 'Advice given')).toBeUndefined();
+  });
+});
