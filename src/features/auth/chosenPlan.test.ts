@@ -1,0 +1,88 @@
+// @vitest-environment jsdom
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const send = vi.fn();
+vi.mock('@/services/planRequestService', () => ({ planRequestService: { send: (...a: unknown[]) => send(...a) } }));
+
+import { db } from '@/lib/db';
+import { captureSignupLink, chosenPlan, chosenPlanToMention, dismissChosenPlan, openedForSignup, requestChosenPlan, signupLinkUsed } from './chosenPlan';
+
+const clinic = { id: 'c1', name: 'Apex' };
+
+beforeEach(async () => {
+  localStorage.clear();
+  signupLinkUsed();
+  send.mockReset().mockResolvedValue(undefined);
+  await db.meta.clear();
+});
+afterEach(() => vi.useRealTimers());
+
+describe('captureSignupLink', () => {
+  it('keeps a paid plan and opens sign-up', () => {
+    captureSignupLink('?signup=1&plan=clinic');
+    expect(openedForSignup()).toBe(true);
+    expect(chosenPlan()).toBe('clinic');
+  });
+
+  it('ignores a plan it does not know, and a plan without signup=1', () => {
+    captureSignupLink('?signup=1&plan=gold');
+    expect(openedForSignup()).toBe(true);
+    expect(chosenPlan()).toBeNull();
+    signupLinkUsed();
+    captureSignupLink('?plan=solo');
+    expect(openedForSignup()).toBe(false);
+    expect(chosenPlan()).toBeNull();
+  });
+
+  it('the newest link wins, and Starter clears an earlier choice', () => {
+    captureSignupLink('?signup=1&plan=solo');
+    captureSignupLink('?signup=1&plan=clinic_plus');
+    expect(chosenPlan()).toBe('clinic_plus');
+    captureSignupLink('?signup=1&plan=lite');
+    expect(chosenPlan()).toBeNull();
+  });
+
+  it('forgets the choice after a week', () => {
+    vi.useFakeTimers({ now: new Date('2027-01-01T00:00:00Z'), toFake: ['Date'] });
+    captureSignupLink('?signup=1&plan=solo');
+    vi.setSystemTime(new Date('2027-01-07T00:00:00Z'));
+    expect(chosenPlan()).toBe('solo');
+    vi.setSystemTime(new Date('2027-01-09T00:00:00Z'));
+    expect(chosenPlan()).toBeNull();
+  });
+});
+
+describe('requestChosenPlan', () => {
+  it('sends it once, then Workspace mentions it until it is dismissed or the clinic has the plan', async () => {
+    captureSignupLink('?signup=1&plan=solo');
+    await requestChosenPlan(clinic);
+    await requestChosenPlan(clinic);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0].slice(0, 2)).toEqual([clinic, { tier: 'solo', source: 'signup', feature: null }]);
+    expect(await chosenPlanToMention('c1', 'lite')).toBe('solo');
+    expect(await chosenPlanToMention('c1', 'solo')).toBeNull();
+    expect(await chosenPlanToMention('c2', 'lite')).toBeNull();
+    await dismissChosenPlan('c1');
+    expect(await chosenPlanToMention('c1', 'lite')).toBeNull();
+  });
+
+  it('uses the plan kept with the account when the email was confirmed on another device', async () => {
+    await requestChosenPlan(clinic, { chosen_plan: 'clinic' });
+    expect(send.mock.calls[0][1]).toMatchObject({ tier: 'clinic' });
+  });
+
+  it('does nothing without a choice, or with one that is not a plan', async () => {
+    await requestChosenPlan(clinic, null);
+    await requestChosenPlan(clinic, { chosen_plan: 'lite' });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('a request that fails is not an error for the person, and nothing is promised', async () => {
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    send.mockRejectedValueOnce(new Error('offline'));
+    captureSignupLink('?signup=1&plan=solo');
+    await expect(requestChosenPlan(clinic)).resolves.toBeUndefined();
+    expect(await chosenPlanToMention('c1', 'lite')).toBeNull();
+  });
+});

@@ -44,6 +44,7 @@ import { awaitingMessage, awaitingWants, bookedNoteFor } from '@/domain/awaiting
 import { countNeedsAttention, enquiryKind } from '@/domain/enquiry';
 import { phoneKey } from '@/domain/phoneDigits';
 import { requestWants } from '@/components/schedule/RequestsInbox';
+import { ChosenPlanNote } from '@/features/setup/ChosenPlanNote';
 import { InstallAppBanner } from '@/components/InstallAppBanner';
 import { noteForVisit } from '@/domain/noteLinks';
 import { isFollowUpDate, noteTargetFor } from '@/domain/noteEntry';
@@ -1402,6 +1403,8 @@ export function WorkspacePage() {
           </p>
         </section>
       )}
+
+      {scope.isAdmin && <ChosenPlanNote />}
 
       {clinic.lastSplitChangeAt && (
         <SplitChangeBanner clinicId={clinic.id} changedAt={clinic.lastSplitChangeAt} />

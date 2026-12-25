@@ -40,6 +40,9 @@ vi.mock('@/lib/supabase', () => ({
   }),
 }));
 
+const requestChosenPlan = vi.fn(async (..._a: unknown[]) => {});
+vi.mock('@/features/auth/chosenPlan', () => ({ requestChosenPlan: (...a: unknown[]) => requestChosenPlan(...a) }));
+
 import { CreateClinicForm } from './CreateClinicForm';
 
 beforeEach(() => {
@@ -58,6 +61,7 @@ beforeEach(() => {
     error: null,
   }));
   navigate.mockClear();
+  requestChosenPlan.mockClear();
   putLocal.mockClear();
   clinicPut.mockReset().mockResolvedValue(undefined);
   therapistPut.mockClear();
@@ -374,5 +378,23 @@ describe('CreateClinicForm submit', () => {
     fireEvent.click(screen.getByLabelText('Home visits'));
     await priceOneAndNext('Apex Physio');
     expect(rpc.mock.calls[0][1]).toMatchObject({ p_care_locations: ['clinic', 'home'] });
+  });
+});
+
+describe('the plan chosen on the website', () => {
+  it('is sent once when the first clinic is created, with the account data that may hold it', async () => {
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    await toServices();
+    fireEvent.click(nextAddressBtn());
+    await waitFor(() => expect(requestChosenPlan).toHaveBeenCalledTimes(1));
+    expect(requestChosenPlan).toHaveBeenCalledWith(expect.objectContaining({ id: 'c1', name: 'Apex Physio' }), { full_name: 'Dr Priya' });
+  });
+
+  it('is not used for a clinic added later', async () => {
+    render(<CreateClinicForm onSuccess={vi.fn()} variant="dialog" />);
+    await toServices();
+    fireEvent.click(nextAddressBtn());
+    await waitFor(() => expect(rpc).toHaveBeenCalled());
+    expect(requestChosenPlan).not.toHaveBeenCalled();
   });
 });

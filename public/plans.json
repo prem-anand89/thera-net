@@ -1,0 +1,187 @@
+{
+  "version": 1,
+  "currency": "INR",
+  "launchPriceUntil": "2027-06-30",
+  "plans": [
+    {
+      "code": "lite",
+      "name": "Starter",
+      "for": "Trying it out",
+      "limits": {
+        "therapists": 1,
+        "frontDeskLogins": 0,
+        "visitsPerMonth": 50,
+        "exercises": 10,
+        "activeHomePrograms": 5
+      },
+      "price": null
+    },
+    {
+      "code": "solo",
+      "name": "Solo",
+      "for": "One therapist",
+      "limits": {
+        "therapists": 1,
+        "frontDeskLogins": 2,
+        "visitsPerMonth": null,
+        "exercises": null,
+        "activeHomePrograms": null
+      },
+      "price": {
+        "monthly": 399,
+        "yearlyPerMonth": 299,
+        "yearlyTotal": 3588
+      }
+    },
+    {
+      "code": "clinic",
+      "name": "Practice",
+      "for": "A small team",
+      "limits": {
+        "therapists": 5,
+        "frontDeskLogins": null,
+        "visitsPerMonth": null,
+        "exercises": null,
+        "activeHomePrograms": null
+      },
+      "price": {
+        "monthly": 1299,
+        "yearlyPerMonth": 999,
+        "yearlyTotal": 11988
+      }
+    },
+    {
+      "code": "clinic_plus",
+      "name": "Practice Pro",
+      "for": "Run your clinic without being there",
+      "limits": {
+        "therapists": 10,
+        "frontDeskLogins": null,
+        "visitsPerMonth": null,
+        "exercises": null,
+        "activeHomePrograms": null
+      },
+      "price": {
+        "monthly": 2099,
+        "yearlyPerMonth": 1599,
+        "yearlyTotal": 19188
+      }
+    }
+  ],
+  "features": [
+    {
+      "name": "Patients, schedule and payments",
+      "startsAt": "lite",
+      "comingSoon": false
+    },
+    {
+      "name": "Full MSK assessment, session notes and safety checks",
+      "startsAt": "lite",
+      "comingSoon": false
+    },
+    {
+      "name": "Bills and receipts",
+      "startsAt": "solo",
+      "comingSoon": false
+    },
+    {
+      "name": "Printing notes",
+      "startsAt": "solo",
+      "comingSoon": false
+    },
+    {
+      "name": "Fascial Manipulation",
+      "startsAt": "solo",
+      "comingSoon": false
+    },
+    {
+      "name": "Online booking",
+      "startsAt": "solo",
+      "comingSoon": false
+    },
+    {
+      "name": "Sports",
+      "startsAt": "solo",
+      "comingSoon": true
+    },
+    {
+      "name": "Partner revenue share",
+      "startsAt": "solo",
+      "comingSoon": false
+    },
+    {
+      "name": "Inpatient",
+      "startsAt": "clinic",
+      "comingSoon": true
+    },
+    {
+      "name": "Therapist pay and payslips",
+      "startsAt": "clinic",
+      "comingSoon": false
+    },
+    {
+      "name": "Compare therapists’ performance",
+      "startsAt": "clinic",
+      "comingSoon": false
+    },
+    {
+      "name": "A manager login for daily running",
+      "startsAt": "clinic_plus",
+      "comingSoon": false
+    },
+    {
+      "name": "Leave and attendance, with unpaid leave carried into payslips",
+      "startsAt": "clinic_plus",
+      "comingSoon": false
+    },
+    {
+      "name": "Clinic expenses and monthly profit",
+      "startsAt": "clinic_plus",
+      "comingSoon": false
+    }
+  ],
+  "modules": [
+    {
+      "name": "Fascial Manipulation",
+      "description": "Segments, palpation grid and sequences in notes.",
+      "startsAt": "solo",
+      "comingSoon": false
+    },
+    {
+      "name": "Sports",
+      "description": "ACL pathway and sport tests in notes.",
+      "startsAt": "solo",
+      "comingSoon": true
+    },
+    {
+      "name": "Exercises",
+      "description": "Exercise library and home programs for patients.",
+      "startsAt": "lite",
+      "comingSoon": true
+    },
+    {
+      "name": "Inpatient",
+      "description": "Admit patients, ward rounds, discharge bill.",
+      "startsAt": "clinic",
+      "comingSoon": true
+    },
+    {
+      "name": "Online booking",
+      "description": "Patients request appointments from your booking link.",
+      "startsAt": "solo",
+      "comingSoon": false
+    },
+    {
+      "name": "HR & Expenses",
+      "description": "Leave, attendance, clinic expenses and monthly profit.",
+      "startsAt": "clinic_plus",
+      "comingSoon": false
+    },
+    {
+      "name": "Partner revenue share",
+      "description": "Share visit revenue with a hospital or centre.",
+      "startsAt": "solo",
+      "comingSoon": false
+    }
+  ]
+}

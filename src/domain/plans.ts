@@ -53,6 +53,8 @@ export function tierIncludes(tier: PlanTier, feature: PlanFeature): boolean {
   return TIER_FEATURES[tier][feature];
 }
 
+export const PLAN_FEATURES = Object.keys(TIER_FEATURES.lite) as PlanFeature[];
+
 /** The names people see. The stored codes never change. `plan_tier_label()` in SQL says the same. */
 export const PLAN_TIER_LABELS: Record<PlanTier, string> = {
   lite: 'Starter',

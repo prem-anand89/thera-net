@@ -3887,6 +3887,16 @@ clinic's own numbers and moves the rest. The client and the server both stop at 
 Sports and Inpatient are still being tested with a few clinics (`domain/earlyAccess.ts`): what a plan "adds" or "includes"
 leaves them out for every other clinic.
 
+**Link with the website.** `/?signup=1&plan=<code>` opens the app on Create account. `captureSignupLink()` (called in
+`main.tsx` before the router redirects `/`) keeps a paid plan code on the device for 7 days, newest link first, and email
+sign-up also puts it in the account's `user_metadata.chosen_plan`, for an email confirmed on another device. When the
+account's first clinic is created (`CreateClinicForm`, not the Add clinic dialog) `requestChosenPlan` sends
+`request_plan(clinic, code, 'signup')` once; a failure never stops the clinic. The clinic starts on Starter, and Workspace
+tells the admin so (`ChosenPlanNote`, until dismissed or the plan is set). All in `features/auth/chosenPlan.ts`.
+`public/plans.json` (served at `/plans.json`) is the plan list the website reads: names, prices, limits, features and
+modules, built by `planCatalogue()`. After changing any of those, refresh it with
+`npx vitest run src/domain/planCatalogue.test.ts -u`; the test fails until you do. Plan prices are in rupees only.
+
 **Server checks for features.** `clinic_has_feature(clinic, feature)` (security definer; not callable by `anon` or
 `authenticated`, so nobody can ask about another clinic) is true for everything while limits are off. Used by
 `issue_invoice`, `check_admission`, `lock_pay_month`, and online booking: `get_booking_clinic_name`,

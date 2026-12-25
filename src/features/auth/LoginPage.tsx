@@ -1,7 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { getSupabase } from '@/lib/supabase';
 import { hasSupabaseConfig } from '@/lib/env';
 import { authErrorMessage } from '@/lib/errors';
+import { PLAN_TIER_LABELS } from '@/domain/plans';
+import { chosenPlan, openedForSignup, signupLinkUsed } from './chosenPlan';
 import { UnsyncedNotice } from '@/app/UnsyncedNotice';
 import { Field, inputCls, btnPrimary, btnSecondary, ErrorNote, AuthBrandHeader } from '@/components/ui';
 
@@ -63,7 +65,9 @@ function GoogleButton({
 }
 
 export function LoginPage() {
-  const [mode, setMode] = useState<'signin' | 'signup' | 'reset'>('signin');
+  const [mode, setMode] = useState<'signin' | 'signup' | 'reset'>(() => (openedForSignup() ? 'signup' : 'signin'));
+  useEffect(signupLinkUsed, []);
+  const [plan] = useState(chosenPlan);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -130,7 +134,7 @@ export function LoginPage() {
       email,
       password,
       // The confirmation link brings the person back to this app (whatever its address), not the project's Site URL.
-      options: { emailRedirectTo: confirmRedirect() },
+      options: { emailRedirectTo: confirmRedirect(), ...(plan ? { data: { chosen_plan: plan } } : {}) },
     });
     setBusy(false);
     if (error) {
@@ -251,6 +255,12 @@ export function LoginPage() {
             </>
           ) : (
             <>
+              {plan && (
+                <p className="text-sm text-[var(--ink)]">
+                  You chose <span className="font-semibold">{PLAN_TIER_LABELS[plan]}</span>. You’ll start on {PLAN_TIER_LABELS.lite}, free, and we’ll set up{' '}
+                  {PLAN_TIER_LABELS[plan]} with you.
+                </p>
+              )}
               <GoogleButton onClick={onGoogleSignIn} busy={busy} label="Sign up with Google" />
               <ErrorNote message={error} />
               {signupExists && (

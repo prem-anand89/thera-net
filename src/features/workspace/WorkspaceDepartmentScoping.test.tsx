@@ -33,6 +33,7 @@ vi.mock('@/app/clinicContext', () => ({
   ClinicContext: { Provider: ({ children }: { children: React.ReactNode }) => children },
 }));
 
+vi.mock('@/features/setup/ChosenPlanNote', () => ({ ChosenPlanNote: () => null }));
 vi.mock('@/features/setup/FinishSettingUpCard', () => ({
   FinishSettingUpCard: () => null,
 }));

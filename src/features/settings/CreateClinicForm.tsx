@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { setActiveClinic } from '@/app/useActiveClinic';
+import { requestChosenPlan } from '@/features/auth/chosenPlan';
 import { signOutSafely } from '@/app/signOut';
 import { catalogService, repos } from '@/services';
 import { Field, inputCls, btnPrimary, btnSecondary, ErrorNote } from '@/components/ui';
@@ -226,6 +227,8 @@ export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFo
 
       const mapped = rowToDomain<Clinic>(data as Record<string, unknown>);
       clinic = { ...mapped, starterCurator: mapped.starterCurator === true };
+      // The plan picked on the website belongs to the first clinic only, not to one added later.
+      if (variant === 'page') void requestChosenPlan(clinic, userData.user.user_metadata);
       const now = new Date().toISOString();
       if (iTreat) {
         await repos.therapists.put({

@@ -29,7 +29,8 @@ const FEATURES: Record<PlanFeature, { name: string; lines: [string, string, stri
 /** What a plan is for, said first wherever the plan is offered. Only where the list alone does not make it clear. */
 export const PLAN_HEADLINES: Partial<Record<PlanTier, string>> = { clinic_plus: 'Run your clinic without being there' };
 
-const inPlanList = (feature: PlanFeature): string[] => (FEATURES[feature].listed ? FEATURES[feature].lines : [FEATURES[feature].name]);
+/** How a feature is named in a plan's list: one name, or its three lines. */
+export const featureListNames = (feature: PlanFeature): string[] => (FEATURES[feature].listed ? FEATURES[feature].lines : [FEATURES[feature].name]);
 
 const TESTED_FIRST = ['sports', 'inpatient'] as const;
 const openToClinic = (feature: PlanFeature, clinic: EarlyAccessClinic) =>
@@ -37,7 +38,7 @@ const openToClinic = (feature: PlanFeature, clinic: EarlyAccessClinic) =>
 
 /** Every feature `can` says yes to that this clinic can open, by name: what Account lists as included. */
 export function includedFeatures(can: (feature: PlanFeature) => boolean, clinic: EarlyAccessClinic): string[] {
-  return (Object.keys(FEATURES) as PlanFeature[]).filter((f) => can(f) && openToClinic(f, clinic)).flatMap(inPlanList);
+  return (Object.keys(FEATURES) as PlanFeature[]).filter((f) => can(f) && openToClinic(f, clinic)).flatMap(featureListNames);
 }
 
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -68,7 +69,7 @@ export function planAdds(from: PlanTier, to: PlanTier, clinic: EarlyAccessClinic
     (l) => hasMore(from, to, l) && (l !== 'exercises' || featureOpenToClinic('exercises', clinic))
   );
   const features = (Object.keys(FEATURES) as PlanFeature[]).filter((f) => !tierIncludes(from, f) && tierIncludes(to, f) && openToClinic(f, clinic));
-  return [...limits.map((l) => limitLine(to, l)), ...features.flatMap(inPlanList)];
+  return [...limits.map((l) => limitLine(to, l)), ...features.flatMap(featureListNames)];
 }
 
 /** The plan that answers what was tapped, or null when the clinic has it already or no plan has more. */
@@ -85,7 +86,7 @@ export interface PlanOffer {
   /** What else the plan adds. */
   also: string[];
   /** For the request: where it came from and what was tapped. */
-  source: 'locked' | 'limit' | 'account';
+  source: 'locked' | 'limit' | 'account' | 'signup';
   feature: string | null;
 }
 
@@ -95,7 +96,7 @@ export function planOffer(ask: PlanAsk, current: PlanTier, clinic: EarlyAccessCl
   const all = planAdds(current, tier, clinic);
   if ('feature' in ask) {
     const { name, lines } = FEATURES[ask.feature];
-    return { tier, featureName: name, lines, also: all.filter((a) => !inPlanList(ask.feature).includes(a)), source: 'locked', feature: ask.feature };
+    return { tier, featureName: name, lines, also: all.filter((a) => !featureListNames(ask.feature).includes(a)), source: 'locked', feature: ask.feature };
   }
   if ('limit' in ask) {
     const first = limitLine(tier, ask.limit);

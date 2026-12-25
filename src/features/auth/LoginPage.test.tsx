@@ -19,6 +19,10 @@ vi.mock('@/lib/supabase', () => ({
   }),
 }));
 
+vi.mock('@/lib/db', () => ({ db: {} }));
+vi.mock('@/services/planRequestService', () => ({ planRequestService: {} }));
+
+import { captureSignupLink } from './chosenPlan';
 import { LoginPage } from './LoginPage';
 
 const EMAIL = 'new.therapist@example.com';
@@ -40,6 +44,7 @@ beforeEach(() => {
   signUp.mockReset().mockResolvedValue({ data: { user: { id: 'u1', identities: [{ id: 'i1' }] }, session: null }, error: null });
   resend.mockReset().mockResolvedValue({ data: {}, error: null });
   signInWithPassword.mockReset();
+  localStorage.clear();
 });
 afterEach(cleanup);
 
@@ -91,5 +96,35 @@ describe('LoginPage sign-up', () => {
     submitSignup();
     await waitFor(() => expect(signUp).toHaveBeenCalled());
     expect(screen.queryByText('Check your email')).not.toBeInTheDocument();
+  });
+});
+
+describe('LoginPage from a "Choose a plan" link on the website', () => {
+  it('opens on sign-up, says what was chosen, and keeps the plan with the account', async () => {
+    captureSignupLink('?signup=1&plan=solo');
+    render(<LoginPage />);
+    expect(screen.getByText(/You chose/)).toHaveTextContent('You chose Solo. You’ll start on Starter, free, and we’ll set up Solo with you.');
+    submitSignup();
+    await screen.findByText('Check your email');
+    expect(signUp).toHaveBeenCalledWith({
+      email: EMAIL,
+      password: 'secret123',
+      options: { emailRedirectTo: confirmUrl, data: { chosen_plan: 'solo' } },
+    });
+  });
+
+  it('the Starter link opens sign-up without mentioning a plan', () => {
+    captureSignupLink('?signup=1&plan=lite');
+    render(<LoginPage />);
+    expect(screen.getByLabelText('Confirm Password')).toBeInTheDocument();
+    expect(screen.queryByText(/You chose/)).toBeNull();
+  });
+
+  it('shows Sign in as usual the next time', () => {
+    captureSignupLink('?signup=1&plan=solo');
+    render(<LoginPage />);
+    cleanup();
+    render(<LoginPage />);
+    expect(screen.queryByLabelText('Confirm Password')).toBeNull();
   });
 });
