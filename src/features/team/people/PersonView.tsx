@@ -95,6 +95,7 @@ function localDateStr(d: Date): string {
 export function PersonView({
   row,
   filter,
+  startInvite,
   canAdmin,
   isLastAdmin,
   membersLoaded,
@@ -105,6 +106,7 @@ export function PersonView({
 }: {
   row: PeopleRow;
   filter?: string;
+  startInvite?: boolean;
   canAdmin: boolean;
   isLastAdmin: boolean;
   membersLoaded: boolean;
@@ -539,7 +541,7 @@ export function PersonView({
           {showTrack && <TrackAttendanceCard key={`track-${deskId}`} clinic={clinic} who={deskWho} kind={deskKind} id={deskId} />}
           {showCompOff && <CompOffCard key={`comp-${deskId}`} clinic={clinic} kind={deskKind} id={deskId} canChange={canManageHr && (canAdmin || (!isOwnLogin && !isOwnStaffRow))} />}
           {showPin && <DeskPinCard key={deskId} clinic={clinic} who={deskWho} kind={deskKind} id={deskId} name={row.name} />}
-          {row.section !== 'shared' && showAccess && person && env && <AccessCard person={person} env={env} extras={extras} isLastAdmin={isLastAdmin} footer={accountFooter} />}
+          {row.section !== 'shared' && showAccess && person && env && <AccessCard startInvite={startInvite} person={person} env={env} extras={extras} isLastAdmin={isLastAdmin} footer={accountFooter} />}
         </div>
 
         <div className="min-w-0 space-y-4">

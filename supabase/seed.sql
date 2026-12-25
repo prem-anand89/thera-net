@@ -19,7 +19,7 @@ insert into public.clinics (
 -- A local test clinic on the top plan: the two seed therapists have no login, and printing and the other paid
 -- screens can be tried. A new clinic defaults to the free plan, which has room for only one such therapist.
 update public.clinic_plans
-  set plan_tier = 'clinic_plus', status = 'active', max_members = 10, visit_cap_per_month = null, max_roster_therapists = 10
+  set plan_tier = 'clinic_plus', status = 'active', max_members = 10, visit_cap_per_month = null, max_roster_therapists = 10, max_therapists = 10, max_front_desk = 3
   where clinic_id = '11111111-1111-4111-8111-111111111111';
 
 insert into public.therapists (id, clinic_id, name, active) values

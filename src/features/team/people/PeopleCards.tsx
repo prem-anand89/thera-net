@@ -138,7 +138,7 @@ function PersonCard({ row, filter, hoursFor, photoFor, onEditHours, onRecordLeav
               </button>
             )}
             {canInvite && (
-              <Link {...target} search={{ filter }} className={pillSmNeutral}>
+              <Link {...target} search={{ filter, invite: true }} className={pillSmNeutral}>
                 Invite to log in
               </Link>
             )}

@@ -5,8 +5,8 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { PeopleRow } from './peopleRows';
 
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children, to, params, search, className, 'aria-label': label }: { children: React.ReactNode; to: string; params?: Record<string, string>; search?: Record<string, string>; className?: string; 'aria-label'?: string }) => (
-    <a aria-label={label} className={className} href={to.replace(/\$(\w+)/g, (_, k: string) => params?.[k] ?? '') + (search?.filter ? `?filter=${search.filter}` : '')}>{children}</a>
+  Link: ({ children, to, params, search, className, 'aria-label': label }: { children: React.ReactNode; to: string; params?: Record<string, string>; search?: Record<string, string | boolean>; className?: string; 'aria-label'?: string }) => (
+    <a aria-label={label} className={className} href={to.replace(/\$(\w+)/g, (_, k: string) => params?.[k] ?? '') + (search?.filter ? `?filter=${search.filter}` : '') + (search?.invite ? '&invite=true' : '')}>{children}</a>
   ),
 }));
 
@@ -64,7 +64,7 @@ describe('PeopleCards', () => {
     const noLogin: PeopleRow = { ...rows[0]!, key: 'n', status: 'No login', statusDetail: 'No login yet', tone: 'wait' };
     const active: PeopleRow = { ...rows[1]!, key: 'z', tone: 'ok', status: 'Active', statusDetail: 'Active', person: { ...rows[1]!.person!, member: { ...rows[1]!.person!.member!, status: 'active' } } };
     render(<PeopleCards {...props} rows={[noLogin, active]} />);
-    expect(screen.getByRole('link', { name: 'Invite to log in' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Invite to log in' }).getAttribute('href')).toContain('invite=true');
     expect(screen.queryByRole('button', { name: /Resend/ })).toBeNull();
   });
 

@@ -1351,7 +1351,10 @@ Front desk's `visits_update` reach is the same as an admin's or the visit's own 
   with `action: 'resend'`, recovery mailer → `/reset-password`) — unchanged
   from before, just re-keyed off `status !== 'active'` instead of the old
   boolean.
-- **Revoke** unlinks any `therapists.user_id` pointing at the removed login.
+- **Revoke** unlinks any `therapists.user_id` pointing at the removed login, on the server (`unlinkRosterLogin`): the
+  local roster may not hold a row an invite has just created.
+- **Invite to log in** (a therapist with no login) opens the person's Access card on the email box (`?invite=true`).
+  After an invite from there, the roster row is saved with the login the server linked, never the older local copy.
 - **Delete clinic** (Settings → Data → Danger zone): `admin_delete_clinic()`
   RPC — admin-only; first does what `admin_wipe_clinic_data()` does, then deletes the
   `clinics` row (ON DELETE CASCADE to all child tables). `admin_wipe_clinic_data()` ("Delete all clinic

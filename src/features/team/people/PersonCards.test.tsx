@@ -317,3 +317,26 @@ describe('Signature', () => {
     expect(screen.getByText(/Not uploaded · they add it under My account/)).toBeInTheDocument();
   });
 });
+
+describe('Invite to log in', () => {
+  const noLogin = () => person(null, therapist({ userId: null }));
+
+  it('opens on the email box when that is why the page was opened, and says Send invite once it is typed', () => {
+    render(<AccessCard startInvite person={noLogin()} env={env(clinic)} extras={extras} isLastAdmin={false} footer={null} />);
+    const box = screen.getByLabelText('Email for login');
+    expect(box).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    fireEvent.change(box, { target: { value: 'new@x.test' } });
+    expect(screen.getByRole('button', { name: 'Send invite' })).toBeInTheDocument();
+  });
+
+  it('is also offered beside "No login yet", and not for someone who has a login', () => {
+    const { unmount } = render(access(noLogin(), env(clinic)));
+    fireEvent.click(screen.getByRole('button', { name: 'Invite to log in' }));
+    expect(screen.getByLabelText('Email for login')).toHaveFocus();
+    unmount();
+    render(<AccessCard startInvite person={person(member('therapist'), therapist())} env={env(clinic)} extras={extras} isLastAdmin={false} footer={null} />);
+    expect(screen.queryByLabelText('Email for login')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Invite to log in' })).toBeNull();
+  });
+});

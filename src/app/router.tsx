@@ -177,8 +177,9 @@ const teamRoute = createRoute({
   },
 });
 // A person's page: three routes, by which roster the person is on (therapist, then staff, then login-only).
-const validatePersonSearch = (search: Record<string, unknown>): { filter?: string } => ({
+const validatePersonSearch = (search: Record<string, unknown>): { filter?: string; invite?: boolean } => ({
   filter: typeof search.filter === 'string' && search.filter ? search.filter : undefined,
+  invite: search.invite === true || search.invite === 'true' ? true : undefined,
 });
 const teamTherapistRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -186,8 +187,8 @@ const teamTherapistRoute = createRoute({
   validateSearch: validatePersonSearch,
   component: function TeamTherapistRouteComponent() {
     const { id } = teamTherapistRoute.useParams();
-    const { filter } = teamTherapistRoute.useSearch();
-    return <PersonRoutePage kind="therapist" id={id} filter={filter} />;
+    const { filter, invite } = teamTherapistRoute.useSearch();
+    return <PersonRoutePage kind="therapist" id={id} filter={filter} invite={invite} />;
   },
 });
 const teamStaffRoute = createRoute({
