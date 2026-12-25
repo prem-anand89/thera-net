@@ -474,6 +474,7 @@ const consultationNotes: ConsultationNoteRepo = {
 
 const patientModuleEnrollments: PatientModuleEnrollmentRepo = {
   get: (id) => db.patient_module_enrollments.get(id),
+  listAll: (clinicId) => db.patient_module_enrollments.where('clinicId').equals(clinicId).toArray(),
   async listByPatient(clinicId, patientId, moduleType) {
     const all = await db.patient_module_enrollments.where('patientId').equals(patientId).toArray();
     return all
@@ -512,6 +513,7 @@ const admissions: AdmissionRepo = {
 
 const patientAdvances: PatientAdvanceRepo = {
   get: (id) => db.patient_advances.get(id),
+  listByClinic: (clinicId) => db.patient_advances.where('clinicId').equals(clinicId).toArray(),
   async listByPatient(clinicId, patientId) {
     const all = await db.patient_advances.where('patientId').equals(patientId).toArray();
     return all

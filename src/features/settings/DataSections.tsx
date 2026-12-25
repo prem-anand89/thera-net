@@ -2,11 +2,14 @@ import { useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { backupService } from '@/services';
-import type { BackupBundle, RestoreSummary } from '@/services/backupService';
+import { BACKUP_CONTENTS, BACKUP_LEFT_OUT, type BackupBundle, type RestoreSummary } from '@/services/backupService';
+import { backupWarnings } from '@/domain/backupReadiness';
+import { listWords } from '@/lib/listWords';
+import { syncStatus } from '@/sync/status';
 import { useClinic } from '@/app/clinicContext';
 import { getSupabase } from '@/lib/supabase';
 import { db } from '@/lib/db';
-import { btnPrimary, btnSecondary, ErrorNote, SectionCard, ConfirmDialog, pillAccent, pillNeutral } from '@/components/ui';
+import { btnPrimary, btnSecondary, ErrorNote, SectionCard, ConfirmDialog, pillAccent, pillAttention, pillNeutral } from '@/components/ui';
 import { toFriendlyMessage } from '@/lib/errors';
 import { lastBackupMetaKey } from '@/domain/setupGuide';
 
@@ -23,6 +26,28 @@ export function HistoricalData() {
   );
 }
 
+const sentence = (words: string) => `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
+
+/** Appointments go straight to the server, which can turn some down, so they get their own line. */
+function AppointmentsRestored({ result }: { result: RestoreSummary['appointments'] }) {
+  const { restored, existing, failed, error } = result;
+  if (!restored && !existing && !failed.length && !error) return null;
+  const reasons = [...new Set(failed.map((f) => f.reason))];
+  return (
+    <div className="mt-1 text-sm" data-testid="appointments-restored">
+      <p className="text-[var(--moss)]">
+        Appointments: {restored} put back, {existing} already there.
+      </p>
+      {failed.length > 0 && (
+        <p className="text-[var(--amber-strong)]">
+          {failed.length} could not be put back. {reasons.join(' ')}
+        </p>
+      )}
+      {error && <p className="text-[var(--amber-strong)]">Some appointments were not put back. {error}</p>}
+    </div>
+  );
+}
+
 export function DataBackup() {
   const clinic = useClinic();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -30,8 +55,32 @@ export function DataBackup() {
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<RestoreSummary | null>(null);
   const [pendingRestore, setPendingRestore] = useState<BackupBundle | null>(null);
+  /** Why the file might not be the whole clinic; shown with the choice to sync first. */
+  const [warnings, setWarnings] = useState<string[]>([]);
+
+  const currentWarnings = async () => backupWarnings(syncStatus.get(), await db.outbox.count());
+
+  /** The file is made from this device's copy, so say when that may not be everything before making it. */
+  async function requestExport() {
+    setError(null);
+    const found = await currentWarnings();
+    setWarnings(found);
+    if (found.length === 0) await exportNow();
+  }
+
+  async function syncThenExport() {
+    setBusy(true);
+    try {
+      const { syncEngine } = await import('@/sync/engine');
+      await syncEngine.syncAndWait();
+    } finally {
+      setBusy(false);
+    }
+    await requestExport();
+  }
 
   async function exportNow() {
+    setWarnings([]);
     setError(null);
     setBusy(true);
     try {
@@ -76,17 +125,32 @@ export function DataBackup() {
   return (
     <SectionCard id="settings-card-account-backup" title="Data backup">
       <p className="mb-3 text-xs text-[var(--muted)]">
-        Download a full snapshot of this clinic's data (patients, visits, invoices, payments,
-        catalog, therapists) any time — a safety net before a wipe, a device change, or just as a
-        habit. Restoring writes back through the same sync path as normal use, so restored data
-        reaches the server too.
+        Download a copy of this clinic's main records. Keep the file somewhere private: it holds patients' details and
+        clinical notes.
       </p>
+      <dl className="mb-3 space-y-2 text-xs text-[var(--muted)]">
+        <div>
+          <dt className="font-medium text-[var(--ink)]">In the file</dt>
+          <dd>{sentence(listWords(Object.values(BACKUP_CONTENTS)))}</dd>
+        </div>
+        <div>
+          <dt className="font-medium text-[var(--ink)]">Not in the file</dt>
+          <dd>{sentence(listWords(BACKUP_LEFT_OUT))}</dd>
+        </div>
+        <div>
+          <dt className="font-medium text-[var(--ink)]">Restoring</dt>
+          <dd>
+            Puts these records back into this clinic. Invoices come back on this device only, so a backup can't rebuild a
+            clinic whose server data is lost.
+          </dd>
+        </div>
+      </dl>
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           className={btnSecondary}
           disabled={busy}
-          onClick={() => void exportNow()}
+          onClick={() => void requestExport()}
         >
           {busy ? 'Working…' : 'Export backup'}
         </button>
@@ -109,13 +173,40 @@ export function DataBackup() {
           }}
         />
       </div>
+      {warnings.length > 0 && (
+        <div
+          role="alert"
+          className="mt-3 rounded-xl border border-[var(--amber)] bg-[var(--amber-light)] px-3 py-2.5 text-sm text-[var(--ink)]"
+          data-testid="backup-warning"
+        >
+          <p className="font-medium">This backup may not be complete</p>
+          <ul className="mt-1 list-disc space-y-1 pl-5">
+            {warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" className={pillAttention} disabled={busy} onClick={() => void syncThenExport()}>
+              Sync first
+            </button>
+            <button type="button" className={pillNeutral} disabled={busy} onClick={() => void exportNow()}>
+              Export anyway
+            </button>
+            <button type="button" className={pillNeutral} disabled={busy} onClick={() => setWarnings([])}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
       {summary && (
         <p className="mt-3 text-sm text-[var(--moss)]">
           Restored {summary.patients} patients, {summary.visits} visits ({summary.visitItems} service lines, {summary.visitCredits} revenue shares), {summary.invoices}{' '}
           invoices, {summary.payments + summary.invoicePayments} payment records, {summary.catalog}{' '}
-          catalog items, {summary.therapists} therapists, and {summary.settlements} settlements.
+          catalog items, {summary.therapists} therapists, {summary.settlements} settlements, {summary.consultationNotes}{' '}
+          clinical notes and {summary.patientAdvances} patient advances. They are sent to the server as this device syncs.
         </p>
       )}
+      {summary && <AppointmentsRestored result={summary.appointments} />}
       <div className="mt-2">
         <ErrorNote message={error} />
       </div>
@@ -123,7 +214,7 @@ export function DataBackup() {
       <ConfirmDialog
         open={pendingRestore !== null}
         title="Restore backup?"
-        message={`Restore this backup (exported ${pendingRestore?.exportedAt?.slice(0, 10) ?? 'unknown date'})?\n\nThis writes patients, visits, invoices, payments, and settlements back into this clinic. Existing records with the same ID are overwritten; nothing else is deleted.`}
+        message={`Restore this backup (exported ${pendingRestore?.exportedAt?.slice(0, 10) ?? 'unknown date'})?\n\nThis puts the file's records back into this clinic. A record changed since the backup goes back to how it was in the file, so newer edits to it are lost. Appointments are only added if missing, and nobody is emailed. Nothing is deleted.`}
         confirmLabel="Restore"
         onCancel={() => setPendingRestore(null)}
         onConfirm={() => void confirmRestore()}

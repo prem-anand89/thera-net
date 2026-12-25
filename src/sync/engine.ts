@@ -266,6 +266,12 @@ export class SyncEngine {
     this.debounceTimer = setTimeout(() => void this.sync(), delayMs);
   }
 
+  /** Runs one full sync and waits for it, after any sync already under way. Never throws: read `syncStatus` for the outcome. */
+  async syncAndWait(): Promise<void> {
+    while (this.running) await new Promise((resolve) => setTimeout(resolve, 50));
+    await this.sync();
+  }
+
   async sync(): Promise<void> {
     // Stopped (signed out, or paused while another account's unsynced work is
     // awaiting a decision): never push, a stray schedule() must not leak it.

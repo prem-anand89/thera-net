@@ -10,6 +10,7 @@ import { createSettlementService } from './settlementService';
 import { createDashboardService } from './dashboardService';
 import { createPatientActivityService } from './patientActivityService';
 import { createBackupService } from './backupService';
+import { restoreAppointmentsOnServer } from './appointmentRestore';
 import { createConsultationNoteService } from './consultationNoteService';
 import { createTherapistService } from './therapistService';
 import { createCatalogService } from './catalogService';
@@ -40,7 +41,7 @@ export const payoutsYearService = createPayoutsYearService({ reportService, dash
 export const expenseService = createExpenseService(remoteExpenses);
 export const clinicStaffService = createClinicStaffService(remoteClinicStaff);
 export const patientActivityService = createPatientActivityService(repos);
-export const backupService = createBackupService(repos);
+export const backupService = createBackupService(repos, restoreAppointmentsOnServer);
 export const consultationNoteService = createConsultationNoteService(repos);
 export const therapistService = createTherapistService(repos);
 export const catalogService = createCatalogService(repos);
