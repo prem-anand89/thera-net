@@ -34,6 +34,7 @@ vi.mock('@/app/clinicContext', () => ({
   }),
 }));
 
+const data = vi.hoisted(() => ({ patients: [] as unknown[], visits: [] as unknown[], payments: [] as unknown[] }));
 const scopeMock = vi.hoisted(() => ({ clinicWide: false }));
 vi.mock('@/app/useWorkspaceScope', () => ({
   useWorkspaceScope: () => ({
@@ -53,12 +54,12 @@ vi.mock('@/app/usePermissions', () => ({
 vi.mock('@/services', () => ({
   repos: {
     referringSourceCatalog: { list: () => [] },
-    visits: { list: () => [] },
-    patients: { list: () => [] },
+    visits: { list: () => data.visits },
+    patients: { list: () => data.patients },
     therapists: { list: () => [{ id: 't1', name: 'Asha', active: true }, { id: 't2', name: 'Ravi', active: true }] },
     appointments: { listByClinic: () => [] },
     invoicePayments: { list: () => [] },
-    payments: { list: () => [] },
+    payments: { list: () => data.payments },
   },
   patientService: {},
   feedbackService: {},
@@ -84,6 +85,23 @@ describe('Seen by filter', () => {
     render(<PatientsList />);
     await screen.findByRole('button', { name: 'All' });
     expect(screen.queryByRole('combobox', { name: 'Seen by' })).toBeNull();
+  });
+});
+
+describe('Amount due', () => {
+  it('counts only the rest of a part-paid visit', () => {
+    data.patients = [{ id: 'p1', clinicId: 'c1', mrno: 'TN-1', name: 'Meera', phone: null }];
+    data.visits = [
+      { id: 'v1', patientId: 'p1', therapistId: 't1', visitDate: '2026-11-10', actualBillPaise: 700000, invoiceId: null, deleted: false },
+    ];
+    data.payments = [{ visitId: 'v1', amountPaise: 300000 }];
+    render(<PatientsList />);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Fiscal year' }), { target: { value: 'all' } });
+    expect(screen.getAllByText('₹4,000 due').length).toBeGreaterThan(0);
+    expect(screen.queryByText('₹7,000 due')).toBeNull();
+    data.patients = [];
+    data.visits = [];
+    data.payments = [];
   });
 });
 

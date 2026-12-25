@@ -306,7 +306,7 @@ export type StatCell = {
   tone?: StatTone;
   /** Width by expected size: 'money' fits ₹99,999 (a day's takings),
    *  'money-lg' fits ₹99,99,999 (a month's net), 'count' (2–3 digits)
-   *  is a fixed width. Money takes the spare room. */
+   *  stays compact. Money takes the spare room. */
   kind?: 'money' | 'money-lg' | 'count';
   /** Makes the cell a button — e.g. jump to the list behind the number. */
   onClick?: () => void;
@@ -321,14 +321,14 @@ const STAT_TILE: Record<StatTone, { tile: string; icon: string }> = {
   plum: { tile: 'bg-[var(--plum-light)]', icon: 'text-[var(--plum)]' },
 };
 
-// From tab: counts (2–3 digits) get a fixed width and never move; money
-// ranges from a day's ₹4,500 to ₹9,99,999 of dues, so it takes the flexible
-// share (with a minimum that fits its largest expected value). Phones split
-// the row evenly instead (see StatStrip).
+// Counts (2–3 digits) never take spare room: as wide as their label on
+// phones, a fixed width from tab:. Money ranges from a day's ₹4,500 to
+// ₹9,99,999 of dues, so it takes the flexible share (from tab: with a
+// minimum that fits its largest expected value).
 const STAT_WIDTH = {
-  money: 'tab:min-w-[8.5rem] tab:flex-1',
-  'money-lg': 'tab:min-w-[10rem] tab:flex-1',
-  count: 'tab:w-[9rem] tab:shrink-0',
+  money: 'flex-1 tab:min-w-[8.5rem]',
+  'money-lg': 'flex-1 tab:min-w-[10rem]',
+  count: 'shrink-0 tab:w-[9rem]',
 } as const;
 
 const STAT_COLS = ['grid-cols-1', 'grid-cols-1', 'grid-cols-2', 'grid-cols-3', 'grid-cols-4'];
@@ -337,13 +337,16 @@ const STAT_COLS = ['grid-cols-1', 'grid-cols-1', 'grid-cols-2', 'grid-cols-3', '
  * Headline numbers as one row of tinted tiles — no captions; each label
  * carries its own period ("Collected", "Oct visits"). Each tile: a white
  * icon badge in the tile's hue (from `sm:`; phones drop it so three fit),
- * the number over a short label. Phones split the row evenly; from `tab:`
- * counts are fixed-width and money flexes.
+ * the number over a short label. Money flexes and counts stay compact at
+ * every width; a phone row of one kind only is split evenly.
  * Workspace uses it; Reports and print keep `StatTile`.
  */
 export function StatStrip({ cells }: { cells: StatCell[] }) {
+  const counts = cells.filter((c) => (c.kind ?? 'count') === 'count').length;
+  const mixed = counts > 0 && counts < cells.length;
+  const phoneRow = mixed ? 'flex' : `grid ${STAT_COLS[Math.min(cells.length, 4)]}`;
   return (
-    <div className={`grid gap-1.5 tab:flex tab:gap-2 ${STAT_COLS[Math.min(cells.length, 4)]}`}>
+    <div className={`${phoneRow} gap-1.5 tab:flex tab:gap-2`}>
       {cells.map((cell) => {
         const tone = STAT_TILE[cell.tone ?? 'teal'];
         const body = (
