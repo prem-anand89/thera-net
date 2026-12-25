@@ -1,24 +1,30 @@
 import type { Repos } from '@/repositories/types';
 import type {
   Admission,
+  Appointment,
   CatalogItem,
   Clinic,
   ConsultationNote,
   Invoice,
   InvoicePayment,
+  NoReturnReasonItem,
   Patient,
+  PatientAdvance,
+  PatientModuleEnrollment,
   Payment,
+  ReferringSourceItem,
   Settlement,
   SettlementPayment,
   Therapist,
+  TreatmentItem,
   UUID,
   Visit,
   VisitCredit,
   VisitItem,
 } from '@/domain/types';
 
-// Version 3 stays current: visitItems / visitCredits were added as optional
-// keys (an older v3 file without them restores as "none").
+// Version 3 stays current: everything added since is an optional key, so an older v3 file restores without it and an
+// older app still opens a newer file.
 const BACKUP_VERSION = 3;
 
 export interface BackupBundle {
@@ -41,9 +47,72 @@ export interface BackupBundle {
   settlements: Settlement[];
   settlementPayments: SettlementPayment[];
   consultationNotes: ConsultationNote[];
+  // Added 2026-12-26; absent in earlier files.
+  patientAdvances?: PatientAdvance[];
+  appointments?: Appointment[];
+  /** Lists that patients point at: without them the server refuses the patient. */
+  referringSources?: ReferringSourceItem[];
+  noReturnReasons?: NoReturnReasonItem[];
+  treatments?: TreatmentItem[];
+  /** Which modules a patient is enrolled in; notes point at these. */
+  moduleEnrollments?: PatientModuleEnrollment[];
 }
 
+type BackupData = keyof Omit<BackupBundle, 'version' | 'exportedAt' | 'clinicId'>;
+
+/** What the backup card says is in the file. Typed by key, so data added to the bundle must be named here too. */
+export const BACKUP_CONTENTS: Record<BackupData, string> = {
+  patients: 'patients',
+  appointments: 'appointments',
+  visits: 'visits',
+  visitItems: 'services on each visit',
+  visitCredits: 'revenue shares',
+  consultationNotes: 'clinical notes',
+  invoices: 'invoices',
+  invoicePayments: 'invoice payment status',
+  payments: 'payments',
+  patientAdvances: 'patient advances',
+  settlements: 'partner settlements',
+  settlementPayments: 'settlement payments',
+  admissions: 'inpatient stays',
+  therapists: 'therapists',
+  catalog: 'services and prices',
+  treatments: 'treatment list',
+  referringSources: 'referral sources',
+  noReturnReasons: "reasons for not returning",
+  moduleEnrollments: 'clinical modules each patient uses',
+  clinic: 'clinic settings (for reference, not restored)',
+};
+
+export const BACKUP_LEFT_OUT = [
+  'uploaded images (logos, signatures, photos)',
+  'consent forms',
+  'home exercise programs',
+  'clinical questionnaire answers',
+  'booking requests',
+  'patient feedback',
+  'expenses',
+  'staff records, hours, attendance and leave',
+  'pay',
+  'logins',
+];
+
+/** What the server did with the appointments of a restore. */
+export interface AppointmentRestoreResult {
+  restored: number;
+  /** Already on the server, so left as they are. */
+  existing: number;
+  failed: { id: UUID; reason: string }[];
+  /** The appointments could not be sent at all (offline, or the server refused the call). */
+  error?: string;
+}
+
+/** The server side of a restore; see `appointmentRestore.ts`. */
+export type RestoreAppointments = (clinicId: UUID, rows: Appointment[]) => Promise<AppointmentRestoreResult>;
+
 export interface RestoreSummary {
+  patientAdvances: number;
+  appointments: AppointmentRestoreResult;
   therapists: number;
   catalog: number;
   patients: number;
@@ -60,7 +129,7 @@ export interface RestoreSummary {
 }
 
 // Therapist pay is never in a backup: it is server-only (older backups that carry it are restored without it).
-export function createBackupService(repos: Repos) {
+export function createBackupService(repos: Repos, restoreAppointments: RestoreAppointments) {
   /** Everything scoped to one clinic, bundled for a downloadable backup. */
   async function exportBundle(clinicId: UUID): Promise<BackupBundle> {
     const [
@@ -78,6 +147,12 @@ export function createBackupService(repos: Repos) {
       settlements,
       settlementPayments,
       consultationNotes,
+      patientAdvances,
+      appointments,
+      referringSources,
+      noReturnReasons,
+      treatments,
+      moduleEnrollments,
     ] = await Promise.all([
       repos.clinics.get(clinicId),
       repos.therapists.list(clinicId, true),
@@ -93,6 +168,12 @@ export function createBackupService(repos: Repos) {
       repos.settlements.list(clinicId),
       repos.settlementPayments.list(clinicId),
       repos.consultationNotes.listByClinic(clinicId),
+      repos.patientAdvances.listByClinic(clinicId),
+      repos.appointments.listByClinic(clinicId),
+      repos.referringSourceCatalog.list(clinicId, true),
+      repos.noReturnReasonCatalog.list(clinicId, true),
+      repos.treatmentCatalog.list(clinicId, true),
+      repos.patientModuleEnrollments.listAll(clinicId),
     ]);
     if (!clinic) throw new Error('Clinic not found');
 
@@ -114,6 +195,12 @@ export function createBackupService(repos: Repos) {
       settlements,
       settlementPayments,
       consultationNotes,
+      patientAdvances,
+      appointments,
+      referringSources,
+      noReturnReasons,
+      treatments,
+      moduleEnrollments,
     };
   }
 
@@ -145,6 +232,9 @@ export function createBackupService(repos: Repos) {
      * putLocal (local cache only) — if Supabase still has them, the normal
      * pull sync repopulates this anyway; this only matters for getting the
      * local cache usable again before that next sync.
+     *
+     * Appointments are written only by server functions, so they go last, straight to the server, once the records they
+     * point at have been sent. It adds only the missing ones and tells nobody.
      */
     async restoreBundle(bundle: BackupBundle, currentClinicId: UUID): Promise<RestoreSummary> {
       // Version 2 predates settlementPayments (SettlementCard's move from
@@ -163,6 +253,8 @@ export function createBackupService(repos: Repos) {
       const admissions = bundle.admissions ?? [];
       const visitItems = bundle.visitItems ?? [];
       const visitCredits = bundle.visitCredits ?? [];
+      const patientAdvances = bundle.patientAdvances ?? [];
+      const appointments = bundle.appointments ?? [];
 
       // A voided invoice stays void. The server owns that (void_invoice()
       // releases the visits and rejects any client write of status 'void' or
@@ -180,10 +272,21 @@ export function createBackupService(repos: Repos) {
       );
       const statusRowsToRestore = bundle.invoicePayments.filter((p) => !voidedInvoiceIds.has(p.invoiceId));
 
+      // The lists first: patients point at referral sources and reasons.
+      await Promise.all([
+        ...(bundle.referringSources ?? []).map((r) => repos.referringSourceCatalog.put(r)),
+        ...(bundle.noReturnReasons ?? []).map((r) => repos.noReturnReasonCatalog.put(r)),
+        ...(bundle.treatments ?? []).map((t) => repos.treatmentCatalog.put(t)),
+      ]);
       await Promise.all([
         ...bundle.therapists.map((t) => repos.therapists.put(t)),
         ...bundle.catalog.map((c) => repos.catalog.put(c)),
         ...bundle.patients.map((p) => repos.patients.put(p)),
+      ]);
+      // Advances before the payments drawn from them, and modules before the notes filed under them.
+      await Promise.all([
+        ...patientAdvances.map((a) => repos.patientAdvances.put(a)),
+        ...(bundle.moduleEnrollments ?? []).map((e) => repos.patientModuleEnrollments.put(e)),
       ]);
       // Stays after their patients and before the visits that point at them: the outbox pushes in queue order, and
       // a visit with an admission needs that admission on the server first.
@@ -202,7 +305,13 @@ export function createBackupService(repos: Repos) {
       await repos.visitItems.bulkPut(visitItems);
       await repos.visitCredits.bulkPut(visitCredits);
 
+      const appointmentResult: AppointmentRestoreResult = appointments.length
+        ? await restoreAppointments(currentClinicId, appointments)
+        : { restored: 0, existing: 0, failed: [] };
+
       return {
+        patientAdvances: patientAdvances.length,
+        appointments: appointmentResult,
         therapists: bundle.therapists.length,
         catalog: bundle.catalog.length,
         patients: bundle.patients.length,

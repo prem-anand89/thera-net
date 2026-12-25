@@ -273,6 +273,8 @@ export interface ConsultationNoteRepo {
 
 export interface PatientModuleEnrollmentRepo {
   get(id: UUID): Promise<PatientModuleEnrollment | undefined>;
+  /** Every enrollment in the clinic, whichever module. For the backup. */
+  listAll(clinicId: UUID): Promise<PatientModuleEnrollment[]>;
   /** All enrollments for a patient in a given module, oldest first — the
    *  first one is the episode Initial/Follow-up note-mode detection anchors on. */
   listByPatient(
@@ -308,6 +310,8 @@ export interface AdmissionRepo {
 
 export interface PatientAdvanceRepo {
   get(id: UUID): Promise<PatientAdvance | undefined>;
+  /** Every advance in the clinic, deleted ones included: a payment can still point at one. For the backup. */
+  listByClinic(clinicId: UUID): Promise<PatientAdvance[]>;
   /** A patient's advances, most-recently-received first. */
   listByPatient(clinicId: UUID, patientId: UUID): Promise<PatientAdvance[]>;
   /** Advances received on one date (YYYY-MM-DD) — the Daybook's second source. */

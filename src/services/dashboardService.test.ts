@@ -194,6 +194,7 @@ function makeFakeRepos() {
       put: async (n) => void consultationNotesStore.set(n.id, n),
     },
     patientModuleEnrollments: {
+      listAll: async () => [],
       get: async () => undefined,
       listByPatient: async () => [],
       getActive: async () => undefined,
@@ -201,6 +202,7 @@ function makeFakeRepos() {
       put: async () => {},
     },
     patientAdvances: {
+      listByClinic: async () => [],
       get: async () => undefined,
       listByPatient: async () => [],
       listByDate: async () => [],
