@@ -28,7 +28,7 @@ vi.mock('@/app/usePermissions', async (importOriginal) => ({
       hepAvailable: false,
       canFeature: (f) => tierIncludes(tier, f),
       planActive: true,
-      entitlementsLoading: false,
+      entitlementsLoading: false, planPending: false,
     }),
 }));
 vi.mock('@/services/planRequestService', () => ({ planRequestService: { open: async () => [], send: vi.fn() } }));

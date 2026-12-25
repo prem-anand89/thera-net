@@ -1462,6 +1462,7 @@ export function SessionNoteEditorView({
                 assessmentDraft={editor.fmEpisode.assessmentDraft}
                 fm={payload.fm}
                 onFmChange={(next) => update('fm', next)}
+                locked={editor.fmLocked}
                 readOnly={readOnly}
                 density={isPhoneWidth ? 'phone' : isTabletWidth ? 'tablet' : 'desktop'}
                 today={editor.fmEpisode.clinicalDate}

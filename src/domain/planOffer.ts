@@ -13,16 +13,23 @@ import type { PlanTier } from './types';
 export type PlanAsk = { feature: PlanFeature } | { limit: keyof TierLimits } | { tier: PlanTier };
 export type PaidTier = Exclude<PlanTier, 'lite'>;
 
-const FEATURES: Record<PlanFeature, { name: string; lines: [string, string, string] }> = {
+/** `listed`: the feature goes into a plan's list as its three lines, because one name would undersell it. */
+const FEATURES: Record<PlanFeature, { name: string; lines: [string, string, string]; listed?: true }> = {
   invoicing: { name: 'Bills and receipts', lines: ['Numbered bills for visits and packages', 'Print, save as PDF or send on WhatsApp', 'See what is paid and what is still due'] },
   notePrinting: { name: 'Printing notes', lines: ['Print a note or save it as a PDF', 'Session log and insurer packet', 'A summary to give the patient'] },
+  fascial: { name: 'Fascial Manipulation', lines: ['Segments, movement and palpation grids in your notes', 'Sequences suggested from your grades', 'A log of the segments treated at each visit'] },
   booking: { name: 'Online booking', lines: ['Your own booking link to share', 'Patients ask for a time, you confirm it', 'Your open days and hours are respected'] },
   sports: { name: 'Sports', lines: ['ACL pathway inside your notes', 'Sport tests with side to side results', 'A report to print for the athlete'] },
   revenueSplit: { name: 'Partner revenue share', lines: ['Share visit revenue with a hospital or centre', 'Each side’s share worked out for every visit', 'A monthly settlement to agree on'] },
   teamPay: { name: 'Therapist pay and payslips', lines: ['Each therapist’s pay worked out from their visits', 'Lock a month once it is agreed', 'Payslips to print or share'] },
   inpatient: { name: 'Inpatient', lines: ['Admit and discharge patients', 'Ward rounds for the day', 'One bill for the whole stay'] },
-  hr: { name: 'Leave, attendance, expenses and profit', lines: ['Leave and attendance for your team', 'A manager login for daily running', 'Clinic expenses and monthly profit'] },
+  hr: { name: 'Leave, attendance, expenses and profit', lines: ['A manager login for daily running', 'Leave and attendance, with unpaid leave carried into payslips', 'Clinic expenses and monthly profit'], listed: true },
 };
+
+/** What a plan is for, said first wherever the plan is offered. Only where the list alone does not make it clear. */
+export const PLAN_HEADLINES: Partial<Record<PlanTier, string>> = { clinic_plus: 'Run your clinic without being there' };
+
+const inPlanList = (feature: PlanFeature): string[] => (FEATURES[feature].listed ? FEATURES[feature].lines : [FEATURES[feature].name]);
 
 const TESTED_FIRST = ['sports', 'inpatient'] as const;
 const openToClinic = (feature: PlanFeature, clinic: EarlyAccessClinic) =>
@@ -30,7 +37,7 @@ const openToClinic = (feature: PlanFeature, clinic: EarlyAccessClinic) =>
 
 /** Every feature `can` says yes to that this clinic can open, by name: what Account lists as included. */
 export function includedFeatures(can: (feature: PlanFeature) => boolean, clinic: EarlyAccessClinic): string[] {
-  return (Object.keys(FEATURES) as PlanFeature[]).filter((f) => can(f) && openToClinic(f, clinic)).map((f) => FEATURES[f].name);
+  return (Object.keys(FEATURES) as PlanFeature[]).filter((f) => can(f) && openToClinic(f, clinic)).flatMap(inPlanList);
 }
 
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -61,7 +68,7 @@ export function planAdds(from: PlanTier, to: PlanTier, clinic: EarlyAccessClinic
     (l) => hasMore(from, to, l) && (l !== 'exercises' || featureOpenToClinic('exercises', clinic))
   );
   const features = (Object.keys(FEATURES) as PlanFeature[]).filter((f) => !tierIncludes(from, f) && tierIncludes(to, f) && openToClinic(f, clinic));
-  return [...limits.map((l) => limitLine(to, l)), ...features.map((f) => FEATURES[f].name)];
+  return [...limits.map((l) => limitLine(to, l)), ...features.flatMap(inPlanList)];
 }
 
 /** The plan that answers what was tapped, or null when the clinic has it already or no plan has more. */
@@ -88,7 +95,7 @@ export function planOffer(ask: PlanAsk, current: PlanTier, clinic: EarlyAccessCl
   const all = planAdds(current, tier, clinic);
   if ('feature' in ask) {
     const { name, lines } = FEATURES[ask.feature];
-    return { tier, featureName: name, lines, also: all.filter((a) => a !== name), source: 'locked', feature: ask.feature };
+    return { tier, featureName: name, lines, also: all.filter((a) => !inPlanList(ask.feature).includes(a)), source: 'locked', feature: ask.feature };
   }
   if ('limit' in ask) {
     const first = limitLine(tier, ask.limit);

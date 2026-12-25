@@ -20,6 +20,7 @@ const TIERS: PlanTier[] = ['lite', 'solo', 'clinic', 'clinic_plus'];
 const STARTS_AT: Record<PlanFeature, PlanTier> = {
   invoicing: 'solo',
   notePrinting: 'solo',
+  fascial: 'solo',
   booking: 'solo',
   sports: 'solo',
   revenueSplit: 'solo',

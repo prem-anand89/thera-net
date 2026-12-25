@@ -1,11 +1,16 @@
+import { useEffect, useState } from 'react';
 import { useClinic } from '@/app/clinicContext';
 import { useEntitlements } from '@/app/useEntitlements';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { includedFeatures, planAdds } from '@/domain/planOffer';
-import { PLAN_TIER_LABELS, tierLimitsSummary, tierRank, tiersAbove } from '@/domain/plans';
+import { featureOpenToClinic } from '@/domain/earlyAccess';
+import { PLAN_HEADLINES, includedFeatures, planAdds } from '@/domain/planOffer';
+import { PLAN_TIER_LABELS, TIER_LIMITS, tierLimitsSummary, tierRank, tiersAbove } from '@/domain/plans';
 import { therapistsUsed } from '@/domain/roster';
 import { loginsUsed } from '@/domain/seatCap';
+import type { PlanTier } from '@/domain/types';
+import { useExercises } from '@/features/hep/useHepData';
 import { repos } from '@/services';
+import { hepService } from '@/services/hepService';
 import { PlanLock } from '@/components/PlanLock';
 import { requestedOnLabel } from '@/components/PlanSheet';
 import { usePlanRequests } from '@/components/usePlanRequests';
@@ -30,6 +35,28 @@ function Ticked({ children }: { children: string }) {
   );
 }
 
+/** Exercises and active home programs against the plan. Programs live on the server, so that count is a dash offline. */
+function ExerciseTiles({ clinicId, tier }: { clinicId: string; tier: PlanTier }) {
+  const exercises = useExercises(clinicId);
+  const [programs, setPrograms] = useState<number | null>(null);
+  useEffect(() => {
+    let live = true;
+    Promise.resolve()
+      .then(() => hepService.countActivePrograms(clinicId))
+      .then((n) => live && setPrograms(n))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [clinicId]);
+  return (
+    <>
+      <StatTile label="Exercises" value={`${exercises?.length ?? '—'} / ${TIER_LIMITS[tier].exercises}`} />
+      <StatTile label="Active home programs" value={`${programs ?? '—'} / ${TIER_LIMITS[tier].activePrograms}`} />
+    </>
+  );
+}
+
 /** Read-only — nothing here is admin-editable, matching the server model
  *  (clinic_plans has no write policy at all; see Phase 0 of the tier plan). */
 export function PlanSection({ onOpenModules }: { onOpenModules: () => void }) {
@@ -37,7 +64,6 @@ export function PlanSection({ onOpenModules }: { onOpenModules: () => void }) {
   const {
     tier,
     status,
-    maxMembers,
     visitCapPerMonth,
     maxTherapists,
     maxFrontDesk,
@@ -82,11 +108,11 @@ export function PlanSection({ onOpenModules }: { onOpenModules: () => void }) {
           <VisitCapNotice />
         </div>
         {!loading && <p className="mt-1 text-xs text-[var(--muted)]">{tierLimitsSummary(tier)}</p>}
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:w-fit">
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:w-fit sm:grid-cols-3">
           <StatTile label="Therapists" value={used(roster && therapistsUsed(roster), maxTherapists)} />
           <StatTile label="Front desk logins" value={used(members ? loginsUsed(members, 'front_desk') : undefined, maxFrontDesk)} />
-          <StatTile label="Admin and therapist logins" value={used(members ? loginsUsed(members, 'admin') : undefined, maxMembers)} />
           <StatTile label="Visits this month" value={used(visitsThisMonth, visitCapPerMonth)} />
+          {enforcementEnabled && !planPending && TIER_LIMITS[tier].exercises !== null && featureOpenToClinic('exercises', clinic) && <ExerciseTiles clinicId={clinic.id} tier={tier} />}
         </div>
       </SectionCard>
       <SectionCard id="settings-card-account-included" title="What's included">
@@ -104,6 +130,7 @@ export function PlanSection({ onOpenModules }: { onOpenModules: () => void }) {
       </SectionCard>
       {bigger.length > 0 && (
         <SectionCard id="settings-card-account-next" title={`${PLAN_TIER_LABELS[bigger[0]]} adds`}>
+          {PLAN_HEADLINES[bigger[0]] && <p className="mb-2 text-sm font-medium text-[var(--ink)]">{PLAN_HEADLINES[bigger[0]]}</p>}
           <ul className="grid gap-x-6 gap-y-2 text-sm text-[var(--ink)] sm:grid-cols-2">
             {planAdds(tier, bigger[0], clinic).map((name) => (
               <Ticked key={name}>{name}</Ticked>

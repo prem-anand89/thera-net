@@ -75,6 +75,8 @@ export interface AssessmentEditorState {
   status: 'draft' | 'completed';
   reopened: boolean;
   canReopen: boolean;
+  /** `usePermissions().fmLocked`: FM shows only when this note already holds it. */
+  fmLocked?: boolean;
   reopen: () => Promise<boolean>;
   finishEditing: (options?: { skipRedFlagConfirm?: boolean }) => Promise<boolean>;
   readOnly: boolean;
@@ -116,7 +118,7 @@ export function useAssessmentEditor({
   onSaved,
 }: UseAssessmentEditorArgs): AssessmentEditorState {
   const clinic = useClinic();
-  const { canViewClinicalNotes, canPrintNotes, canCollectPayment, canUseExercises } = usePermissions();
+  const { canViewClinicalNotes, canPrintNotes, canCollectPayment, canUseExercises, fmLocked } = usePermissions();
   const { isAdmin, myTherapistId, isUnlinkedTherapist } = useWorkspaceScope();
   const confirmingRedFlagsRef = useRef(false);
 
@@ -825,6 +827,7 @@ export function useAssessmentEditor({
     status,
     reopened,
     canReopen,
+    fmLocked,
     reopen,
     finishEditing,
     readOnly,

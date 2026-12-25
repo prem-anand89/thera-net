@@ -36,10 +36,11 @@ describe('plan_tier_defaults matches TIER_LIMITS', () => {
 describe('tier_has_feature matches TIER_FEATURES', () => {
   const sql = readFileSync('supabase/migrations/20270109110000_plan_features.sql', 'utf8');
   const rows = [...sql.matchAll(/\('(lite|solo|clinic|clinic_plus)',\s*'(\w+)',\s*(true|false)\)/g)];
-  // Written out by the type, so a feature added to the app without a row in SQL fails here.
+  // Written out by the type, so a feature added to the app without a row in SQL fails here. `fascial` is checked only by
+  // the app: the server saves a note whatever it holds.
   const features = Object.keys({
     invoicing: 1, notePrinting: 1, booking: 1, sports: 1, revenueSplit: 1, inpatient: 1, teamPay: 1, hr: 1,
-  } satisfies Record<PlanFeature, 1>) as PlanFeature[];
+  } satisfies Record<Exclude<PlanFeature, 'fascial'>, 1>) as PlanFeature[];
 
   it('has one row for every plan and feature', () => {
     expect(rows.map((r) => `${r[1]} ${r[2]}`).sort()).toEqual(TIERS.flatMap((t) => features.map((f) => `${t} ${f}`)).sort());

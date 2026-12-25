@@ -59,6 +59,11 @@ export interface Permissions {
   /** Print / save-as-PDF of notes, session logs and insurer packets (Solo and above). Fails closed while the plan loads. */
   canPrintNotes: boolean;
   /**
+   * Fascial Manipulation cannot be started in a note (Starter). Notes that already hold it stay readable, and a draft that
+   * holds it can be finished. False while the plan is unknown, so FM never disappears from an open note.
+   */
+  fmLocked: boolean;
+  /**
    * Reports → Monthly statement. Admin on every plan: with no partner or
    * therapist split configured (Starter cannot set one) the page is just
    * billed totals, visits and patients. The split-shaped Ledger → Credits
@@ -108,10 +113,12 @@ export function computePermissions(input: {
   hepAvailable: boolean;
   /** `clinic_members.shared_desk` of this login. */
   sharedDesk?: boolean;
-  canFeature: (f: 'invoicing' | 'revenueSplit' | 'notePrinting' | 'teamPay' | 'hr') => boolean;
+  canFeature: (f: 'invoicing' | 'revenueSplit' | 'notePrinting' | 'fascial' | 'teamPay' | 'hr') => boolean;
   /** The plan is active, or limits are off. The server refuses every HR call on a past due or read-only plan. */
   planActive: boolean;
   entitlementsLoading: boolean;
+  /** The plan is not known yet (nothing fetched, nothing cached). */
+  planPending: boolean;
 }): Permissions {
   const hrEnabled = input.canFeature('hr') && input.planActive && input.hrEnabledFlag;
   const canManageHr = (input.isAdmin || input.isManager) && hrEnabled;
@@ -138,6 +145,7 @@ export function computePermissions(input: {
     invoiceRoleOk: input.invoicingAccess === 'everyone' || input.isAdmin || input.isFrontDesk || input.isManager,
     entitlementsLoading: input.entitlementsLoading,
     canPrintNotes: input.canFeature('notePrinting'),
+    fmLocked: !input.planPending && !input.canFeature('fascial'),
     canViewMonthlyStatement: input.isAdmin || (input.isManager && hrEnabled),
     canCollectPayment: collectPaymentAllowed({
       invoicingAccess: input.invoicingAccess,
@@ -167,5 +175,6 @@ export function usePermissions(): Permissions {
     canFeature: (f) => entitlements.can(f),
     planActive: !entitlements.enforcementEnabled || entitlements.status === 'active',
     entitlementsLoading: entitlements.loading,
+    planPending: entitlements.planPending,
   });
 }

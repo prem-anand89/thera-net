@@ -3858,13 +3858,18 @@ pure tier → feature map (`tierIncludes()`) the hook's `can()` reads, plus `cur
 | Exercises / active programs | 10 / 5 | unlimited | unlimited | unlimited |
 | Bills (`invoicing`), note printing (`notePrinting`) | – | ✓ | ✓ | ✓ |
 | Online booking (`booking`), Sports (`sports`) | – | ✓ | ✓ | ✓ |
+| Fascial Manipulation in notes (`fascial`) | – | ✓ | ✓ | ✓ |
 | Partner hospital share, its settlement, Credits bill detail (`revenueSplit`) | – | ✓ | ✓ | ✓ |
 | Therapist pay, month lock, payslips (`teamPay`), Inpatient (`inpatient`) | – | – | ✓ | ✓ |
 | Manager role, leave, attendance, expenses, profit (`hr`) | – | – | – | ✓ |
 
 The numbers live in `TIER_LIMITS` and the ticks in `TIER_FEATURES` (`domain/plans.ts`); the server's copies are
 `plan_tier_defaults(tier)` (migration `20270109100000`) and `tier_has_feature(tier, feature)` (`20270109110000`).
-`planLimits.parity.test.ts` fails if either pair differs. The numbers are *defaults for a tier*: enforcement always
+`planLimits.parity.test.ts` fails if either pair differs. `fascial` has no SQL row: only the app checks it
+(`usePermissions().fmLocked`, false while the plan is unknown), because the server saves a note whatever it holds. On
+Starter there is no `+ FM` and no automatic FM switch; a note that already holds FM keeps showing it, a draft with FM can
+be finished, and a session note can still open the episode's earlier FM to read. No lock shows in the note; Settings ›
+Modules offers it. The full MSK assessment, session notes and safety checks are on every plan. The numbers are *defaults for a tier*: enforcement always
 reads the clinic's own `clinic_plans` row (one live clinic has 100 logins). `platform_admin.set_clinic_tier` keeps a
 clinic's own numbers and moves the rest. The client and the server both stop at the visit cap + 20 (`VISIT_CAP_GRACE`, compared with the trigger's
 `v_buffer` by the parity test).
@@ -3985,8 +3990,11 @@ by direct testing before anything in production exercised the broken path.
 
 **Settings UI (Phase 3)** — the first user-visible part of the tier plan.
 `SettingsPage.tsx` gains an "Account" group with a read-only `plan` section
-(`PlanSection`): tier, status, therapists, front desk logins, and admin and therapist logins (every login that is not front desk) used/limit, visits this month/cap, and
+(`PlanSection`): tier, status, therapists and front desk logins used/limit, visits this month/cap, on Starter with Exercises also exercises
+and active home programs ("8 / 10"), and
 what is included now and what the next plan adds (`includedFeatures`, `planAdds`), all read from `useEntitlements()`.
+The limit on admin and therapist logins still applies but is not listed here; Team says so when it is reached. Practice Pro
+is introduced everywhere with `PLAN_HEADLINES` ("Run your clinic without being there") and its HR feature listed as three lines.
 Every section resolves to one of three states, per the design in Part 3 of
 the tier plan:
 

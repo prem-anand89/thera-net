@@ -37,7 +37,12 @@ describe('planAdds: what a bigger plan has that this one does not', () => {
       'Therapist pay and payslips',
       'Inpatient',
     ]);
-    expect(planAdds('clinic', 'clinic_plus', early)).toEqual(['10 therapists', 'Leave, attendance, expenses and profit']);
+    expect(planAdds('clinic', 'clinic_plus', early)).toEqual([
+      '10 therapists',
+      'A manager login for daily running',
+      'Leave and attendance, with unpaid leave carried into payslips',
+      'Clinic expenses and monthly profit',
+    ]);
   });
 
   it('leaves out what this clinic cannot open yet', () => {
@@ -51,7 +56,7 @@ describe('planAdds: what a bigger plan has that this one does not', () => {
 
 describe('planOffer: what the sheet says', () => {
   it('three short lines for every feature', () => {
-    const features = ['invoicing', 'notePrinting', 'booking', 'sports', 'revenueSplit', 'inpatient', 'teamPay', 'hr'] satisfies PlanFeature[];
+    const features = ['invoicing', 'notePrinting', 'fascial', 'booking', 'sports', 'revenueSplit', 'inpatient', 'teamPay', 'hr'] satisfies PlanFeature[];
     for (const feature of features) {
       expect(tierIncludes('lite', feature)).toBe(false);
       const offer = planOffer({ feature }, 'lite', early)!;
@@ -64,6 +69,11 @@ describe('planOffer: what the sheet says', () => {
     expect(offer).toMatchObject({ tier: 'solo', source: 'locked', feature: 'booking' });
     expect(offer.also).toContain('Unlimited visits');
     expect(offer.also).not.toContain('Online booking');
+  });
+
+  it('does not repeat a feature that is listed line by line', () => {
+    const offer = planOffer({ feature: 'hr' }, 'clinic', other)!;
+    expect(offer.also).toEqual(['10 therapists']);
   });
 
   it('for a limit, the limit itself comes first', () => {

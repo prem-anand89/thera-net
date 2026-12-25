@@ -10,7 +10,7 @@ const state = (key: ModuleKey, c: Clinic, tier: PlanTier) => moduleState(mod(key
 
 describe('the module list', () => {
   it('is grouped as Clinical, then Running the clinic', () => {
-    expect(CLINIC_MODULES.filter((m) => m.group === 'clinical').map((m) => m.key)).toEqual(['sports', 'exercises', 'inpatient']);
+    expect(CLINIC_MODULES.filter((m) => m.group === 'clinical').map((m) => m.key)).toEqual(['fascial', 'sports', 'exercises', 'inpatient']);
     expect(CLINIC_MODULES.filter((m) => m.group === 'running').map((m) => m.key)).toEqual(['booking', 'hr', 'partner']);
   });
 });
@@ -40,6 +40,8 @@ describe('moduleState', () => {
   });
 
   it('a module the plan does not have reads plan', () => {
+    expect(state('fascial', clinic(), 'lite')).toBe('plan');
+    expect(state('fascial', clinic({ earlyAccess: false }), 'solo')).toBe('on');
     expect(state('sports', clinic(), 'lite')).toBe('plan');
     expect(state('inpatient', clinic(), 'solo')).toBe('plan');
     expect(state('hr', clinic(), 'clinic')).toBe('plan');

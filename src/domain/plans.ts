@@ -2,25 +2,25 @@ import type { PlanTier } from './types';
 
 /**
  * What a plan switches on. Who may use a feature inside a clinic is `usePermissions`; whether a clinic with a partner
- * hospital shows partner sections is the clinic's own setting. Writing notes is never gated; only `notePrinting`
- * (print / save as PDF of a note, session log or insurer packet) is.
+ * hospital shows partner sections is the clinic's own setting. Writing notes is never gated; `notePrinting` (print / save
+ * as PDF of a note, session log or insurer packet) and starting Fascial Manipulation in a note (`fascial`) are.
  *
  * `tier_has_feature()` (migration 20270109110000) holds the same ticks for the server; `planLimits.parity.test.ts`
- * keeps the two equal.
+ * keeps the two equal. `fascial` is the one tick only the app checks: notes are saved whatever they hold.
  */
-export type PlanFeature = 'invoicing' | 'notePrinting' | 'booking' | 'sports' | 'revenueSplit' | 'inpatient' | 'teamPay' | 'hr';
+export type PlanFeature = 'invoicing' | 'notePrinting' | 'fascial' | 'booking' | 'sports' | 'revenueSplit' | 'inpatient' | 'teamPay' | 'hr';
 
 /**
- * Each plan includes everything before it. Solo adds bills, printing, online booking, Sports and the partner hospital's
- * share (`revenueSplit`, with its settlement in Numbers › Payouts); Practice adds therapist pay, month lock and payslips
+ * Each plan includes everything before it. Solo adds bills, printing, online booking, Fascial Manipulation, Sports and the partner
+ * hospital's share (`revenueSplit`, with its settlement in Numbers › Payouts); Practice adds therapist pay, month lock and payslips
  * (`teamPay`) and inpatient; Practice Pro adds the HR module (`hr`: manager role, leave, attendance, expenses, monthly
  * profit; the clinic also has to switch it on). How many people and visits a plan has is a number: see `TIER_LIMITS`.
  */
 const TIER_FEATURES: Record<PlanTier, Record<PlanFeature, boolean>> = {
-  lite: { invoicing: false, notePrinting: false, booking: false, sports: false, revenueSplit: false, inpatient: false, teamPay: false, hr: false },
-  solo: { invoicing: true, notePrinting: true, booking: true, sports: true, revenueSplit: true, inpatient: false, teamPay: false, hr: false },
-  clinic: { invoicing: true, notePrinting: true, booking: true, sports: true, revenueSplit: true, inpatient: true, teamPay: true, hr: false },
-  clinic_plus: { invoicing: true, notePrinting: true, booking: true, sports: true, revenueSplit: true, inpatient: true, teamPay: true, hr: true },
+  lite: { invoicing: false, notePrinting: false, fascial: false, booking: false, sports: false, revenueSplit: false, inpatient: false, teamPay: false, hr: false },
+  solo: { invoicing: true, notePrinting: true, fascial: true, booking: true, sports: true, revenueSplit: true, inpatient: false, teamPay: false, hr: false },
+  clinic: { invoicing: true, notePrinting: true, fascial: true, booking: true, sports: true, revenueSplit: true, inpatient: true, teamPay: true, hr: false },
+  clinic_plus: { invoicing: true, notePrinting: true, fascial: true, booking: true, sports: true, revenueSplit: true, inpatient: true, teamPay: true, hr: true },
 };
 
 /**

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useClinic } from '@/app/clinicContext';
 import { useEntitlements } from '@/app/useEntitlements';
 import { clinicTimezone, clinicToday } from '@/domain/clinicRegion';
-import { planOffer, priceLines, type PlanAsk, type PlanOffer } from '@/domain/planOffer';
+import { PLAN_HEADLINES, planOffer, priceLines, type PlanAsk, type PlanOffer } from '@/domain/planOffer';
 import { PLAN_TIER_LABELS } from '@/domain/plans';
 import { toFriendlyMessage } from '@/lib/errors';
 import { planRequestService } from '@/services/planRequestService';
@@ -71,7 +71,7 @@ function OfferBody({ offer, showPlan }: { offer: PlanOffer; showPlan: boolean })
               Included in <span className="font-semibold text-[var(--ink)]">{PLAN_TIER_LABELS[offer.tier]}</span>
             </>
           ) : (
-            'What you would get'
+            (PLAN_HEADLINES[offer.tier] ?? 'What you would get')
           )}
         </p>
       )}

@@ -331,7 +331,7 @@ function AssessmentEditorInner() {
     earlierFmVisitCount: editor.earlierFmVisits?.length ?? 0,
     fmDismissed: editor.payload.fmDismissed,
   });
-  const hasFm = fmAdded || hasFmData(editor.payload) || fmAuto;
+  const hasFm = hasFmData(editor.payload) || (!editor.fmLocked && (fmAdded || fmAuto));
   const fmWithData = hasFmData(editor.payload);
   const canRemoveFm = hasFm && !editor.readOnly;
   const inFm = editorView === 'fm' && hasFm;
@@ -2092,7 +2092,7 @@ function AssessmentEditorInner() {
               onDismiss={() => setBaselineDismissed(true)}
             />
           )}
-          {!hasFm && !editor.readOnly && (
+          {!hasFm && !editor.readOnly && !editor.fmLocked && (
             <div data-testid="fm-add-bar" className="mb-2.5 flex flex-wrap items-center gap-1.5">
               <Button
                 type="button"

@@ -8,7 +8,7 @@ import type { Clinic } from './types';
  * The whole features a clinic can turn on, in one list: Settings › Modules draws its rows from it and Settings search
  * finds them from it. A new module is added here, not on the page.
  */
-export type ModuleKey = 'exercises' | 'sports' | 'inpatient' | 'booking' | 'hr' | 'partner';
+export type ModuleKey = 'fascial' | 'exercises' | 'sports' | 'inpatient' | 'booking' | 'hr' | 'partner';
 /** `soon`: still being tested and not open to this clinic. `plan`: a bigger plan has it. */
 export type ModuleState = 'on' | 'off' | 'soon' | 'plan';
 /** The modules with a plain switch on the page. The others are turned on in their own card, or are always on. */
@@ -34,6 +34,16 @@ interface ModuleBase {
 export type ClinicModule = ModuleBase & ({ control: 'switch'; key: SwitchModuleKey } | { control: 'form' | 'status' });
 
 export const CLINIC_MODULES: readonly ClinicModule[] = [
+  {
+    key: 'fascial',
+    name: 'Fascial Manipulation',
+    description: 'Segments, palpation grid and sequences in notes.',
+    group: 'clinical',
+    feature: 'fascial',
+    early: null,
+    control: 'status',
+    keywords: ['fascial manipulation', 'fm', 'stecco', 'fascia'],
+  },
   {
     key: 'sports',
     name: 'Sports',
@@ -109,6 +119,8 @@ export function planAllows(m: ClinicModule, can: Can): boolean {
 
 function isOn(key: ModuleKey, clinic: Clinic, can: Can): boolean {
   switch (key) {
+    case 'fascial':
+      return can('fascial');
     case 'sports':
       return sportsOnForClinic(clinic);
     case 'exercises':

@@ -7,8 +7,9 @@ import type { PlanTier } from '@/domain/types';
 
 let tier: PlanTier = 'solo';
 let limits = true;
+let earlyAccess = false;
 let requests: unknown[] = [];
-vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1', name: 'Apex', timezone: 'Asia/Kolkata', earlyAccess: false }) }));
+vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1', name: 'Apex', timezone: 'Asia/Kolkata', earlyAccess }) }));
 vi.mock('@/app/usePermissions', () => ({ usePermissions: () => ({ isAdmin: true }) }));
 vi.mock('@/app/useEntitlements', () => ({
   useEntitlements: () => ({
@@ -30,6 +31,9 @@ vi.mock('@/services', () => ({ repos: { therapists: { list: async () => [{ activ
 vi.mock('dexie-react-hooks', () => ({ useLiveQuery: () => [{ active: true }] }));
 vi.mock('@/services/planRequestService', () => ({ planRequestService: { open: async () => requests, send: vi.fn() } }));
 
+vi.mock('@/features/hep/useHepData', () => ({ useExercises: () => Array.from({ length: 8 }, (_, id) => ({ id })) }));
+vi.mock('@/services/hepService', () => ({ hepService: { countActivePrograms: async () => 2 } }));
+
 import { PlanSection } from './PlanSection';
 
 const show = () => render(<PlanSection onOpenModules={vi.fn()} />);
@@ -37,6 +41,7 @@ const show = () => render(<PlanSection onOpenModules={vi.fn()} />);
 beforeEach(() => {
   tier = 'solo';
   limits = true;
+  earlyAccess = false;
   requests = [];
 });
 afterEach(cleanup);
@@ -49,6 +54,34 @@ describe('Account: your plan and the next one', () => {
     expect(screen.getByRole('heading', { name: 'Practice adds' })).toBeInTheDocument();
     expect(screen.getByText('5 therapists')).toBeInTheDocument();
     expect(screen.getByText('Therapist pay and payslips')).toBeInTheDocument();
+  });
+
+  it('shows the exercise limits on Starter only, and only to a clinic that has Exercises', async () => {
+    tier = 'lite';
+    show();
+    expect(screen.queryByText('Exercises')).toBeNull();
+    cleanup();
+    earlyAccess = true;
+    show();
+    expect(screen.getByText('8 / 10')).toBeInTheDocument();
+    expect(await screen.findByText('2 / 5')).toBeInTheDocument();
+    cleanup();
+    tier = 'solo';
+    show();
+    expect(screen.queryByText('Active home programs')).toBeNull();
+  });
+
+  it('counts therapists and front desk logins, not admin and therapist logins', () => {
+    show();
+    expect(screen.getByText('Front desk logins')).toBeInTheDocument();
+    expect(screen.queryByText(/therapist logins/)).toBeNull();
+  });
+
+  it('says first what Practice Pro is for', () => {
+    tier = 'clinic';
+    show();
+    expect(screen.getByText('Run your clinic without being there')).toBeInTheDocument();
+    expect(screen.getByText('A manager login for daily running')).toBeInTheDocument();
   });
 
   it('opens the price and request for each bigger plan', () => {
