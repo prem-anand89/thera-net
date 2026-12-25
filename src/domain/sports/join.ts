@@ -78,3 +78,21 @@ export function joinedOn(p: Pick<PathwayRecord, 'events'> | undefined): string |
 
 /** Outside rows of a note's test list. */
 export const isExternalRow = (r: Pick<TestRow, 'source'>): boolean => r.source === 'external';
+
+/**
+ * The phases this clinic has seen the athlete in: the present one, any a note or the timeline holds, and any they were
+ * moved on from here. A pathway that starts at phase 2 has not seen phase 1, whether or not it was called a join.
+ */
+export function phasesSeen(p: Pick<PathwayRecord, 'phase' | 'events' | 'confirmations' | 'attachedAt' | 'surgeryDate'>, earlier: readonly { phase?: PhaseNumber }[] = []): Set<PhaseNumber> {
+  const seen = new Set<PhaseNumber>([p.phase]);
+  for (const e of earlier) if (e.phase !== undefined) seen.add(e.phase);
+  for (const c of p.confirmations ?? []) { seen.add(c.phase); if (c.toPhase !== undefined) seen.add(c.toPhase); }
+  for (const e of p.events ?? []) {
+    if (e.phase === undefined) continue;
+    seen.add(e.phase);
+    // "Confirmed" is the move into a phase, made here from the one before.
+    if (e.type === 'phase_confirmed' && e.phase > 0) seen.add((e.phase - 1) as PhaseNumber);
+  }
+  if (p.surgeryDate && p.attachedAt && p.attachedAt.slice(0, p.surgeryDate.length) < p.surgeryDate) seen.add(0);
+  return seen;
+}

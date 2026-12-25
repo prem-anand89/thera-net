@@ -166,3 +166,13 @@ export function pastFlexionLimit(p: Pick<PathwayRecord, 'limits'>, angle: number
   if (!l || max === null || max === undefined || angle === undefined || angle <= max) return null;
   return `${angle}° is past the limit: ${lowerFirst(limitName(l))}, ${untilText(l)}`;
 }
+
+/** Knee tests that load a healing repair. */
+const STRESSES_REPAIR = /mcmurray|valgus stress/i;
+
+/** Tests not to suggest in the first 12 weeks after a meniscus repair. They can still be added by name. */
+export function testsHeldAfterRepair(p: PathwayRecord | null | undefined, tests: readonly string[], onDate: string): string[] {
+  if (!p || !repaired(p)) return [];
+  const weeks = weeksSinceSurgery(p.surgeryDate, onDate)?.weeks;
+  return weeks !== undefined && weeks >= 0 && weeks < 12 ? tests.filter((t) => STRESSES_REPAIR.test(t)) : [];
+}

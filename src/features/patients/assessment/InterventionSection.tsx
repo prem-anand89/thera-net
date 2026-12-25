@@ -4,6 +4,7 @@ import { readFm } from '@/domain/fm/fmPayload';
 import { fmCounts } from '@/domain/fm/fmRemaining';
 import { Button } from '@/components/Button';
 import { normalizeExerciseName } from '@/domain/assessment/exerciseName';
+import { limitLine, openLimits, takesLimits } from '@/domain/sports/limits';
 import type { ImportedExerciseLine } from '@/domain/assessment/hepImport';
 import type {
   AssessmentPayloadV14,
@@ -250,6 +251,9 @@ function cleanExerciseLine(line: ExerciseLineV14): ExerciseLineV14 {
 }
 
 /** Drops blank fields. Values are kept as typed: this runs on every keystroke, so trimming would eat the space between words. */
+/** Load fields whose place is the ACL card once a pathway is on. */
+const ON_ACL_CARD: ReadonlySet<LoadField> = new Set<LoadField>(['weightBearing', 'romLimit', 'brace']);
+
 function cleanLoadManagement(
   lm?: TreatmentV14['loadManagement']
 ): TreatmentV14['loadManagement'] | undefined {
@@ -520,7 +524,17 @@ export function InterventionSection({
   );
 
   const loadCount = countLoadFields(tx.loadManagement);
-  const rawPrevLoad = previous?.treatment?.loadManagement;
+  // On an ACL pathway the weight-bearing, bend and brace limits have one home, the ACL card, with an end date and who set
+  // them. They are listed here, and typed here only while an older entry still holds one.
+  const pathwayHasLimits = Boolean(payload.pathway && takesLimits(payload.pathway));
+  const pathwayLimits = payload.pathway && pathwayHasLimits ? openLimits(payload.pathway) : [];
+  const rawPrevLoad = useMemo(() => {
+    const load = previous?.treatment?.loadManagement;
+    if (!load || !pathwayHasLimits) return load;
+    const { weightBearing: _w, romLimit: _r, brace: _b, ...rest } = load;
+    void [_w, _r, _b];
+    return rest;
+  }, [previous, pathwayHasLimits]);
   const prevImpPrecautions = (previous?.impression?.precautions ?? '').trim();
   const prevLoad = useMemo(() => {
     if (!rawPrevLoad && !prevImpPrecautions) return undefined;
@@ -541,7 +555,7 @@ export function InterventionSection({
   const showLoad = (field: LoadField) =>
     readOnly
       ? Boolean(tx.loadManagement?.[field])
-      : showAllLoadFields || defaultLoadFields.has(field) || Boolean(tx.loadManagement?.[field]);
+      : Boolean(tx.loadManagement?.[field]) || (!(pathwayHasLimits && ON_ACL_CARD.has(field)) && (showAllLoadFields || defaultLoadFields.has(field)));
   const bracePlaceholder =
     loadGroup === 'lower'
       ? 'e.g. hinged knee brace locked 0–90°'
@@ -1870,6 +1884,14 @@ export function InterventionSection({
                   </div>
 
                   <div data-testid="load-management-panel" className="space-y-2.5 pl-2.5">
+                    {!readOnly && pathwayHasLimits && (
+                      <div data-testid="pathway-limits" className="rounded-lg bg-[var(--paper)] px-3 py-2 text-sm text-[var(--ink)]">
+                        {pathwayLimits.length > 0 && (
+                          <ul className="mb-1 space-y-0.5">{pathwayLimits.map((l) => <li key={l.id}>{limitLine(l)}</li>)}</ul>
+                        )}
+                        <p className="text-caption text-[var(--muted)]">Weight-bearing, knee bend and brace limits are set on the ACL card, under Limits now.</p>
+                      </div>
+                    )}
                     {!readOnly && prevLoadText && loadCount === 0 && prevLoad && (
                       <div
                         data-testid="load-management-last"

@@ -34,6 +34,7 @@ import { ChiefComplaintSection } from './ChiefComplaintSection';
 import { ConditionCard } from './ConditionCard';
 import { ContextCard } from './ContextCard';
 import { AttachPathwaySheet } from './AttachPathwaySheet';
+import { complaintWithSurgery } from '@/domain/sports/pathwayComplaint';
 import {
   areaForRegion,
   secondaryFromArea,
@@ -2056,6 +2057,7 @@ function AssessmentEditorInner({ onNoteIdTaken }: { onNoteIdTaken?: (noteId: str
               editor.updatePayload((prev) => ({
                 ...prev,
                 pathway: record,
+                chiefComplaint: complaintWithSurgery(prev.chiefComplaint, record, editor.fmVisitDate, prev.pathway),
                 // Outside results (join mid-rehab) are external test rows; the Battery never shows or edits them.
                 ...(outsideRows?.length ? { objective: { ...prev.objective, tests: [...(prev.objective.tests ?? []), ...outsideRows] } } : {}),
               }));

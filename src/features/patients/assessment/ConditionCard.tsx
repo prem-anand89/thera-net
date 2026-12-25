@@ -8,7 +8,7 @@ import type { EpisodeNote } from '@/domain/sports/episode';
 import { noteReading, testRowOf, type EntryPlace } from '@/domain/sports/goalEntry';
 import { goalCount, goalRows, testsLeft, type TestRef } from '@/domain/sports/goals';
 import { goalExercises } from '@/domain/sports/treatmentSets';
-import { externalMeasureName, isExternalRow, joinedAtPhase, joinedOn } from '@/domain/sports/join';
+import { externalMeasureName, isExternalRow, joinedAtPhase, phasesSeen, joinedOn } from '@/domain/sports/join';
 import { applyConfirmation, canMoveOn, moveMadeHere, moveOn, OVERRIDE_REASONS, undoMove } from '@/domain/sports/overrides';
 import { DISCHARGE_REASONS, MANUAL_STATUSES, setPathwayStatus, statusLabel, type PathwayRecord } from '@/domain/sports/pathway';
 import { clinicDayOf } from '@/domain/sports/readMeasure';
@@ -183,6 +183,7 @@ export function ConditionCard({
 
   const confirmedOn = (phase: PhaseNumber) => pathway.events?.filter((e) => e.type === 'phase_confirmed' && e.phase === phase).at(-1)?.date;
   const joinedAt = joinedAtPhase(pathway);
+  const seen = phasesSeen(pathway, elsewhere.flatMap((n) => (n.assessmentPayload as { pathway?: PathwayRecord } | null | undefined)?.pathway ?? []));
   const reinjured = reinjuryLine(pathway);
   const joinDate = joinedOn(pathway);
   const outside = (payload.objective.tests ?? []).filter(isExternalRow);
@@ -278,12 +279,13 @@ export function ConditionCard({
 
       <ol aria-label="Pathway phases" className="mt-3 flex items-start gap-1 overflow-x-auto">
         {phases.map((p) => {
-          const done = p.phase < pathway.phase;
+          const past = p.phase < pathway.phase;
+          const done = past && seen.has(p.phase);
           const current = p.phase === pathway.phase;
           const when = confirmedOn(p.phase);
           const sub = current
             ? count.total > 0 ? `${count.met} of ${count.total} ${p.phase === 0 ? 'targets' : 'goals'}` : p.typical
-            : done ? (joinedAt !== undefined && p.phase < joinedAt ? 'not seen here' : p.phase === 0 ? 'baseline saved' : when ? `done · ${formatDateDM(when)}` : 'done') : p.typical;
+            : done ? (p.phase === 0 ? 'baseline saved' : when ? `done · ${formatDateDM(when)}` : 'done') : past ? 'not seen here' : p.typical;
           return (
             <li key={p.phase} data-testid={`phase-step-${p.phase}`} aria-current={current ? 'step' : undefined} className="flex min-w-[88px] flex-1 flex-col items-center gap-1 text-center">
               <span
@@ -292,7 +294,7 @@ export function ConditionCard({
                   : current ? 'border-[var(--teal-mid)] bg-[var(--surface)] text-[var(--teal-strong)] ring-2 ring-[var(--teal-mist)]'
                   : 'border-[var(--border)] text-[var(--muted)]'}`}
               >
-                {done ? '✓' : p.phase === 0 ? '·' : p.phase}
+                {done ? '✓' : past ? '–' : p.phase === 0 ? '·' : p.phase}
               </span>
               <span className={`text-caption font-semibold ${current ? 'text-[var(--teal-strong)]' : 'text-[var(--ink)]'}`}>{p.name}</span>
               <span className="text-caption text-[var(--muted)]">{sub}</span>

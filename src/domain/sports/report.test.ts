@@ -43,7 +43,10 @@ describe('buildPhaseReport', () => {
     expect(r.summaryLine).toMatch(/^Phase \d of 5 · .*Return to sport: not yet decided$/);
     expect(r.tests.every((t) => Array.isArray(t.trend))).toBe(true);
     expect(r.header.sideCode).toMatch(/^[RL]$/);
-    expect(r.header.steps.map((s) => s.state)).toEqual(expect.arrayContaining(['current']));
+    // Started here at phase 3: 1 and 2 were not seen, so the report does not call them done.
+    expect(r.header.steps.map((s) => s.state)).toEqual(['unseen', 'unseen', 'current', 'upcoming', 'upcoming']);
+    const moved = buildPhaseReport({ payload: payloadOf(path({ events: [{ type: 'phase_confirmed', date: '2026-05-01', phase: 2 }, { type: 'phase_confirmed', date: '2026-08-01', phase: 3 }] })), episode, noteId: 'cur', noteDate: DATE })!;
+    expect(moved.header.steps.map((s) => s.state)).toEqual(['done', 'done', 'current', 'upcoming', 'upcoming']);
     expect(r.limits).toBe('No cutting until phase 4');
     expect(r.gates.length).toBeGreaterThan(0);
   });

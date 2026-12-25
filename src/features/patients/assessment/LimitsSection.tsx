@@ -6,7 +6,7 @@ import {
   untilText, type LimitResult, type NewLimit,
 } from '@/domain/sports/limits';
 import type { PathwayRecord } from '@/domain/sports/pathway';
-import { weeksSinceSurgery } from '@/domain/sports/time';
+import { addDays, weeksSinceSurgery } from '@/domain/sports/time';
 import type { LimitKind, LimitSetBy, PathwayLimit } from '@/domain/sports/types';
 import { assessmentInputCls } from './AssessmentControls';
 import { goalChoice, goalPill, goalPillAccent, goalPillPrimary } from './goalStyles';
@@ -127,6 +127,17 @@ function AddLimit({ start, pathway, today, onAdd, onClose }: { start: Partial<Ne
           {untilOptions(pathway, today).map((o) => <Button key={o.until} type="button" aria-pressed={until === o.until} className={goalChoice(until === o.until)} onClick={() => setUntil(o.until)}>{o.label}</Button>)}
           <Button type="button" aria-pressed={until === null} className={goalChoice(until === null)} onClick={() => setUntil(null)}>Surgeon review</Button>
         </div>
+        <label className="mt-2 flex flex-wrap items-center gap-2 text-sm text-[var(--muted)]">
+          or on a date
+          <input
+            type="date"
+            aria-label="End date"
+            min={addDays(today, 1)}
+            value={until ?? ''}
+            onChange={(e) => setUntil(e.target.value || undefined)}
+            className={`${assessmentInputCls} !min-h-11 !w-44 !bg-[var(--surface)]`}
+          />
+        </label>
       </div>
       <div>
         <p className={label}>Set by</p>

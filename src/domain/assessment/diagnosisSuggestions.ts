@@ -86,6 +86,16 @@ const TEST_TO_DIAGNOSIS: ReadonlyArray<{ test: string; region: RegionKey; diagno
   { test: 'thompson', region: 'Ankle / Foot', diagnosis: 'Achilles tendinopathy' },
 ];
 
+/** "After ACL reconstruction" once the pathway or the complaint says it has been done; null otherwise. */
+function afterAclSurgery(p: AssessmentPayloadV14): string | null {
+  if (p.pathway) {
+    // Without a note date the status decides: "planned" until the pathway is moved on from pre-op.
+    if (p.pathway.kind === 'nonop' || (p.pathway.phase === 0 && p.pathway.status === 'planned_surgery')) return null;
+    return p.pathway.kind === 'revision' ? 'After revision ACL reconstruction' : 'After ACL reconstruction';
+  }
+  return p.chiefComplaint.onset === 'Post-Surgical' && p.chiefComplaint.postSurgical?.procedure === 'ACL Reconstruction' ? 'After ACL reconstruction' : null;
+}
+
 export function diagnosisChips(p: AssessmentPayloadV14, max = 5): string[] {
   const region = p.chiefComplaint.anatomicalRegion as RegionKey | '';
   if (!region || !REGION_DIAGNOSES[region]) return [];
@@ -96,5 +106,8 @@ export function diagnosisChips(p: AssessmentPayloadV14, max = 5): string[] {
   const hits = TEST_TO_DIAGNOSIS.filter(
     (m) => m.region === region && positives.some((name) => name.includes(m.test))
   ).map((m) => m.diagnosis);
-  return [...new Set([...hits, ...base])].slice(0, max);
+  // After the operation the injury is no longer the diagnosis.
+  const operated = region === 'Knee' ? afterAclSurgery(p) : null;
+  const names = [...(operated ? [operated] : []), ...hits, ...base].filter((d) => !(operated && d === 'ACL injury'));
+  return [...new Set(names)].slice(0, max);
 }

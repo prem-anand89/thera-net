@@ -44,7 +44,7 @@ const GATE: Record<string, { mark: string; word: string; tone: string }> = {
 
 function Stepper({ report }: { report: PhaseReport }) {
   return (
-    <ol className="mt-2 flex items-center gap-1 text-xs" aria-label="Rehab phases" data-testid="report-stepper">
+    <ol className="mt-2 flex flex-wrap items-center gap-1 text-xs" aria-label="Rehab phases" data-testid="report-stepper">
       {report.header.steps.map((s, i) => (
         <li key={s.phase} className="flex items-center gap-1">
           {i > 0 && <span aria-hidden="true" className="text-[var(--border)]">—</span>}
@@ -52,10 +52,11 @@ function Stepper({ report }: { report: PhaseReport }) {
             aria-current={s.state === 'current' ? 'step' : undefined}
             className={s.state === 'current' ? 'rounded-full bg-[var(--teal)] px-2.5 py-0.5 font-semibold text-white' : s.state === 'done' ? 'px-1 font-medium text-[var(--teal-strong)]' : 'px-1 text-[var(--muted)]'}
           >
-            {s.state === 'done' ? `${s.phase} ✓` : s.state === 'current' ? `${s.phase} ${s.name}` : s.phase}
+            {s.state === 'done' ? `${s.phase} ✓` : s.state === 'unseen' ? `${s.phase} –` : s.state === 'current' ? `${s.phase} ${s.name}` : s.phase}
           </span>
         </li>
       ))}
+      {report.header.steps.some((s) => s.state === 'unseen') && <li className="pl-2 text-[var(--muted)]">– not seen at this clinic</li>}
     </ol>
   );
 }

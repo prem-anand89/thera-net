@@ -9,6 +9,7 @@ import { getOutcomeScale, outcomeLine } from '../assessment/outcomes';
 import { clearanceLevelLabel, clearanceOutcomeLabel } from './clearance';
 import { baselineFrom, compareValue, lsiOf, lsiVsBaseline } from './derive';
 import { readingsOf, type EpisodeNote } from './episode';
+import { phasesSeen } from './join';
 import { heldElsewhere } from './overrides';
 import { buildPathwayStatus } from './pathwayStatus';
 import { aclRsiBand, BASE_PHASES, phaseDef } from './aclTemplate';
@@ -81,7 +82,7 @@ export interface PhaseReport {
     sideCode: 'R' | 'L'; surgeryDate?: string; surgeryApproximate: boolean; weeks: number | null; graft?: string; kindLabel: string;
     noteDate: string; surgeon?: string; injuryDate?: string; mechanism?: string; lsiTarget: number;
     /** The rehab phases 1 to 5 with where the athlete is. */
-    steps: { phase: PhaseNumber; name: string; state: 'done' | 'current' | 'upcoming' }[];
+    steps: { phase: PhaseNumber; name: string; /** `unseen`: before the phase the athlete started at here. */ state: 'done' | 'unseen' | 'current' | 'upcoming' }[];
   };
   gates: ReportGate[];
   tests: ReportTestRow[];
@@ -202,6 +203,7 @@ export function buildPhaseReport(i: {
   const limits = [...open, i.payload.treatment?.loadManagement?.restrictions?.trim() || (open.length ? '' : p.clearance?.limits)].filter(Boolean).join('; ') || null;
 
   const again = reinjuryLine(p, reportDate);
+  const seen = phasesSeen(p, prior.flatMap((e) => (e.note.assessmentPayload as { pathway?: PathwayRecord } | null | undefined)?.pathway ?? []));
 
   const next: string[] = [];
   if (p.clearance?.outcome === 'not_yet' && p.clearance.note) next.push(p.clearance.note);
@@ -248,7 +250,7 @@ export function buildPhaseReport(i: {
       ...(injuryDate ? { injuryDate } : {}),
       ...(mechanism ? { mechanism } : {}),
       lsiTarget: p.lsiTarget ?? 90,
-      steps: BASE_PHASES.filter((b) => b.phase >= 1).map((b) => ({ phase: b.phase, name: b.name, state: (b.phase < p.phase ? 'done' : b.phase === p.phase ? 'current' : 'upcoming') as 'done' | 'current' | 'upcoming' })),
+      steps: BASE_PHASES.filter((b) => b.phase >= 1).map((b) => ({ phase: b.phase, name: b.name, state: (b.phase < p.phase ? (seen.has(b.phase) ? 'done' : 'unseen') : b.phase === p.phase ? 'current' : 'upcoming') as 'done' | 'unseen' | 'current' | 'upcoming' })),
     },
     gates,
     tests: testRows(i.episode, involved, p),

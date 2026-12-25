@@ -46,8 +46,15 @@ export interface PathwayPrefill {
   surgeon: string;
   /** A year-only date ('2025') from History: seeds the Year box only (not a usable date). */
   surgeryYear: string;
-  /** The note shows ACL surgery already happened (History row or the complaint's post-surgical block). */
+  /** The note shows ACL surgery already happened (History row, After surgery in the complaint, or its words). */
   postOpEvidence: boolean;
+}
+
+/** "Right ACL reconstruction 3 weeks ago", "post-op ACLR": the words say the operation has happened. */
+function saysOperated(text: string): boolean {
+  if (/\b(planned|scheduled|awaiting|waiting for|pre-?op|before (the )?surgery|for surgery)\b/i.test(text)) return false;
+  if (/\b(post-?\s?op(erative)?|post-?\s?surg\w*|s\/p|status post|operated|underwent)\b/i.test(text)) return true;
+  return /reconstruct|\baclr\b|surgery|operation|\brepair/i.test(text) && /\b(after|since|following|ago)\b|\b(days?|weeks?|wks?|months?) (post|out)\b/i.test(text);
 }
 
 const ACL_RE = /\b(acl|aclr)\b|anterior cruciate/i;
@@ -112,7 +119,7 @@ export function prefillFromPayload(payload: AssessmentPayloadV14): PathwayPrefil
     surgeryDate,
     injuryDate: usableDate(cc?.injuryDate),
     surgeryYear: surgeryDate ? '' : (yearOnly ?? ''),
-    postOpEvidence: Boolean(surgery) || ccSurgery,
+    postOpEvidence: Boolean(surgery) || ccSurgery || cc?.onset === 'Post-Surgical' || saysOperated(cc?.presentingProblem ?? ''),
     graft,
     procedures,
     surgeon: '',
@@ -377,7 +384,7 @@ function SheetBody({
   const [procedures, setProcedures] = useState<OtherProcedure[]>(initial.procedures);
   const [surgeon, setSurgeon] = useState(initial.surgeon);
   const [phasePick, setPhasePick] = useState<PhaseNumber | null>(existing?.phase ?? null);
-  // null = not touched: a first note long after surgery defaults to joining (the earlier phases cannot have been seen here).
+  // null = not touched. Assumed only from the running phase on: in the first months a first visit may well be the first rehab.
   const [joinPick, setJoinPick] = useState<boolean | null>(null);
   const [outside, setOutside] = useState<ExternalResultInput[]>([]);
   const [outsideDraft, setOutsideDraft] = useState<ExternalResultInput | null>(null);
@@ -402,7 +409,7 @@ function SheetBody({
   const ago = surgeryDate && !nonop ? when(surgeryDate, today) : null;
   // Only a new, active pathway can be a join: a planned surgery has no rehab elsewhere yet.
   const canJoin = !editing && status === 'active';
-  const joining = joinPick ?? (canJoin && autoPhase >= 2);
+  const joining = joinPick ?? (canJoin && autoPhase >= 3);
   const joined = canJoin && joining;
   const phaseName = (n: PhaseNumber) => template.phases.find((p) => p.phase === n)!.name;
   const weeks = surgeryDate ? weeksSinceSurgery(surgeryDate, today)?.weeks : undefined;
@@ -420,7 +427,7 @@ function SheetBody({
       <ol aria-label="Start phase" className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)]">
         {phases.map((p) => {
           const here = p.phase === phase;
-          const tag = p.phase === autoPhase && !nonop ? 'Suggested' : joined && p.phase < phase ? 'Not seen here' : '';
+          const tag = p.phase === autoPhase && !nonop ? 'Suggested' : !nonop && p.phase < phase ? 'Not seen here' : '';
           return (
             <li key={p.phase} data-testid={`phase-option-${p.phase}`} className={here ? 'bg-[var(--teal-mist)]' : ''}>
               <Button
@@ -603,7 +610,7 @@ function SheetBody({
             <section aria-label="Where to start" className="min-w-0 space-y-4 max-tab:border-t max-tab:border-[var(--border)] max-tab:pt-5">
               <h3 className={heading}>Where to start</h3>
               {canJoin && (
-                <Group label="Rehab so far" hint={joining ? 'Earlier phases are marked as not seen here.' : undefined}>
+                <Group label="Rehab so far" hint={joining && phase > 1 ? 'You can add results from the other clinic below.' : undefined}>
                   <Chips
                     label="Rehab so far"
                     options={[{ value: 'no', label: 'Starting here' }, { value: 'yes', label: 'Began at another clinic' }]}

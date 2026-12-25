@@ -19,6 +19,8 @@ function record(over: Partial<PathwayRecord> = {}): PathwayRecord {
     surgeryDate: '2026-05-12', attachedAt: '2026-12-01T00:00:00Z', milestones: [], events: [], ...over,
   };
 }
+/** Moved on here from phase 1, then 2. */
+const MOVED_ON: PathwayRecord['events'] = [{ type: 'phase_confirmed', date: '2026-07-10', phase: 2 }, { type: 'phase_confirmed', date: '2026-09-10', phase: 3 }];
 function payloadWith(p?: PathwayRecord): AssessmentPayloadV14 {
   const x = emptyPayloadV14();
   if (p) x.pathway = p;
@@ -191,7 +193,7 @@ describe('ConditionCard joined mid-rehab', () => {
     expect(JSON.parse(screen.getByTestId('tests-json').textContent!)).toEqual([{ measureId: 'acl.hop.single', unit: 'cm', right: { trials: [150] } }]);
   });
   it('shows nothing extra when the pathway began here', () => {
-    render(<Harness initial={payloadWith(record())} />);
+    render(<Harness initial={payloadWith(record({ events: MOVED_ON }))} />);
     expect(screen.queryByTestId('condition-joined')).toBeNull();
     expect(screen.getByTestId('phase-step-2').textContent).not.toContain('not seen here');
   });
@@ -208,7 +210,7 @@ describe('ConditionCard', () => {
   });
 
   it('shows the condition, weeks since surgery, the stepper and the phase summary', () => {
-    render(<Harness initial={payloadWith(record())} />);
+    render(<Harness initial={payloadWith(record({ events: MOVED_ON }))} />);
     const card = screen.getByTestId('condition-card');
     expect(card.textContent).toContain('Primary ACL reconstruction · Right knee');
     expect(card.textContent).toContain('hamstring graft');

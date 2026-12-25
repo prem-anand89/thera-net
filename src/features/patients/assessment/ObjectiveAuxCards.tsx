@@ -87,6 +87,7 @@ export function ObjectiveSpecialTestsCard({
   retest,
   complaintAreas,
   problems,
+  heldTests,
 }: {
   region: string;
   primaryRegion?: RegionKey | '';
@@ -105,6 +106,8 @@ export function ObjectiveSpecialTestsCard({
   complaintAreas?: readonly string[];
   /** Problem tags (e.g. headFaceProblems): matching tests come first, the rest behind "+ More tests". */
   problems?: readonly string[];
+  /** Knee tests not to suggest now (a fresh meniscus repair). */
+  heldTests?: (tests: readonly string[]) => string[];
 }) {
   const notifyRemove = useUndoRemove();
   const [showMoreTests, setShowMoreTests] = useState(false);
@@ -447,8 +450,11 @@ export function ObjectiveSpecialTestsCard({
     });
   }
 
-  const allSuggestions = suggestionRegion ? (SPECIAL_TESTS_BY_REGION[suggestionRegion] ?? []) : [];
+  const regionTests = suggestionRegion ? (SPECIAL_TESTS_BY_REGION[suggestionRegion] ?? []) : [];
   const recordedNames = rows.map((r) => splitRegionPrefix(r.test).display);
+  // One already on the list stays; the rest are only not suggested, and can be added with + Other.
+  const held = suggestionRegion === 'Knee' ? (heldTests?.(regionTests) ?? []).filter((t) => !recordedNames.includes(t)) : [];
+  const allSuggestions = held.length ? regionTests.filter((t) => !held.includes(t)) : regionTests;
   const split = splitExamItems(allSuggestions, {
     region: suggestionRegion,
     areas: complaintAreas,
@@ -461,6 +467,9 @@ export function ObjectiveSpecialTestsCard({
   return (
     <Block title={heading} testId="objective-block-special-tests">
       <p className="pb-1 text-hint text-[var(--muted)]">provocative / diagnostic</p>
+      {held.length > 0 && !readOnly && (
+        <p data-testid="held-tests" className="pb-1 text-sm text-[var(--muted)]">Not suggested in the first 12 weeks after a meniscus repair: {held.join(', ')}.</p>
+      )}
 
       <div>
         <FieldRow label="Add a test">

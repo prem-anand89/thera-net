@@ -156,9 +156,9 @@ describe('AttachPathwaySheet', () => {
 
   it('the joining hint follows the answer, and another phase than the suggested one says so', () => {
     setup();
-    expect(screen.getByText(/Earlier phases are marked as not seen here/)).toBeTruthy();
+    expect(screen.getByText(/You can add results from the other clinic below/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Starting here' }));
-    expect(screen.queryByText(/Earlier phases are marked as not seen here/)).toBeNull();
+    expect(screen.queryByText(/You can add results from the other clinic below/)).toBeNull();
     expect(screen.getByText(/Suggested from the surgery date/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Phase 2: Strength and control' }));
     expect(screen.getByText('The suggested start is Running and landing.')).toBeTruthy();

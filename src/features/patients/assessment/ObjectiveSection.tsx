@@ -67,7 +67,7 @@ import { BatteryBlock } from './BatteryBlock';
 import { VitalsBodyBlock } from './VitalsBodyBlock';
 import { weightsOf, type EpisodeNote } from '@/domain/sports/episode';
 import { resolveBodyWeight } from '@/domain/sports/derive';
-import { pastFlexionLimit, takesLimits } from '@/domain/sports/limits';
+import { pastFlexionLimit, takesLimits, testsHeldAfterRepair } from '@/domain/sports/limits';
 import { clinicToday } from '@/domain/clinicRegion';
 import type { AthleteProfile } from '@/domain/athleteProfile';
 import type { PacksPatient } from '@/domain/sports/packs';
@@ -683,6 +683,7 @@ export function ObjectiveSection({
         onChangeRows={(next) => patchObjective((cur) => ({ ...cur, specialTests: next }))}
         readOnly={readOnly}
         complaintAreas={complaintAreas}
+        heldTests={(tests) => testsHeldAfterRepair(pathway, tests, today ?? clinicToday({}))}
       />
 
       {/* Optional exam Blocks opened from More — always placed BEFORE More */}
