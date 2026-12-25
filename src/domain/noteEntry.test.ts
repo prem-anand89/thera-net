@@ -34,6 +34,8 @@ describe('noteSummary', () => {
     const t = emptySessionPayload('e');
     t.intervention.treatments = ['IFT', 'Strengthening', 'Gait', 'Taping'];
     expect(noteSummary(n(t))).toBe('IFT, Strengthening, Gait');
+    t.intervention.exercises = [{ name: 'Quad sets', sets: 3, reps: 10 }, { name: 'Bike', hold: 600 }];
+    expect(noteSummary(n(t))).toBe('Quad sets, Bike, IFT');
     expect(noteSummary(n(emptySessionPayload('e')))).toBe('');
   });
 

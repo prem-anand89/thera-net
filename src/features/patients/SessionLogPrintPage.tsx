@@ -5,6 +5,7 @@ import type { Side } from '@/domain/sports/types';
 import { problemsLine } from '@/domain/problems';
 import { useEffect, useMemo, useState } from 'react';
 import { fmTreatmentLine } from '@/domain/fm/fmPrint';
+import { exercisesPrintLine } from '@/domain/sessionExercises';
 import { Link, useParams, useSearch } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { PatientProfileBackTarget } from '@/app/router';
@@ -122,6 +123,8 @@ function formatTreatmentsWithParams(payload: SessionNotePayload): string {
   const list = payload.intervention.treatments.map((tx) =>
     params[tx]?.trim() ? `${tx} (${params[tx].trim()})` : tx
   );
+  const exercises = exercisesPrintLine(payload.intervention.exercises);
+  if (exercises) list.push(exercises);
   const fm = fmTreatmentLine(payload.fm);
   if (fm) list.push(fm);
   const note = payload.intervention.note?.trim();

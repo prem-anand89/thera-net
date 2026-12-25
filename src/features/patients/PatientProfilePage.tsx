@@ -368,10 +368,8 @@ export function PatientProfilePage() {
   // One pass over the patient's visits for all three headline money facts —
   // billed (every visit's bill, including ₹0 package sessions), collected
   // (money actually in hand: full bill when settled, the partial amount
-  // when not), and outstanding (still owed). Collected + outstanding always
-  // sums to billed except for partial payments, where the unpaid remainder
-  // is still counted as outstanding in full (same simplification the
-  // existing "outstanding" header pill has always used).
+  // when not), and outstanding (`visitDuePaise`: after a part payment, only
+  // the rest), so it always agrees with the Collect button beside it.
   const billingSummary = useMemo(() => {
     let totalBilled = 0;
     let totalCollected = 0;
@@ -387,12 +385,13 @@ export function PatientProfilePage() {
         directPaymentByVisitId.get(v.id) ?? 0,
         v.invoiceId ? statusByInvoiceId.get(v.invoiceId) : undefined
       );
+      const paidPaise = directPaymentByVisitId.get(v.id) ?? 0;
       if (isCollected(state)) {
         totalCollected += v.actualBillPaise;
       } else if (state === 'partially_collected') {
-        totalCollected += directPaymentByVisitId.get(v.id) ?? 0;
+        totalCollected += paidPaise;
       }
-      if (!isCollected(state) && state !== 'zero_session') outstandingBalance += v.actualBillPaise;
+      outstandingBalance += visitDuePaise(state, v.actualBillPaise, paidPaise);
     }
     return { totalBilled, totalCollected, outstandingBalance };
   }, [deptVisits, clinic, statusByInvoiceId, directPaymentByVisitId]);

@@ -103,11 +103,23 @@ export function restoreLimit(p: PathwayRecord, id: string, onDate: string): Limi
   return withEvent(p, p.limits!.map((l) => (l === old ? open : l)), onDate, `Limit kept: ${limitName(open)}, ${untilText(open)}`);
 }
 
-/** Common limits after this surgery (owner, 2026-12-24), offered to tap in until week 6; never set on their own. */
+const repaired = (p: PathwayRecord) => Boolean(p.procedures?.includes('meniscus_repair'));
+
+/** Common limits after this surgery (owner, 2026-12-24 and 25), offered with a usual end week the therapist can change; never set on their own. */
 const COMMON: readonly { when: (p: PathwayRecord) => boolean; kind: LimitKind; text: string; week: number; same: (l: PathwayLimit) => boolean }[] = [
-  { when: (p) => Boolean(p.procedures?.includes('meniscus_repair')), kind: 'flexion', text: 'Up to 90°', week: 6, same: (l) => l.kind === 'flexion' },
-  { when: (p) => p.graft === 'hamstring', kind: 'exercise', text: 'No resisted hamstring work', week: 6, same: (l) => /hamstring/i.test(l.text) },
+  { when: repaired, kind: 'flexion', text: 'Up to 90°', week: 6, same: (l) => l.kind === 'flexion' },
+  // The hamstrings pull on the back of the meniscus, so a repair asks for the same rest as the graft's donor site.
+  { when: (p) => p.graft === 'hamstring' || repaired(p), kind: 'exercise', text: 'No resisted hamstring work', week: 6, same: (l) => /hamstring/i.test(l.text) },
+  { when: repaired, kind: 'exercise', text: 'No loaded bending past 90°', week: 12, same: (l) => /bending|deep/i.test(l.text) },
+  { when: () => true, kind: 'other', text: 'Loaded knee extension only from 90 to 45°', week: 12, same: (l) => /extension|open.chain/i.test(l.text) },
 ];
+
+/** The kind of tear is not recorded, and some repairs are protected for longer. */
+export function repairNote(p: PathwayRecord, today: string): string | null {
+  const since = weeksSinceSurgery(p.surgeryDate, today)?.weeks;
+  if (!repaired(p) || !takesLimits(p) || since === undefined || since < 0 || since >= 12) return null;
+  return 'Root, radial and bucket-handle repairs often have stricter limits: check with the surgeon.';
+}
 
 export interface LimitSuggestion { label: string; limit: NewLimit }
 

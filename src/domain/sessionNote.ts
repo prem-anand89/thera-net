@@ -10,6 +10,7 @@
  */
 import { cleanFm, type FmModuleV1 } from './fm/fmPayload';
 import type { OutcomeEntryV14 } from './assessment/outcomes/types';
+import { cleanExercises, type SessionExercise } from './sessionExercises';
 import type { SinceBand } from './assessment/payload';
 
 export const SESSION_PAYLOAD_VERSION = '1.1' as const;
@@ -205,6 +206,8 @@ export interface SessionNotePayload {
   intervention: {
     treatments: string[];
     params?: Record<string, string>;
+    /** Exercises done today with their doses (ACL pathway patients); see sessionExercises.ts. */
+    exercises?: SessionExercise[];
     note?: string;
     progression?: SessionProgression | null;
   };
@@ -279,6 +282,9 @@ export function upcastSessionPayload(stored: Record<string, unknown>): SessionNo
   const problems = cleanProblems(stored.problems);
   if (problems.length) merged.problems = problems;
   else delete merged.problems;
+  const exercises = cleanExercises(rawInt.exercises);
+  if (exercises.length) merged.intervention.exercises = exercises;
+  else delete merged.intervention.exercises;
   // FM data is read through the FM cleaner (junk is dropped, never carried).
   const fm = cleanFm(stored.fm);
   if (fm) merged.fm = fm;

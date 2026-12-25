@@ -6,6 +6,7 @@
  * Pure: reads notes already loaded. (Claude, 2026-11-30)
  */
 import { fmTreatmentLine } from './fm/fmPrint';
+import { exerciseNames } from './sessionExercises';
 import type { ConsultationNote, UUID, Visit } from './types';
 import { ALL_SESSION_ASSESSMENT_OPTIONS, SESSION_PLAN_OPTIONS, upcastSessionPayload } from './sessionNote';
 import { upcastToV14 } from './assessment/upcast';
@@ -52,7 +53,7 @@ export function noteSummary(note: ConsultationNote): string {
   if (trackedChanged.length) parts.push(trackedChanged.join(', '));
   const text =
     s.subjective.oneLiner.trim() ||
-    s.intervention.treatments.slice(0, 3).join(', ') ||
+    [...exerciseNames(s.intervention.exercises), ...s.intervention.treatments].slice(0, 3).join(', ') ||
     fmTreatmentLine(s.fm);
   if (text) parts.push(text);
   return parts.join(' · ');

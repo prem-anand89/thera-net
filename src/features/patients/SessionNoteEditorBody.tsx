@@ -38,7 +38,10 @@ import { ConditionCard } from './assessment/ConditionCard';
 import { problemFor, withProblems } from '@/domain/problems';
 import { CALF_FLAG, CONTACTED_SURGEON, FLARE_FLAG, isMedicalFlag, safetyActionOptions, safetyFlagOptions } from '@/domain/sessionSafety';
 import { morningAfterDue, postOpCheckDue } from '@/domain/sports/postOp';
+import { exerciseHistory, repeatExercises, type SessionExercise } from '@/domain/sessionExercises';
 import { MorningAfter } from './MorningAfter';
+import { PathwayExercises } from './PathwayExercises';
+import { SessionExercises } from './SessionExercises';
 import { SessionProblems } from './SessionProblems';
 import { SessionContextCard } from './SessionContextCard';
 import { SessionMeasuresCard, type SessionSportsContext } from './SessionMeasuresCard';
@@ -193,6 +196,8 @@ export function SessionNoteEditorView({
   /** The full treatment lists: null = open only while nothing is ticked (a visit normally brings its own treatments). */
   const [txLists, setTxLists] = useState<boolean | null>(null);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
+  /** The exercise picker: null = closed, '' = open, a goal's id = open at that goal. */
+  const [pickAt, setPickAt] = useState<string | null>(null);
   const [carriedTx, setCarriedTx] = useState<Set<string>>(() => new Set());
   const [checklistMissing, setChecklistMissing] = useState<string[] | null>(null);
   const [followUpFeedback, setFollowUpFeedback] = useState<string | null>(null);
@@ -294,6 +299,11 @@ export function SessionNoteEditorView({
   const noteDate = editor.visitDate ?? editor.fmEpisode.clinicalDate;
   // Sports tests in the Objective card: the patient has a pathway, or (sports switched on) a sport pack.
   const pathway = pathwayPayload?.pathway;
+  const exercises = payload.intervention.exercises ?? [];
+  // The exercise list: a patient on the ACL pathway, or a note that already holds one.
+  const listsExercises = exercises.length > 0 || (!!pathway && !readOnly);
+  const setExercises = (next: SessionExercise[]) => update('intervention', { ...payload.intervention, exercises: next.length ? next : undefined });
+  const pastExercises = listsExercises ? exerciseHistory(editor.earlierEpisode) : [];
   const sportsOn =
     !!pathway ||
     (isAclPathwayEnabled() &&
@@ -328,7 +338,7 @@ export function SessionNoteEditorView({
   };
   const todayIso = dateInZone(new Date(), clinicTimezone(clinic));
 
-  const txOpen = !readOnly && (txLists ?? payload.intervention.treatments.length === 0);
+  const txOpen = !readOnly && (txLists ?? (payload.intervention.treatments.length === 0 && !listsExercises));
   const pickedStandard = payload.intervention.treatments.filter((tx) => KNOWN_TREATMENT_OPTIONS.has(tx));
 
   function toggleTx(tx: string) {
@@ -381,6 +391,7 @@ export function SessionNoteEditorView({
       ...payload.intervention,
       treatments: [...payload.intervention.treatments, ...added],
       params,
+      ...(prevInt.exercises?.length ? { exercises: repeatExercises(exercises, [{ date: previousSession.clinicalDate, exercises: prevInt.exercises }]).map((e) => (pathway && e.phase === undefined ? { ...e, phase: pathway.phase } : e)) } : {}),
       ...(nextNote !== undefined ? { note: nextNote } : {}),
     });
   }
@@ -436,6 +447,7 @@ export function SessionNoteEditorView({
     const missing: string[] = [];
     const hasIntervention =
       payload.intervention.treatments.length > 0 ||
+      exercises.length > 0 ||
       Boolean(payload.intervention.note?.trim()) ||
       Boolean(fmTreatmentLine(payload.fm));
     if (!hasIntervention) missing.push('Intervention');
@@ -1186,6 +1198,7 @@ export function SessionNoteEditorView({
               by={therapists?.find((t) => t.id === therapistId)?.name ?? 'Therapist'}
               followUpOn={patient?.followUpOn ?? null}
               onSuggestFollowUp={setFollowUpSuggestion}
+              onExercises={setPickAt}
               onOpenReport={
                 editor.persistedNoteId && readOnly && editor.status === 'completed' && !batchMode && canPrintNotes
                   ? () =>
@@ -1274,6 +1287,7 @@ export function SessionNoteEditorView({
               </div>
               {previousSession &&
                 (previousSession.payload.intervention.treatments.length > 0 ||
+                  Boolean(previousSession.payload.intervention.exercises?.length) ||
                   Boolean(previousSession.payload.intervention.note?.trim())) &&
                 !readOnly && (
                   <Button type="button" className={pillAccent} onClick={repeatLastIntervention}>
@@ -1283,6 +1297,35 @@ export function SessionNoteEditorView({
             </div>
 
             <div className="space-y-3 p-4">
+              {listsExercises && (
+                <>
+                  {pathwayPayload?.pathway && !readOnly ? (
+                    <PathwayExercises
+                      payload={pathwayPayload}
+                      episode={editor.earlierEpisode}
+                      today={noteDate}
+                      clinicId={clinic.id}
+                      therapistId={therapistId}
+                      value={exercises}
+                      history={pastExercises}
+                      morningAfter={payload.morningAfter}
+                      flare={Boolean(safety?.flags.includes(FLARE_FLAG))}
+                      pickAt={pickAt}
+                      onPick={setPickAt}
+                      onChange={setExercises}
+                    />
+                  ) : <SessionExercises
+                    clinicId={clinic.id}
+                    value={exercises}
+                    history={pastExercises}
+                    injured={pathway?.side ?? null}
+                    morningAfter={payload.morningAfter}
+                    readOnly={readOnly}
+                    onChange={setExercises}
+                  />}
+                  {!readOnly && <h3 className="pt-1 text-sm font-semibold text-[var(--ink)]">Other treatment</h3>}
+                </>
+              )}
               {fromVisit.length > 0 &&
                 groupForOptions(
                   'From this visit',
@@ -1312,6 +1355,9 @@ export function SessionNoteEditorView({
                   ['Therapeutic exercise', THERAPEUTIC_EXERCISE_OPTIONS],
                   ['Modalities', MODALITY_OPTIONS],
                 ] as const
+              ).filter(([label, opts]) =>
+                // The exercise list above replaces these names, unless one is already ticked.
+                !(listsExercises && label === 'Therapeutic exercise') || opts.some((o) => payload.intervention.treatments.includes(o))
               ).map(([label, opts]) =>
                 groupForOptions(
                   label,

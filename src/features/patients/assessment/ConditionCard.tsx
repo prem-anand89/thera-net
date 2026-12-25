@@ -7,6 +7,7 @@ import { canRecordClearance, clearanceLevelLabel, clearanceOutcomeLabel, recordC
 import type { EpisodeNote } from '@/domain/sports/episode';
 import { testRowOf, type EntryPlace } from '@/domain/sports/goalEntry';
 import { goalCount, goalRows, testsLeft, type TestRef } from '@/domain/sports/goals';
+import { goalExercises } from '@/domain/sports/treatmentSets';
 import { externalMeasureName, isExternalRow, joinedAtPhase, joinedOn } from '@/domain/sports/join';
 import { applyConfirmation, canMoveOn, moveMadeHere, moveOn, OVERRIDE_REASONS, undoMove } from '@/domain/sports/overrides';
 import { DISCHARGE_REASONS, MANUAL_STATUSES, setPathwayStatus, statusLabel, type PathwayRecord } from '@/domain/sports/pathway';
@@ -43,7 +44,7 @@ const PROCEDURE: Record<OtherProcedure, string> = {
  * straight into them, and the way on to the next phase. The same card sits in an assessment and in a session note.
  */
 export function ConditionCard({
-  payload, onChange, readOnly, place = 'assessment', inherited, onAttachPathway, episode = [], today, by, followUpOn, onSuggestFollowUp, onOpenReport,
+  payload, onChange, readOnly, place = 'assessment', inherited, onAttachPathway, episode = [], today, by, followUpOn, onSuggestFollowUp, onOpenReport, onExercises,
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
@@ -64,6 +65,8 @@ export function ConditionCard({
   onSuggestFollowUp?: (s: { on: string; note: string }) => void;
   /** Opens the phase report; offered only on a completed note (reports are built from completed notes). */
   onOpenReport?: () => void;
+  /** Session note: opens the exercises for a goal. */
+  onExercises?: (gateId: string) => void;
 }) {
   const status = usePathwayStatus(payload, episode, today);
   const [steppingBack, setSteppingBack] = useState(false);
@@ -355,7 +358,7 @@ export function ConditionCard({
       {rows.length > 0 && !(closed && pathway.phase === 5) && (
         <div className="mt-3">
           <h3 className="mb-1.5 text-base font-semibold text-[var(--ink)]">{pathway.phase === 0 ? 'Targets before surgery' : `Goals for ${phaseName}`}</h3>
-          <GoalsList rows={rows} payload={payload} onChange={onChange} place={place} involved={pathway.side} today={today} readOnly={readOnly || closed} onTest={openTestDay} limitTags={limitTags} />
+          <GoalsList rows={rows} payload={payload} onChange={onChange} place={place} involved={pathway.side} today={today} readOnly={readOnly || closed} onTest={openTestDay} limitTags={limitTags} onExercises={onExercises} exercisesFor={(id) => goalExercises(id, pathway.phase).length > 0} />
         </div>
       )}
       {bar(false)}
