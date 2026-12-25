@@ -47,6 +47,10 @@ vi.mock('@/app/usePermissions', () => ({
     entitlementsLoading: false,
   }),
 }));
+// The page reads the clinic's plan; without this it would look for it in a database the test does not have.
+vi.mock('@/app/useEntitlements', () => ({
+  useEntitlements: () => ({ tier: 'pro', status: 'active', enforcementEnabled: false, planPending: false, loading: false, visitCapPerMonth: null, visitsThisMonth: 0, can: () => true }),
+}));
 vi.mock('@/app/useWorkspaceScope', () => ({
   useWorkspaceScope: () => ({ isClinicWideView: true, isFrontDesk: false, isManager: false }),
 }));

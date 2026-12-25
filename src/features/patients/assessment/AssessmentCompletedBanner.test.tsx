@@ -92,6 +92,10 @@ vi.mock('@/app/usePermissions', () => ({
   usePermissions: () => ({ canPrintNotes: true, entitlementsLoading: false }),
 }));
 
+// The page reads the clinic's plan; without this it would look for it in a database the test does not have.
+vi.mock('@/app/useEntitlements', () => ({
+  useEntitlements: () => ({ tier: 'pro', status: 'active', enforcementEnabled: false, planPending: false, loading: false, visitCapPerMonth: null, visitsThisMonth: 0, can: () => true }),
+}));
 vi.mock('./useAssessmentEditor', () => ({
   useAssessmentEditor: (opts: { onSaved: (s: 'draft' | 'completed') => void }) => {
     capturedOnSaved = opts.onSaved;
