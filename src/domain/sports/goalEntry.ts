@@ -12,9 +12,9 @@ import type { LandingQuality, Side, TestRow } from './types';
 
 export type EntryPlace = 'assessment' | 'session';
 
-/** This note's own reading (nothing from other notes). */
+/** This note's own reading (nothing from other notes), as typed: a figure that cannot be right is included, to be put right. */
 export function noteReading(payload: AssessmentPayloadV14, measureId: string, fatigued = false) {
-  return readMeasure({ id: 'live', updatedAt: '2000-01-01', assessmentPayload: payload as unknown as Record<string, unknown> }, measureId, { date: '2000-01-01', fatigued });
+  return readMeasure({ id: 'live', updatedAt: '2000-01-01', assessmentPayload: payload as unknown as Record<string, unknown> }, measureId, { date: '2000-01-01', fatigued, implausible: true });
 }
 
 const isRow = (r: TestRow, measureId: string, fatigued: boolean) =>

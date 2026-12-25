@@ -48,7 +48,8 @@ describe('Goals on the card', () => {
     render(<Harness initial={week2()} />);
     expect(screen.getByTestId('goals-count')).toHaveTextContent('0 of 4 goals met.');
     expect(screen.queryByTestId('move-on')).toBeNull();
-    type('Full knee extension, healthy leg', '-1');
+    type('Full knee extension, healthy leg', '1');
+    fireEvent.click(screen.getByRole('button', { name: 'Healthy leg: short of straight. Change to past straight' }));
     expect(screen.getByText('Type the injured leg too.')).toBeTruthy();
     type('Full knee extension, injured leg', '1.5');
     expect(state('extension')).toBe('met');
@@ -69,6 +70,45 @@ describe('Goals on the card', () => {
     fireEvent.click(screen.getByTestId('undo-move'));
     expect(saved().phase).toBe(1);
     expect(screen.getByTestId('move-on')).toBeTruthy();
+  });
+
+  it('a single-leg squat rating shows on the goal and decides it', () => {
+    render(<Harness initial={payloadWith(record({ phase: 2, surgeryDate: '2026-10-20' }))} />);
+    const squat = within(screen.getByTestId('goal-squat'));
+    expect(state('squat')).toBe('todo');
+    fireEvent.click(squat.getByRole('button', { name: 'Good' }));
+    expect(state('squat')).toBe('met');
+    expect(squat.getByRole('button', { name: 'Good' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(squat.getByRole('button', { name: 'Fair' }));
+    expect(state('squat')).toBe('not_yet');
+    expect(squat.getByRole('button', { name: 'Fair' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it.each([
+    [1, 'flexion', 'Knee flexion, injured leg', ['95', '950'], '0 to 160'],
+    [4, 'rsi', 'Confidence (ACL-RSI)', ['76', '760'], '0 to 100'],
+    [4, 'tsk11', 'Fear of movement (TSK-11)', ['5'], '11 to 44'],
+    [1, 'extension', 'Full knee extension, injured leg', ['6', '65'], '0 to 60'],
+  ] as const)('phase %i %s: an impossible figure is refused with the range, never Met', (phase, id, label, typed, range) => {
+    render(<Harness initial={payloadWith(record({ phase, surgeryDate: '2026-11-26' }))} />);
+    if (id === 'extension') type('Full knee extension, healthy leg', '0');
+    for (const v of typed) type(label, v);
+    fireEvent.blur(screen.getByLabelText(label));
+    expect(state(id)).not.toBe('met');
+    expect((screen.getByLabelText(label) as HTMLInputElement).value).toBe(typed.at(-1));
+    expect(within(screen.getByTestId(`goal-${id}`)).getByRole('alert')).toHaveTextContent(range);
+    expect(JSON.stringify(whole())).not.toMatch(/950|760|"score":5|:-?65\b/);
+  });
+
+  it('an impossible figure already in the note does not count, and is shown so it can be put right', () => {
+    const p = week2();
+    p.objective.rom = [{ region: 'Knee', movement: 'Flexion', side: 'R', unit: 'deg', passive: 950 }];
+    render(<Harness initial={p} />);
+    expect(state('flexion')).toBe('todo');
+    expect((screen.getByLabelText('Knee flexion, injured leg') as HTMLInputElement).value).toBe('950');
+    expect(within(screen.getByTestId('goal-flexion')).getByRole('alert')).toHaveTextContent('0 to 160');
+    type('Knee flexion, injured leg', '95');
+    expect(state('flexion')).toBe('met');
   });
 
   it('an emptied box clears the result; a half-typed figure stays on screen', () => {
@@ -346,6 +386,7 @@ describe('ConditionCard clearance', () => {
     fireEvent.click(screen.getByTestId('clearance-save'));
     expect(screen.getByRole('alert')).toHaveTextContent('Say what the limits are');
     fireEvent.change(screen.getByLabelText('Limits'), { target: { value: 'no pivoting until 20 Jan' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Surgeon agreed' }));
     fireEvent.click(screen.getByTestId('clearance-save'));
     expect(screen.queryByTestId('clearance-sheet')).toBeNull();
     const p = saved();
@@ -354,6 +395,54 @@ describe('ConditionCard clearance', () => {
     expect(line).toHaveTextContent('Return to sport: Cleared with limits · return to sport · limits: no pivoting until 20 Jan');
     expect(screen.getByTestId('open-clearance')).toHaveTextContent('Edit clearance');
     expect(screen.queryByTestId('step-back')).toBeNull();
+  });
+
+  const clear = () => {
+    fireEvent.click(screen.getByTestId('open-clearance'));
+    fireEvent.click(screen.getByTestId('clearance-cleared'));
+    fireEvent.click(screen.getByTestId('clearance-level-performance'));
+    fireEvent.click(screen.getByTestId('clearance-save'));
+  };
+
+  it('clearing with goals not met asks for a reason, and keeps it with the decision', () => {
+    render(<Harness initial={payloadWith(record({ phase: 4 }))} />);
+    clear();
+    expect(screen.getByRole('alert')).toHaveTextContent('Pick a reason');
+    expect(saved()).toMatchObject({ status: 'active', phase: 4 });
+    expect(screen.getByTestId('clearance-reasons')).toHaveTextContent('11 of 11 goals are not met');
+    fireEvent.click(screen.getByRole('button', { name: 'Surgeon agreed' }));
+    fireEvent.click(screen.getByTestId('clearance-save'));
+    expect(saved()).toMatchObject({ status: 'cleared', phase: 5, clearance: { outcome: 'cleared', reasonCode: 'surgeon_agreed', goalsOpen: 11 } });
+    expect(screen.getByTestId('clearance-line')).toHaveTextContent('11 goals not met (surgeon agreed)');
+  });
+
+  it('a clearance made by mistake can be undone, or changed to Not yet, in the same note', () => {
+    render(<Harness initial={payloadWith(record({ phase: 4 }))} />);
+    const before = saved();
+    clear();
+    fireEvent.click(screen.getByRole('button', { name: 'Surgeon agreed' }));
+    fireEvent.click(screen.getByTestId('clearance-save'));
+    fireEvent.click(screen.getByTestId('undo-clearance'));
+    expect(saved()).toEqual(before);
+    clear();
+    fireEvent.click(screen.getByRole('button', { name: 'Surgeon agreed' }));
+    fireEvent.click(screen.getByTestId('clearance-save'));
+    fireEvent.click(screen.getByTestId('open-clearance'));
+    fireEvent.click(screen.getByTestId('clearance-not_yet'));
+    fireEvent.change(screen.getByLabelText('Next step'), { target: { value: 'Test hops first' } });
+    fireEvent.click(screen.getByTestId('clearance-save'));
+    expect(saved()).toMatchObject({ status: 'active', phase: 4, clearance: { outcome: 'not_yet', note: 'Test hops first' } });
+    expect(saved().events!.some((e) => e.type === 'clearance')).toBe(false);
+  });
+
+  it('a clearance from an earlier note cannot be undone or turned into Not yet', () => {
+    const at = '2026-12-01T09:00:00Z';
+    const p = record({ phase: 5, status: 'cleared', clearance: { outcome: 'cleared', level: 'sport', date: '2026-12-01', by: 'AK', at },
+      confirmations: [{ kind: 'clearance', phase: 4, toPhase: 5, gates: [], thresholdVersion: 'aclTemplate@1', by: 'AK', at }] });
+    render(<Harness initial={payloadWith(p)} episode={[{ date: '2026-12-01', note: { id: 'n1', updatedAt: at, assessmentPayload: { pathway: p } } }]} />);
+    expect(screen.queryByTestId('undo-clearance')).toBeNull();
+    fireEvent.click(screen.getByTestId('open-clearance'));
+    expect(screen.queryByTestId('clearance-not_yet')).toBeNull();
   });
 
   it('"not yet" needs a date or a next step and keeps phase 4; a read-only note shows the decision but no button', () => {

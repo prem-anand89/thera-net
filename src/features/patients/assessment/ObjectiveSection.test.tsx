@@ -347,12 +347,10 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     fireEvent.change(screen.getByLabelText('Flexion R active degrees'), {
       target: { value: '100' },
     });
-    // Down stepper from empty reaches -1
+    // Knee extension is typed as plain degrees short of straight, and stored as the angle (-1)
     clickTextBtn(container, '+ Extension');
-    clickAriaBtn(container, 'Extension R active degrees down one degree');
-    expect((screen.getByLabelText('Extension R active degrees') as HTMLInputElement).value).toBe(
-      '-1'
-    );
+    clickAriaBtn(container, 'Extension R active degrees up one degree');
+    expect((screen.getByLabelText('Extension R active degrees') as HTMLInputElement).value).toBe('1');
     clickTextBtn(container, '+ Extensor lag');
 
     clickTextBtn(container, '+ Quadriceps');

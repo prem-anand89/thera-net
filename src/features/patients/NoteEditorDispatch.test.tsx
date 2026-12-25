@@ -1,18 +1,21 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { PAYLOAD_VERSION_V14 } from '@/domain/assessment/payload';
 import type { ConsultationNote } from '@/domain/types';
 
 let mockParams: { patientId: string; noteId?: string } = { patientId: 'p1' };
 let mockNoteById: ConsultationNote | undefined;
 let mockCanView = true;
+/** The child route in view: /new, /new-session or /$noteId. */
+let mockChild = '/notes/new';
 
 const getMock = vi.fn(async () => mockNoteById);
 
 vi.mock('@tanstack/react-router', () => ({
   useParams: () => mockParams,
+  useChildMatches: ({ select }: { select: (m: { routeId: string }[]) => unknown }) => select([{ routeId: `/note-editor/patients/$patientId${mockChild}` }]),
 }));
 
 vi.mock('@/app/usePermissions', () => ({
@@ -47,12 +50,20 @@ vi.mock('dexie-react-hooks', async () => {
   };
 });
 
+/** An editor with something half-typed in it, and a first save that takes the id "saved-1". */
+const Stub = vi.hoisted(() => (testId: string) => ({ onNoteIdTaken }: { onNoteIdTaken?: (id: string) => void }) => (
+  <div data-testid={testId}>
+    <input aria-label="Half typed" defaultValue="" />
+    <button type="button" onClick={() => onNoteIdTaken?.('saved-1')}>First save</button>
+  </div>
+));
+
 vi.mock('./SessionNoteEditorPage', () => ({
-  SessionNoteEditorPage: () => <div data-testid="session-editor">Session Editor</div>,
+  SessionNoteEditorPage: Stub('session-editor'),
 }));
 
 vi.mock('./assessment/AssessmentEditorPage', () => ({
-  AssessmentEditorPage: () => <div data-testid="v14-editor">v1.4 Assessment Editor</div>,
+  AssessmentEditorPage: Stub('v14-editor'),
 }));
 
 import { NoteEditorDispatch } from './NoteEditorDispatch';
@@ -83,6 +94,7 @@ describe('NoteEditorDispatch', () => {
     mockParams = { patientId: 'p1' };
     mockNoteById = undefined;
     mockCanView = true;
+    mockChild = '/notes/new';
     getMock.mockClear();
   });
 
@@ -139,5 +151,41 @@ describe('NoteEditorDispatch', () => {
     expect(screen.queryByTestId('v14-editor')).not.toBeInTheDocument();
     expect(screen.queryByTestId('session-editor')).not.toBeInTheDocument();
     expect(getMock).not.toHaveBeenCalled();
+  });
+
+  const half = () => screen.getByLabelText('Half typed') as HTMLInputElement;
+  const go = async (view: ReturnType<typeof render>, child: string, params: typeof mockParams) => {
+    mockChild = child;
+    mockParams = params;
+    await act(async () => { view.rerender(<NoteEditorDispatch />); });
+  };
+
+  it.each([['/notes/new', 'v14-editor'], ['/notes/new-session', 'session-editor']])('%s keeps its editor when the first save gives the note its id', async (child, testId) => {
+    mockChild = child;
+    const view = render(<NoteEditorDispatch />);
+    await screen.findByTestId(testId);
+    fireEvent.change(half(), { target: { value: '04' } });
+    fireEvent.click(screen.getByText('First save'));
+    await go(view, '/notes/$noteId', { patientId: 'p1', noteId: 'saved-1' });
+    expect(screen.getByTestId(testId)).toBeInTheDocument();
+    expect(half().value).toBe('04');
+    // New again is a fresh editor.
+    await go(view, child, { patientId: 'p1' });
+    expect(half().value).toBe('');
+  });
+
+  it('another note opens a fresh editor, of the kind that note needs', async () => {
+    mockParams = { patientId: 'p1', noteId: 'n1' };
+    mockNoteById = makeNote({ id: 'n1' });
+    const view = render(<NoteEditorDispatch />);
+    await screen.findByTestId('v14-editor');
+    fireEvent.change(half(), { target: { value: '04' } });
+    mockNoteById = makeNote({ id: 'n2' });
+    await go(view, '/notes/$noteId', { patientId: 'p1', noteId: 'n2' });
+    expect(half().value).toBe('');
+    mockNoteById = makeNote({ id: 'n3', noteMode: 'session' });
+    await go(view, '/notes/$noteId', { patientId: 'p1', noteId: 'n3' });
+    expect(screen.getByTestId('session-editor')).toBeInTheDocument();
+    expect(screen.queryByTestId('v14-editor')).toBeNull();
   });
 });

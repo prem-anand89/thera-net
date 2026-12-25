@@ -222,15 +222,15 @@ function formatBodyChartMarkLabel(segment: string, symptom: string): string {
  * Assessment editor (v1.4) — built side by side with legacy `NoteEditorPage.tsx`.
  * Gated to pilot clinics via `NoteEditorDispatch.tsx`.
  */
-export function AssessmentEditorPage() {
+export function AssessmentEditorPage({ onNoteIdTaken }: { onNoteIdTaken?: (noteId: string) => void } = {}) {
   return (
     <AssessmentUndoProvider>
-      <AssessmentEditorInner />
+      <AssessmentEditorInner onNoteIdTaken={onNoteIdTaken} />
     </AssessmentUndoProvider>
   );
 }
 
-function AssessmentEditorInner() {
+function AssessmentEditorInner({ onNoteIdTaken }: { onNoteIdTaken?: (noteId: string) => void }) {
   const navigate = useNavigate();
   const notifyRemove = useUndoRemove();
   const { isPhone, isTablet, isDesktop, isShortLandscape } = useViewportFlags();
@@ -252,7 +252,10 @@ function AssessmentEditorInner() {
   const handleNoteIdResolved = useCallback(
     (resolvedId: string) => {
       if (noteId === resolvedId) return;
+      onNoteIdTaken?.(resolvedId);
       void navigate({
+        // Not leaving: the same editor stays open, so typing since the save is no reason to ask.
+        ignoreBlocker: true,
         to: '/patients/$patientId/notes/$noteId',
         params: { patientId, noteId: resolvedId },
         replace: true,
@@ -263,7 +266,7 @@ function AssessmentEditorInner() {
         },
       });
     },
-    [navigate, patientId, noteId, visitId, appointmentId, backTo]
+    [navigate, patientId, noteId, visitId, appointmentId, backTo, onNoteIdTaken]
   );
 
   // Completing keeps you on the (now read-only) note with a quiet banner; saving a draft still leaves for the profile.

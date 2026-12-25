@@ -95,6 +95,10 @@ export interface ClearanceRecord {
   reviewOn?: string;
   /** Free text: for "not yet" the next step and test date. */
   note?: string;
+  /** Cleared with goals not met: how many, and why (a `move_anyway` reason, with words when it is "other"). */
+  goalsOpen?: number;
+  reasonCode?: string;
+  reason?: string;
   /** Clinic date the decision was made (YYYY-MM-DD). */
   date: string;
   by: string;
@@ -271,4 +275,6 @@ export interface ConfirmationSnapshot {
   gateId?: string;
   /** The status before, when a move changed it (pre-op: planned surgery to active), so the move can be undone. */
   fromStatus?: PathwayStatus;
+  /** The decision a clearance replaced (a "not yet"), so a clearance made by mistake can be undone. */
+  fromClearance?: ClearanceRecord;
 }

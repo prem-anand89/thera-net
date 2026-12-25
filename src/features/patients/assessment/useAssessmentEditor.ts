@@ -122,13 +122,15 @@ export function useAssessmentEditor({
 
   const patient = useLiveQuery(() => repos.patients.get(patientId), [patientId]);
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id), [clinic.id]);
+  // The answer carries its id: when a new note takes its id, the previous answer (no note) stands until the next one
+  // arrives, and must not read as "not found".
   const existingRaw = useLiveQuery(
-    () => (noteId ? repos.consultationNotes.get(noteId) : Promise.resolve(undefined)),
+    async () => ({ id: noteId, note: noteId ? await repos.consultationNotes.get(noteId) : undefined }),
     [noteId],
     LOADING
   );
-  const noteLoading = Boolean(noteId) && existingRaw === LOADING;
-  const foundNote = existingRaw === LOADING ? undefined : existingRaw;
+  const noteLoading = Boolean(noteId) && (existingRaw === LOADING || existingRaw.id !== noteId);
+  const foundNote = existingRaw === LOADING || existingRaw.id !== noteId ? undefined : existingRaw.note;
   // A note that belongs to another patient than the URL's is treated as not found: never shown, never re-assigned.
   const existingNote = foundNote && foundNote.patientId === patientId ? foundNote : undefined;
   const notFound = Boolean(noteId) && !noteLoading && !existingNote;

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '@/components/Button';
 import { useDialogBehavior } from '@/components/dialogBehavior';
-import { CLEARANCE_LEVELS, CLEARANCE_OUTCOMES } from '@/domain/sports/clearance';
+import { CLEARANCE_LEVELS, CLEARANCE_OUTCOMES, CLEAR_ANYWAY_REASONS } from '@/domain/sports/clearance';
 import type { ClearanceLevel, ClearanceOutcome, ClearanceRecord } from '@/domain/sports/types';
 import { assessmentInputCls } from './AssessmentControls';
 
@@ -16,14 +16,19 @@ export interface ClearanceFields {
   limits?: string;
   reviewOn?: string;
   note?: string;
+  /** Why the athlete is cleared with goals not met. */
+  reasonCode?: string;
+  reason?: string;
 }
 
 /** The return-to-sport decision: cleared, cleared with limits or not yet, with the level, limits and a review date. */
-export function ClearanceSheet({ existing, gatesText, today, onSubmit, onClose }: {
+export function ClearanceSheet({ existing, goals, canTakeBack = false, today, onSubmit, onClose }: {
   /** The saved clearance when editing one. */
   existing?: ClearanceRecord;
-  /** One line on the gates (for example "4 of 4 gates met"). */
-  gatesText?: string;
+  /** The goals that decide it: how many there are and how many are met. */
+  goals?: { met: number; total: number };
+  /** The clearance was made in this note, so it can still become "Not yet". */
+  canTakeBack?: boolean;
   today: string;
   /** Returns an error message to show, or null when it was saved. */
   onSubmit: (f: ClearanceFields) => string | null;
@@ -36,8 +41,11 @@ export function ClearanceSheet({ existing, gatesText, today, onSubmit, onClose }
   const [limits, setLimits] = useState(existing?.limits ?? '');
   const [reviewOn, setReviewOn] = useState(existing?.reviewOn ?? '');
   const [note, setNote] = useState(existing?.note ?? '');
+  const [reasonCode, setReasonCode] = useState('');
+  const [reason, setReason] = useState('');
   const [error, setError] = useState('');
 
+  const open = goals && !editing ? goals.total - goals.met : 0;
   const cleared = outcome === 'cleared' || outcome === 'cleared_with_limits';
   function save() {
     if (!outcome) { setError('Pick a decision'); return; }
@@ -47,6 +55,7 @@ export function ClearanceSheet({ existing, gatesText, today, onSubmit, onClose }
       ...(outcome === 'cleared_with_limits' ? { limits } : {}),
       ...(reviewOn ? { reviewOn } : {}),
       ...(outcome === 'not_yet' ? { note } : {}),
+      ...(cleared && open > 0 && reasonCode ? { reasonCode, ...(reasonCode === 'other' ? { reason } : {}) } : {}),
     });
     if (err) setError(err);
   }
@@ -57,13 +66,13 @@ export function ClearanceSheet({ existing, gatesText, today, onSubmit, onClose }
         <div className="flex items-start justify-between gap-2">
           <div>
             <h3 className="text-lg font-semibold text-[var(--ink)]">{editing ? 'Edit clearance' : 'Return-to-sport decision'}</h3>
-            {gatesText && <p className="text-sm text-[var(--muted)]">{gatesText}</p>}
+            {goals && !editing && goals.total > 0 && <p className="text-sm text-[var(--muted)]">{goals.met} of {goals.total} goals met</p>}
           </div>
           <Button type="button" onClick={onClose} aria-label="Close" className="inline-flex h-11 w-11 items-center justify-center rounded-full text-xl">×</Button>
         </div>
 
         <div role="group" aria-label="Decision" className="flex flex-wrap gap-2">
-          {CLEARANCE_OUTCOMES.filter((o) => !(editing && o.outcome === 'not_yet')).map((o) => (
+          {CLEARANCE_OUTCOMES.filter((o) => !(editing && !canTakeBack && o.outcome === 'not_yet')).map((o) => (
             <Button key={o.outcome} type="button" aria-pressed={outcome === o.outcome} data-testid={`clearance-${o.outcome}`} onClick={() => { setOutcome(o.outcome); setError(''); }} className={`${chip} ${outcome === o.outcome ? on : off}`}>
               {o.label}
             </Button>
@@ -80,6 +89,23 @@ export function ClearanceSheet({ existing, gatesText, today, onSubmit, onClose }
                 </Button>
               ))}
             </div>
+          </div>
+        )}
+
+        {cleared && open > 0 && goals && (
+          <div data-testid="clearance-reasons" className="space-y-2 rounded-xl bg-[var(--amber-light)] px-3 py-3">
+            <p className="text-sm font-semibold text-[var(--ink)]">{open} of {goals.total} goals are not met. Why clear now?</p>
+            <div role="group" aria-label="Reason" className="flex flex-wrap gap-2">
+              {CLEAR_ANYWAY_REASONS.map((r) => (
+                <Button key={r.code} type="button" aria-pressed={reasonCode === r.code} onClick={() => { setReasonCode(r.code); setError(''); }} className={`${chip} ${reasonCode === r.code ? on : off}`}>
+                  {r.label}
+                </Button>
+              ))}
+            </div>
+            {reasonCode === 'other' && (
+              <input aria-label="Reason in your words" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} className={`${assessmentInputCls} !min-h-11`} />
+            )}
+            <p className="text-caption text-[var(--muted)]">Saved with the decision and printed on the report.</p>
           </div>
         )}
 
@@ -105,7 +131,7 @@ export function ClearanceSheet({ existing, gatesText, today, onSubmit, onClose }
         {error && <p role="alert" className="text-sm text-[var(--rust-text)]">{error}</p>}
         <div className="flex gap-2">
           <Button type="button" data-testid="clearance-save" onClick={save} className={`${chip} border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white`}>
-            {editing ? 'Save changes' : outcome === 'not_yet' ? 'Save decision' : 'Confirm clearance'}
+            {editing && cleared ? 'Save changes' : outcome === 'not_yet' ? 'Save decision' : 'Confirm clearance'}
           </Button>
           <Button type="button" onClick={onClose} className={`${chip} ${off}`}>Cancel</Button>
         </div>

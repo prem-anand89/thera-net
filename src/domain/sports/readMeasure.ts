@@ -13,6 +13,7 @@ import { clinicTimezone } from '../clinicRegion';
 import { conditionsKey, sebtLeg, vestibularLegResult } from './balance';
 import type { LandingEntry, LandingFault, LandingQuality, SebtDirections, StanceConditions, VestibularLeg } from './types';
 import { measureDef } from './measures';
+import { isPlausible } from './plausible';
 
 type Rec = Record<string, unknown>;
 
@@ -81,6 +82,8 @@ export interface MeasureReading {
 export interface ReadOptions {
   /** Clinical date of the note (YYYY-MM-DD); default derives from the note. */
   date?: string;
+  /** Also return figures that cannot be right (flexion 950), so the screen can show them to be put right. */
+  implausible?: boolean;
   /** Pick the fatigued (true) or fresh (false) reading when a note holds both. Default fresh-first. */
   fatigued?: boolean;
 }
@@ -383,6 +386,11 @@ function rowConditions(row: Rec): string | undefined {
 }
 
 function readSideEntry(raw: unknown, row: Rec, landingRaw: unknown): SideReading | undefined {
+  // A leg can hold a rating alone (single-leg squat): then the row has no `right` / `left` at all, only its landing.
+  if (!isRec(raw)) {
+    if (landingRaw === undefined) return undefined;
+    raw = {};
+  }
   if (!isRec(raw)) return undefined;
   const unit = str(row.unit);
   const tool = normText(row.tool);
@@ -518,6 +526,21 @@ export function readBodyWeight(note: NoteLike): number | undefined {
   return w !== undefined && w > 0 ? w : undefined;
 }
 
+/** The reading without figures that cannot exist (see plausible.ts); null when nothing is left of it. */
+function withoutImpossible(r: MeasureReading): MeasureReading | null {
+  const ok = (n: number) => isPlausible(r.measureId, n);
+  const leg = (s: SideReading | undefined) => !s || s.trials.length === 0 || ok(s.value);
+  if (leg(r.right) && leg(r.left) && (r.value === undefined || ok(r.value))) return r;
+  const { right, left, value, ...rest } = r;
+  const kept: MeasureReading = {
+    ...rest,
+    ...(right && leg(right) ? { right } : {}),
+    ...(left && leg(left) ? { left } : {}),
+    ...(value !== undefined && ok(value) ? { value } : {}),
+  };
+  return kept.right || kept.left || kept.value !== undefined || kept.grade || kept.grades ? kept : null;
+}
+
 /** Every reading of the measure in this note (a note can hold a fresh and a fatigued row). */
 export function readMeasures(note: NoteLike, measureId: string, opts: ReadOptions = {}): MeasureReading[] {
   try {
@@ -550,7 +573,7 @@ export function readMeasures(note: NoteLike, measureId: string, opts: ReadOption
       const pin = readSessionPins(payload, measureId, date);
       if (pin) out.push(weight !== undefined ? { ...pin, bodyWeightKg: weight } : pin);
     }
-    return out;
+    return opts.implausible ? out : out.flatMap((r) => withoutImpossible(r) ?? []);
   } catch {
     return [];
   }

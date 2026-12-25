@@ -2,12 +2,14 @@
  * The return-to-sport clearance record (sports spec 6.10): cleared / cleared with limits / not yet, the level (return
  * to participation, sport or performance), the limits, a review date, who confirmed and when. Recording a clearance is
  * the only way into phase 5 (Prevention) and the only way the status becomes "cleared"; "not yet" keeps the athlete in
- * phase 4. A snapshot of the gates is saved with it (spec 6.12). Pure: the caller passes the clock and the user.
+ * phase 4. A snapshot of the gates is saved with it (spec 6.12). Clearing with goals not met needs a reason, as moving on
+ * does, and a clearance can be taken back in the note that made it. Pure: the caller passes the clock and the user.
  */
 import { formatDateDMY } from '../fiscalYear';
 import { confirmationSnapshot, type GateResult } from './gates';
+import { heldElsewhere, openGoals, OVERRIDE_REASONS, reasonError, reasonLabel } from './overrides';
 import type { PathwayRecord } from './pathway';
-import type { ClearanceLevel, ClearanceOutcome, ClearanceRecord } from './types';
+import type { ClearanceLevel, ClearanceOutcome, ClearanceRecord, ConfirmationSnapshot } from './types';
 
 export const CLEARANCE_OUTCOMES: readonly { outcome: ClearanceOutcome; label: string }[] = [
   { outcome: 'cleared', label: 'Cleared' },
@@ -29,6 +31,9 @@ export interface ClearanceInput {
   limits?: string;
   reviewOn?: string;
   note?: string;
+  /** Needed to clear with goals not met (one of `CLEAR_ANYWAY_REASONS`; "other" needs `reason`). */
+  reasonCode?: string;
+  reason?: string;
   /** The current phase's gate results (from `usePathwayStatus`). */
   results: readonly GateResult[];
   by: string;
@@ -52,10 +57,22 @@ export function isCleared(p: Pick<PathwayRecord, 'status' | 'clearance'> | undef
   return p?.status === 'cleared' && !!p.clearance && p.clearance.outcome !== 'not_yet';
 }
 
+/** The reasons offered for clearing with goals not met: the same ones as for moving on with goals not met. */
+export const CLEAR_ANYWAY_REASONS = OVERRIDE_REASONS.move_anyway;
+
+/** "11 goals not met (surgeon agreed)"; null when every goal was met, or on a decision from before this was asked. */
+export function clearedWithGoalsOpen(r: Pick<ClearanceRecord, 'goalsOpen' | 'reasonCode' | 'reason'>): string | null {
+  if (!r.goalsOpen) return null;
+  const why = r.reasonCode === 'other' ? r.reason : reasonLabel('move_anyway', r.reasonCode)?.toLowerCase();
+  return `${r.goalsOpen} goal${r.goalsOpen === 1 ? '' : 's'} not met${why ? ` (${why})` : ''}`;
+}
+
 function summary(r: ClearanceRecord): string {
   const parts = [clearanceOutcomeLabel(r.outcome)];
   if (r.level) parts.push(clearanceLevelLabel(r.level).toLowerCase());
   if (r.limits) parts.push(`limits: ${r.limits}`);
+  const open = clearedWithGoalsOpen(r);
+  if (open) parts.push(open);
   return parts.join(' · ');
 }
 
@@ -77,6 +94,18 @@ export function recordClearance(pathway: PathwayRecord, i: ClearanceInput): Clea
     if (!/^\d{4}-\d{2}-\d{2}$/.test(i.reviewOn)) return { ok: false, error: 'Enter a valid review date' };
     if (i.reviewOn < i.onDate) return { ok: false, error: 'The review date cannot be in the past' };
   }
+  // The goals are phase 4's: an edit in phase 5 keeps what was said when the athlete was cleared.
+  const open = cleared && !editing ? openGoals(i.results).length : 0;
+  if (open > 0) {
+    const err = reasonError('move_anyway', i.reasonCode, i.reason);
+    if (err) return { ok: false, error: err };
+  }
+  const before = pathway.clearance;
+  const why = open > 0
+    ? { goalsOpen: open, reasonCode: i.reasonCode!, ...(i.reasonCode === 'other' ? { reason: i.reason!.trim() } : {}) }
+    : editing && before?.goalsOpen
+      ? { goalsOpen: before.goalsOpen, ...(before.reasonCode ? { reasonCode: before.reasonCode } : {}), ...(before.reason ? { reason: before.reason } : {}) }
+      : {};
 
   const record: ClearanceRecord = {
     outcome: i.outcome,
@@ -84,21 +113,27 @@ export function recordClearance(pathway: PathwayRecord, i: ClearanceInput): Clea
     ...(i.outcome === 'cleared_with_limits' && limits ? { limits } : {}),
     ...(i.reviewOn ? { reviewOn: i.reviewOn } : {}),
     ...(note ? { note } : {}),
+    ...why,
     date: editing && pathway.clearance ? pathway.clearance.date : i.onDate,
     by: i.by,
     at: i.at,
   };
-  const snap = confirmationSnapshot({
-    kind: 'clearance',
-    phase: pathway.phase,
-    ...(cleared && !editing ? { toPhase: 5 as const } : {}),
-    results: i.results,
-    thresholdVersion: pathway.templateVersion,
-    lsiTarget: pathway.lsiTarget,
-    by: i.by,
-    at: i.at,
-    ...(note ? { reason: note } : limits ? { reason: limits } : {}),
-  });
+  const snapReason = open > 0 && i.reasonCode === 'other' ? i.reason!.trim() : note || limits;
+  const snap: ConfirmationSnapshot = {
+    ...confirmationSnapshot({
+      kind: 'clearance',
+      phase: pathway.phase,
+      ...(cleared && !editing ? { toPhase: 5 as const } : {}),
+      results: i.results,
+      thresholdVersion: pathway.templateVersion,
+      lsiTarget: pathway.lsiTarget,
+      by: i.by,
+      at: i.at,
+      ...(snapReason ? { reason: snapReason } : {}),
+    }),
+    ...(open > 0 ? { reasonCode: i.reasonCode! } : {}),
+    ...(cleared && !editing && before ? { fromClearance: before } : {}),
+  };
   const event = cleared
     ? { type: 'clearance' as const, date: i.onDate, phase: 5 as const, note: editing ? `Clearance updated: ${summary(record)}` : summary(record) }
     : { type: 'status_change' as const, date: i.onDate, phase: 4 as const, note: `Return to sport: not yet (${[i.reviewOn ? `test again ${formatDateDMY(i.reviewOn)}` : null, note].filter(Boolean).join('; ')})` };
@@ -111,5 +146,44 @@ export function recordClearance(pathway: PathwayRecord, i: ClearanceInput): Clea
       events: [...(pathway.events ?? []), event],
       confirmations: [...(pathway.confirmations ?? []), snap],
     },
+  };
+}
+
+/**
+ * The clearance made in this note, if it still stands: where it sits among the confirmations. Edits made to it since (also
+ * in this note) go back with it; a re-injury or any other step after it, or another note that already holds it, does not
+ * allow taking it back.
+ */
+function clearanceMadeHere(p: PathwayRecord | undefined, otherNotes: Parameters<typeof heldElsewhere>[1]): number {
+  if (!p || p.status !== 'cleared' || p.phase !== 5) return -1;
+  const all = p.confirmations ?? [];
+  const at = all.map((c) => c.kind === 'clearance' && c.toPhase === 5).lastIndexOf(true);
+  if (at < 0 || all.slice(at).some((c) => c.kind !== 'clearance') || heldElsewhere(all[at]!.at, otherNotes)) return -1;
+  return at;
+}
+
+export const canUndoClearance = (p: PathwayRecord | undefined, otherNotes: Parameters<typeof heldElsewhere>[1]): boolean =>
+  clearanceMadeHere(p, otherNotes) >= 0;
+
+/** Take back a clearance made in this note: phase 4, active, the decision before it, and nothing of it on the timeline. */
+export function undoClearance(p: PathwayRecord, otherNotes: Parameters<typeof heldElsewhere>[1]): PathwayRecord {
+  const at = clearanceMadeHere(p, otherNotes);
+  if (at < 0) return p;
+  const removed = p.confirmations!.slice(at);
+  const confirmations = p.confirmations!.slice(0, at);
+  const events = [...(p.events ?? [])];
+  for (let n = removed.length; n > 0; n -= 1) {
+    const e = events.map((x) => x.type === 'clearance').lastIndexOf(true);
+    if (e >= 0) events.splice(e, 1);
+  }
+  const { confirmations: _all, clearance: _made, ...rest } = p;
+  void [_all, _made];
+  return {
+    ...rest,
+    status: 'active',
+    phase: removed[0]!.phase,
+    events,
+    ...(removed[0]!.fromClearance ? { clearance: removed[0]!.fromClearance } : {}),
+    ...(confirmations.length ? { confirmations } : {}),
   };
 }

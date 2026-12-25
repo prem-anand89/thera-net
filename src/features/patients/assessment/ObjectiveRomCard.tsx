@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { extensionAngle, extensionDirection, extensionText, isKneeExtension, type ExtensionDirection } from '@/domain/assessment/kneeExtension';
 import { isRegionKey } from '@/domain/assessment/upcast';
 import { Button } from '@/components/Button';
 import type { RetestItem } from '@/domain/assessment/retest';
@@ -7,6 +8,7 @@ import type { RegionKey, RomRowV14, Side } from '@/domain/assessment/payload';
 import { regionPrefix, splitRegionPrefix, storedRowName } from '@/domain/assessment/regionPrefix';
 import { regionLabel } from '@/domain/assessment/regions';
 import { romDifference } from '@/domain/assessment/symmetry';
+import { plausibleRange, type PlausibleRange } from '@/domain/sports/plausible';
 import {
   assessmentInputCls,
   assessmentSelectCls,
@@ -60,14 +62,15 @@ function isAffectedSide(complaintSide: Side | undefined, side: 'R' | 'L' | 'Valu
   );
 }
 
-function formatPreviousRom(row: RomRowV14 | undefined): string | null {
+function formatPreviousRom(row: RomRowV14 | undefined, extension: boolean): string | null {
   if (!row) return null;
+  const deg = (n: number) => (extension ? extensionText(n) : `${n}°`);
   if (row.full) return 'last: WNL';
   if (typeof row.active === 'number' && Number.isFinite(row.active)) {
-    return `last: ${row.active}${row.unit === 'cm' ? ' cm' : '°'}`;
+    return `last: ${row.unit === 'cm' ? `${row.active} cm` : deg(row.active)}`;
   }
   if (typeof row.passive === 'number' && Number.isFinite(row.passive)) {
-    return `last: ${row.passive}° (pass.)`;
+    return `last: ${deg(row.passive)} (pass.)`;
   }
   return null;
 }
@@ -79,6 +82,8 @@ function DegreeBox({
   ariaLabel,
   onChange,
   cm = false,
+  range,
+  min,
 }: {
   value: number | undefined;
   disabled: boolean;
@@ -87,13 +92,17 @@ function DegreeBox({
   onChange: (next: number | undefined) => void;
   /** A distance in cm (prone hang): no degree plausibility check. */
   cm?: boolean;
+  /** Figures this movement can have, when known (knee): anything else is highlighted. */
+  range?: PlausibleRange;
+  /** The steppers stop here. */
+  min?: number;
 }) {
-  const implausible = !cm && !disabled && isImplausibleDeg(value);
+  const implausible = !cm && !disabled && (range && value !== undefined ? value < range.min || value > range.max : isImplausibleDeg(value));
 
   function step(delta: number) {
     if (disabled) return;
     const base = typeof value === 'number' && Number.isFinite(value) ? value : 0;
-    onChange(Math.round(base + delta));
+    onChange(Math.max(Math.round(base + delta), min ?? -Infinity));
   }
 
   return (
@@ -104,7 +113,7 @@ function DegreeBox({
         disabled={disabled}
         aria-label={ariaLabel}
         data-implausible={implausible ? 'true' : undefined}
-        title={implausible ? 'Check value (expected −40° to 200°)' : undefined}
+        title={implausible ? `Check value (expected ${range ? `${range.min}° to ${range.max}°` : '−40° to 200°'})` : undefined}
         placeholder={placeholder}
         value={value === undefined ? '' : String(value)}
         onChange={(e) => {
@@ -147,6 +156,54 @@ function DegreeBox({
         </Button>
       </span>
     </span>
+  );
+}
+
+const DIRECTION: Record<ExtensionDirection, string> = { short: 'short of straight', past: 'past straight' };
+
+/**
+ * Knee extension: plain degrees and a button for the direction, as in the ACL goals list. The sign the angle is stored
+ * with is never typed or shown.
+ */
+function KneeExtensionBox({ value, disabled, placeholder, name, onChange }: {
+  value: number | undefined;
+  disabled: boolean;
+  placeholder: string;
+  /** "Extension R active" */
+  name: string;
+  onChange: (next: number | undefined) => void;
+}) {
+  const [picked, setPicked] = useState<ExtensionDirection>('short');
+  const direction = extensionDirection(value) ?? picked;
+  const other = direction === 'short' ? 'past' : 'short';
+  const range = plausibleRange('knee.ext.rom')!;
+  return (
+    <>
+      <DegreeBox
+        value={value === undefined ? undefined : Math.abs(value)}
+        disabled={disabled}
+        placeholder={placeholder}
+        ariaLabel={`${name} degrees`}
+        range={{ min: 0, max: direction === 'short' ? -range.min : range.max }}
+        min={0}
+        onChange={(n) => {
+          setPicked(direction); // an emptied box keeps its direction
+          onChange(n === undefined ? undefined : extensionAngle(n, direction));
+        }}
+      />
+      <Button
+        type="button"
+        disabled={disabled}
+        aria-label={`${name}: ${DIRECTION[direction]}. Change to ${DIRECTION[other]}`}
+        onClick={() => {
+          setPicked(other);
+          if (value) onChange(extensionAngle(value, other));
+        }}
+        className="rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 text-hint font-medium text-[var(--ink)] transition-colors hover:border-[var(--teal)] disabled:opacity-50"
+      >
+        ° {direction} <span aria-hidden="true">⇄</span>
+      </Button>
+    </>
   );
 }
 
@@ -532,6 +589,8 @@ export function ObjectiveRomCard({
           );
           const movementRows = movement ? rows.filter((r) => r.movement === movement) : [];
           const cmRow = isCmMovement(movement);
+          const extRow = isKneeExtension({ movement, region: effectiveEntryRegion });
+          const flexRange = effectiveEntryRegion === 'Knee' && /^flexion$/i.test(display.trim()) ? plausibleRange('knee.flex.rom') : undefined;
           const diff = entry.sides.length === 2 && !cmRow ? romDifference(movementRows) : null;
           const pinId = makePinId('rom', effectiveEntryRegion ?? region, display);
           const isPinned = Boolean(pinnedIds?.includes(pinId));
@@ -619,7 +678,7 @@ export function ObjectiveRomCard({
                   >
                     {entry.sides.map((side, sideIdx) => {
                       const sideRow = findSideRow(entry.name, side);
-                      const prevRomText = formatPreviousRom(findPreviousSideRow(entry.name, side));
+                      const prevRomText = formatPreviousRom(findPreviousSideRow(entry.name, side), extRow);
                       const isFull = Boolean(sideRow?.full);
                       const isPainful = Boolean(sideRow?.painful);
                       const sideKey = `${entry.id}:${side}`;
@@ -658,26 +717,28 @@ export function ObjectiveRomCard({
                                 </span>
                               )}
 
-                              <DegreeBox
-                                value={sideRow?.active}
-                                disabled={readOnly || isFull}
-                                placeholder={isFull ? 'WNL' : '—'}
-                                ariaLabel={
-                                  cmRow
-                                    ? `${sideLabel} heel height cm`
-                                    : `${sideLabel} active degrees`
-                                }
-                                cm={cmRow}
-                                onChange={(val) =>
-                                  upsertSideRow(entry, side, (cur) => ({
-                                    ...cur,
-                                    active: val,
-                                  }))
-                                }
-                              />
-                              <span className="text-hint text-[var(--muted)]">
-                                {cmRow ? 'cm' : '°'}
-                              </span>
+                              {extRow ? (
+                                <KneeExtensionBox
+                                  value={sideRow?.active}
+                                  disabled={readOnly || isFull}
+                                  placeholder={isFull ? 'WNL' : '—'}
+                                  name={`${sideLabel} active`}
+                                  onChange={(val) => upsertSideRow(entry, side, (cur) => ({ ...cur, active: val }))}
+                                />
+                              ) : (
+                                <>
+                                  <DegreeBox
+                                    value={sideRow?.active}
+                                    disabled={readOnly || isFull}
+                                    placeholder={isFull ? 'WNL' : '—'}
+                                    ariaLabel={cmRow ? `${sideLabel} heel height cm` : `${sideLabel} active degrees`}
+                                    cm={cmRow}
+                                    range={flexRange}
+                                    onChange={(val) => upsertSideRow(entry, side, (cur) => ({ ...cur, active: val }))}
+                                  />
+                                  <span className="text-hint text-[var(--muted)]">{cmRow ? 'cm' : '°'}</span>
+                                </>
+                              )}
                             </div>
 
                             <div className="flex flex-wrap items-center gap-1">
@@ -771,19 +832,27 @@ export function ObjectiveRomCard({
                                 Pass.
                               </span>
                               <span className="inline-flex items-center gap-0.5">
-                                <DegreeBox
-                                  value={sideRow?.passive}
-                                  disabled={readOnly || isFull}
-                                  placeholder={isFull ? 'WNL' : '—'}
-                                  ariaLabel={`${sideLabel} passive degrees`}
-                                  onChange={(val) =>
-                                    upsertSideRow(entry, side, (cur) => ({
-                                      ...cur,
-                                      passive: val,
-                                    }))
-                                  }
-                                />
-                                <span className="text-hint text-[var(--muted)]">°</span>
+                                {extRow ? (
+                                  <KneeExtensionBox
+                                    value={sideRow?.passive}
+                                    disabled={readOnly || isFull}
+                                    placeholder={isFull ? 'WNL' : '—'}
+                                    name={`${sideLabel} passive`}
+                                    onChange={(val) => upsertSideRow(entry, side, (cur) => ({ ...cur, passive: val }))}
+                                  />
+                                ) : (
+                                  <>
+                                    <DegreeBox
+                                      value={sideRow?.passive}
+                                      disabled={readOnly || isFull}
+                                      placeholder={isFull ? 'WNL' : '—'}
+                                      ariaLabel={`${sideLabel} passive degrees`}
+                                      range={flexRange}
+                                      onChange={(val) => upsertSideRow(entry, side, (cur) => ({ ...cur, passive: val }))}
+                                    />
+                                    <span className="text-hint text-[var(--muted)]">°</span>
+                                  </>
+                                )}
                               </span>
                               <select
                                 disabled={readOnly}

@@ -3,7 +3,7 @@ import { Button } from '@/components/Button';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { formatDateDM, formatDateDMY } from '@/domain/fiscalYear';
 import { BASE_PHASES, CONFIGS, rtsTargetsTrack } from '@/domain/sports/aclTemplate';
-import { canRecordClearance, clearanceLevelLabel, clearanceOutcomeLabel, recordClearance } from '@/domain/sports/clearance';
+import { canRecordClearance, canUndoClearance, clearanceLevelLabel, clearanceOutcomeLabel, clearedWithGoalsOpen, recordClearance, undoClearance } from '@/domain/sports/clearance';
 import type { EpisodeNote } from '@/domain/sports/episode';
 import { testRowOf, type EntryPlace } from '@/domain/sports/goalEntry';
 import { goalCount, goalRows, testsLeft, type TestRef } from '@/domain/sports/goals';
@@ -106,7 +106,10 @@ export function ConditionCard({
   const nextName = BASE_PHASES[pathway.phase + 1]?.name ?? '';
   const count = gates ? goalCount(gates) : { met: 0, total: 0, all: false };
   const rows = gates ? goalRows(gates) : [];
-  const moved = moveMadeHere(pathway, [...episode.map((e) => e.note), ...(inherited ? [{ assessmentPayload: { pathway: inherited } }] : [])]);
+  // The other places that hold this pathway: what they already have was not done in this note and is not undone in it.
+  const elsewhere = [...episode.map((e) => e.note), ...(inherited ? [{ assessmentPayload: { pathway: inherited } as Record<string, unknown> }] : [])];
+  const moved = moveMadeHere(pathway, elsewhere);
+  const canTakeBack = !readOnly && canUndoClearance(pathway, elsewhere);
   // One move per note: the goals of the new phase are for the visits to come.
   const canMove = Boolean(gates) && !readOnly && !moved && canMoveOn(pathway) && (pathway.phase > 0 || surgeryDone);
   const closed = pathway.status === 'discharged' || pathway.status === 'referred_back' || pathway.status === 'cleared';
@@ -151,7 +154,8 @@ export function ConditionCard({
   /** Saves the return-to-sport decision; returns the error to show, or null when saved. */
   function saveClearance(f: ClearanceFields): string | null {
     const full = { ...f, ...stamp() };
-    const err = change((p) => recordClearance(p, full));
+    // "Not yet" on a clearance made in this note takes the clearance back first.
+    const err = change((p) => recordClearance(f.outcome === 'not_yet' ? undoClearance(p, elsewhere) : p, full));
     if (!err) setShowClearance(false);
     return err;
   }
@@ -237,6 +241,11 @@ export function ConditionCard({
             {pathway!.status === 'cleared' ? 'Edit clearance' : 'Record decision'}
           </Button>
         )}
+        {canTakeBack && (
+          <Button type="button" data-testid="undo-clearance" className={goalPill} onClick={() => void change((p) => ({ ok: true, pathway: undoClearance(p, elsewhere) }))}>
+            Undo clearance
+          </Button>
+        )}
       </MoveOnBar>
     );
   }
@@ -319,6 +328,7 @@ export function ConditionCard({
           <span className="font-semibold">Return to sport: {clearanceOutcomeLabel(pathway.clearance.outcome)}</span>
           {pathway.clearance.level ? ` · ${clearanceLevelLabel(pathway.clearance.level).toLowerCase()}` : ''}
           {pathway.clearance.limits ? ` · limits: ${pathway.clearance.limits}` : ''}
+          {clearedWithGoalsOpen(pathway.clearance) ? ` · ${clearedWithGoalsOpen(pathway.clearance)}` : ''}
           {pathway.clearance.note ? ` · ${pathway.clearance.note}` : ''}
           {pathway.clearance.reviewOn ? ` · ${pathway.clearance.outcome === 'not_yet' ? 'test again' : 'review'} ${formatDateDM(pathway.clearance.reviewOn)}` : ''}
           <span className="text-[var(--muted)]"> · {pathway.clearance.by}, {formatDateDMY(pathway.clearance.date)}</span>
@@ -345,7 +355,8 @@ export function ConditionCard({
       {showClearance && !readOnly && gates && (
         <ClearanceSheet
           {...(pathway.clearance ? { existing: pathway.clearance } : {})}
-          gatesText={`${count.met} of ${count.total} goals met`}
+          goals={{ met: count.met, total: count.total }}
+          canTakeBack={canTakeBack}
           today={today}
           onSubmit={saveClearance}
           onClose={() => setShowClearance(false)}

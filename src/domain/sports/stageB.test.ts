@@ -12,6 +12,7 @@ import { goalCount, goalRows, testsLeft } from './goals';
 import { canMoveOn, moveMadeHere, moveOn, undoMove } from './overrides';
 import type { PathwayRecord } from './pathway';
 import { buildPathwayStatus } from './pathwayStatus';
+import { readMeasure } from './readMeasure';
 import { pathwayReminders } from './reminders';
 import { buildPhaseReport } from './report';
 import { applyMeasures, applyToSession, reportPayloadOf, sessionAsAssessment } from './sessionPathway';
@@ -74,6 +75,21 @@ describe('goals typed in the list', () => {
     expect(q.objective.functionalScreen).toEqual([{ name: 'Single-leg squat', side: 'R', value: 'Good' }]);
     expect(goal(q, 'squat').state).toBe('met');
     expect(writeSquat(payload(path({ phase: 2 })), 'R', 'fair').objective.tests).toEqual([{ measureId: 'movement.slsquat', unit: 'rating', landing: { R: { quality: 'fair' } } }]);
+  });
+
+  it.each(['assessment', 'session'] as const)('a squat rated on one leg from the goals list is read back and decides the goal (%s)', (place) => {
+    const rated = (q: 'good' | 'fair' | null, from = payload(path({ phase: 2 }))) => writeSquat(from, 'R', q);
+    const store = (p: AssessmentPayloadV14) => (place === 'assessment'
+      ? (p as unknown as Record<string, unknown>)
+      : { kind: 'session', tests: p.objective.tests });
+    const read = (p: AssessmentPayloadV14) => readMeasure({ id: 'x', updatedAt: DATE, assessmentPayload: store(p) }, 'movement.slsquat');
+    expect(read(rated('good'))?.right?.landing?.quality).toBe('good');
+    expect(read(rated('good'))?.left).toBeUndefined();
+    expect(goal(rated('good'), 'squat')).toMatchObject({ state: 'met', value: 'Good' });
+    expect(goal(rated('fair'), 'squat')).toMatchObject({ state: 'not_yet', value: 'Fair' });
+    expect(goal(rated(null, rated('fair')), 'squat').state).toBe('todo');
+    // A rating is not a number: it must not be compared as one.
+    expect(read(rated('good'))?.right?.trials).toEqual([]);
   });
 
   it('a questionnaire total goes to Outcome measures and keeps last time beside it', () => {

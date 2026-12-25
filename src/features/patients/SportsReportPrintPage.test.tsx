@@ -21,7 +21,7 @@ const base: PhaseReport = {
   tests: [{ measureId: 'strength.quad', name: 'Quadriceps strength', unit: 'N', sides: 'bilateral', involved: 250, uninvolved: 300, trend: [76, 80, 83.3], lsi: 83.3, vsBaseline: 90, fatigued: false, date: '2026-12-10' }],
   questionnaires: [{ name: 'ACL-RSI', reference: 'low below 56 · moderate 56–75 · good above 75', score: 68, max: 100, band: 'moderate confidence', last: 54, change: 14 }],
   limits: 'No cutting until phase 4',
-  clearance: { outcome: 'cleared_with_limits', level: 'sport', limits: 'no pivoting', date: '2026-12-10', by: 'Dr AK', at: '2026-12-10T09:00:00Z' },
+  clearance: { outcome: 'cleared_with_limits', level: 'sport', limits: 'no pivoting', goalsOpen: 11, reasonCode: 'surgeon_agreed', date: '2026-12-10', by: 'Dr AK', at: '2026-12-10T09:00:00Z' },
   milestones: [{ kind: 'return_to_running', date: '2026-05-04', week: 16 }],
   next: ['Next phase check around 07/01/27'],
 };
@@ -53,6 +53,7 @@ describe('SportsReportDocument', () => {
     expect(q).toHaveTextContent('moderate confidence');
     expect(q).toHaveTextContent('+14');
     expect(screen.getByTestId('report-clearance')).toHaveTextContent('Return to sport: Cleared with limits');
+    expect(screen.getByTestId('report-clearance')).toHaveTextContent('11 goals not met (surgeon agreed)');
     expect(screen.getByTestId('report-clearance')).toHaveTextContent('confirmed by Dr AK');
     expect(screen.getByTestId('report-milestones')).toHaveTextContent('Return to running');
     expect(screen.getByTestId('report-next')).toHaveTextContent('Next phase check');

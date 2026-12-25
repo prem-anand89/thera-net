@@ -4,6 +4,7 @@
  * Moved here from the editor's catalogs so the domain can name pins and read their values (Visit Snapshot).
  */
 import type { AssessmentPayloadV14, NamedFindingV14, RomRowV14, StrengthRowV14 } from './payload';
+import { extensionText, isKneeExtension } from './kneeExtension';
 import { regionLabel } from './regions';
 import { splitRegionPrefix } from './regionPrefix';
 import { peakOf } from './symmetry';
@@ -37,7 +38,7 @@ function romValue(row: RomRowV14): string {
   const v = row.full
     ? 'Full'
     : typeof row.active === 'number' && Number.isFinite(row.active)
-      ? `${row.active}${row.unit === 'cm' ? ' cm' : '°'}`
+      ? isKneeExtension(row) ? extensionText(row.active) : `${row.active}${row.unit === 'cm' ? ' cm' : '°'}`
       : '';
   return v ? `${tag}${v}${row.painful ? '*' : ''}` : '';
 }

@@ -29,11 +29,6 @@ const LedgerPage = lazy(() =>
 const PatientProfilePage = lazy(() =>
   import('@/features/patients/PatientProfilePage').then((m) => ({ default: m.PatientProfilePage }))
 );
-const SessionNoteEditorPage = lazy(() =>
-  import('@/features/patients/SessionNoteEditorPage').then((m) => ({
-    default: m.SessionNoteEditorPage,
-  }))
-);
 const SessionNoteBatchPage = lazy(() =>
   import('@/features/patients/SessionNoteBatchPage').then((m) => ({
     default: m.SessionNoteBatchPage,
@@ -395,21 +390,27 @@ const validateNoteSearch = (
   ...validateFromSearch(search),
 });
 
-const newNoteRoute = createRoute({
+// The one place a note is written. The three addresses below are its children, so that when the first save turns
+// /notes/new into /notes/<id> the open editor stays as it is (an open form or a half-typed line is not lost). Which
+// editor shows, and when a fresh one is needed, is decided in NoteEditorDispatch.tsx.
+const noteEditorLayoutRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/patients/$patientId/notes/new',
+  id: 'note-editor',
   validateSearch: validateNoteSearch,
   component: NoteEditorDispatch,
+});
+
+const newNoteRoute = createRoute({
+  getParentRoute: () => noteEditorLayoutRoute,
+  path: '/patients/$patientId/notes/new',
 });
 
 // The light per-visit SOAP note's own entry point — a distinct path rather
 // than a query param on /notes/new, since the two "new note" callers
 // already differ (one always carries visitId, the other doesn't).
 const newSessionNoteRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => noteEditorLayoutRoute,
   path: '/patients/$patientId/notes/new-session',
-  validateSearch: validateNoteSearch,
-  component: SessionNoteEditorPage,
 });
 
 // Batch/sequential session-note editing (Billing & Notes Rebuild Phase 3)
@@ -435,10 +436,8 @@ const sessionNoteBatchRoute = createRoute({
 // Dispatches to the heavy or light editor based on the note's own
 // noteMode — see NoteEditorDispatch.tsx.
 const noteEditorRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => noteEditorLayoutRoute,
   path: '/patients/$patientId/notes/$noteId',
-  validateSearch: validateNoteSearch,
-  component: NoteEditorDispatch,
 });
 
 const validateNotePrintSearch = (
@@ -787,10 +786,8 @@ const routeTree = rootRoute.addChildren([
   newVisitRoute,
   patientsRoute,
   patientProfileRoute,
-  newNoteRoute,
-  newSessionNoteRoute,
+  noteEditorLayoutRoute.addChildren([newNoteRoute, newSessionNoteRoute, noteEditorRoute]),
   sessionNoteBatchRoute,
-  noteEditorRoute,
   notePrintRoute,
   patientSummaryRoute,
   sportsReportRoute,

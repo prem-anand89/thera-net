@@ -74,7 +74,8 @@ export interface ConfirmInput {
 
 export type ConfirmResult = { ok: true; pathway: PathwayRecord } | { ok: false; error: string };
 
-function reasonError(kind: OverrideKind, code: string | undefined, note: string | undefined): string | null {
+/** What is wrong with the reason given for an override, or null. */
+export function reasonError(kind: OverrideKind, code: string | undefined, note: string | undefined): string | null {
   if (!code || !OVERRIDE_REASONS[kind].some((c) => c.code === code)) return 'Pick a reason';
   if (code === 'other' && !note?.trim()) return 'Say why in a few words';
   return null;

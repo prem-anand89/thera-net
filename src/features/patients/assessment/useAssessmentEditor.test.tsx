@@ -528,6 +528,20 @@ describe('useAssessmentEditor review fixes', () => {
     expect(saveAssessmentV14Mock).not.toHaveBeenCalled();
   });
 
+  it('a new note that has just taken its id is never "not found" while that id loads', async () => {
+    const seen: string[] = [];
+    const view = render(<Harness />);
+    await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
+    mockExistingNote = draftNote({ id: 'n-saved' });
+    const watch = new MutationObserver(() => seen.push(screen.getByTestId('not-found').textContent!));
+    watch.observe(screen.getByTestId('not-found'), { characterData: true, childList: true, subtree: true });
+    view.rerender(<Harness noteId="n-saved" />);
+    seen.push(screen.getByTestId('not-found').textContent!);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    watch.disconnect();
+    expect(seen).not.toContain('true');
+  });
+
   it("another patient's note under this patient's URL is treated as not found", async () => {
     mockExistingNote = draftNote({ id: 'n-other', patientId: 'p2' });
     render(<Harness noteId="n-other" />);

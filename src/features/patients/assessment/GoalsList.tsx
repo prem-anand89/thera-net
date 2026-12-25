@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/Button';
+import { extensionAngle, extensionDirection, type ExtensionDirection } from '@/domain/assessment/kneeExtension';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { formatDateDM } from '@/domain/fiscalYear';
 import { noteReading, testRowOf, writeEffusion, writeLeg, writeNumber, writeSquat, type EntryPlace } from '@/domain/sports/goalEntry';
 import { needsWork, type GoalRow, type GoalState, type TestRef } from '@/domain/sports/goals';
+import { isPlausible, plausibleRange } from '@/domain/sports/plausible';
 import { EFFUSION_ORDER } from '@/domain/sports/readMeasure';
 import { testComplete } from '@/domain/sports/runner';
 import { libraryEntry } from '@/domain/sports/testLibrary';
@@ -20,6 +22,8 @@ const DOT: Record<GoalState, string> = {
   retest: 'border-[var(--amber)] text-[var(--amber-strong)]',
 };
 const MARK: Record<GoalState, string> = { met: '✓', not_yet: '–', todo: '', retest: '↻' };
+
+const DIRECTION: Record<ExtensionDirection, string> = { short: 'short of straight', past: 'past straight' };
 
 const RATINGS: { id: LandingQuality; label: string }[] = [{ id: 'good', label: 'Good' }, { id: 'fair', label: 'Fair' }, { id: 'poor', label: 'Poor' }];
 
@@ -93,7 +97,7 @@ function Goal({ row, payload, onChange, place, involved, today, readOnly, onTest
         <span className="block text-caption text-[var(--muted)]">{row.need}</span>
       </span>
       <div className="col-span-2 col-start-2 row-start-2 min-w-0 space-y-1 tab:col-span-1 tab:col-start-3 tab:row-start-1">
-        {showFields && <Fields row={row} payload={payload} onChange={onChange} place={place} involved={involved} />}
+        {showFields && <Fields row={row} payload={payload} onChange={(u) => { setEditing(true); onChange(u); }} place={place} involved={involved} />}
         {row.enteredOn && !readOnly && state === 'todo' && <p className="text-caption text-[var(--muted)]">Type it under {row.enteredOn}.</p>}
         {row.value && (!showFields || input.kind === 'legs') && (
           <p className={`text-sm font-semibold tabular-nums ${state === 'not_yet' ? 'text-[var(--rust)]' : state === 'retest' ? 'text-[var(--amber-strong)]' : 'text-[var(--ink)]'}`}>
@@ -139,16 +143,14 @@ function Fields({ row, payload, onChange, place, involved }: Pick<GoalsListProps
 
   switch (input.kind) {
     case 'legs': {
-      // Extension is typed as degrees short of straight (0 is straight) and stored as the joint angle, so 5 short is -5.
-      const ext = input.measureId === 'knee.ext.rom';
-      const flip = (n: number) => (ext && n !== 0 ? -n : n);
       const box = (s: Side, name: string) => (
         <NumberBox
-          label={`${name} (${ext ? '° short' : '°'})`}
+          label={input.measureId === 'knee.ext.rom' ? name : `${name} (°)`}
           name={`${row.label}, ${name.toLowerCase()} leg`}
-          value={leg(s) ? flip(leg(s)!.value) : undefined}
-          signed={ext}
-          onCommit={(n) => onChange((p) => writeLeg(p, place, input.measureId, s, n === null ? null : flip(n)))}
+          measureId={input.measureId}
+          leg={name}
+          value={leg(s)?.value}
+          onCommit={(n) => onChange((p) => writeLeg(p, place, input.measureId, s, n))}
         />
       );
       const one = Boolean(leg('R')) !== Boolean(leg('L'));
@@ -164,6 +166,7 @@ function Fields({ row, payload, onChange, place, involved }: Pick<GoalsListProps
         <NumberBox
           label="Injured (°)"
           name={`${row.label}, injured leg`}
+          measureId={input.measureId}
           value={leg(involved)?.value}
           onCommit={(n) => onChange((p) => writeLeg(p, place, input.measureId, involved, n))}
         />
@@ -173,6 +176,7 @@ function Fields({ row, payload, onChange, place, involved }: Pick<GoalsListProps
         <NumberBox
           label={input.measureId === 'knee.givingway' ? 'Episodes' : 'Score'}
           name={row.label}
+          measureId={input.measureId}
           value={reading?.value}
           onCommit={(n) => onChange((p) => writeNumber(p, place, input.measureId, n))}
         />
@@ -204,30 +208,81 @@ function parse(text: string): number | null {
   return text.trim() === '' || !Number.isFinite(n) ? null : n;
 }
 
-/** A number box that keeps a half-typed figure ("12.") on screen and follows the note when it changes elsewhere. */
-function NumberBox({ label, name, value, signed, onCommit }: {
-  label: string; name: string; value: number | undefined; signed?: boolean; onCommit: (n: number | null) => void;
+/**
+ * A number box that keeps a half-typed figure ("12.") on screen and follows the note when it changes elsewhere. A figure
+ * that cannot exist (flexion 950) stays in the box with the range beside it and is not saved. Knee extension is typed as
+ * plain degrees; the button beside the box says whether that is short of straight or past it.
+ */
+function NumberBox({ label, name, measureId, leg = '', value, onCommit }: {
+  label: string; name: string; measureId: string; leg?: string; value: number | undefined; onCommit: (n: number | null) => void;
 }) {
-  const [text, setText] = useState(value === undefined ? '' : String(value));
+  const ext = measureId === 'knee.ext.rom';
+  const [picked, setPicked] = useState<ExtensionDirection>('short');
+  const direction = extensionDirection(value) ?? picked;
+  const stored = (n: number, d: ExtensionDirection) => (ext ? extensionAngle(n, d) : n);
+  const shown = value === undefined ? '' : String(ext ? Math.abs(value) : value);
+  const [text, setText] = useState(shown);
+  const [typing, setTyping] = useState(false);
+
+  const range = plausibleRange(measureId);
+  const from = range ? (ext ? 0 : range.min) : 0;
+  const to = range ? (ext ? (direction === 'short' ? -range.min : range.max) : range.max) : Infinity;
+  const impossible = (t: string) => { const n = parse(t); return n !== null && (n < from || n > to); };
+  const typed = parse(text);
+  // Too low may be a figure half typed ("2" of "25"), so that is said on leaving the box; too high can only get worse.
+  const refused = typed !== null && (typed > to || (typed < from && !typing));
+
   useEffect(() => {
-    setText((t) => (parse(t) === (value ?? null) ? t : value === undefined ? '' : String(value)));
-  }, [value]);
+    // A refused figure is not in the note: it stays on screen to be put right.
+    setText((t) => ((parse(t) === null ? '' : String(parse(t))) === shown || (shown === '' && impossible(t)) ? t : shown));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a change in the note replaces what is typed
+  }, [shown]);
+
+  const commit = (t: string, d: ExtensionDirection) => {
+    const n = parse(t);
+    if (n === null) { if (t === '') onCommit(null); return; } // a lone "." is not a number yet
+    const angle = stored(n, d);
+    onCommit(isPlausible(measureId, angle) ? angle : null);
+  };
+  const other = direction === 'short' ? 'past' : 'short';
+
   return (
-    <label className="flex flex-col items-start gap-1 text-caption text-[var(--muted)]">
-      {label}
-      <input
-        inputMode={signed ? 'text' : 'decimal'}
-        aria-label={name}
-        value={text}
-        onChange={(e) => {
-          const t = e.target.value.replace(',', '.').replace(signed ? /[^0-9.-]/g : /[^0-9.]/g, '').slice(0, 6);
-          setText(t);
-          const n = parse(t);
-          // A lone "-" or "." is not a number yet; an emptied box clears the result.
-          if (n !== null || t === '') onCommit(n);
-        }}
-        className={`${assessmentInputCls} !min-h-9 !w-24 text-base font-semibold tabular-nums pointer-coarse:!min-h-11`}
-      />
-    </label>
+    <div className="flex flex-col items-start gap-1">
+      <div className="flex items-end gap-1.5">
+        <label className="flex flex-col items-start gap-1 text-caption text-[var(--muted)]">
+          {label}
+          <input
+            inputMode="decimal"
+            aria-label={name}
+            aria-invalid={refused || undefined}
+            value={text}
+            onBlur={() => setTyping(false)}
+            onChange={(e) => {
+              const t = e.target.value.replace(',', '.').replace(/[^0-9.]/g, '').slice(0, 6);
+              setText(t);
+              setTyping(true);
+              setPicked(direction);
+              commit(t, direction);
+            }}
+            className={`${assessmentInputCls} !min-h-9 !w-24 text-base font-semibold tabular-nums pointer-coarse:!min-h-11 ${refused ? '!border-[var(--amber)]' : ''}`}
+          />
+        </label>
+        {ext && (
+          <Button
+            type="button"
+            aria-label={`${leg} leg: ${DIRECTION[direction]}. Change to ${DIRECTION[other]}`}
+            className={goalPill}
+            onClick={() => { setPicked(other); commit(text, other); }}
+          >
+            ° {direction} <span aria-hidden="true">⇄</span>
+          </Button>
+        )}
+      </div>
+      {refused && (
+        <p role="alert" className="text-caption font-medium text-[var(--amber-strong)]">
+          Not saved. Type {from} to {to}{ext ? ` (${DIRECTION[direction]})` : ''}.
+        </p>
+      )}
+    </div>
   );
 }

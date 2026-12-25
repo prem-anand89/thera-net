@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { emptyPayloadV14 } from '../assessment/catalogs';
 import { loadEpisodeNotes } from './episode';
 import { ENROLLMENT } from './__fixtures__/aclEpisode';
-import { canRecordClearance, clearanceOutcomeLabel, isCleared, recordClearance } from './clearance';
+import { canRecordClearance, canUndoClearance, clearanceOutcomeLabel, clearedWithGoalsOpen, isCleared, recordClearance, undoClearance } from './clearance';
 import { buildPathwayStatus } from './pathwayStatus';
 import type { NoteLike } from './readMeasure';
 import type { PathwayRecord } from './pathway';
@@ -19,7 +19,8 @@ const results = (p: PathwayRecord) => {
   payload.pathway = p;
   return buildPathwayStatus({ payload, episode: loadEpisodeNotes<NoteLike>([], ENROLLMENT), onDate: DATE }).gates!.results;
 };
-const base = (p: PathwayRecord) => ({ results: results(p), by: 'AK', at: '2026-12-10T09:00:00Z', onDate: DATE });
+/** No goal is met here, so clearing needs the reason. */
+const base = (p: PathwayRecord) => ({ results: results(p), by: 'AK', at: '2026-12-10T09:00:00Z', onDate: DATE, reasonCode: 'surgeon_agreed' });
 
 describe('recordClearance', () => {
   it('clears with a level: status cleared, phase 5, a record, a timeline event and a gate snapshot', () => {
@@ -79,6 +80,73 @@ describe('recordClearance', () => {
     expect(e.pathway).toMatchObject({ status: 'cleared', phase: 5, clearance: { level: 'sport', date: DATE } });
     expect(e.pathway.events!.at(-1)!.note).toContain('Clearance updated');
     expect(recordClearance(first.pathway, { ...later, outcome: 'not_yet', note: 'x' })).toMatchObject({ ok: false });
+  });
+});
+
+describe('clearing with goals not met', () => {
+  const noReason = (p: PathwayRecord) => ({ ...base(p), reasonCode: undefined, outcome: 'cleared' as const, level: 'sport' as const });
+
+  it('needs a reason, in words when it is "Other", and keeps it with the decision, the snapshot and the timeline', () => {
+    const p = rec();
+    const n = results(p).length;
+    expect(recordClearance(p, noReason(p))).toEqual({ ok: false, error: 'Pick a reason' });
+    expect(recordClearance(p, { ...noReason(p), outcome: 'cleared_with_limits', limits: 'no contact' })).toEqual({ ok: false, error: 'Pick a reason' });
+    expect(recordClearance(p, { ...noReason(p), reasonCode: 'made_up' }).ok).toBe(false);
+    expect(recordClearance(p, { ...noReason(p), reasonCode: 'other', reason: ' ' }).ok).toBe(false);
+    const r = recordClearance(p, { ...noReason(p), reasonCode: 'other', reason: ' tested at the club ' });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.pathway.clearance).toMatchObject({ goalsOpen: n, reasonCode: 'other', reason: 'tested at the club' });
+    expect(clearedWithGoalsOpen(r.pathway.clearance!)).toBe(`${n} goals not met (tested at the club)`);
+    expect(r.pathway.confirmations!.at(-1)).toMatchObject({ reasonCode: 'other', reason: 'tested at the club' });
+    expect(r.pathway.events!.at(-1)!.note).toContain(`${n} goals not met (tested at the club)`);
+  });
+
+  it('asks for nothing when every goal is met, or for "not yet"', () => {
+    const p = rec();
+    const met = results(p).map((r) => ({ ...r, status: 'met' as const }));
+    const r = recordClearance(p, { ...noReason(p), results: met });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.pathway.clearance).not.toHaveProperty('goalsOpen');
+    expect(clearedWithGoalsOpen(r.pathway.clearance!)).toBeNull();
+    expect(recordClearance(p, { ...noReason(p), outcome: 'not_yet', note: 'hops' }).ok).toBe(true);
+  });
+
+  it('an edit later keeps what was said when the athlete was cleared', () => {
+    const p = rec();
+    const first = recordClearance(p, { ...base(p), outcome: 'cleared', level: 'sport' });
+    if (!first.ok) throw new Error(first.error);
+    const e = recordClearance(first.pathway, { ...noReason(first.pathway), at: '2026-12-20T09:00:00Z', onDate: '2026-12-20', level: 'performance' });
+    if (!e.ok) throw new Error(e.error);
+    expect(e.pathway.clearance).toMatchObject({ level: 'performance', goalsOpen: results(p).length, reasonCode: 'surgeon_agreed' });
+  });
+});
+
+describe('undoing a clearance', () => {
+  const cleared = (p: PathwayRecord) => {
+    const r = recordClearance(p, { ...base(p), outcome: 'cleared', level: 'sport' });
+    if (!r.ok) throw new Error(r.error);
+    return r.pathway;
+  };
+
+  it('gives back the pathway as it was, with an edit made since, and the "not yet" before it', () => {
+    const p = rec();
+    expect(undoClearance(cleared(p), [])).toEqual(p);
+    const edit = recordClearance(cleared(p), { ...base(p), at: '2026-12-10T10:00:00Z', outcome: 'cleared_with_limits', level: 'sport', limits: 'no contact' });
+    if (!edit.ok) throw new Error(edit.error);
+    expect(undoClearance(edit.pathway, [])).toEqual(p);
+    const notYet = recordClearance(p, { ...base(p), at: '2026-12-10T08:00:00Z', outcome: 'not_yet', note: 'hops first' });
+    if (!notYet.ok) throw new Error(notYet.error);
+    expect(undoClearance(cleared(notYet.pathway), [])).toEqual(notYet.pathway);
+  });
+
+  it('only in the note that made it, and only while it still stands', () => {
+    const p = cleared(rec());
+    expect(canUndoClearance(p, [])).toBe(true);
+    const held = [{ assessmentPayload: { pathway: p } as unknown as Record<string, unknown> }];
+    expect(canUndoClearance(p, held)).toBe(false);
+    expect(undoClearance(p, held)).toBe(p);
+    expect(canUndoClearance(rec(), [])).toBe(false);
+    expect(canUndoClearance({ ...p, status: 'active', phase: 3 }, [])).toBe(false);
   });
 });
 

@@ -7,7 +7,7 @@ import type { SessionNotePayload } from '../sessionNote';
 import { formatDateDMY } from '../fiscalYear';
 import { CONFIGS, phaseDef } from './aclTemplate';
 import { conditionsKey } from './balance';
-import { clearanceLevelLabel, clearanceOutcomeLabel } from './clearance';
+import { clearanceLevelLabel, clearanceOutcomeLabel, clearedWithGoalsOpen } from './clearance';
 import { compareValue, lsiOf } from './derive';
 import { measureDef } from './measures';
 import { hasNumber, readMeasure, type SideReading } from './readMeasure';
@@ -28,7 +28,7 @@ export function pathwayPrintText(p: AssessmentPayloadV14): string | null {
     date ? `surgery ${date}` : null,
     `${w.phase === 0 ? '' : `phase ${w.phase}: `}${phaseDef(w.kind, w.phase).name}`,
     reinjuryLine(w),
-    c ? `return to sport: ${[clearanceOutcomeLabel(c.outcome).toLowerCase(), c.level ? clearanceLevelLabel(c.level).toLowerCase() : null, c.limits ? `limits: ${c.limits}` : null].filter(Boolean).join(', ')}` : null,
+    c ? `return to sport: ${[clearanceOutcomeLabel(c.outcome).toLowerCase(), c.level ? clearanceLevelLabel(c.level).toLowerCase() : null, c.limits ? `limits: ${c.limits}` : null, clearedWithGoalsOpen(c)].filter(Boolean).join(', ')}` : null,
   ].filter(Boolean).join(' · ');
 }
 

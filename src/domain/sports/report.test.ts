@@ -72,11 +72,11 @@ describe('buildPhaseReport', () => {
     const base = path({ phase: 4 });
     const payload0 = payloadOf(base, { phaseCheck: { phase: 4, startedOn: DATE, by: 'AK' } } as never);
     const results = buildPathwayStatus({ payload: payload0, episode: epi(PRE_OP_NOTE), onDate: DATE }).gates!.results;
-    const c = recordClearance(base, { outcome: 'cleared_with_limits', level: 'sport', limits: 'no pivoting', results, by: 'AK', at: `${DATE}T09:00:00Z`, onDate: DATE });
+    const c = recordClearance(base, { outcome: 'cleared_with_limits', level: 'sport', limits: 'no pivoting', reasonCode: 'surgeon_agreed', results, by: 'AK', at: `${DATE}T09:00:00Z`, onDate: DATE });
     if (!c.ok) throw new Error(c.error);
     const r = buildPhaseReport({ payload: { ...payload0, pathway: c.pathway }, episode, noteId: 'cur', noteDate: DATE })!;
     expect(r.title).toBe('Phase 4 report and return-to-sport decision');
-    expect(r.clearance).toMatchObject({ outcome: 'cleared_with_limits', level: 'sport', limits: 'no pivoting' });
+    expect(r.clearance).toMatchObject({ outcome: 'cleared_with_limits', level: 'sport', limits: 'no pivoting', goalsOpen: results.filter((g) => g.status !== 'met').length, reasonCode: 'surgeon_agreed' });
     expect(r.limits).toBe('no pivoting');
   });
 

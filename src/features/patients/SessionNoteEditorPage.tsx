@@ -16,7 +16,7 @@ import { useSessionNoteEditor } from './useSessionNoteEditor';
  * header, `html[data-editor-focus]` mobile nav hiding, silent draft flush on ←,
  * Context drawer/card toggle, and ⋯ overflow actions.
  */
-export function SessionNoteEditorPage() {
+export function SessionNoteEditorPage({ onNoteIdTaken }: { onNoteIdTaken?: (noteId: string) => void } = {}) {
   const navigate = useNavigate();
   const { patientId, noteId } = useParams({ strict: false }) as {
     patientId: string;
@@ -70,7 +70,9 @@ export function SessionNoteEditorPage() {
     appointmentId: promptedAppointmentId ?? null,
     noteId,
     onNoteIdResolved: (resolvedId) => {
+      onNoteIdTaken?.(resolvedId);
       void navigate({
+        ignoreBlocker: true, // the same editor stays open
         to: '/patients/$patientId/notes/$noteId',
         params: { patientId, noteId: resolvedId },
         replace: true,
