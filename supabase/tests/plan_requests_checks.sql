@@ -1,4 +1,4 @@
--- Checks for upgrade requests (migration 20270110100000). Rolled back: nothing is kept. It makes its own clinics and
+-- Checks for upgrade requests (migrations 20270110100000 and 20270111100000). Rolled back: nothing is kept. It makes its own clinics and
 -- borrows existing logins. The last statement raises on purpose, so the results come back as the error text.
 begin;
 
@@ -26,6 +26,8 @@ create function pg_temp.be(p_n int) returns void language sql as $$
          set_config('request.jwt.claim.sub', (select id::text from u where n = p_n), true) $$;
 create function pg_temp.ask(p_clinic int, p_tier text, p_source text, p_feature text) returns text language sql as $$
   select format('select public.request_plan(%L, %L, %L, %L)', pg_temp.clinic(p_clinic), p_tier, p_source, p_feature) $$;
+create function pg_temp.ask_billing(p_clinic int, p_tier text, p_billing text) returns text language sql as $$
+  select format('select public.request_plan(p_clinic => %L, p_tier => %L, p_source => ''signup'', p_billing => %L)', pg_temp.clinic(p_clinic), p_tier, p_billing) $$;
 
 set local role authenticated;
 select pg_temp.be(3);
@@ -45,6 +47,12 @@ select pg_temp.attempt('an unknown source', 'plan_requests_source_check', pg_tem
 select pg_temp.attempt('nobody writes the table directly', 'permission denied',
   format('insert into public.plan_requests (clinic_id, requested_tier, source) values (%L, ''clinic'', ''locked'')', pg_temp.clinic(1)));
 select pg_temp.attempt('or closes one', 'permission denied', 'update public.plan_requests set handled_at = now()');
+select pg_temp.attempt('yearly billing is saved', 'ok', pg_temp.ask_billing(1, 'clinic', 'yearly'));
+select pg_temp.attempt('asking again without saying keeps it', 'ok', pg_temp.ask(1, 'clinic', 'account', null));
+insert into res (name, ok, got) select 'billing kept, and null when never said', string_agg(requested_tier || ':' || coalesce(billing, '-'), ',' order by requested_tier) = 'clinic:yearly,clinic_plus:-,solo:-',
+         string_agg(requested_tier || ':' || coalesce(billing, '-'), ',' order by requested_tier) from public.plan_requests;
+select pg_temp.attempt('a newer answer replaces it', 'ok', pg_temp.ask_billing(1, 'clinic', 'monthly'));
+select pg_temp.attempt('an unknown billing', 'plan_requests_billing_check', pg_temp.ask_billing(1, 'clinic', 'weekly'));
 select pg_temp.be(3);
 insert into res (name, ok, got) select 'a therapist reads none', count(*) = 0, count(*)::text from public.plan_requests;
 select pg_temp.be(2);
@@ -54,6 +62,9 @@ select pg_temp.attempt('signed out: cannot ask', 'permission denied', pg_temp.as
 select pg_temp.attempt('signed out: cannot read', 'permission denied', 'select * from public.plan_requests');
 reset role;
 
+insert into res (name, ok, got) select 'the owner''s list shows billing', max(billing) = 'monthly', max(billing)
+    from platform_admin.open_plan_requests where clinic_id = pg_temp.clinic(1) and wants_plan = 'Practice';
+delete from public.plan_requests where clinic_id = pg_temp.clinic(1) and requested_tier = 'clinic';
 insert into res (name, ok, got)
   select 'the owner''s list names both plans and what was tapped',
          count(*) = 2 and bool_and(current_plan = 'Starter') and string_agg(wants_plan || ':' || tapped, ',' order by wants_plan) = 'Practice Pro:hr,Solo:visitsPerMonth',

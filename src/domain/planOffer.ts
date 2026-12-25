@@ -12,6 +12,8 @@ import type { PlanTier } from './types';
 /** What someone tapped: a feature their plan does not have, a limit that is used up, or a plan by name. */
 export type PlanAsk = { feature: PlanFeature } | { limit: keyof TierLimits } | { tier: PlanTier };
 export type PaidTier = Exclude<PlanTier, 'lite'>;
+/** How someone wants to pay, when the website link said so. */
+export type PlanBilling = 'yearly' | 'monthly';
 
 /** `listed`: the feature goes into a plan's list as its three lines, because one name would undersell it. */
 const FEATURES: Record<PlanFeature, { name: string; lines: [string, string, string]; listed?: true }> = {

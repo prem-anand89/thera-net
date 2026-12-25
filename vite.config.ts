@@ -19,7 +19,7 @@ function buildId(): string {
 }
 
 export default defineConfig({
-  // Shown in the account menu footer ("Thera.Net v2.1.0 · abc1234") and the update banner.
+  // Shown in the account menu footer ("TheraNet v2.1.0 · abc1234") and the update banner.
   define: { __APP_VERSION__: JSON.stringify(appVersion), __APP_BUILD__: JSON.stringify(buildId()) },
   plugins: [
     react(),
@@ -34,8 +34,8 @@ export default defineConfig({
       filename: 'sw.ts',
       // The ONE web app manifest (index.html no longer links a hand-written one).
       manifest: {
-        name: 'Thera.Net — Patient Visit Ledger',
-        short_name: 'Thera.Net',
+        name: 'TheraNet — Patient Visit Ledger',
+        short_name: 'TheraNet',
         description: 'Patient visits, billing, and clinical notes for physiotherapy clinics.',
         start_url: '/',
         display: 'standalone',

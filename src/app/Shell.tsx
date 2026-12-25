@@ -427,7 +427,7 @@ export function Shell() {
         <SelfAttendanceProvider>
         <div className="min-h-screen bg-[var(--paper)]">
           <header ref={trackAppHeaderHeight} className={`no-print sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)] pt-[env(safe-area-inset-top)] ${shouldShowPhoneAppHeader(pathname) ? '' : 'max-sm:hidden'}`}>
-            {/* Header layout. Left: the Thera.Net mark (the product; wordmark
+            {/* Header layout. Left: the TheraNet mark (the product; wordmark
               from desktop:). Middle: nav, sm:-and-up only — the bottom tab
               bar replaces it on phones. Right: the clinic pill (where you
               are: the clinic's own logo + name, and the clinic switcher),
@@ -451,7 +451,7 @@ export function Shell() {
                    dropdown repeats it anyway. */}
             <div ref={trackHeaderFit} className="group/hdr flex w-full items-center gap-2 px-3 py-2 sm:gap-3 sm:px-4 tab:gap-4 data-[tight3]:gap-2 desktop:px-6">
               {/* The logo shows on every phone that has the room; it steps aside only below 340px. */}
-              <Link to="/workspace" aria-label="Thera.Net — Workspace" className="flex min-h-11 shrink-0 items-center rounded-lg max-[340px]:hidden">
+              <Link to="/workspace" aria-label="TheraNet — Workspace" className="flex min-h-11 shrink-0 items-center rounded-lg max-[340px]:hidden">
                 <BrandMark size={30} wordmark wordmarkClassName="hidden text-base desktop:inline group-data-[tight2]/hdr:hidden" />
               </Link>
               {shouldShowDesktopNav(pathname) && (

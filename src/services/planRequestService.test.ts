@@ -22,6 +22,11 @@ describe('planRequestService.send', () => {
     expect(invoke).toHaveBeenCalledWith('brevo-mailer', { body: { type: 'feedback', category: 'support', message: 'Upgrade request', clinicId: 'c1' } });
   });
 
+  it('saves how they want to pay, when the website said', async () => {
+    await planRequestService.send(clinic, { tier: 'solo', source: 'signup', feature: null, billing: 'yearly' }, 'x');
+    expect(rpc).toHaveBeenCalledWith('request_plan', { p_clinic: 'c1', p_tier: 'solo', p_source: 'signup', p_feature: null, p_billing: 'yearly' });
+  });
+
   it('a failed email does not fail the request', async () => {
     invoke.mockRejectedValue(new Error('no email'));
     await expect(planRequestService.send(clinic, offer, 'x')).resolves.toBeUndefined();

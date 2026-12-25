@@ -91,7 +91,7 @@ function buildIcs(params: {
   return [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Thera.Net//Appointment//EN',
+    'PRODID:-//TheraNet//Appointment//EN',
     'BEGIN:VEVENT',
     `UID:${params.uid}@thera.net`,
     `DTSTAMP:${icsTimestamp(new Date().toISOString())}`,
@@ -170,7 +170,7 @@ export default async function handler(req: Request): Promise<Response> {
       return json({ skipped: 'therapist login has no email' }, 200);
     }
 
-    const clinicName = clinic?.name ?? 'Thera.Net';
+    const clinicName = clinic?.name ?? 'TheraNet';
     const durationMinutes = payload.duration_minutes ?? 30;
     // The clinic's own zone (Settings → Region); formatWhen falls back to India when it is unset.
     const when = formatWhen(payload.scheduled_at, clinic?.timezone || undefined);
@@ -201,7 +201,7 @@ export default async function handler(req: Request): Promise<Response> {
           <p><strong>Patient:</strong> ${escapeHtml(payload.patient_name)}</p>
           <p><strong>When:</strong> ${when}</p>
           <p><strong>Duration:</strong> ${durationMinutes} minutes</p>
-          <p style="color:#666;font-size:12px;margin-top:20px;">${escapeHtml(clinicName)} · via Thera.Net</p>
+          <p style="color:#666;font-size:12px;margin-top:20px;">${escapeHtml(clinicName)} · via TheraNet</p>
         `,
         textContent: `${wording.heading}\n\nPatient: ${payload.patient_name}\nWhen: ${when}\nDuration: ${durationMinutes} minutes`,
         attachment: [

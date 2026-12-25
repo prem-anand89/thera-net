@@ -76,7 +76,7 @@ interface PushData {
 self.addEventListener('push', (event) => {
   const data = (event.data?.json() ?? {}) as Partial<PushData>;
   event.waitUntil(
-    self.registration.showNotification(data.title ?? 'Thera.Net', {
+    self.registration.showNotification(data.title ?? 'TheraNet', {
       body: data.body ?? '',
       tag: data.tag ?? 'thera-net',
       icon: '/favicon-32.png',

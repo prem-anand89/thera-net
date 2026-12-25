@@ -156,15 +156,15 @@ export function buildPayload(kind: PushKind, when: string | null, timeZone: stri
   const at = when ? formatTime(when, timeZone) : '';
   switch (kind) {
     case 'appointment_confirmed':
-      return { title: 'Thera.Net', body: `Appointment confirmed at ${at}`, tag: 'appointment', url: '/schedule?tab=bookings' };
+      return { title: 'TheraNet', body: `Appointment confirmed at ${at}`, tag: 'appointment', url: '/schedule?tab=bookings' };
     case 'appointment_rescheduled':
-      return { title: 'Thera.Net', body: `Appointment rescheduled to ${at}`, tag: 'appointment', url: '/schedule?tab=bookings' };
+      return { title: 'TheraNet', body: `Appointment rescheduled to ${at}`, tag: 'appointment', url: '/schedule?tab=bookings' };
     case 'appointment_cancelled':
-      return { title: 'Thera.Net', body: `Appointment at ${at} cancelled`, tag: 'appointment', url: '/schedule?tab=bookings' };
+      return { title: 'TheraNet', body: `Appointment at ${at} cancelled`, tag: 'appointment', url: '/schedule?tab=bookings' };
     case 'appointment_reassigned':
-      return { title: 'Thera.Net', body: `Appointment at ${at} moved to another therapist`, tag: 'appointment', url: '/schedule?tab=bookings' };
+      return { title: 'TheraNet', body: `Appointment at ${at} moved to another therapist`, tag: 'appointment', url: '/schedule?tab=bookings' };
     case 'low_rating_feedback':
-      return { title: 'Thera.Net', body: 'New low-rated feedback, open to review', tag: 'feedback', url: '/schedule?tab=feedback' };
+      return { title: 'TheraNet', body: 'New low-rated feedback, open to review', tag: 'feedback', url: '/schedule?tab=feedback' };
     case 'booking_request':
       throw new Error('booking_request uses buildBookingRequestPayload');
     case 'overnight_requests':

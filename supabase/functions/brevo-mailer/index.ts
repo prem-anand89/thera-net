@@ -82,7 +82,7 @@ async function handle(req: Request): Promise<Response> {
     let htmlContent = '';
 
     if (payload.type === 'error') {
-      subject = `🚨 Thera.Net Error: [${escapeHtml(payload.context)}]`;
+      subject = `🚨 TheraNet Error: [${escapeHtml(payload.context)}]`;
       htmlContent = `
         <h2>App Error Captured</h2>
         <p><strong>Context:</strong> ${escapeHtml(payload.context)}</p>
@@ -116,7 +116,7 @@ async function handle(req: Request): Promise<Response> {
     }
 
     const emailData = {
-      sender: { name: 'Thera.Net System', email: SUPPORT_EMAIL },
+      sender: { name: 'TheraNet System', email: SUPPORT_EMAIL },
       to: [{ email: SUPPORT_EMAIL }],
       subject: subject,
       htmlContent: htmlContent,

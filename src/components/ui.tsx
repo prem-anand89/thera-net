@@ -97,7 +97,7 @@ export function AuthBrandHeader({ subtitle }: { subtitle: string }) {
   return (
     <div className="mb-6 flex flex-col items-center gap-2">
       <BrandMark size={48} decorative />
-      <h1 className="font-display text-xl font-semibold text-[var(--ink)]">Thera.Net</h1>
+      <h1 className="font-display text-xl font-semibold text-[var(--ink)]">TheraNet</h1>
       <p className="text-sm text-[var(--muted)]">{subtitle}</p>
     </div>
   );

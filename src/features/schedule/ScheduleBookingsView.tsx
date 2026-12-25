@@ -1145,7 +1145,7 @@ export function ScheduleBookingsView({
           </div>}
 
           <div className="min-w-0 space-y-3">
-            <InstallAppBanner message={isTherapist ? 'Add Thera.Net to your home screen to open My schedule in one tap.' : undefined} />
+            <InstallAppBanner message={isTherapist ? 'Add TheraNet to your home screen to open My schedule in one tap.' : undefined} />
             {canManageAll && (
               <div className={showRail ? 'desktop:hidden' : ''}>
                 <RequestsInbox

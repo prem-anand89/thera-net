@@ -30,7 +30,7 @@ Deno.test('encryptPayload round-trips through an RFC 8291 subscriber decrypt', a
   const sub = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
   const p256dh = b64url(new Uint8Array(await crypto.subtle.exportKey('raw', sub.publicKey)));
   const authSecret = crypto.getRandomValues(new Uint8Array(16));
-  const message = '{"title":"Thera.Net","body":"Appointment confirmed at 4:00 PM"}';
+  const message = '{"title":"TheraNet","body":"Appointment confirmed at 4:00 PM"}';
   const body = await encryptPayload(message, p256dh, b64url(authSecret));
 
   const salt = body.slice(0, 16);

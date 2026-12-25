@@ -22,6 +22,7 @@ vi.mock('@/lib/supabase', () => ({
 vi.mock('@/lib/db', () => ({ db: {} }));
 vi.mock('@/services/planRequestService', () => ({ planRequestService: {} }));
 
+import { WEBSITE_URL } from '@/lib/website';
 import { captureSignupLink } from './chosenPlan';
 import { LoginPage } from './LoginPage';
 
@@ -56,6 +57,16 @@ describe('LoginPage sign-up', () => {
     expect(screen.getByText(EMAIL)).toBeInTheDocument();
     expect(screen.getByText(/Spam/)).toBeInTheDocument();
     expect(screen.queryByText(/Account created! Sign in/)).not.toBeInTheDocument();
+  });
+
+  it('links to the Terms and Privacy Policy in a new tab, so the form is not lost', () => {
+    openSignup();
+    expect(screen.getByText(/By signing up, you agree/)).toHaveTextContent('By signing up, you agree to our Terms and Privacy Policy.');
+    for (const [name, path] of [['Terms', '/terms/'], ['Privacy Policy', '/privacy/']]) {
+      const link = screen.getByRole('link', { name });
+      expect(link).toHaveAttribute('href', WEBSITE_URL + path);
+      expect(link).toHaveAttribute('target', '_blank');
+    }
   });
 
   it('the confirmation link returns to this app', async () => {
@@ -111,6 +122,14 @@ describe('LoginPage from a "Choose a plan" link on the website', () => {
       password: 'secret123',
       options: { emailRedirectTo: confirmUrl, data: { chosen_plan: 'solo' } },
     });
+  });
+
+  it('keeps yearly or monthly with the account too', async () => {
+    captureSignupLink('?signup=1&plan=solo&billing=yearly');
+    render(<LoginPage />);
+    submitSignup();
+    await screen.findByText('Check your email');
+    expect(signUp.mock.calls[0][0].options.data).toEqual({ chosen_plan: 'solo', chosen_billing: 'yearly' });
   });
 
   it('the Starter link opens sign-up without mentioning a plan', () => {

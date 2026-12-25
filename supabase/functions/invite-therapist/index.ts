@@ -576,7 +576,7 @@ export default async function handler(req: Request): Promise<Response> {
       const { data: existingUserData } =
         await serviceClient.auth.admin.getUserById(newUserId);
 
-      const clinicNameStr = clinicData?.name ?? 'Thera.Net';
+      const clinicNameStr = clinicData?.name ?? 'TheraNet';
       const inviterName = memberData?.display_name ?? 'Your clinic admin';
 
       const brevoSent = await sendBrevoEmail(
@@ -588,7 +588,7 @@ export default async function handler(req: Request): Promise<Response> {
           <h2>You've been added to ${clinicNameStr}!</h2>
           <p>Your account has been added to <strong>${clinicNameStr}</strong> by <strong>${inviterName}</strong>.</p>
           <p>You can now sign in at: <a href="${redirectTo}">${redirectTo}</a></p>
-          <p style="color: #666; font-size: 12px; margin-top: 20px;">You're receiving this because you were invited to join a clinic on Thera.Net.</p>
+          <p style="color: #666; font-size: 12px; margin-top: 20px;">You're receiving this because you were invited to join a clinic on TheraNet.</p>
         `,
         `You've been added to ${clinicNameStr}!\n\nYour account has been added by ${inviterName}.\n\nSign in here: ${redirectTo}`
       );

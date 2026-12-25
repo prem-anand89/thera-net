@@ -59,7 +59,8 @@ describe('requestChosenPlan', () => {
     await requestChosenPlan(clinic);
     await requestChosenPlan(clinic);
     expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0].slice(0, 2)).toEqual([clinic, { tier: 'solo', source: 'signup', feature: null }]);
+    expect(send.mock.calls[0].slice(0, 2)).toEqual([clinic, { tier: 'solo', source: 'signup', feature: null, billing: null }]);
+    expect(send.mock.calls[0][2]).not.toContain('Wants to pay');
     expect(await chosenPlanToMention('c1', 'lite')).toBe('solo');
     expect(await chosenPlanToMention('c1', 'solo')).toBeNull();
     expect(await chosenPlanToMention('c2', 'lite')).toBeNull();
@@ -70,6 +71,28 @@ describe('requestChosenPlan', () => {
   it('uses the plan kept with the account when the email was confirmed on another device', async () => {
     await requestChosenPlan(clinic, { chosen_plan: 'clinic' });
     expect(send.mock.calls[0][1]).toMatchObject({ tier: 'clinic' });
+  });
+
+  it.each(['yearly', 'monthly'])('sends %s billing from the link, and says it in the email', async (billing) => {
+    captureSignupLink(`?signup=1&plan=clinic&billing=${billing}`);
+    await requestChosenPlan(clinic);
+    expect(send.mock.calls[0][1]).toMatchObject({ tier: 'clinic', billing });
+    expect(send.mock.calls[0][2]).toContain(`Wants to pay: ${billing}`);
+  });
+
+  it('uses the billing kept with the account, but never pairs it with a newer link', async () => {
+    const account = { chosen_plan: 'solo', chosen_billing: 'yearly' };
+    await requestChosenPlan(clinic, account);
+    expect(send.mock.calls[0][1]).toMatchObject({ tier: 'solo', billing: 'yearly' });
+    captureSignupLink('?signup=1&plan=clinic');
+    await requestChosenPlan(clinic, account);
+    expect(send.mock.calls[1][1]).toMatchObject({ tier: 'clinic', billing: null });
+  });
+
+  it('ignores a billing it does not know, and keeps the plan', async () => {
+    captureSignupLink('?signup=1&plan=solo&billing=weekly');
+    await requestChosenPlan(clinic);
+    expect(send.mock.calls[0][1]).toMatchObject({ tier: 'solo', billing: null });
   });
 
   it('does nothing without a choice, or with one that is not a plan', async () => {

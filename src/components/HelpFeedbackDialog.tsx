@@ -135,7 +135,7 @@ export function HelpFeedbackDialog({ isOpen, onClose }: HelpFeedbackDialogProps)
                   </div>
                   <div>
                     <h3 className="font-medium text-[var(--ink)]">Suggest a Feature</h3>
-                    <p className="text-xs text-[var(--muted)]">I have an idea to make Thera.Net better.</p>
+                    <p className="text-xs text-[var(--muted)]">I have an idea to make TheraNet better.</p>
                   </div>
                 </button>
 
@@ -231,7 +231,7 @@ export function HelpFeedbackDialog({ isOpen, onClose }: HelpFeedbackDialogProps)
                       <details className="mb-2 group">
                         <summary className="cursor-pointer font-medium text-[var(--teal)] hover:underline">How does offline mode work?</summary>
                         <p className="mt-1 pl-4 text-xs leading-relaxed text-[var(--muted)]">
-                          Thera.Net works without internet! You can search patients, log visits, and write clinical notes entirely offline. They will securely save to your device and automatically sync the moment your internet returns. <em>(Note: Generating invoices requires an active connection to ensure sequential numbering).</em>
+                          TheraNet works without internet! You can search patients, log visits, and write clinical notes entirely offline. They will securely save to your device and automatically sync the moment your internet returns. <em>(Note: Generating invoices requires an active connection to ensure sequential numbering).</em>
                         </p>
                       </details>
 

@@ -1,7 +1,7 @@
 import { useInstallPrompt } from '@/app/useInstallPrompt';
 
 /** Gentle, dismissible "add to home screen" nudge for phone users. */
-export function InstallAppBanner({ message = 'Open your schedule in one tap — add Thera.Net to your home screen.' }: { message?: string }) {
+export function InstallAppBanner({ message = 'Open your schedule in one tap — add TheraNet to your home screen.' }: { message?: string }) {
   const { show, mode, install, dismiss } = useInstallPrompt();
   if (!show) return null;
   return (

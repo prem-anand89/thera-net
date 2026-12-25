@@ -1,5 +1,5 @@
 /**
- * Is another Thera.Net tab or window open on this device? A service-worker
+ * Is another TheraNet tab or window open on this device? A service-worker
  * switch (skipWaiting + clients.claim) takes over every tab, so one tab may only
  * do it unprompted when it is the only one: another tab can hold unsaved input
  * that a reload would lose. Tabs answer each other over a BroadcastChannel.

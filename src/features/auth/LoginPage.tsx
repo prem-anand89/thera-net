@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { getSupabase } from '@/lib/supabase';
 import { hasSupabaseConfig } from '@/lib/env';
+import { PRIVACY_URL, TERMS_URL } from '@/lib/website';
 import { authErrorMessage } from '@/lib/errors';
 import { PLAN_TIER_LABELS } from '@/domain/plans';
-import { chosenPlan, openedForSignup, signupLinkUsed } from './chosenPlan';
+import { chosenPlan, chosenPlanAccountData, openedForSignup, signupLinkUsed } from './chosenPlan';
 import { UnsyncedNotice } from '@/app/UnsyncedNotice';
 import { Field, inputCls, btnPrimary, btnSecondary, ErrorNote, AuthBrandHeader } from '@/components/ui';
 
@@ -68,6 +69,7 @@ export function LoginPage() {
   const [mode, setMode] = useState<'signin' | 'signup' | 'reset'>(() => (openedForSignup() ? 'signup' : 'signin'));
   useEffect(signupLinkUsed, []);
   const [plan] = useState(chosenPlan);
+  const [planData] = useState(chosenPlanAccountData);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -134,7 +136,7 @@ export function LoginPage() {
       email,
       password,
       // The confirmation link brings the person back to this app (whatever its address), not the project's Site URL.
-      options: { emailRedirectTo: confirmRedirect(), ...(plan ? { data: { chosen_plan: plan } } : {}) },
+      options: { emailRedirectTo: confirmRedirect(), ...(planData ? { data: planData } : {}) },
     });
     setBusy(false);
     if (error) {
@@ -330,6 +332,17 @@ export function LoginPage() {
                 <button type="submit" disabled={busy} className={`${btnPrimary} w-full`}>
                   {busy ? 'Creating account…' : 'Sign up'}
                 </button>
+                <p className="text-center text-xs text-[var(--muted)]">
+                  By signing up, you agree to our{' '}
+                  <a href={TERMS_URL} target="_blank" rel="noopener noreferrer" className="text-[var(--teal)] underline">
+                    Terms
+                  </a>{' '}
+                  and{' '}
+                  <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer" className="text-[var(--teal)] underline">
+                    Privacy Policy
+                  </a>
+                  .
+                </p>
                 <button
                   type="button"
                   className="w-full text-center text-xs text-[var(--muted)] hover:text-[var(--ink)]"

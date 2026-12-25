@@ -1,4 +1,4 @@
-import type { PaidTier, PlanOffer } from '@/domain/planOffer';
+import type { PaidTier, PlanBilling, PlanOffer } from '@/domain/planOffer';
 import type { UUID } from '@/domain/types';
 import { getSupabase } from '@/lib/supabase';
 import { rowToDomain } from '@/repositories/rowMapping';
@@ -32,12 +32,18 @@ export const planRequestService = {
   },
 
   /**
-   * Saves the request, then emails Thera.Net's support inbox through the same function as Help & feedback. The saved
+   * Saves the request, then emails TheraNet's support inbox through the same function as Help & feedback. The saved
    * request is what counts: an email that does not go out is not an error for the person asking.
    */
-  async send(clinic: { id: UUID; name: string }, offer: Pick<PlanOffer, 'tier' | 'source' | 'feature'>, emailText: string): Promise<void> {
+  async send(clinic: { id: UUID; name: string }, offer: Pick<PlanOffer, 'tier' | 'source' | 'feature'> & { billing?: PlanBilling | null }, emailText: string): Promise<void> {
     const supabase = supabaseOrThrow();
-    const { error } = await supabase.rpc('request_plan', { p_clinic: clinic.id, p_tier: offer.tier, p_source: offer.source, p_feature: offer.feature });
+    const { error } = await supabase.rpc('request_plan', {
+      p_clinic: clinic.id,
+      p_tier: offer.tier,
+      p_source: offer.source,
+      p_feature: offer.feature,
+      ...(offer.billing ? { p_billing: offer.billing } : {}),
+    });
     if (error) throw new Error(error.message);
     void supabase.functions
       .invoke('brevo-mailer', { body: { type: 'feedback', category: 'support', message: emailText, clinicId: clinic.id } })

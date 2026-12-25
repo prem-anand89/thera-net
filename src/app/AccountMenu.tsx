@@ -375,7 +375,7 @@ export function AccountMenu({
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2 border-t border-[var(--border)] px-3 py-2 text-[11px] text-[var(--muted)]">
               <BrandMark size={14} decorative />
-              <span>Thera.Net v{__APP_VERSION__} · {__APP_BUILD__}</span>
+              <span>TheraNet v{__APP_VERSION__} · {__APP_BUILD__}</span>
               <button type="button" className={pillSmNeutral} onClick={() => void refreshApp()}>
                 Refresh app
               </button>

@@ -61,7 +61,7 @@ export function buildAgendaIcs(input: AgendaInput, now: Date = new Date()): stri
       'END:VEVENT',
     ];
   });
-  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Thera.Net//Agenda//EN', ...events, 'END:VCALENDAR', ''].join('\r\n');
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//TheraNet//Agenda//EN', ...events, 'END:VCALENDAR', ''].join('\r\n');
 }
 
 export function buildAgendaEmail(input: AgendaInput): { subject: string; html: string; text: string } {
@@ -96,7 +96,7 @@ export function buildAgendaEmail(input: AgendaInput): { subject: string; html: s
   const html = `
     <h2 style="margin:0 0 4px">Tomorrow, ${escapeHtml(heading)}</h2>
     ${appointmentsHtml}${followUpsHtml}
-    <p style="color:#666;font-size:12px;margin-top:20px">${escapeHtml(input.clinicName)} · via Thera.Net.${n ? ' The attached file adds the appointments to your calendar.' : ''}</p>`;
+    <p style="color:#666;font-size:12px;margin-top:20px">${escapeHtml(input.clinicName)} · via TheraNet.${n ? ' The attached file adds the appointments to your calendar.' : ''}</p>`;
   const text = [
     `Tomorrow, ${heading}`,
     n ? `${n} appointment${n === 1 ? '' : 's'} for ${input.therapistName}` : `No appointments for ${input.therapistName}`,

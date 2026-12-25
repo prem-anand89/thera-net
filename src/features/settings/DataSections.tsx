@@ -164,7 +164,7 @@ export function DangerZone() {
     } catch (e) {
       console.error('reset local cache failed', e);
       setError(
-        'Could not clear the local data automatically. Close any other Thera.Net tabs or windows, then reload this page and try again.'
+        'Could not clear the local data automatically. Close any other TheraNet tabs or windows, then reload this page and try again.'
       );
       setBusy(false);
     }

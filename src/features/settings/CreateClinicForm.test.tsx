@@ -82,7 +82,7 @@ async function toServices(name = 'Apex Physio') {
 }
 const priceBoxes = () => screen.getAllByLabelText('Price in rupees') as HTMLInputElement[];
 const nextAddressBtn = () => screen.getByRole('button', { name: 'Continue' });
-const startBtn = () => screen.getByRole('button', { name: 'Start using Thera.Net' });
+const startBtn = () => screen.getByRole('button', { name: 'Start using TheraNet' });
 
 describe('CreateClinicForm screen 1', () => {
   it('renders only the four fields and Next', () => {
