@@ -211,7 +211,7 @@ export function LoginPage() {
     setBusy(false);
     if (error) {
       console.error('Google sign in error:', error);
-      setError(error.message || 'Failed to sign in with Google');
+      setError(authErrorMessage(error));
     }
   }
 
