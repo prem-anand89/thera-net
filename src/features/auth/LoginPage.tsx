@@ -65,6 +65,24 @@ function GoogleButton({
   );
 }
 
+/** Shown wherever an account can be created: Sign up, and Google on the Sign in page (it signs a new person up too). */
+function TermsLine({ action }: { action: string }) {
+  const link = 'text-[var(--teal)] underline';
+  return (
+    <p className="text-center text-xs text-[var(--muted)]">
+      {action}, you agree to our{' '}
+      <a href={TERMS_URL} target="_blank" rel="noopener noreferrer" className={link}>
+        Terms
+      </a>{' '}
+      and{' '}
+      <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer" className={link}>
+        Privacy Policy
+      </a>
+      .
+    </p>
+  );
+}
+
 export function LoginPage() {
   const [mode, setMode] = useState<'signin' | 'signup' | 'reset'>(() => (openedForSignup() ? 'signup' : 'signin'));
   useEffect(signupLinkUsed, []);
@@ -332,17 +350,7 @@ export function LoginPage() {
                 <button type="submit" disabled={busy} className={`${btnPrimary} w-full`}>
                   {busy ? 'Creating account…' : 'Sign up'}
                 </button>
-                <p className="text-center text-xs text-[var(--muted)]">
-                  By signing up, you agree to our{' '}
-                  <a href={TERMS_URL} target="_blank" rel="noopener noreferrer" className="text-[var(--teal)] underline">
-                    Terms
-                  </a>{' '}
-                  and{' '}
-                  <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer" className="text-[var(--teal)] underline">
-                    Privacy Policy
-                  </a>
-                  .
-                </p>
+                <TermsLine action="By signing up" />
                 <button
                   type="button"
                   className="w-full text-center text-xs text-[var(--muted)] hover:text-[var(--ink)]"
@@ -412,6 +420,7 @@ export function LoginPage() {
       <UnsyncedNotice />
       <div className="space-y-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-6">
         <GoogleButton onClick={onGoogleSignIn} busy={busy} label="Sign in with Google" />
+        <TermsLine action="By continuing with Google" />
         <ErrorNote message={error} />
         {emailNotConfirmed &&
           (confirmationResent ? (

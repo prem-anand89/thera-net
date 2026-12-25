@@ -69,6 +69,12 @@ describe('LoginPage sign-up', () => {
     }
   });
 
+  it('says the same under Google on the Sign in page, which also signs a new person up', () => {
+    render(<LoginPage />);
+    expect(screen.getByText(/By continuing with Google/)).toHaveTextContent('By continuing with Google, you agree to our Terms and Privacy Policy.');
+    expect(screen.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', `${WEBSITE_URL}/terms/`);
+  });
+
   it('the confirmation link returns to this app', async () => {
     openSignup();
     submitSignup();

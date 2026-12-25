@@ -3894,7 +3894,7 @@ account's first clinic is created (`CreateClinicForm`, not the Add clinic dialog
 `request_plan(clinic, code, 'signup')` once, with `p_billing` when the link also had `&billing=yearly` or `monthly` (kept
 beside the plan, `user_metadata.chosen_billing`; the email says "Wants to pay: yearly"); a failure never stops the clinic. The clinic starts on Starter, and Workspace
 tells the admin so (`ChosenPlanNote`, until dismissed or the plan is set). All in `features/auth/chosenPlan.ts`.
-Create account links to the website's Terms and Privacy Policy; the website's address is only in `src/lib/website.ts`.
+Create account, and the Google button on Sign in, link to the website's Terms and Privacy Policy; the website's address is only in `src/lib/website.ts`.
 `public/plans.json` (served at `/plans.json`) is the plan list the website reads: names, prices, limits, features and
 modules, built by `planCatalogue()`. After changing any of those, refresh it with
 `npx vitest run src/domain/planCatalogue.test.ts -u`; the test fails until you do. Plan prices are in rupees only.
