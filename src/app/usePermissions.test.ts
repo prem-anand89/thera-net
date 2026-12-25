@@ -26,6 +26,7 @@ describe('computePermissions (HR & Manager role)', () => {
     canFeature: () => true,
     planActive: true,
     entitlementsLoading: false,
+    planPending: false,
   };
 
   it('HR is off while the plan is past due or read-only, because the server refuses every HR call then', () => {
@@ -36,6 +37,15 @@ describe('computePermissions (HR & Manager role)', () => {
     expect(p.canManageHr).toBe(false);
     expect(p.canViewPnl).toBe(false);
     expect(p.canViewTeamPay).toBe(true);
+  });
+
+  it('Fascial Manipulation is locked on Starter only, and never while the plan is unknown', () => {
+    const therapist = { ...clinicPlus, role: 'therapist' as const, isAdmin: false, isFrontDesk: false, isManager: false, myTherapistId: 't1' };
+    const locked = (tier: 'lite' | 'solo', planPending = false) =>
+      computePermissions({ ...therapist, planPending, canFeature: (f) => tierIncludes(tier, f) }).fmLocked;
+    expect(locked('lite')).toBe(true);
+    expect(locked('solo')).toBe(false);
+    expect(locked('lite', true)).toBe(false);
   });
 
   it('a Solo admin has the partner share but no therapist pay', () => {

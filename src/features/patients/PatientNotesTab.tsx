@@ -3,6 +3,8 @@ import { Link } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
 import { Pill, linkChip, pillAccent, pillAttention, pillPrimary } from '@/components/ui';
 import { Pager, usePagination } from '@/components/Pager';
+import { PlanLock } from '@/components/PlanLock';
+import { PLAN_TIER_LABELS, minimumTierFor } from '@/domain/plans';
 import { clinicTimezone } from '@/domain/clinicRegion';
 import { formatDateDM } from '@/domain/fiscalYear';
 import { noteSummary, type HeaderNoteAction } from '@/domain/noteEntry';
@@ -36,6 +38,7 @@ export function PatientNotesTab({
   backTo,
   effectiveBack,
   sessionLogEnrollmentId,
+  printLocked = false,
 }: {
   patientId: string;
   notes: readonly ConsultationNote[];
@@ -53,6 +56,8 @@ export function PatientNotesTab({
   effectiveBack: PatientProfileBackTarget;
   /** Enrollment for "View session log" / "Insurer packet", or null to hide those links. */
   sessionLogEnrollmentId: string | null;
+  /** There is a session log, but the plan does not print it: admins get a pill saying which plan does. */
+  printLocked?: boolean;
 }) {
   const [filter, setFilter] = useState<NoteFilter>('all');
   const backSearch = backTo ? { from: backTo } : undefined;
@@ -131,6 +136,11 @@ export function PatientNotesTab({
             >
               Insurer packet
             </Link>
+          </span>
+        )}
+        {printLocked && (
+          <span className="ml-auto empty:hidden">
+            <PlanLock ask={{ feature: 'notePrinting' }}>Print session log · {PLAN_TIER_LABELS[minimumTierFor('notePrinting')]}</PlanLock>
           </span>
         )}
       </div>

@@ -46,6 +46,8 @@ export interface VisitLoggedCardProps {
   canBill: boolean;
   /** Extra row between the receipt and the actions (the follow-up picker); the card itself stays free of data hooks. */
   followUpSlot?: React.ReactNode;
+  /** For an admin whose plan has no bills: a pill that says which plan does. */
+  billLock?: React.ReactNode;
   clinicalDocsEnabled?: boolean;
   /** The clinic wants a reminder for this visit (`domain/noteReminders.ts`): the note is the main button, else a tile. */
   noteDue?: boolean;
@@ -160,6 +162,7 @@ export function VisitLoggedCard({
   receivedPaise = 0,
   canBill: canBillProp,
   followUpSlot,
+  billLock,
   clinicalDocsEnabled,
   noteDue = true,
   noteTarget = 'assessment',
@@ -442,6 +445,7 @@ export function VisitLoggedCard({
             </span>
           </button>
         </div>
+        {billLock}
       </div>
 
       {/* 4. Bottom Exit / Next Patient Row (Clean Split Footer) */}

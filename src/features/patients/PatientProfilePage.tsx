@@ -978,6 +978,7 @@ export function PatientProfilePage() {
               sessionLogEnrollmentId={
                 visitRows.length > 0 && hasSessionNotes && canPrintNotes ? sessionNotesEnrollmentId : null
               }
+              printLocked={visitRows.length > 0 && hasSessionNotes && Boolean(sessionNotesEnrollmentId) && !canPrintNotes}
             />
           ) : activeView === 'home-program' ? (
             <HomeProgramTab patientId={patientId} />

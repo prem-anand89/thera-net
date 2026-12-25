@@ -25,7 +25,8 @@ export function SessionFmPanel({
   assessment,
   fm,
   onFmChange,
-  readOnly,
+  readOnly: noteReadOnly,
+  locked = false,
   density,
   today,
   sessionResponse,
@@ -48,6 +49,8 @@ export function SessionFmPanel({
   fm: FmModuleV1 | undefined;
   onFmChange: (next: FmModuleV1 | undefined) => void;
   readOnly: boolean;
+  /** `usePermissions().fmLocked`: earlier FM can be read, and FM already on this note finished, but none started. */
+  locked?: boolean;
   density: PvDensity;
   /** The note's clinical date (YYYY-MM-DD), for the "today" row of the log. */
   today: string;
@@ -64,6 +67,7 @@ export function SessionFmPanel({
   const [open, setOpen] = useState(false);
   const log = useMemo(() => fmLog([...earlier, { date: today, kind: 'session', fm: fm ?? { version: '1.0' } }]), [earlier, fm, today]);
   const hasFm = Boolean(fm) || earlier.length > 0;
+  const readOnly = noteReadOnly || (locked && !fm);
   // A read-only note with no FM stays quiet.
   if (readOnly && !hasFm) return null;
 

@@ -3,6 +3,8 @@ import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import type { PatientProfileBackTarget } from '@/app/router';
 import { useClinic } from '@/app/clinicContext';
 import { Button } from '@/components/Button';
+import { PlanLock } from '@/components/PlanLock';
+import { PLAN_TIER_LABELS, minimumTierFor } from '@/domain/plans';
 import { dateInZone } from '@/domain/assessment/clinicalPicture';
 import { safetyAlerts } from '@/domain/assessment/safetyAlerts';
 import { clinicTimezone } from '@/domain/clinicRegion';
@@ -214,6 +216,9 @@ export function SessionNoteEditorPage({ onNoteIdTaken }: { onNoteIdTaken?: (note
               >
                 Print
               </Link>
+            )}
+            {editor.readOnly && editor.status === 'completed' && editor.enrollmentId && (
+              <PlanLock ask={{ feature: 'notePrinting' }}>Print · {PLAN_TIER_LABELS[minimumTierFor('notePrinting')]}</PlanLock>
             )}
 
             <div ref={menuRef} className="relative">

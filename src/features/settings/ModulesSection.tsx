@@ -4,6 +4,7 @@ import { useEntitlements } from '@/app/useEntitlements';
 import { ConfirmDialog, LoadingRows, Pill, pillAccent, pillNeutral, SectionCard } from '@/components/ui';
 import { CLINIC_MODULES, canTurnOff, moduleState, moduleSwitchPatch, planAllows, type ClinicModule, type SwitchModuleKey } from '@/domain/modules';
 import { planAndAbove } from '@/domain/plans';
+import { PlanLock } from '@/components/PlanLock';
 import { toFriendlyMessage } from '@/lib/errors';
 import { repos } from '@/services';
 import { moduleRowId } from './sections';
@@ -44,11 +45,9 @@ async function questionBeforeOff(key: SwitchModuleKey, clinicId: string): Promis
  */
 export function ModulesSection({
   onOpen,
-  onOpenPlan,
 }: {
   /** Opens a module's own settings. */
   onOpen: (settings: NonNullable<ClinicModule['settings']>) => void;
-  onOpenPlan: () => void;
 }) {
   const clinic = useClinic();
   const { can, planPending } = useEntitlements(clinic.id);
@@ -108,9 +107,9 @@ export function ModulesSection({
     const off = state === 'on' ? canTurnOff(m, clinic) : { ok: true };
     const { settings } = m;
     const planPill = m.feature && (
-      <button type="button" className={pillNeutral} onClick={onOpenPlan} aria-label={`${m.name}: ${planAndAbove(m.feature)}. See your plan`}>
+      <PlanLock ask={{ feature: m.feature }} className={pillNeutral} ariaLabel={`${m.name}: ${planAndAbove(m.feature)}. See what you get`}>
         {planAndAbove(m.feature)}
-      </button>
+      </PlanLock>
     );
     const open = (label: string) =>
       settings && (

@@ -349,4 +349,10 @@ describe('VisitLoggedCard', () => {
 
     expect(screen.getByText('Manual Therapy (×2)')).toBeInTheDocument();
   });
+
+  it('shows the bill lock it is given, once', () => {
+    renderCard({ canBill: false, billLock: <button type="button">Send a bill with Solo</button> });
+    expect(screen.getAllByRole('button', { name: 'Send a bill with Solo' })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Give bill' })).toBeNull();
+  });
 });

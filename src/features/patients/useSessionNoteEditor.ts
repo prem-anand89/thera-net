@@ -154,6 +154,8 @@ export interface SessionNoteEditor {
   assessmentMissing: { started: boolean } | null;
   latestAssessment: AssessmentPayloadV14 | null;
   /** FM across this episode: earlier visits (assessments and sessions, by clinical date) and the latest FM assessment's plan. */
+  /** `usePermissions().fmLocked`: FM cannot be started on this plan. */
+  fmLocked?: boolean;
   fmEpisode: {
     earlier: EarlierVisit[];
     assessment: AssessmentPayloadV14 | null;
@@ -215,7 +217,7 @@ export function useSessionNoteEditor({
   onSaved,
 }: UseSessionNoteEditorArgs): SessionNoteEditor {
   const clinic = useClinic();
-  const { canViewClinicalNotes, canCollectPayment, canPrintNotes, canUseExercises } = usePermissions();
+  const { canViewClinicalNotes, canCollectPayment, canPrintNotes, canUseExercises, fmLocked } = usePermissions();
   const { isAdmin, myTherapistId, isUnlinkedTherapist } = useWorkspaceScope();
 
   const patient = useLiveQuery(() => repos.patients.get(patientId), [patientId]);
@@ -979,6 +981,7 @@ export function useSessionNoteEditor({
     assessmentMissing,
     latestAssessment,
     fmEpisode,
+    fmLocked,
     previousSession,
     previousReview,
     earlierEpisode,

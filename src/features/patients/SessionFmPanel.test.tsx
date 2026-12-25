@@ -15,11 +15,11 @@ const earlier: EarlierVisit[] = [
   { date: '2026-11-21', kind: 'assessment', fm: { version: '1.0', cells: [{ segment: 'GE', side: 'Right', plane: 'La', grade: '3', treated: true, post: '2' }] } },
 ];
 
-function Harness({ initial, readOnly = false, prior = earlier }: { initial?: FmModuleV1; readOnly?: boolean; prior?: EarlierVisit[] }) {
+function Harness({ initial, readOnly = false, locked = false, prior = earlier }: { initial?: FmModuleV1; readOnly?: boolean; locked?: boolean; prior?: EarlierVisit[] }) {
   const [fm, setFm] = useState<FmModuleV1 | undefined>(initial);
   return (
     <AssessmentUndoProvider>
-      <SessionFmPanel earlier={prior} assessment={null} fm={fm} onFmChange={setFm} readOnly={readOnly} density="desktop" today="2026-12-03" />
+      <SessionFmPanel earlier={prior} assessment={null} fm={fm} onFmChange={setFm} readOnly={readOnly} locked={locked} density="desktop" today="2026-12-03" />
       <pre data-testid="fm-json">{JSON.stringify(fm ?? null)}</pre>
     </AssessmentUndoProvider>
   );
@@ -39,6 +39,17 @@ describe('SessionFmPanel', () => {
     unmount();
     render(<Harness prior={[]} readOnly />);
     expect(screen.queryByTestId('session-fm-panel')).toBeNull();
+  });
+
+  it('on a plan without FM: none can be started, earlier FM can be read, and FM already on the note can be finished', () => {
+    const none = render(<Harness prior={[]} locked />);
+    expect(screen.queryByTestId('session-fm-panel')).toBeNull();
+    none.unmount();
+    const before = render(<Harness locked />);
+    expect(screen.getByRole('button', { name: 'View FM' })).toBeTruthy();
+    before.unmount();
+    render(<Harness locked initial={{ version: '1.0', cells: [{ segment: 'TA', side: 'Right', plane: 'La', grade: '2' }] }} />);
+    expect(screen.getByRole('button', { name: 'Continue FM' })).toBeTruthy();
   });
 
   it('opens the FM module as a dialog; Cards 1 and 2 are read-only there; Done closes it', () => {

@@ -17,6 +17,8 @@ const getOrCreateEnrollmentMock = vi.fn();
 let mockSearch: Record<string, string> = { visitId: 'v1' };
 let mockOpenDraft: ConsultationNote | undefined;
 
+// Plan locks have their own tests; here nothing is locked.
+vi.mock('@/components/PlanLock', () => ({ usePlanLock: () => null, PlanLock: () => null }));
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, className }: { children: React.ReactNode; to?: string; className?: string }) => (
     <a href={to ?? '#'} className={className}>{children}</a>

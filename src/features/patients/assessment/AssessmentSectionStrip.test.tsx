@@ -14,6 +14,7 @@ let mockError = '';
 let mockLastSavedAt: string | null = null;
 let mockNoteMode: 'initial' | 'followup' = 'initial';
 let mockEarlierFm: unknown[] = [];
+let mockFmLocked = false;
 let mockPatient: {
   id: string;
   name: string;
@@ -23,6 +24,9 @@ let mockPatient: {
 } = { id: 'pat-1', name: 'Priya Reddy', mrno: '00214', age: 34, sex: 'F' };
 const mockSave = vi.fn();
 
+// Plan locks have their own tests; here nothing is locked.
+vi.mock('@/components/PlanLock', () => ({ usePlanLock: () => null, PlanLock: () => null }));
+vi.mock('@/components/PlanSheet', () => ({ PlanSheet: () => null }));
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, ...rest }: { children: React.ReactNode; [key: string]: unknown }) => (
     <a {...rest}>{children}</a>
@@ -50,6 +54,7 @@ vi.mock('./useAssessmentEditor', () => ({
     setTherapistId: vi.fn(),
     noteMode: mockNoteMode,
     earlierFmVisits: mockEarlierFm,
+    fmLocked: mockFmLocked,
     fmVisitDate: '2026-11-24',
     visitDate: '2026-11-24',
     clinicTimezone: 'Asia/Kolkata',
@@ -79,6 +84,7 @@ afterEach(() => {
   mockLastSavedAt = null;
   mockNoteMode = 'initial';
   mockEarlierFm = [];
+  mockFmLocked = false;
   mockPatient = { id: 'pat-1', name: 'Priya Reddy', mrno: '00214', age: 34, sex: 'F' };
   mockSave.mockReset();
   syncStatus.set({ online: true, pending: 0, error: null });
@@ -633,6 +639,19 @@ describe('AssessmentEditorPage automatic Core | FM on a re-assessment (C6)', { t
     render(<AssessmentEditorPage />);
     expect(screen.getByTestId('fm-strip-switch')).toBeTruthy();
     expect(screen.queryByRole('button', { name: '+ FM' })).toBeNull();
+  });
+
+  it('on a plan without FM: no switch and no + FM, but a note that holds FM still shows it', () => {
+    mockFmLocked = true;
+    mockNoteMode = 'followup';
+    mockEarlierFm = earlier;
+    const first = render(<AssessmentEditorPage />);
+    expect(screen.queryByTestId('fm-strip-switch')).toBeNull();
+    expect(screen.queryByRole('button', { name: '+ FM' })).toBeNull();
+    first.unmount();
+    mockPayload = { ...emptyPayloadV14(), modules: { fm: { version: '1.0', notes: 'Densified' } as { version: string } } };
+    render(<AssessmentEditorPage />);
+    expect(screen.getByTestId('fm-strip-switch')).toBeTruthy();
   });
 
   it('does not appear on an initial assessment, a completed note, or an episode without FM visits', () => {

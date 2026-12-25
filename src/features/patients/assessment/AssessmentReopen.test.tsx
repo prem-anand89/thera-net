@@ -15,6 +15,9 @@ const mockReopen = vi.fn(async () => true);
 const mockFinishEditing = vi.fn(async () => true);
 let capturedOnSaved: ((status: 'draft' | 'completed') => void) | null = null;
 
+// Plan locks have their own tests; here nothing is locked.
+vi.mock('@/components/PlanLock', () => ({ usePlanLock: () => null, PlanLock: () => null }));
+vi.mock('@/components/PlanSheet', () => ({ PlanSheet: () => null }));
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, ...rest }: { children: React.ReactNode; [key: string]: unknown }) => (
     <a {...rest}>{children}</a>
