@@ -3612,14 +3612,17 @@ pull of `clinic_closed_dates` needs its `updated_at` column.
 #### `audit_log`
 ```sql
 id           bigint PRIMARY KEY
-clinic_id    uuid (NULLABLE, FOREIGN KEY → clinics.id)
+clinic_id    uuid (NULLABLE, no foreign key: rows outlive a deleted clinic)
 table_name   text NOT NULL
 row_id       uuid NOT NULL
-action       text NOT NULL — 'create' | 'update' | 'delete'
+action       text NOT NULL — 'insert' | 'update' | 'delete'
 old_data, new_data  jsonb (NULLABLE)
 changed_by   uuid (NULLABLE, FOREIGN KEY → auth.users.id)
 changed_at   timestamptz NOT NULL
 ```
+RLS: only the clinic's **admins** read it (`20270112100000_audit_log_admin_only.sql`), because `old_data`/`new_data` hold
+whole rows, clinical notes included. Nobody writes it directly; `audit_row_change()` does. Not in realtime, not read by
+the app. Any new table that copies clinical rows needs the same care. Checks: `supabase/tests/audit_log_checks.sql`.
 
 #### `no_return_reason_catalog`
 ```sql
