@@ -1271,6 +1271,9 @@ Front desk's `visits_update` reach is the same as an admin's or the visit's own 
   and "Sign in/up with Google" (`signInWithOAuth`) — either can create the
   account, and both can coexist on one `auth.users` row as separate linked
   identities once the person adds both.
+- **Sign-in and password errors go through `authErrorMessage`** (`src/lib/errors.ts`), never `toFriendlyMessage`:
+  Supabase Auth errors carry `message` and `code` like database errors, and would otherwise read as a database fault.
+  It maps the Auth error codes to plain words, and no message on these screens says to ask an admin.
 - **OAuth redirects to `/workspace`**, not `/reset-password` — `/reset-password`
   unconditionally shows a mandatory "choose a new password" form to any
   session that lands on it (see Onboarding below), so routing OAuth through

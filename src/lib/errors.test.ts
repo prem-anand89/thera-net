@@ -1,3 +1,4 @@
+import { AuthApiError, AuthSessionMissingError, AuthWeakPasswordError } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('./env', () => ({ hasSupabaseConfig: true }));
@@ -171,6 +172,27 @@ describe('authErrorMessage', () => {
   });
 
   it('other auth errors keep their own text', () => {
-    expect(authErrorMessage(new Error('User already registered'))).toBe('User already registered');
+    expect(authErrorMessage(new Error('User already registered'))).toBe('There is already an account for this email. Sign in, or reset your password.');
+  });
+});
+
+describe('authErrorMessage with real Supabase Auth errors', () => {
+  const cases: Array<[unknown, RegExp]> = [
+    [new AuthApiError('New password should be different from the old password.', 422, 'same_password'), /same as your current password/],
+    [new AuthWeakPasswordError('Password is too weak.', 422, ['length']), /too easy to guess/],
+    [new AuthWeakPasswordError('Password is known to be weak.', 422, ['pwned']), /data leak/],
+    [new AuthApiError('Email link is invalid or has expired', 403, 'otp_expired'), /expired or was already used/],
+    [new AuthApiError('email rate limit exceeded', 429, 'over_email_send_rate_limit'), /Too many attempts/],
+    [new AuthApiError('Request rate limit reached', 429, undefined), /Too many attempts/],
+    [new AuthApiError('Invalid login credentials', 400, 'invalid_credentials'), /Incorrect email or password/],
+    [new AuthSessionMissingError(), /session has ended/],
+    [new AuthApiError('Database error saving new user', 500, 'unexpected_failure'), /support@theranet\.in/],
+    [{ something: 'odd' }, /support@theranet\.in/],
+  ];
+
+  it.each(cases)('%s', (error, expected) => {
+    const msg = authErrorMessage(error);
+    expect(msg).toMatch(expected);
+    expect(msg).not.toMatch(/admin/i);
   });
 });

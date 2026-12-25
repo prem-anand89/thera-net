@@ -1,7 +1,7 @@
 import { useDialogBehavior } from '@/components/dialogBehavior';
 import { useState } from 'react';
 import { getSupabase } from '@/lib/supabase';
-import { toFriendlyMessage } from '@/lib/errors';
+import { authErrorMessage } from '@/lib/errors';
 import { btnPrimary, btnSecondary, inputCls, ErrorNote, Field } from '@/components/ui';
 
 /**
@@ -42,7 +42,7 @@ export function ChangePasswordDialog({
     const { error } = await getSupabase()!.auth.updateUser({ password });
     setBusy(false);
     if (error) {
-      setError(toFriendlyMessage(error));
+      setError(authErrorMessage(error));
       return;
     }
     setDone(true);

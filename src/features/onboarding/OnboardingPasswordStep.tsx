@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { getSupabase } from '@/lib/supabase';
-import { toFriendlyMessage } from '@/lib/errors';
+import { authErrorMessage } from '@/lib/errors';
 import { btnPrimary, btnSecondary, inputCls, ErrorNote, Field } from '@/components/ui';
 
 export function OnboardingPasswordStep({
@@ -33,7 +33,7 @@ export function OnboardingPasswordStep({
     const { error: updateError } = await getSupabase()!.auth.updateUser({ password });
     setBusy(false);
     if (updateError) {
-      setError(toFriendlyMessage(updateError));
+      setError(authErrorMessage(updateError));
       return;
     }
     onDone();

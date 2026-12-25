@@ -136,14 +136,55 @@ function matchPattern(message: string): string | undefined {
 
 const NETWORK_MESSAGE = /failed to fetch|load failed|networkerror|network request failed|network unreachable|retryable/i;
 
+const TOO_MANY_MESSAGE = 'Too many attempts. Wait a few minutes, then try again.';
+const EXPIRED_LINK_MESSAGE = 'This link has expired or was already used. Go back to sign in and ask for a new one.';
+const AUTH_FALLBACK = 'Something went wrong. Please try again. If it keeps happening, email support@theranet.in.';
+
+// Supabase Auth error codes (https://supabase.com/docs/guides/auth/debugging/error-codes).
+const AUTH_CODE_MESSAGES: Record<string, string> = {
+  same_password: 'This is the same as your current password. Choose a different one.',
+  weak_password: 'That password is too easy to guess. Use a longer one with letters, numbers and a symbol.',
+  otp_expired: EXPIRED_LINK_MESSAGE,
+  flow_state_expired: EXPIRED_LINK_MESSAGE,
+  flow_state_not_found: EXPIRED_LINK_MESSAGE,
+  bad_code_verifier: EXPIRED_LINK_MESSAGE,
+  session_expired: 'Your session has ended. Go back to sign in. If you came from an email link, ask for a new one.',
+  session_not_found: 'Your session has ended. Go back to sign in. If you came from an email link, ask for a new one.',
+  reauthentication_needed: 'For your security, sign out, sign in again, then change your password.',
+  over_request_rate_limit: TOO_MANY_MESSAGE,
+  over_email_send_rate_limit: TOO_MANY_MESSAGE,
+  invalid_credentials: 'Incorrect email or password.',
+  email_not_confirmed: 'Please check your email to confirm your account before signing in.',
+  user_already_exists: 'There is already an account for this email. Sign in, or reset your password.',
+  email_exists: 'There is already an account for this email. Sign in, or reset your password.',
+  email_address_invalid: 'Check the email address and try again.',
+  signup_disabled: 'New sign-ups are closed at the moment. Email support@theranet.in.',
+  user_banned: 'This account is blocked. Email support@theranet.in.',
+};
+
 /**
- * Same as {@link toFriendlyMessage} for sign-in, sign-up and password-reset errors. A dropped connection there must not
- * say "your changes are saved on this device": nothing has been saved, the person simply has to try again.
+ * Messages for sign-in, sign-up and password errors. Separate from {@link toFriendlyMessage}: Supabase Auth errors carry
+ * `message` and `code` like database errors do, and someone who cannot sign in has no admin to ask and nothing saved on
+ * the device.
  */
 export function authErrorMessage(e: unknown): string {
-  const text = e instanceof Error ? `${e.name} ${e.message}` : typeof e === 'object' && e && 'message' in e ? String((e as { message: unknown }).message) : '';
-  if (NETWORK_MESSAGE.test(text)) return "Can't reach the server. Check your connection and try again.";
-  return toFriendlyMessage(e);
+  const err = (typeof e === 'object' && e !== null ? e : {}) as {
+    name?: unknown; message?: unknown; code?: unknown; status?: unknown; reasons?: unknown;
+  };
+  const name = String(err.name ?? '');
+  const message = String(err.message ?? '');
+  if (!hasSupabaseConfig || isNetworkError(e) || NETWORK_MESSAGE.test(`${name} ${message}`)) {
+    return "Can't reach the server. Check your connection and try again.";
+  }
+  if (Array.isArray(err.reasons) && err.reasons.includes('pwned')) {
+    return 'This password has appeared in a data leak. Choose a different one.';
+  }
+  const byCode = typeof err.code === 'string' ? AUTH_CODE_MESSAGES[err.code] : undefined;
+  if (byCode) return byCode;
+  if (name === 'AuthSessionMissingError') return AUTH_CODE_MESSAGES.session_not_found!;
+  if (err.status === 429 || /rate limit|too many/i.test(message)) return TOO_MANY_MESSAGE;
+  if (/already registered/i.test(message)) return AUTH_CODE_MESSAGES.user_already_exists!;
+  return AUTH_FALLBACK;
 }
 
 /** Translate any thrown value from a catch block into a message safe to show a clinic user. */
