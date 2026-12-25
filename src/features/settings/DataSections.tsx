@@ -290,7 +290,7 @@ export function DangerZone() {
         </button>
       </div>
       <p className="mt-2 text-xs text-[var(--muted)]">
-        <strong>Wipe</strong> removes patients, visits, and invoices but keeps this clinic, its
+        <strong>Wipe</strong> removes patients, notes, appointments, visits, and invoices but keeps this clinic, its
         catalog, therapists, and team logins. <strong>Delete clinic</strong> removes the whole
         clinic permanently — including team access, catalog, and all data. Logo files in storage may
         need manual cleanup.
@@ -313,7 +313,7 @@ export function DangerZone() {
       <ConfirmDialog
         open={confirmingWipe}
         title="Delete all clinic data?"
-        message={`This permanently deletes ALL patients, visits, invoices, payments and settlements for this clinic, and resets invoice numbering to 0001. The catalog, therapists, and logins are kept.\n\nThis cannot be undone.`}
+        message={`This permanently deletes ALL patients, notes, appointments, visits, invoices, payments and settlements for this clinic, with their change history, and resets invoice numbering to 0001. The catalog, therapists, and logins are kept.\n\nThis cannot be undone.`}
         confirmLabel="Wipe clinic data"
         destructive
         typeToConfirm={{
@@ -326,7 +326,7 @@ export function DangerZone() {
       <ConfirmDialog
         open={confirmingDeleteClinic}
         title="Delete this clinic permanently?"
-        message={`This deletes "${clinic.name}" and everything in it — all patients, visits, invoices, catalog, therapists, and team logins. This cannot be undone.`}
+        message={`This deletes "${clinic.name}" and everything in it — all patients, notes, visits, invoices, catalog, therapists, team logins and the change history. This cannot be undone.`}
         confirmLabel="Delete clinic"
         destructive
         typeToConfirm={{

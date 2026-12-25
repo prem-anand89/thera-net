@@ -1344,9 +1344,12 @@ Front desk's `visits_update` reach is the same as an admin's or the visit's own 
   boolean.
 - **Revoke** unlinks any `therapists.user_id` pointing at the removed login.
 - **Delete clinic** (Settings → Data → Danger zone): `admin_delete_clinic()`
-  RPC — admin-only, disables invoice/visit immutability triggers, deletes the
-  `clinics` row (ON DELETE CASCADE to all child tables). Distinct from
-  `admin_wipe_clinic_data()` which keeps the clinic shell. Client clears
+  RPC — admin-only; first does what `admin_wipe_clinic_data()` does, then deletes the
+  `clinics` row (ON DELETE CASCADE to all child tables). `admin_wipe_clinic_data()` ("Delete all clinic
+  data") keeps the clinic, catalog, therapists and logins. Both go through `erase_clinic_patient_data()`
+  (internal): **a new table that points at patients or visits must be added there**, or the wipe fails
+  (`20270113100000_deletion_is_complete.sql`; checks: `supabase/tests/deletion_checks.sql`). The last-admin
+  guard lets members go when their clinic is already deleted. Client clears
   local Dexie and reloads afterward.
 - **Invite email content**: the invite also seeds `user_metadata` with
   `clinicName`/`invitedByName`/`role` (looked up server-side from
@@ -3625,6 +3628,12 @@ changed_at   timestamptz NOT NULL
 RLS: only the clinic's **admins** read it (`20270112100000_audit_log_admin_only.sql`), because `old_data`/`new_data` hold
 whole rows, clinical notes included. Nobody writes it directly; `audit_row_change()` does. Not in realtime, not read by
 the app. Any new table that copies clinical rows needs the same care. Checks: `supabase/tests/audit_log_checks.sql`.
+**Deleting is complete:** when a patient or clinic row is deleted, by any route, the deferred triggers
+`patients_purge_audit` / `clinics_purge_audit` remove their copies here at the end of the transaction
+(`purge_patient_audit()`), so a deleted patient cannot be recovered from the log. Invoice copies are kept for a deleted
+patient, as the invoices are. Edits, and removing one visit or payment, stay logged. `screening_responses`,
+`return_to_sport_responses`, `scoliosis_screening_responses`, `face_scale_responses`, `facial_palsy_assessments` and
+`ai_generation_log` follow the `consultation_notes` rule: not readable by front desk or a manager who does not treat.
 
 #### `no_return_reason_catalog`
 ```sql
