@@ -83,9 +83,15 @@ vi.mock('@/app/clinicContext', () => ({
   useClinic: () => ({ id: 'c1', name: 'Test Clinic', timezone: 'Asia/Kolkata' }),
 }));
 
+let mockAdmin = true;
 vi.mock('@/app/usePermissions', () => ({
-  usePermissions: () => ({ canPrintNotes: true, entitlementsLoading: false }),
+  usePermissions: () => ({ canPrintNotes: true, entitlementsLoading: false, isAdmin: mockAdmin }),
 }));
+let mockTier = 'solo';
+vi.mock('@/app/useEntitlements', () => ({
+  useEntitlements: () => ({ tier: mockTier, enforcementEnabled: true, planPending: false, visitCapPerMonth: null, visitsThisMonth: 0 }),
+}));
+vi.mock('@/services/planRequestService', () => ({ planRequestService: { open: async () => [], send: vi.fn() } }));
 
 vi.mock('./useAssessmentEditor', () => ({
   useAssessmentEditor: () => mockEditorState,
@@ -285,5 +291,38 @@ describe('Assessment Print flush & Back link (P3.2) and quiet ← exit (P3.3)', 
     } finally {
       confirmSpy.mockRestore();
     }
+  });
+
+  describe('printing on a bigger plan', () => {
+    beforeEach(() => {
+      mockTier = 'lite';
+      mockAdmin = true;
+      mockEditorState.canPrintNotes = false;
+      mockEditorState.status = 'completed';
+      mockEditorState.readOnly = true;
+    });
+    afterEach(() => {
+      mockTier = 'solo';
+      mockEditorState.canPrintNotes = true;
+    });
+    const lock = () => screen.queryByRole('button', { name: 'Print · Solo' });
+
+    it('an admin sees it on a finished note, and tapping says what Solo gives', () => {
+      render(<AssessmentEditorPage />);
+      fireEvent.click(lock()!);
+      expect(screen.getByRole('dialog', { name: 'Printing notes' })).toBeInTheDocument();
+    });
+
+    it('nobody sees it while the note is being written or edited again', () => {
+      mockEditorState.readOnly = false;
+      render(<AssessmentEditorPage />);
+      expect(lock()).toBeNull();
+    });
+
+    it('a therapist who is not an admin never sees it', () => {
+      mockAdmin = false;
+      render(<AssessmentEditorPage />);
+      expect(lock()).toBeNull();
+    });
   });
 });

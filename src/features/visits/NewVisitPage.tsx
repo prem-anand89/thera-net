@@ -31,7 +31,7 @@ import {
 import { firstVisitDates, isFollowUpDate, savedVisitNoteTarget } from '@/domain/noteEntry';
 import { noteDueVisitIds, reminderModeOf } from '@/domain/noteReminders';
 import { inpatientVisitBillingMode } from '@/domain/departmentMoney';
-import { VisitCapNotice } from '@/components/VisitCapNotice';
+import { VisitCapNotice, VisitsUsedUp, nextMonthStart, useVisitsUsedUp } from '@/components/VisitCapNotice';
 import { packageSessionShares } from '@/domain/payBase';
 import { packageMoveNote as buildPackageMoveNote } from './packageMoveNote';
 import { homeCareOn, locationOf } from '@/domain/careLocations';
@@ -90,6 +90,8 @@ import {
 import { adjustmentSurvives, canChangePatient, CHOOSE_A_SERVICE, lastFinishedPackage, repeatWouldOverwrite, visibleTreatmentOptions, draftLinesToVisitLines, lastPackageShare, rowsForNewPatient } from './draftVisit';
 import { RevenueShareSummary } from './RevenueShareSummary';
 import { PickerMenu } from './PickerMenu';
+import { PlanLock } from '@/components/PlanLock';
+import { PLAN_TIER_LABELS, VISIT_CAP_GRACE, minimumTierFor } from '@/domain/plans';
 import { FollowUpQuickRow } from '@/features/followUp/FollowUpQuickRow';
 import { therapistColor } from '@/components/schedule/scheduleColors';
 import { patientDue } from '@/domain/patientDue';
@@ -250,6 +252,7 @@ export function NewVisitPage() {
   const navigate = useNavigate();
   const { session } = useSession();
   const entitlements = useEntitlements(clinic.id);
+  const visitsUsedUp = useVisitsUsedUp();
   const search = useSearch({ strict: false }) as {
     repeatVisitId?: string;
     patientId?: string;
@@ -1381,10 +1384,11 @@ export function NewVisitPage() {
     if (
       entitlements.enforcementEnabled &&
       entitlements.visitCapPerMonth != null &&
-      entitlements.visitsThisMonth + newThisMonth > entitlements.visitCapPerMonth
+      entitlements.visitsThisMonth + newThisMonth > entitlements.visitCapPerMonth + VISIT_CAP_GRACE
     ) {
+      const left = Math.max(0, entitlements.visitCapPerMonth + VISIT_CAP_GRACE - entitlements.visitsThisMonth);
       return setError(
-        `This clinic's plan allows ${entitlements.visitCapPerMonth} visits per month and ${entitlements.visitsThisMonth} are logged. Nothing you entered is lost. Visits can be saved again next month, or after an upgrade.`
+        `${left === 0 ? 'No more visits' : left === 1 ? 'Only 1 more visit' : `Only ${left} more visits`} can be saved this month on your plan. Nothing you entered is lost. Visits can be saved again from ${nextMonthStart(today)}, or after an upgrade.`
       );
     }
     if (savingRef.current) return;
@@ -1583,6 +1587,11 @@ export function NewVisitPage() {
           therapistName={therapistName}
           paymentDue={paymentDue}
           canBill={showBill}
+          billLock={
+            !justSaved.inpatientBilling && !justSaved.byPartner && justSaved.billPaise > 0 ? (
+              <PlanLock ask={{ feature: 'invoicing' }}>Send a bill with {PLAN_TIER_LABELS[minimumTierFor('invoicing')]}</PlanLock>
+            ) : undefined
+          }
           followUpSlot={<FollowUpQuickRow patientId={justSaved.patientId} therapistId={justSaved.therapistId} />}
           clinicalDocsEnabled={Boolean(clinic.clinicalDocsEnabled) && canWriteNotes}
           noteDue={savedVisitNoteDue}
@@ -2700,6 +2709,19 @@ export function NewVisitPage() {
       </div>
     </div>
   );
+
+  // Said before the form, not after it is filled in. A form already started stays (the month can run out from another
+  // device); its Save then explains.
+  if (visitsUsedUp && !isDirty) {
+    return (
+      <div className="mx-auto max-w-5xl space-y-4">
+        <button type="button" className={btnSecondary} onClick={goBack}>
+          ← {backLabel}
+        </button>
+        <VisitsUsedUp />
+      </div>
+    );
+  }
 
   return (
     <div

@@ -2,7 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
 import { Button } from '@/components/Button';
-import { ErrorNote } from '@/components/ui';
+import { usePlanLock } from '@/components/PlanLock';
+import { PlanSheet } from '@/components/PlanSheet';
+import { ErrorNote, pillSmNeutral } from '@/components/ui';
+import { PLAN_TIER_LABELS, minimumTierFor } from '@/domain/plans';
 import { SEGMENT_NAMES } from '@/domain/assessment/bodyChartSegments';
 import { chiefComplaintSentence } from '@/domain/assessment/sentences/chiefComplaint';
 import { historySentence } from '@/domain/assessment/sentences/history';
@@ -306,6 +309,11 @@ function AssessmentEditorInner() {
   const [focusMenuOpen, setFocusMenuOpen] = useState(false);
   const [alertPopoverOpen, setAlertPopoverOpen] = useState(false);
   const [completeSheetOpen, setCompleteSheetOpen] = useState(false);
+  // Printing is on a bigger plan: offered to an admin on a finished note only, never while one is being written. The
+  // sheet sits at the page's end so it does not close with the menu.
+  const [printOfferOpen, setPrintOfferOpen] = useState(false);
+  const printLocked = usePlanLock({ feature: 'notePrinting' }) !== null;
+  const printOnBiggerPlan = printLocked && Boolean(editor.persistedNoteId) && editor.readOnly && editor.status === 'completed';
   const focusWrapRef = useRef<HTMLDivElement | null>(null);
   const alertWrapRef = useRef<HTMLDivElement | null>(null);
   const desktopMenuRef = useRef<HTMLDivElement | null>(null);
@@ -1666,6 +1674,12 @@ function AssessmentEditorInner() {
                 </Button>
               )}
 
+              {printOnBiggerPlan && (
+                <button type="button" aria-haspopup="dialog" className={`shrink-0 ${pillSmNeutral}`} onClick={() => setPrintOfferOpen(true)}>
+                  Print · {PLAN_TIER_LABELS[minimumTierFor('notePrinting')]}
+                </button>
+              )}
+
               {canRemoveFm && (
                 <div ref={desktopMenuRef} className="relative shrink-0">
                   <Button
@@ -1849,7 +1863,19 @@ function AssessmentEditorInner() {
                 >
                   Print
                 </Button>
-              ) : (
+              ) : printOnBiggerPlan ? (
+                <Button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOverflowMenuOpen(false);
+                    setPrintOfferOpen(true);
+                  }}
+                  className="flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm font-medium text-[var(--ink)] hover:bg-[var(--paper)]"
+                >
+                  Print · {PLAN_TIER_LABELS[minimumTierFor('notePrinting')]}
+                </Button>
+              ) : editor.canPrintNotes ? (
                 <Button
                   type="button"
                   role="menuitem"
@@ -1858,7 +1884,7 @@ function AssessmentEditorInner() {
                 >
                   Print
                 </Button>
-              )}
+              ) : null}
 
               {editor.persistedNoteId && editor.canPrintNotes && (
                 <Button
@@ -2450,6 +2476,7 @@ function AssessmentEditorInner() {
         onCompleteAnyway={handleCompleteAnyway}
         onClose={() => setCompleteSheetOpen(false)}
       />
+      <PlanSheet ask={{ feature: 'notePrinting' }} open={printOfferOpen} onClose={() => setPrintOfferOpen(false)} />
     </div>
   );
 }

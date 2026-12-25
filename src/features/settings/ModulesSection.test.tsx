@@ -12,7 +12,9 @@ let planPending = false;
 const put = vi.fn(async (_row: Clinic): Promise<void> => undefined);
 const listOpen = vi.fn(async (_id: string) => [] as unknown[]);
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => clinic }));
-vi.mock('@/app/useEntitlements', () => ({ useEntitlements: () => ({ planPending, can: (f: PlanFeature) => tierIncludes(tier, f) }) }));
+vi.mock('@/app/useEntitlements', () => ({ useEntitlements: () => ({ planPending, tier, enforcementEnabled: true, can: (f: PlanFeature) => tierIncludes(tier, f) }) }));
+vi.mock('@/app/usePermissions', () => ({ usePermissions: () => ({ isAdmin: true }) }));
+vi.mock('@/services/planRequestService', () => ({ planRequestService: { open: async () => [], send: vi.fn() } }));
 vi.mock('@/services', () => ({
   // The latest saved row has a phone the screen does not know about: it must survive the save.
   repos: { clinics: { get: async () => ({ ...clinic, phone: 'latest' }), put: (row: Clinic) => put(row) }, admissions: { listOpen: (id: string) => listOpen(id) } },
@@ -21,8 +23,7 @@ vi.mock('@/services', () => ({
 import { ModulesSection } from './ModulesSection';
 
 const onOpen = vi.fn();
-const onOpenPlan = vi.fn();
-const show = () => render(<ModulesSection onOpen={onOpen} onOpenPlan={onOpenPlan} />);
+const show = () => render(<ModulesSection onOpen={onOpen} />);
 const row = (name: string) => within(screen.getByRole('listitem', { name }));
 
 beforeEach(() => {
@@ -36,7 +37,6 @@ beforeEach(() => {
   listOpen.mockReset();
   listOpen.mockResolvedValue([]);
   onOpen.mockClear();
-  onOpenPlan.mockClear();
 });
 afterEach(cleanup);
 
@@ -59,12 +59,13 @@ describe('Modules: what each row shows', () => {
     expect(row('Sports').queryByRole('switch')).toBeNull();
   });
 
-  it('a module on a bigger plan names it, and the name opens the plan', () => {
+  it('a module on a bigger plan names it, and the name opens what you would get', () => {
     tier = 'lite';
     show();
     expect(row('HR & Expenses').queryByRole('switch')).toBeNull();
     fireEvent.click(row('HR & Expenses').getByRole('button', { name: /Practice Pro/ }));
-    expect(onOpenPlan).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('dialog')).toHaveTextContent('₹2,099 a month');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(row('Online booking').getByRole('button', { name: /Solo and above/ })).toBeInTheDocument();
   });
 

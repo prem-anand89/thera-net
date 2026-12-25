@@ -4,13 +4,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import type { Therapist } from '@/domain/types';
 
-let mailto: string | null = null;
-vi.mock('@/lib/support', () => ({ upgradeMailto: () => mailto }));
+vi.mock('@/components/PlanLock', () => ({
+  PlanLock: ({ ask, children }: { ask: { limit: string }; children: string }) => <button type="button">{`${children} (${ask.limit})`}</button>,
+}));
 vi.mock('@/lib/supabase', () => ({ getSupabase: () => null, publicTherapistPhotoUrl: () => null, publicLogoUrl: () => null }));
 
 import {
   LockedInviteRow,
-  showLockedInvite,
   teamLimitsLine,
   isTeamPersonInactive,
   type TeamPerson,
@@ -19,22 +19,17 @@ import { buildPeopleRows, peopleSummaryParts, parsePeopleFilter, rowMatchesFilte
 
 afterEach(() => {
   cleanup();
-  mailto = null;
 });
 
 describe('locked invite row on one-login plans', () => {
-  it('shows the locked row with an upgrade link when a support address is set', () => {
-    mailto = 'mailto:help@example.com?subject=Upgrade';
-    render(<LockedInviteRow clinicName="Apex" tierLabel="Solo" clinicId="c1" />);
-    expect(screen.getByText('Add another therapist')).toBeInTheDocument();
-    expect(screen.getByText(/Available on Practice and above/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Ask to upgrade' })).toHaveAttribute('href', mailto);
-  });
-
-  it('says Contact us to upgrade when there is no support address', () => {
-    render(<LockedInviteRow clinicName="Apex" tierLabel="Starter" clinicId="c1" />);
-    expect(screen.getByText('Contact us to upgrade')).toBeInTheDocument();
-    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  it('names the plan with more therapists, and offers what it has', () => {
+    const { rerender } = render(<LockedInviteRow tier="solo" />);
+    expect(screen.getByText(/Practice includes 5 therapists/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'See what you get (therapists)' })).toBeInTheDocument();
+    rerender(<LockedInviteRow tier="clinic" />);
+    expect(screen.getByText(/Practice Pro includes 10 therapists/)).toBeInTheDocument();
+    rerender(<LockedInviteRow tier="clinic_plus" />);
+    expect(screen.queryByTestId('locked-invite-row')).toBeNull();
   });
 
   it('says where the clinic stands against its plan in one line', () => {
@@ -44,13 +39,6 @@ describe('locked invite row on one-login plans', () => {
     expect(teamLimitsLine({ ...plan, maxTherapists: 1, maxFrontDesk: 0 }, 1, 0)).toBe('Your plan: 1 of 1 therapist');
     expect(teamLimitsLine({ ...plan, maxTherapists: null, maxFrontDesk: null }, 3, 0)).toBeNull();
     expect(teamLimitsLine({ ...plan, enforcementEnabled: false, maxTherapists: 5, maxFrontDesk: null }, 3, 0)).toBeNull();
-  });
-
-  it('is wanted on a one-therapist plan only, and only when plans are enforced', () => {
-    expect(showLockedInvite({ enforcementEnabled: true, loading: false, maxTherapists: 1 })).toBe(true);
-    expect(showLockedInvite({ enforcementEnabled: true, loading: false, maxTherapists: 5 })).toBe(false);
-    expect(showLockedInvite({ enforcementEnabled: false, loading: false, maxTherapists: 1 })).toBe(false);
-    expect(showLockedInvite({ enforcementEnabled: true, loading: true, maxTherapists: 1 })).toBe(false);
   });
 });
 

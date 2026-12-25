@@ -1,0 +1,121 @@
+import { clinicCurrencyCode } from './clinicRegion';
+import { featureOpenToClinic, type EarlyAccessClinic } from './earlyAccess';
+import { formatAmount, type Paise } from './money';
+import { TIER_LIMITS, minimumTierFor, nextTierWithMore, peopleLabel, tierIncludes, tierRank, type PlanFeature, type TierLimits } from './plans';
+import type { PlanTier } from './types';
+
+/**
+ * What the "what you get" sheet says (`PlanSheet`), and what Account says the next plan adds. The words are here; which
+ * plan has what comes from `plans.ts`, so the two cannot disagree.
+ */
+
+/** What someone tapped: a feature their plan does not have, a limit that is used up, or a plan by name. */
+export type PlanAsk = { feature: PlanFeature } | { limit: keyof TierLimits } | { tier: PlanTier };
+export type PaidTier = Exclude<PlanTier, 'lite'>;
+
+const FEATURES: Record<PlanFeature, { name: string; lines: [string, string, string] }> = {
+  invoicing: { name: 'Bills and receipts', lines: ['Numbered bills for visits and packages', 'Print, save as PDF or send on WhatsApp', 'See what is paid and what is still due'] },
+  notePrinting: { name: 'Printing notes', lines: ['Print a note or save it as a PDF', 'Session log and insurer packet', 'A summary to give the patient'] },
+  booking: { name: 'Online booking', lines: ['Your own booking link to share', 'Patients ask for a time, you confirm it', 'Your open days and hours are respected'] },
+  sports: { name: 'Sports', lines: ['ACL pathway inside your notes', 'Sport tests with side to side results', 'A report to print for the athlete'] },
+  revenueSplit: { name: 'Partner revenue share', lines: ['Share visit revenue with a hospital or centre', 'Each side’s share worked out for every visit', 'A monthly settlement to agree on'] },
+  teamPay: { name: 'Therapist pay and payslips', lines: ['Each therapist’s pay worked out from their visits', 'Lock a month once it is agreed', 'Payslips to print or share'] },
+  inpatient: { name: 'Inpatient', lines: ['Admit and discharge patients', 'Ward rounds for the day', 'One bill for the whole stay'] },
+  hr: { name: 'Leave, attendance, expenses and profit', lines: ['Leave and attendance for your team', 'A manager login for daily running', 'Clinic expenses and monthly profit'] },
+};
+
+const TESTED_FIRST = ['sports', 'inpatient'] as const;
+const openToClinic = (feature: PlanFeature, clinic: EarlyAccessClinic) =>
+  (TESTED_FIRST as readonly PlanFeature[]).includes(feature) ? featureOpenToClinic(feature as (typeof TESTED_FIRST)[number], clinic) : true;
+
+/** Every feature `can` says yes to that this clinic can open, by name: what Account lists as included. */
+export function includedFeatures(can: (feature: PlanFeature) => boolean, clinic: EarlyAccessClinic): string[] {
+  return (Object.keys(FEATURES) as PlanFeature[]).filter((f) => can(f) && openToClinic(f, clinic)).map((f) => FEATURES[f].name);
+}
+
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** One limit of a plan in words: "5 therapists", "Unlimited visits". */
+function limitLine(tier: PlanTier, limit: keyof TierLimits): string {
+  const n = TIER_LIMITS[tier][limit];
+  switch (limit) {
+    case 'therapists':
+    case 'frontDesk':
+      return sentence(peopleLabel(limit, n));
+    case 'otherLogins':
+      return `${n} admin and therapist logins`;
+    case 'visitsPerMonth':
+      return n === null ? 'Unlimited visits' : `${n} visits a month`;
+    case 'exercises':
+    case 'activePrograms':
+      return n === null ? 'Unlimited exercises and home programs' : `${n} ${limit === 'exercises' ? 'exercises' : 'active home programs'}`;
+  }
+}
+
+const hasMore = (from: PlanTier, to: PlanTier, limit: keyof TierLimits) =>
+  (TIER_LIMITS[to][limit] ?? Infinity) > (TIER_LIMITS[from][limit] ?? Infinity);
+
+/** What `to` has that `from` does not: numbers first, then features. Leaves out what this clinic cannot open yet. */
+export function planAdds(from: PlanTier, to: PlanTier, clinic: EarlyAccessClinic): string[] {
+  const limits = (['therapists', 'frontDesk', 'visitsPerMonth', 'exercises'] as const).filter(
+    (l) => hasMore(from, to, l) && (l !== 'exercises' || featureOpenToClinic('exercises', clinic))
+  );
+  const features = (Object.keys(FEATURES) as PlanFeature[]).filter((f) => !tierIncludes(from, f) && tierIncludes(to, f) && openToClinic(f, clinic));
+  return [...limits.map((l) => limitLine(to, l)), ...features.map((f) => FEATURES[f].name)];
+}
+
+/** The plan that answers what was tapped, or null when the clinic has it already or no plan has more. */
+export function askedTier(ask: PlanAsk, current: PlanTier): PaidTier | null {
+  const tier = 'feature' in ask ? minimumTierFor(ask.feature) : 'limit' in ask ? nextTierWithMore(current, ask.limit) : ask.tier;
+  return tier && tier !== 'lite' && tierRank(tier) > tierRank(current) ? tier : null;
+}
+
+export interface PlanOffer {
+  tier: PaidTier;
+  /** The name of the feature tapped; null for a limit or a whole plan. */
+  featureName: string | null;
+  lines: string[];
+  /** What else the plan adds. */
+  also: string[];
+  /** For the request: where it came from and what was tapped. */
+  source: 'locked' | 'limit' | 'account';
+  feature: string | null;
+}
+
+export function planOffer(ask: PlanAsk, current: PlanTier, clinic: EarlyAccessClinic): PlanOffer | null {
+  const tier = askedTier(ask, current);
+  if (!tier) return null;
+  const all = planAdds(current, tier, clinic);
+  if ('feature' in ask) {
+    const { name, lines } = FEATURES[ask.feature];
+    return { tier, featureName: name, lines, also: all.filter((a) => a !== name), source: 'locked', feature: ask.feature };
+  }
+  if ('limit' in ask) {
+    const first = limitLine(tier, ask.limit);
+    const rest = all.filter((a) => a !== first);
+    return { tier, featureName: null, lines: [first, ...rest.slice(0, 2)], also: rest.slice(2), source: 'limit', feature: ask.limit };
+  }
+  return { tier, featureName: null, lines: all, also: [], source: 'account', feature: null };
+}
+
+/** Plan prices in rupees (owner, 25 Dec 2026). The yearly price is paid once a year. */
+export const PLAN_PRICES: Record<PaidTier, { monthlyPaise: Paise; yearlyPerMonthPaise: Paise }> = {
+  solo: { monthlyPaise: 39900, yearlyPerMonthPaise: 29900 },
+  clinic: { monthlyPaise: 129900, yearlyPerMonthPaise: 99900 },
+  clinic_plus: { monthlyPaise: 209900, yearlyPerMonthPaise: 159900 },
+};
+/** The yearly price is a launch price for clinics that join by this day. */
+export const LAUNCH_PRICE_UNTIL = '2027-06-30';
+
+/** The price in words; null for a clinic that does not work in rupees (plan prices exist only in rupees). */
+export function priceLines(tier: PaidTier, clinic: { currencyCode?: string | null }, today: string): { monthly: string; yearly: string | null } | null {
+  if (clinicCurrencyCode(clinic) !== 'INR') return null;
+  const { monthlyPaise, yearlyPerMonthPaise } = PLAN_PRICES[tier];
+  return {
+    monthly: `${formatAmount(monthlyPaise)} a month`,
+    yearly:
+      today <= LAUNCH_PRICE_UNTIL
+        ? `or ${formatAmount(yearlyPerMonthPaise)} a month, paid once a year (${formatAmount(yearlyPerMonthPaise * 12)})`
+        : null,
+  };
+}

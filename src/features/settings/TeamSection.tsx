@@ -11,14 +11,14 @@ import { nextUnusedColor, therapistColor } from '@/components/schedule/scheduleC
 import { useClinic } from '@/app/clinicContext';
 import { useEntitlements } from '@/app/useEntitlements';
 import { CLINIC_ROLE_LABELS, type ClinicRole } from '@/app/useClinicRole';
-import { upgradeMailto } from '@/lib/support';
-import { PLAN_TIER_LABELS, moreOnNextPlan, planAndAbove } from '@/domain/plans';
+import { PlanLock } from '@/components/PlanLock';
+import { moreOnNextPlan } from '@/domain/plans';
 import { therapistAddBlocked, therapistLimitMessage, therapistsOverLimit, therapistsUsed } from '@/domain/roster';
 import { getSupabase, publicTherapistPhotoUrl } from '@/lib/supabase';
 import { resizeImageToBlob } from '@/lib/resizeImage';
-import { type Therapist } from '@/domain/types';
+import { type PlanTier, type Therapist } from '@/domain/types';
 import { memberOnboardingStatus } from '@/domain/memberOnboarding';
-import { Field, inputCls, btnPrimary, ErrorNote, ConfirmDialog, filterChip, pillSmNeutral } from '@/components/ui';
+import { Field, inputCls, btnPrimary, ErrorNote, ConfirmDialog, filterChip, pillSmAccent } from '@/components/ui';
 import { describeSchedule } from './shiftUtils';
 import { countTherapistLinkedRecords } from './therapistLinks';
 import { ShiftSheet } from './ShiftSheet';
@@ -318,11 +318,6 @@ export function AddTeamMemberForm({
   );
 }
 
-/** One-therapist plans (Starter, Solo) cannot add a colleague who treats patients: the row below says which plan can. */
-export function showLockedInvite(e: { enforcementEnabled: boolean; loading: boolean; maxTherapists: number | null }): boolean {
-  return e.enforcementEnabled && !e.loading && e.maxTherapists !== null && e.maxTherapists <= 1;
-}
-
 /**
  * "3 of 5 therapists · front desk logins are free": where the clinic stands against its plan's people, in one line.
  * Null when limits are off, still loading, or unknown.
@@ -339,9 +334,10 @@ export function teamLimitsLine(
   return `Your plan: ${therapists} · ${desk}`;
 }
 
-/** A locked "Add another therapist" row with the way to upgrade; not a disabled form. */
-export function LockedInviteRow({ clinicName, tierLabel, clinicId }: { clinicName: string; tierLabel: string; clinicId: string }) {
-  const href = upgradeMailto(clinicName, tierLabel, { clinicId });
+/** The "Add another therapist" row once the plan's therapists are all in use: which plan has more, and the way to ask. */
+export function LockedInviteRow({ tier }: { tier: PlanTier }) {
+  const more = moreOnNextPlan(tier, 'therapists');
+  if (!more) return null;
   return (
     <div
       className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--paper)] px-3 py-2.5 text-sm text-[var(--muted)]"
@@ -353,15 +349,12 @@ export function LockedInviteRow({ clinicName, tierLabel, clinicId }: { clinicNam
       </svg>
       <span className="min-w-0 flex-1">
         <span className="font-medium text-[var(--ink)]">Add another therapist</span>
-        {' · '}Available on {planAndAbove('teamPay')}
+        {' · '}
+        {more}
       </span>
-      {href ? (
-        <a href={href} className={pillSmNeutral}>
-          Ask to upgrade
-        </a>
-      ) : (
-        <span className="text-xs">Contact us to upgrade</span>
-      )}
+      <PlanLock ask={{ limit: 'therapists' }} className={pillSmAccent}>
+        See what you get
+      </PlanLock>
     </div>
   );
 }
@@ -1082,9 +1075,8 @@ export function Therapists({
         )}
       </div>
 
-      {canAdmin && therapistsFull && showLockedInvite(entitlements) && (
-        <LockedInviteRow clinicName={clinic.name} tierLabel={PLAN_TIER_LABELS[entitlements.tier]} clinicId={clinic.id} />
-      )}
+      {/* Over the limit is said in Needs attention instead. */}
+      {canAdmin && therapistsFull && !therapistsOver && <LockedInviteRow tier={entitlements.tier} />}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div ref={chipRowRef} className="-mx-4 flex flex-nowrap gap-2 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 [&::-webkit-scrollbar]:hidden">
           {visibleFilters.map(({ key, label }) => (
@@ -1108,7 +1100,6 @@ export function Therapists({
       {canAdmin && members !== null && !entitlements.loading && (
         <NeedsAttention
           items={attention}
-          upgradeHref={upgradeMailto(clinic.name, PLAN_TIER_LABELS[entitlements.tier], { clinicId: clinic.id }) ?? ''}
           onAction={() => setFilter('unlinked')}
           onGiveColour={(id) => void giveNewColour(id)}
           busyId={colourBusyId}

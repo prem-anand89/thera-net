@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { PLAN_TIER_LABELS, TIER_LIMITS, tierIncludes, type PlanFeature } from './plans';
+import { PLAN_TIER_LABELS, TIER_LIMITS, VISIT_CAP_GRACE, tierIncludes, type PlanFeature } from './plans';
 
 const TIERS = ['lite', 'solo', 'clinic', 'clinic_plus'] as const;
 const num = (v: string) => (v.startsWith('null') ? null : Number(v));
@@ -71,4 +71,9 @@ describe('hep_tier_limits matches TIER_LIMITS', () => {
       });
     });
   }
+});
+
+it('the server allows as many visits past the cap as the app says', () => {
+  const sql = readFileSync('supabase/migrations/20261028210000_fix_upsert_race_guards.sql', 'utf8');
+  expect(sql).toContain(`v_buffer int := ${VISIT_CAP_GRACE};`);
 });

@@ -47,8 +47,9 @@ vi.mock('@/app/useSession', () => ({
   useSession: () => ({ session: { user: { id: 'u1' } } }),
 }));
 
+let mockPlan: Record<string, unknown> = {};
 vi.mock('@/app/useEntitlements', () => ({
-  useEntitlements: () => ({ withinCap: true, maxMonthlyVisits: 100 }),
+  useEntitlements: () => mockPlan,
 }));
 
 let searchParams: Record<string, string> = {};
@@ -229,6 +230,7 @@ vi.mock('dexie-react-hooks', async () => {
 import { NewVisitPage } from './NewVisitPage';
 
 beforeEach(() => {
+  mockPlan = {};
   mockRole = 'admin';
   mockCanWriteNotes = true;
   mockVisits = [lastVisit];
@@ -590,5 +592,40 @@ describe('NewVisitPage — front desk does not see Treatments', () => {
     expect(screen.queryByRole('button', { name: 'Treatment A' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '+ Add treatments (optional)' }));
     expect(await screen.findByRole('button', { name: 'Treatment A' })).toBeInTheDocument();
+  });
+});
+
+describe('NewVisitPage — the monthly visit limit', () => {
+  const starter = (visitsThisMonth: number) => ({ tier: 'lite', enforcementEnabled: true, planPending: false, visitCapPerMonth: 50, visitsThisMonth });
+
+  it('past the limit a visit still saves, with a notice', async () => {
+    mockPlan = starter(69);
+    render(<NewVisitPage />);
+    expect(screen.getByText(/You can log 1 more until/)).toBeInTheDocument();
+    await selectPatient();
+    await pickExerciseTherapy();
+    fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
+    await waitFor(() => expect(createVisitMock).toHaveBeenCalledTimes(1));
+  });
+
+  it('with the extra visits used too, says so instead of showing the form', () => {
+    mockPlan = starter(70);
+    render(<NewVisitPage />);
+    expect(screen.getByRole('heading', { name: 'This month’s visits are used up' })).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('Search ID, name or phone…')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Request upgrade' })).toBeInTheDocument();
+  });
+
+  it('a form already started stays, and its Save says why', async () => {
+    mockPlan = starter(69);
+    const { rerender } = render(<NewVisitPage />);
+    fireEvent.pointerDown(screen.getByPlaceholderText('Search ID, name or phone…'));
+    await selectPatient();
+    await pickExerciseTherapy();
+    mockPlan = starter(70);
+    rerender(<NewVisitPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
+    expect(await screen.findByText(/No more visits can be saved this month on your plan. Nothing you entered is lost/)).toBeInTheDocument();
+    expect(createVisitMock).not.toHaveBeenCalled();
   });
 });

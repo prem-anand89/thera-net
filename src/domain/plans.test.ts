@@ -68,11 +68,10 @@ describe('visitCapStatus', () => {
     expect(visitCapStatus(500, null)).toBe('ok');
     expect(visitCapStatus(39, 50)).toBe('ok');
   });
-  it('warns from 80% and reports reached at the cap', () => {
-    expect(visitCapStatus(40, 50)).toBe('near');
-    expect(visitCapStatus(49, 50)).toBe('near');
-    expect(visitCapStatus(50, 50)).toBe('reached');
-    expect(visitCapStatus(61, 50)).toBe('reached');
+  it('warns from 80%, allows 20 more past the cap, then stops', () => {
+    expect([40, 49].map((n) => visitCapStatus(n, 50))).toEqual(['near', 'near']);
+    expect([50, 69].map((n) => visitCapStatus(n, 50))).toEqual(['grace', 'grace']);
+    expect([70, 71].map((n) => visitCapStatus(n, 50))).toEqual(['reached', 'reached']);
   });
 });
 

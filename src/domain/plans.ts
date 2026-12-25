@@ -62,6 +62,10 @@ export const PLAN_TIER_LABELS: Record<PlanTier, string> = {
 };
 
 const TIER_ORDER: PlanTier[] = ['lite', 'solo', 'clinic', 'clinic_plus'];
+/** 0 for the smallest plan, so two plans can be compared. */
+export const tierRank = (tier: PlanTier): number => TIER_ORDER.indexOf(tier);
+/** Every bigger plan, smallest first. */
+export const tiersAbove = (tier: PlanTier): PlanTier[] => TIER_ORDER.slice(tierRank(tier) + 1);
 
 /** `Infinity` for "unlimited", so tiers compare with plain numbers. */
 const asNumber = (n: number | null) => (n === null ? Infinity : n);
@@ -132,13 +136,16 @@ export function currentMonthRange(now = new Date()): { from: string; to: string 
 /** Share of the monthly visit cap at which the app starts warning. */
 export const VISIT_CAP_WARN_AT = 0.8;
 
+/** Visits a clinic can still log past its cap. The same number as `v_buffer` in `enforce_clinic_plan_on_visit_insert()`. */
+export const VISIT_CAP_GRACE = 20;
+
 /**
- * Where a clinic stands against its monthly visit cap: 'ok' (or no cap),
- * 'near' from 80% of it, 'reached' once it is used up. Drives the heads-up
- * banner so the cap's block on saving never comes as a surprise.
+ * Where a clinic stands against its monthly visit cap: 'ok' (or no cap), 'near' from 80% of it, 'grace' once it is used
+ * up but visits still save, 'reached' when the extra ones are used too and nothing more can be saved.
  */
-export function visitCapStatus(used: number, cap: number | null): 'ok' | 'near' | 'reached' {
+export function visitCapStatus(used: number, cap: number | null): 'ok' | 'near' | 'grace' | 'reached' {
   if (cap == null || cap <= 0) return 'ok';
-  if (used >= cap) return 'reached';
+  if (used >= cap + VISIT_CAP_GRACE) return 'reached';
+  if (used >= cap) return 'grace';
   return used >= Math.ceil(cap * VISIT_CAP_WARN_AT) ? 'near' : 'ok';
 }

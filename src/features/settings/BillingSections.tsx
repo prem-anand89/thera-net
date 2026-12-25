@@ -5,7 +5,8 @@ import { clinicShareLabels, type Clinic } from '@/domain/types';
 import type { TdsBasis } from '@/domain/split';
 import { clinicCareLocations } from '@/domain/careLocations';
 import { PlaceSplitFields, cleanPlaceSplits } from './PlaceSplitFields';
-import { btnSecondary, ConfirmDialog, ErrorNote, Field, inputCls, SectionCard, InfoTip, pillSmAccent } from '@/components/ui';
+import { btnSecondary, ConfirmDialog, ErrorNote, Field, inputCls, SectionCard, InfoTip, pillAccent, pillSmAccent } from '@/components/ui';
+import { PlanLock } from '@/components/PlanLock';
 import { planAndAbove } from '@/domain/plans';
 import { clinicDepartments, effectiveIpInvoicePrefix } from '@/domain/departments';
 import { fiscalYearOf } from '@/domain/fiscalYear';
@@ -371,13 +372,18 @@ export function PartnerSection({ onDirtyChange, allowed }: { onDirtyChange: (dir
             {retryRecompute}
           </div>
         ) : (
-          <SwitchRow
-            label="We work with a partner"
-            hint={`Share revenue with a hospital or centre. Available on ${planAndAbove('revenueSplit')}.`}
-            checked={false}
-            disabled
-            onChange={() => { }}
-          />
+          <div className="space-y-3">
+            <SwitchRow
+              label="We work with a partner"
+              hint={`Share revenue with a hospital or centre. Available on ${planAndAbove('revenueSplit')}.`}
+              checked={false}
+              disabled
+              onChange={() => { }}
+            />
+            <PlanLock ask={{ feature: 'revenueSplit' }} className={pillAccent}>
+              See what you get
+            </PlanLock>
+          </div>
         )}
         {splitConfirm}
       </SectionCard>

@@ -3,7 +3,8 @@ import { repos } from '@/services';
 import { useClinic } from '@/app/clinicContext';
 import { planAndAbove, type PlanFeature } from '@/domain/plans';
 import { type Clinic } from '@/domain/types';
-import { btnPrimary, btnSecondary, pillNeutral, SectionCard } from '@/components/ui';
+import { PlanLock } from '@/components/PlanLock';
+import { btnPrimary, btnSecondary, pillAccent, pillNeutral, SectionCard } from '@/components/ui';
 import { toFriendlyMessage } from '@/lib/errors';
 import { PRINT_BACK_TOUCH, PRINT_EARLY_RETURN_SAFE } from '@/lib/safeArea';
 
@@ -197,13 +198,14 @@ export function SectionSaveBar({
   );
 }
 
-/**
- * Placeholder shown instead of a section's real content once it's above the
- * clinic's plan tier. Informational only, no CTA — there's no self-serve
- * upgrade flow yet (tier changes are still a manual update, see
- * FEATURES_AND_SCHEMA.md's clinic_plans section); a real "Upgrade" button
- * would go nowhere. Revisit once one exists.
- */
+/** The pill beside a locked section's line. Only admins see it. */
+const SeePlan = ({ feature }: { feature: PlanFeature }) => (
+  <PlanLock ask={{ feature }} className={pillAccent}>
+    See what you get
+  </PlanLock>
+);
+
+/** Shown instead of a section's real content when it is above the clinic's plan, with the way to ask for it. */
 export function LockedSectionNotice({
   feature,
   sectionLabel,
@@ -219,6 +221,9 @@ export function LockedSectionNotice({
       <p className="mt-1 text-xs text-[var(--muted)]">
         Included in {planAndAbove(feature)}.
       </p>
+      <div className="mt-4 empty:hidden">
+        <SeePlan feature={feature} />
+      </div>
     </div>
   );
 }
@@ -250,7 +255,10 @@ export function LockedPrintScreen(props: { feature: PlanFeature; sectionLabel: s
 export function LockedCard({ id, title, feature }: { id: string; title: string; feature: PlanFeature }) {
   return (
     <SectionCard id={id} title={title}>
-      <p className="text-sm text-[var(--muted)]">Available on {planAndAbove(feature)}.</p>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <p className="text-sm text-[var(--muted)]">Available on {planAndAbove(feature)}.</p>
+        <SeePlan feature={feature} />
+      </div>
     </SectionCard>
   );
 }

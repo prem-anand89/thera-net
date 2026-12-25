@@ -516,7 +516,6 @@ export function SettingsPage() {
           {activeTab === 'modules' && (
             <ModulesSection
               onOpen={({ tab, card }) => (tab === 'team' ? openTeam('attendance') : goTo({ tab, anchor: card }))}
-              onOpenPlan={() => goTo({ tab: 'account', anchor: 'settings-card-account-plan' })}
             />
           )}
           {activeTab === 'notes' && (

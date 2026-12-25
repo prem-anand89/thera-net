@@ -11,7 +11,8 @@ describe('attentionItems', () => {
   it('lists seat, unlinked, colours in that order, with the clash worded by name', () => {
     const items = attentionItems({ ...none, seatCapHit: true, seatHint: 'Your plan is full.', unlinkedCount: 2, colourClashes: [{ colour: '#112233', people: [{ id: '1', name: 'Asha' }, { id: '2', name: 'Ravi' }] }] });
     expect(items.map((i) => i.key)).toEqual(['seat', 'unlinked', 'colours-#112233']);
-    expect(items.map((i) => i.action)).toEqual(['upgrade', 'unlinked', undefined]);
+    expect(items.map((i) => i.action)).toEqual([undefined, 'unlinked', undefined]);
+    expect(items.map((i) => i.limit)).toEqual(['otherLogins', undefined, undefined]);
     expect(items[0].text).toBe('Your plan is full.');
     expect(items[1].text).toBe('2 therapists are not linked to a login');
     expect(items[2].text).toBe('Asha and Ravi share a schedule colour');

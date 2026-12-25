@@ -7,6 +7,8 @@ import { clinicToday } from '@/domain/clinicRegion';
 import { clinicBillingConfig } from '@/domain/types';
 import { clinicDepartments } from '@/domain/departments';
 import { fiscalYearOf, monthsOfFiscalYear, type FyMonth } from '@/domain/fiscalYear';
+import { usePlanLock } from '@/components/PlanLock';
+import { PlanPanel } from '@/components/PlanSheet';
 import { chipSelect, chipSelectChevron as chevron } from '@/components/ui';
 import { ReportsOverviewPage } from './ReportsOverviewPage';
 import { PayoutsPage } from './PayoutsPage';
@@ -32,6 +34,9 @@ export function ReportsPage() {
   const { canViewMonthlyStatement, canViewTeamPay, canViewPayouts, canManageHr, canViewPnl, role, entitlementsLoading } = usePermissions();
   // Solo has no therapist pay, but a Solo clinic with a partner hospital still settles its share here.
   const canOpenPayouts = canViewTeamPay || (canViewPayouts && clinicBillingConfig(clinic).partnerSplit);
+  // On a bigger plan: an admin keeps the tab and sees what the plan would give. Other staff do not see the tab.
+  const payoutsLocked = usePlanLock({ feature: 'teamPay' }) !== null && !canOpenPayouts;
+  const expensesLocked = usePlanLock({ feature: 'hr' }) !== null;
   const { isClinicWideView } = useWorkspaceScope();
   const navigate = useNavigate();
   const search = useSearch({ from: '/insights' });
@@ -132,9 +137,9 @@ export function ReportsPage() {
   useEffect(() => {
     if (entitlementsLoading) return;
     if (view === 'monthly' && role !== 'unknown' && !canViewMonthlyStatement) setView('overview');
-    if (view === 'payouts' && role !== 'unknown' && !canOpenPayouts) setView('overview');
-    if (view === 'expenses' && role !== 'unknown' && !canManageHr) setView('overview');
-  }, [view, canViewMonthlyStatement, canOpenPayouts, canManageHr, role, entitlementsLoading, setView]);
+    if (view === 'payouts' && role !== 'unknown' && !canOpenPayouts && !payoutsLocked) setView('overview');
+    if (view === 'expenses' && role !== 'unknown' && !canManageHr && !expensesLocked) setView('overview');
+  }, [view, canViewMonthlyStatement, canOpenPayouts, payoutsLocked, canManageHr, expensesLocked, role, entitlementsLoading, setView]);
 
   if (!isClinicWideView) {
     return (
@@ -147,6 +152,7 @@ export function ReportsPage() {
     );
   }
 
+  const showsOffer = (view === 'payouts' && payoutsLocked) || (view === 'expenses' && expensesLocked);
   const multiDept = clinicDepartments(clinic).length > 1;
   const showAllDeptsBadge = multiDept && (view === 'payouts' || view === 'expenses');
   const showMonthStepper =
@@ -175,16 +181,16 @@ export function ReportsPage() {
               { key: 'overview', label: 'Trends' },
               { key: 'monthly', label: 'Monthly statement' },
               { key: 'payouts', label: 'Payouts' },
-              { key: 'expenses', label: canViewPnl ? 'Expenses & P&L' : 'Expenses' },
+              { key: 'expenses', label: canViewPnl || expensesLocked ? 'Expenses & P&L' : 'Expenses' },
             ] as const
           )
             .filter(
               (v) =>
                 v.key === 'overview' ||
                 (v.key === 'payouts'
-                  ? canOpenPayouts
+                  ? canOpenPayouts || payoutsLocked
                   : v.key === 'expenses'
-                    ? canManageHr
+                    ? canManageHr || expensesLocked
                     : entitlementsLoading || canViewMonthlyStatement)
             )
             .map((v) => (
@@ -204,7 +210,7 @@ export function ReportsPage() {
             ))}
         </div>
 
-        {view !== 'overview' && (
+        {view !== 'overview' && !showsOffer && (
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2" data-testid="numbers-shared-period-bar">
             <div className="flex flex-nowrap items-center gap-1">
               <select
@@ -294,6 +300,8 @@ export function ReportsPage() {
           onPeriodScopeChange={setPayoutPeriodScope}
         />
       )}
+      {view === 'payouts' && payoutsLocked && <PlanPanel ask={{ feature: 'teamPay' }} />}
+      {view === 'expenses' && expensesLocked && <PlanPanel ask={{ feature: 'hr' }} />}
       {view === 'expenses' && canManageHr && (
         <ExpensesPage
           selectedMonth={activeMonth}

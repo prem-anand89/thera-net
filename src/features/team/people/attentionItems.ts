@@ -1,11 +1,13 @@
 import { colorClashes } from '@/components/schedule/scheduleColors';
+import type { PeopleLimit } from '@/domain/plans';
 import type { Therapist } from '@/domain/types';
 
-export type AttentionAction = 'upgrade' | 'unlinked';
 export interface AttentionItem {
   key: string;
   text: string;
-  action?: AttentionAction;
+  action?: 'unlinked';
+  /** The plan limit it is about: gets an Upgrade pill when a bigger plan has more. */
+  limit?: PeopleLimit;
   /** A colour clash: everyone on the colour; each after the first gets a "Give <name> a new colour" pill. */
   people?: { id: string; name: string }[];
 }
@@ -33,8 +35,8 @@ export function attentionItems(input: {
   colourClashes: ColourClash[];
 }): AttentionItem[] {
   const items: AttentionItem[] = [];
-  if (input.seatCapHit) items.push({ key: 'seat', text: input.seatHint, action: 'upgrade' });
-  if (input.therapistsOver) items.push({ key: 'therapists', text: input.therapistsHint, action: 'upgrade' });
+  if (input.seatCapHit) items.push({ key: 'seat', text: input.seatHint, limit: 'otherLogins' });
+  if (input.therapistsOver) items.push({ key: 'therapists', text: input.therapistsHint, limit: 'therapists' });
   if (input.unlinkedCount > 0) {
     const n = input.unlinkedCount;
     items.push({ key: 'unlinked', text: `${n} therapist${n === 1 ? ' is' : 's are'} not linked to a login`, action: 'unlinked' });
