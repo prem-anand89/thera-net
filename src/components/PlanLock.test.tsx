@@ -12,6 +12,8 @@ const send = vi.fn();
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1', name: 'Apex', timezone: 'Asia/Kolkata', currencyCode }) }));
 vi.mock('@/app/usePermissions', () => ({ usePermissions: () => ({ isAdmin }) }));
 vi.mock('@/app/useEntitlements', () => ({ useEntitlements: () => ({ ...plan, visitsThisMonth: 12, visitCapPerMonth: 50 }) }));
+// CI has no Supabase settings, and error wording depends on them.
+vi.mock('@/lib/env', () => ({ hasSupabaseConfig: true }));
 vi.mock('@/services/planRequestService', () => ({ planRequestService: { open: (...a: unknown[]) => open(...a), send: (...a: unknown[]) => send(...a) } }));
 
 import { PlanLock } from './PlanLock';
