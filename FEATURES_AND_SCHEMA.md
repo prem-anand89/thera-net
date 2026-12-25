@@ -1322,6 +1322,11 @@ Front desk's `visits_update` reach is the same as an admin's or the visit's own 
   `user_metadata.require_password_setup = true`; `Shell.tsx` redirects any
   signed-in user with that flag to `/reset-password` before they reach
   Workspace. `ResetPasswordPage.tsx` clears the flag when a password is chosen.
+- **Inviting someone who already has a TheraNet account** (`_shared/relinkEmail.ts`): they are added to the clinic and
+  emailed through Brevo (`BREVO_SENDER_EMAIL`) with a link to `/workspace` to sign in. Never link that email to
+  `/reset-password`, which only works from an emailed token. If they never chose a password (`needsPasswordLink`), or
+  Brevo fails, they get a password link from Supabase Auth instead. A new address is always emailed by Supabase Auth.
+- **Dead confirmation links** come back to the app with `#error_code=otp_expired`; `LoginPage` says so once.
 - **Member onboarding status in Team → Logins** (`src/domain/memberOnboarding.ts`,
   `memberOnboardingStatus()`) — three states, not the earlier flat
   Pending/Active split, derived from the same two fields

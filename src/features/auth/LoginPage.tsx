@@ -8,6 +8,14 @@ import { chosenPlan, chosenPlanAccountData, openedForSignup, signupLinkUsed } fr
 import { UnsyncedNotice } from '@/app/UnsyncedNotice';
 import { Field, inputCls, btnPrimary, btnSecondary, ErrorNote, AuthBrandHeader } from '@/components/ui';
 
+/** Supabase sends a dead confirmation link back here with the reason in the address (#error_code=otp_expired). */
+function deadLinkMessage(): string | null {
+  const code = new URLSearchParams(window.location.hash.slice(1)).get('error_code');
+  return code === 'otp_expired'
+    ? 'This link has expired or was already used. Try signing in. If your email still needs confirming, you can send a new link from there.'
+    : null;
+}
+
 /** Where a sign-up confirmation link lands: this app, at whatever address it is being used from. */
 function confirmRedirect(): string {
   return `${window.location.origin}/workspace`;
@@ -86,12 +94,16 @@ function TermsLine({ action }: { action: string }) {
 export function LoginPage() {
   const [mode, setMode] = useState<'signin' | 'signup' | 'reset'>(() => (openedForSignup() ? 'signup' : 'signin'));
   useEffect(signupLinkUsed, []);
+  // Said once: a refresh should not repeat it.
+  useEffect(() => {
+    if (deadLinkMessage()) window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+  }, []);
   const [plan] = useState(chosenPlan);
   const [planData] = useState(chosenPlanAccountData);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(deadLinkMessage);
   const [emailNotConfirmed, setEmailNotConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [resetSent, setResetSent] = useState(false);
