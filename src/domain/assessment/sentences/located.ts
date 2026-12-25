@@ -193,7 +193,11 @@ function toEntries(
       idx,
     });
   });
-  return out;
+  // The same finding at the same site, once with a side and once without, is one finding: the sided one says it.
+  const same = (a: Entry, b: Entry) =>
+    a.cat === b.cat && a.finding === b.finding && a.grade === b.grade && a.severity === b.severity && a.region === b.region &&
+    a.site.toLowerCase() === b.site.toLowerCase() && a.digit === b.digit && a.degrees === b.degrees;
+  return out.filter((e) => e.side || !e.site || !out.some((o) => o.side && same(o, e)));
 }
 
 const GRADE_ORDER: readonly string[] = [

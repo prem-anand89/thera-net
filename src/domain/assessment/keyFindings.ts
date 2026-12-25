@@ -247,7 +247,7 @@ export function collectKeyFindings(p: AssessmentPayloadV14): KeyFindingWithPhras
     if (!name || !/^pos/i.test((r.value ?? '').trim())) continue;
     const ndtSide: Side | undefined =
       r.side === 'R' ? 'Right' : r.side === 'L' ? 'Left' : undefined;
-    const label = `${name}${r.side ? ` ${r.side}` : ''} positive`;
+    const label = `${name}${r.side && r.side !== 'Value' ? ` ${r.side}` : ''} positive`;
     out.push({
       kind: 'test',
       region: inferRegionFromFindingName(name),

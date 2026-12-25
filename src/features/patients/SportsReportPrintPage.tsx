@@ -9,6 +9,7 @@ import { usePermissions } from '@/app/usePermissions';
 import { LockedPrintScreen } from '@/features/settings/settingsShared';
 import { PrintLetterhead } from '@/features/invoices/printChrome';
 import { btnPrimary, btnSecondary } from '@/components/ui';
+import { NoSignatureHint } from '@/components/NoSignatureHint';
 import { printedRegistrationNo, printedSignature } from '@/domain/documentIdentity';
 import { PAYLOAD_VERSION_V14 } from '@/domain/assessment/payload';
 import { ageFromDateOfBirth, athleteLine } from '@/domain/athleteProfile';
@@ -274,6 +275,7 @@ export function SportsReportDocument({ report, clinic, patient, patientLine, tar
         <div className="text-center">
           {signatureUrl ? <img src={signatureUrl} alt="" className="mb-1 h-9 w-40 object-contain object-bottom" /> : <div className="mb-1 h-9 w-40 border-b border-[var(--border)]" />}
           <p>Signature</p>
+          {therapist && !signer.imagePath && <NoSignatureHint name={therapist.name} />}
           {signer.name && <p className="font-semibold text-[var(--ink)]">{signer.name}</p>}
           {signer.detail && <p>{signer.detail}</p>}
         </div>

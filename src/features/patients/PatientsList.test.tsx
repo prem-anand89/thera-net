@@ -103,6 +103,21 @@ describe('Amount due', () => {
     data.visits = [];
     data.payments = [];
   });
+
+  it('leaves out inpatient visits, as the profile does: the partner or the stay bill pays for them', () => {
+    data.patients = [{ id: 'p1', clinicId: 'c1', mrno: 'TN-1', name: 'Meera', phone: null }];
+    const visit = { patientId: 'p1', therapistId: 't1', visitDate: '2026-11-10', invoiceId: null, deleted: false };
+    data.visits = [
+      { ...visit, id: 'v1', actualBillPaise: 50000, location: 'clinic' },
+      { ...visit, id: 'v2', actualBillPaise: 90000, location: 'ward', admissionId: 'a1' },
+    ];
+    render(<PatientsList />);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Fiscal year' }), { target: { value: 'all' } });
+    expect(screen.getAllByText('₹500 due').length).toBeGreaterThan(0);
+    expect(screen.queryByText('₹1,400 due')).toBeNull();
+    data.patients = [];
+    data.visits = [];
+  });
 });
 
 describe('PatientsList chips', () => {

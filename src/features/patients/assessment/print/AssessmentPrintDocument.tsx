@@ -10,6 +10,7 @@ import {
   type SafetyPill,
   type Span,
 } from '@/domain/assessment/printModel';
+import { NoSignatureHint } from '@/components/NoSignatureHint';
 import { printedRegistrationNo, printedSignature } from '@/domain/documentIdentity';
 import {
   REFERRING_SOURCE_LABELS,
@@ -830,6 +831,7 @@ export function AssessmentPrintDocument({
             <div className="w-[165px] border-t border-[var(--ink)] pt-1 text-center text-[9.5px] text-[var(--muted)]">
               {note.status === 'draft' ? 'Unsigned draft' : 'Signature'}
             </div>
+            {note.status !== 'draft' && therapist && !signer.imagePath && <NoSignatureHint name={therapist.name} />}
           </div>
         </footer>
 

@@ -1038,3 +1038,14 @@ describe('print — condensing normal exam rows', () => {
     expect(g.rows).toHaveLength(2);
   });
 });
+
+describe('a finding typed without a side', () => {
+  it('prints its name and result only, never the word "Value"', () => {
+    const p = sample();
+    p.objective.muscleLength = [{ name: 'Upper trapezius', side: 'Value', value: 'Very tight' }, { name: 'Hamstrings', side: 'L', value: 'Tight' }];
+    p.objective.jointMobility = [{ name: 'Patella', side: 'Value', value: '2' }];
+    p.objective.neurodynamics = [{ name: 'Slump', side: 'Value', value: 'Positive' }];
+    expect(rowText(section(p, 'objective'), 'Muscle length')).toBe('Upper trapezius very tight; Hamstrings L tight');
+    expect(JSON.stringify(assessmentPrintModel(p, { noteId: NOTE_ID }))).not.toContain('Value');
+  });
+});

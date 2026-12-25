@@ -102,6 +102,15 @@ describe('located entries', () => {
     expect(locatedObservationFold(obj)).toEqual(['atrophy R deltoid, supraspinatus, infraspinatus, +2 more']);
   });
 
+  it('the same muscle with and without a side is said once; another grade or site is kept', () => {
+    const noSide = (site: string, grade: string) => ({ finding: 'Muscle bulk', grade, where: { region: 'Shoulder' as const, site } });
+    const obj: ObjectiveV14 = { observation: [bulk('upper trapezius', 'R', 'Mild atrophy'), noSide('upper trapezius', 'Mild atrophy'), noSide('deltoid', 'Mild atrophy')] };
+    expect(locatedObservationPrint(obj)).toEqual(['Atrophy: R upper trapezius, deltoid (mild)']);
+    expect(locatedObservationPrint({ observation: [bulk('upper trapezius', 'R', 'Mild atrophy'), noSide('upper trapezius', 'Marked atrophy')] })).toEqual([
+      'Atrophy: upper trapezius (marked); R upper trapezius (mild)',
+    ]);
+  });
+
   it('print: both sides say "bilateral"', () => {
     const obj: ObjectiveV14 = { observation: [bulk('deltoid', 'Both', 'Mild atrophy')] };
     expect(locatedObservationPrint(obj)).toEqual(['Atrophy: bilateral deltoid (mild)']);

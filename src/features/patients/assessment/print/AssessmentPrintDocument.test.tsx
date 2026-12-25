@@ -271,6 +271,9 @@ describe('AssessmentPrintDocument', () => {
     expect(sigBlock.textContent).toContain('Physiotherapist · Reg. No. TNPC/2019/4471');
     expect(within(sigBlock).queryByRole('img')).toBeNull();
 
+    // The clinic sees why the line is empty; paper and PDF never carry it.
+    expect(within(sigBlock).getByTestId('no-signature-hint').className).toContain('print:hidden');
+
     // 2. registrationPrint = 'clinic' → clinic registration number in signature block
     rerender(
       <AssessmentPrintDocument
@@ -301,6 +304,7 @@ describe('AssessmentPrintDocument', () => {
     const header = document.querySelector('header') as HTMLElement;
     expect(header.textContent).toContain('KPME/BLR/2021/1042');
     const updatedSig = screen.getByTestId('print-signature-block');
+    expect(within(updatedSig).queryByTestId('no-signature-hint')).toBeNull();
     expect(updatedSig.textContent).toContain('Senior Physiotherapist · Reg. No. TNPC/2019/4471');
     const sigImg = within(updatedSig).getByRole('img');
     expect(sigImg).toHaveAttribute('src', 'https://cdn.test/c1/t1-sig.png');

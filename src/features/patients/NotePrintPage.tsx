@@ -11,6 +11,7 @@ import { LockedPrintScreen } from '@/features/settings/settingsShared';
 import { formatDateDMY } from '@/domain/fiscalYear';
 import { dmy } from '@/domain/assessment/sentences/secondary';
 import { publicLogoUrl } from '@/lib/supabase';
+import { NoSignatureHint } from '@/components/NoSignatureHint';
 import { printedRegistrationNo, printedSignature } from '@/domain/documentIdentity';
 import { PrintLetterhead } from '@/features/invoices/printChrome';
 import { clinicTimezone } from '@/domain/clinicRegion';
@@ -448,6 +449,7 @@ export function NoteContent({
             <div className="mb-1 h-10 w-40 border-b border-[var(--border)]" />
           )}
           <p>Signature</p>
+          {therapist && !signer.imagePath && <NoSignatureHint name={therapist.name} />}
           {signer.name && <p className="font-semibold text-[var(--ink)]">{signer.name}</p>}
           {signer.detail && <p>{signer.detail}</p>}
         </div>

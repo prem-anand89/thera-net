@@ -9,6 +9,7 @@ import { useDepartment } from '@/app/DepartmentContext';
 import { therapistsInDepartment } from '@/domain/departments';
 import { usePermissions } from '@/app/usePermissions';
 import { formatAmount } from '@/domain/money';
+import { inpatientVisitBillingMode } from '@/domain/departmentMoney';
 import { computeVisitPaymentState, paymentActions, visitDuePaise } from '@/domain/paymentState';
 import { EditPatientModal } from './EditPatientModal';
 import { AddPatientSheet } from './AddPatientSheet';
@@ -221,6 +222,9 @@ export function PatientsList() {
       if (v.deleted) continue;
       const cur = map.get(v.patientId) ?? { totalBilledPaise: 0, outstandingBalancePaise: 0 };
       cur.totalBilledPaise += v.actualBillPaise;
+      map.set(v.patientId, cur);
+      // An inpatient visit is paid for by the partner or on the stay's bill, never collected from the patient visit by visit.
+      if (inpatientVisitBillingMode(v, clinic)) continue;
       const state = computeVisitPaymentState(
         v.actualBillPaise,
         v.invoiceId ?? null,
@@ -232,10 +236,9 @@ export function PatientsList() {
         v.actualBillPaise,
         directPaymentByVisitId.get(v.id) ?? 0
       );
-      map.set(v.patientId, cur);
     }
     return map;
-  }, [allVisits, directPaymentByVisitId, statusByInvoiceId]);
+  }, [allVisits, clinic, directPaymentByVisitId, statusByInvoiceId]);
 
   const q = query.trim().toLowerCase();
   const phoneQ = q.replace(/\D/g, '');

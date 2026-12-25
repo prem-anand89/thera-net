@@ -756,11 +756,14 @@ function examTableOf(p: AssessmentPayloadV14): ExamGroup[] {
   return groups;
 }
 
+/** " R", " L", or nothing: 'Value' only means the finding was typed without a side. */
+const namedSide = (r: NamedFindingV14): string => (r.side && r.side !== 'Value' ? ` ${r.side}` : '');
+
 function namedLine(r: NamedFindingV14, flagPositive = false): Span[] {
   const value = trimmed(r.value);
   const positive = flagPositive && /^pos/i.test(value);
   return [
-    t(`${r.name.trim()}${r.side ? ` ${r.side}` : ''} `),
+    t(`${r.name.trim()}${namedSide(r)} `),
     t(lowerFirst(value), positive ? { flag: 'concern', strong: true } : {}),
     ...(trimmed(r.note) ? [t(` (${trimmed(r.note)})`)] : []),
   ];
@@ -928,7 +931,7 @@ function objectiveSection(p: AssessmentPayloadV14, ctx: PrintContext): PrintSect
       lines: one(
         ...joinLines(
           mobility.map((r) => [
-            t(`${r.name.trim()}${r.side ? ` ${r.side}` : ''} `),
+            t(`${r.name.trim()}${namedSide(r)} `),
             toneSpan(jointMobilityText(r.value), mobilityTone(r.value)),
             ...(trimmed(r.note) ? [t(` (${trimmed(r.note)})`)] : []),
           ])
