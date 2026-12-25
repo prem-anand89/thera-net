@@ -1,5 +1,5 @@
 import { applyCors } from '../_shared/cors.ts';
-import { needsPasswordLink, relinkEmail } from '../_shared/relinkEmail.ts';
+import { needsPasswordLink, relinkEmail } from '../_shared/staffEmails.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.47.0';
 
 interface InviteRequest {

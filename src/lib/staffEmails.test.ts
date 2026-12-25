@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { needsPasswordLink, relinkEmail } from '../../supabase/functions/_shared/relinkEmail';
+import { appointmentEmail, needsPasswordLink, relinkEmail } from '../../supabase/functions/_shared/staffEmails';
 
 describe('relinkEmail', () => {
   const mail = relinkEmail({ clinicName: 'Bone & <b>Joint</b>', inviterName: 'Dr. A', appOrigin: 'https://app.example/' });
@@ -23,5 +23,25 @@ describe('needsPasswordLink', () => {
     expect(needsPasswordLink({ last_sign_in_at: '2026-12-01', user_metadata: { require_password_setup: true } })).toBe(true);
     expect(needsPasswordLink(null)).toBe(true);
     expect(needsPasswordLink({ last_sign_in_at: '2026-12-01', user_metadata: {} })).toBe(false);
+  });
+});
+
+describe('appointmentEmail', () => {
+  const mail = appointmentEmail({
+    subject: 'New appointment', heading: 'New appointment confirmed', patientName: 'Asha <Rao>', when: 'Wed, 21 Oct, 10:00 am', durationMinutes: 45, clinicName: 'Physio Clinic',
+  });
+
+  it('keeps the patient out of the subject and the inbox preview, which show on a locked phone', () => {
+    expect(mail.subject).toBe('New appointment: Wed, 21 Oct, 10:00 am');
+    const preview = mail.html.slice(0, mail.html.indexOf('</div>'));
+    expect(preview).toContain('Wed, 21 Oct, 10:00 am');
+    expect(preview).not.toContain('Asha');
+  });
+
+  it('names the patient, time and length inside, escaped', () => {
+    expect(mail.html).toContain('Asha &lt;Rao&gt;');
+    expect(mail.html).not.toContain('<Rao>');
+    expect(mail.text).toContain('Patient: Asha <Rao>');
+    expect(mail.text).toContain('Length: 45 minutes');
   });
 });

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { adminCountNote } from '@/domain/adminCount';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { TherapistColorPicker } from '@/components/schedule/TherapistColorPicker';
 import { THERAPIST_PALETTE, THERAPIST_PALETTE_NAMES, therapistColor } from '@/components/schedule/scheduleColors';
@@ -219,6 +220,8 @@ export function ProfileCard({ person, env, canEdit, today, openSignal = 0, flat 
 export interface AccessExtras {
   loginsHint: string;
   canAddManager: boolean;
+  /** Admins the clinic has now, for the note when making another. */
+  adminCount?: number;
   lastDeskWarning: boolean;
 }
 
@@ -335,6 +338,9 @@ export function AccessCard({
                 {(extras.canAddManager || role === 'manager') && <option value="manager">Manager</option>}
                 <option value="admin">Admin</option>
               </select>
+              {rolePicked === 'admin' && role !== 'admin' && adminCountNote(extras.adminCount ?? 0) && (
+                <p role="status" className="mt-1 text-xs text-[var(--amber-strong)]">{adminCountNote(extras.adminCount ?? 0)}</p>
+              )}
               {isLastAdmin && rolePicked !== null && rolePicked !== 'admin' && (
                 <p role="status" className="mt-1 text-xs text-[var(--amber-strong)]">This clinic must keep at least one admin.</p>
               )}

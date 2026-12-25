@@ -57,6 +57,8 @@ export interface PersonPageEnv {
   loginsLocked?: boolean;
   loginsHint?: string;
   canAddManager?: boolean;
+  /** Admins the clinic has now, for the note when making another. */
+  adminCount?: number;
   lastDeskWarning?: boolean;
   /** Active therapists the plan includes; null = no limit. */
   therapistLimit?: number | null;
@@ -287,6 +289,7 @@ export function PersonView({
   const extras: AccessExtras = {
     loginsHint: editorProps.loginsHint ?? '',
     canAddManager: Boolean(editorProps.canAddManager),
+    adminCount: editorProps.adminCount ?? 0,
     lastDeskWarning: Boolean(editorProps.lastDeskWarning),
   };
   // A person without a login of their own (the shared desk login is not a person).
