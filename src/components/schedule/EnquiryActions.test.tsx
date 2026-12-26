@@ -13,7 +13,7 @@ const svc = vi.hoisted(() => ({
 vi.mock('@/services', () => ({ bookingService: svc, repos: { referringSourceCatalog: { list: async () => [] } } }));
 vi.mock('dexie-react-hooks', () => ({ useLiveQuery: () => undefined }));
 
-import { CloseEnquirySheet, ContactedSheet, useEnquiryActions } from './EnquiryActions';
+import { CloseEnquirySheet, UpdateEnquirySheet, useEnquiryActions } from './EnquiryActions';
 
 afterEach(() => {
   cleanup();
@@ -23,42 +23,112 @@ afterEach(() => {
 const req = (over: Partial<AppointmentRequest> = {}): AppointmentRequest =>
   ({ id: 'r1', clinicId: 'c1', name: 'Asha', phone: '9820000001', email: null, preferredTherapistId: null, notes: null, preferredDate: null, preferredTimeText: null, status: 'pending', appointmentId: null, createdAt: '2026-11-01T10:00:00Z', updatedAt: '', ...over }) as AppointmentRequest;
 
-describe('ContactedSheet', () => {
-  it('needs a result, then saves it with the note and follow-up date', async () => {
-    svc.logEnquiryContact.mockResolvedValue(undefined);
-    const onClose = vi.fn();
-    render(<ContactedSheet request={req()} today="2026-11-05" onClose={onClose} />);
-    expect(screen.getByRole('dialog')).toHaveAccessibleName('How did it go?');
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('Choose how it went.')).toBeInTheDocument();
+describe('UpdateEnquirySheet', () => {
+  function open(request: AppointmentRequest = req()) {
+    const fns = { onClose: vi.fn(), onBook: vi.fn(), onClosed: vi.fn() };
+    render(<UpdateEnquirySheet request={request} today="2026-11-05" {...fns} />);
+    return fns;
+  }
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  const pressed = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
+
+  it('names the person, shows the phone and what they asked for, and needs a choice', async () => {
+    open(req({ kind: 'general', topic: 'fees', notes: 'Cost of six sessions' }));
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('What happened with Asha?');
+    expect(screen.getByRole('link', { name: '9820000001' })).toHaveAttribute('href', 'tel:9820000001');
+    expect(screen.getByText('Fees')).toBeInTheDocument();
+    expect(screen.getByText('Cost of six sessions')).toBeInTheDocument();
+    click('Save');
+    expect(await screen.findByText('Choose what happened.')).toBeInTheDocument();
     expect(svc.logEnquiryContact).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'No reply' }));
-    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'Voicemail' } });
-    fireEvent.change(screen.getByLabelText('Follow up on (optional)'), { target: { value: '2026-11-07' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(svc.logEnquiryContact).toHaveBeenCalledWith({ requestId: 'r1', result: 'no_reply', note: 'Voicemail', followUpOn: '2026-11-07' }));
-    expect(onClose).toHaveBeenCalled();
   });
 
-  it('quick follow-up chips fill the date from today and toggle off', async () => {
+  it('No reply is set for tomorrow without another tap', async () => {
     svc.logEnquiryContact.mockResolvedValue(undefined);
-    render(<ContactedSheet request={req()} today="2026-11-05" onClose={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Tomorrow' }));
-    expect(screen.getByLabelText('Follow up on (optional)')).toHaveValue('2026-11-06');
-    fireEvent.click(screen.getByRole('button', { name: 'In a week' }));
-    expect(screen.getByLabelText('Follow up on (optional)')).toHaveValue('2026-11-12');
-    fireEvent.click(screen.getByRole('button', { name: 'In a week' }));
-    expect(screen.getByLabelText('Follow up on (optional)')).toHaveValue('');
+    const f = open();
+    click('No reply');
+    expect(pressed('Tomorrow')).toBe('true');
+    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'Voicemail' } });
+    click('Save');
+    await waitFor(() => expect(svc.logEnquiryContact).toHaveBeenCalledWith({ requestId: 'r1', result: 'no_reply', note: 'Voicemail', followUpOn: '2026-11-06' }));
+    expect(f.onClose).toHaveBeenCalled();
+    expect(f.onBook).not.toHaveBeenCalled();
   });
 
-  it('offers Spoke to them and No reply, and stays open with the offline message when the save fails', async () => {
+  it('Spoke needs a reminder choice; No reminder is a choice', async () => {
+    svc.logEnquiryContact.mockResolvedValue(undefined);
+    open();
+    click('Spoke, call again');
+    click('Save');
+    expect(await screen.findByText('Choose when to call again, or No reminder.')).toBeInTheDocument();
+    expect(svc.logEnquiryContact).not.toHaveBeenCalled();
+    click('No reminder');
+    click('Save');
+    await waitFor(() => expect(svc.logEnquiryContact).toHaveBeenCalledWith({ requestId: 'r1', result: 'spoke', note: '', followUpOn: null }));
+  });
+
+  it('shows the date box only for Pick a date, and refuses an empty or past date', async () => {
+    svc.logEnquiryContact.mockResolvedValue(undefined);
+    open();
+    click('Spoke, call again');
+    expect(screen.queryByLabelText('Reminder date')).toBeNull();
+    click('Pick a date');
+    click('Save');
+    expect(await screen.findByText('Pick a date.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Reminder date'), { target: { value: '2026-11-01' } });
+    click('Save');
+    expect(await screen.findByText('Pick today or a later date.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Reminder date'), { target: { value: '2026-11-20' } });
+    click('Save');
+    await waitFor(() => expect(svc.logEnquiryContact).toHaveBeenCalledWith(expect.objectContaining({ followUpOn: '2026-11-20' })));
+  });
+
+  it('keeps a later reminder that was already set, and says so when another choice replaces it', async () => {
+    svc.logEnquiryContact.mockResolvedValue(undefined);
+    open(req({ followUpOn: '2026-11-12' }));
+    click('Spoke, call again');
+    expect(screen.getByLabelText('Reminder date')).toHaveValue('2026-11-12');
+    click('Tomorrow');
+    expect(screen.getByText('This replaces the reminder for 12 Nov.')).toBeInTheDocument();
+    click('Pick a date');
+    click('Save');
+    await waitFor(() => expect(svc.logEnquiryContact).toHaveBeenCalledWith(expect.objectContaining({ followUpOn: '2026-11-12' })));
+  });
+
+  it('Wants to book saves the call for today, then opens booking', async () => {
+    svc.logEnquiryContact.mockResolvedValue(undefined);
+    const f = open();
+    click('Wants to book');
+    click('Save and book');
+    await waitFor(() => expect(f.onBook).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1' })));
+    expect(svc.logEnquiryContact).toHaveBeenCalledWith({ requestId: 'r1', result: 'spoke', note: '', followUpOn: '2026-11-05' });
+  });
+
+  it('Not going ahead asks why, then closes without logging a call; Other needs a note', async () => {
+    svc.closeEnquiry.mockResolvedValue(undefined);
+    const f = open();
+    click('Not going ahead');
+    click('Close enquiry');
+    expect(await screen.findByText('Choose why they are not going ahead.')).toBeInTheDocument();
+    click('Other');
+    click('Close enquiry');
+    expect(await screen.findByText('Add a note for Other.')).toBeInTheDocument();
+    click('Cost');
+    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'Too far too' } });
+    click('Close enquiry');
+    await waitFor(() => expect(svc.closeEnquiry).toHaveBeenCalledWith('r1', 'cost', 'Too far too'));
+    expect(svc.logEnquiryContact).not.toHaveBeenCalled();
+    expect(f.onClosed).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1' }));
+  });
+
+  it('stays open with the offline message, and does not book, when the save fails', async () => {
     svc.logEnquiryContact.mockRejectedValue(new TypeError('Failed to fetch'));
-    const onClose = vi.fn();
-    render(<ContactedSheet request={req()} today="2026-11-05" onClose={onClose} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Spoke to them' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const f = open();
+    click('Wants to book');
+    click('Save and book');
     expect(await screen.findByText(/offline/i)).toBeInTheDocument();
-    expect(onClose).not.toHaveBeenCalled();
+    expect(f.onClose).not.toHaveBeenCalled();
+    expect(f.onBook).not.toHaveBeenCalled();
   });
 });
 

@@ -118,6 +118,14 @@ export function bookedNoteFor(request: Pick<AppointmentRequest, 'phone'>, appoin
   return `Already booked for ${when}`;
 }
 
+/** "Appointment Fri, 6 Nov, 9:30 am" for a booked enquiry, or null when its appointment is not on this device. */
+export function bookedAppointmentLabel(request: Pick<AppointmentRequest, 'appointmentId'>, appointments: Pick<Appointment, 'id' | 'scheduledAt'>[], zone?: string): string | null {
+  const appointment = request.appointmentId ? appointments.find((a) => a.id === request.appointmentId) : undefined;
+  if (!appointment) return null;
+  const when = new Date(appointment.scheduledAt).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', ...(zone ? { timeZone: zone } : {}) });
+  return `Appointment ${when}`;
+}
+
 /** The slot an appointment frees when it is cancelled or moved away: its day, therapist and part of the day. */
 export function openingFor(appointment: Pick<Appointment, 'scheduledAt' | 'therapistId'>): WaitlistOpening {
   return {

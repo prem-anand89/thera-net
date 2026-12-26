@@ -12,6 +12,10 @@ import {
   primaryAction,
   topicLabel,
   countNeedsAttention,
+  enquiryAlertLabel,
+  enquiryAlerts,
+  enquiryStatus,
+  rowUrgency,
   linkableEnquiry,
   needsAttention,
   reopenFollowUp,
@@ -25,10 +29,10 @@ describe('enquiry kind and primary action', () => {
     expect(enquiryKind({})).toBe('appointment');
     expect(enquiryKind({ kind: 'general' })).toBe('general');
   });
-  it('leads with Book for an appointment request and Contacted for a general enquiry', () => {
+  it('leads with Book for an appointment request and Update for a general enquiry', () => {
     expect(primaryAction({})).toBe('book');
     expect(primaryAction({ kind: 'appointment' })).toBe('book');
-    expect(primaryAction({ kind: 'general' })).toBe('contacted');
+    expect(primaryAction({ kind: 'general' })).toBe('update');
   });
 });
 
@@ -165,5 +169,39 @@ describe('linkableEnquiry', () => {
   it('never matches a short or empty number', () => {
     expect(linkableEnquiry([row('a', { phone: '123' })], '123', '+91')).toBeNull();
     expect(linkableEnquiry([row('a')], '', '+91')).toBeNull();
+  });
+});
+
+describe('status words, row colour and alerts', () => {
+  const today = '2026-12-20';
+  const now = new Date('2026-12-20T12:00:00Z').getTime();
+  const row = { status: 'pending' as const, createdAt: '2026-12-10T10:00:00Z', followUpOn: null as string | null, firstContactAt: null, lastContactAt: null, lastContactResult: null };
+  const spoke = { ...row, lastContactResult: 'spoke' as const };
+  it('says what to do next', () => {
+    expect(enquiryStatus(row, today).label).toBe('New');
+    expect(enquiryStatus({ ...row, followUpOn: '2026-12-23' }, today).label).toBe('Call 23 Dec');
+    expect(enquiryStatus({ ...spoke, followUpOn: '2026-12-29' }, today).label).toBe('Call again 29 Dec');
+    expect(enquiryStatus({ ...spoke, followUpOn: today }, today).label).toBe('Call today');
+    expect(enquiryStatus({ ...spoke, followUpOn: '2026-12-18' }, today).label).toBe('Overdue since 18 Dec');
+    expect(enquiryStatus(spoke, today).label).toBe('No reminder');
+  });
+  it('colours by age only while nobody has dealt with it, then by the reminder', () => {
+    expect(rowUrgency(row, today, now)).toBe('rust');
+    expect(rowUrgency(spoke, today, now)).toBe('normal');
+    expect(rowUrgency({ ...spoke, followUpOn: '2026-12-29' }, today, now)).toBe('normal');
+    expect(rowUrgency({ ...spoke, followUpOn: today }, today, now)).toBe('amber');
+    expect(rowUrgency({ ...spoke, followUpOn: '2026-12-18' }, today, now)).toBe('rust');
+  });
+  it('a later reminder keeps a reopened, never contacted row out of needs attention', () => {
+    expect(needsAttention({ ...row, followUpOn: '2026-12-23' }, today, now)).toBe(false);
+  });
+  it('alerts on new enquiries at once and on calls due, not on people waiting for a later call', () => {
+    const alert = enquiryAlerts(
+      [row, { ...spoke, followUpOn: today }, { ...spoke, followUpOn: '2026-12-29' }, spoke, { ...row, status: 'declined' as const }],
+      today
+    );
+    expect(alert).toEqual({ fresh: 1, callsDue: 1, total: 2 });
+    expect(enquiryAlertLabel(alert)).toBe('1 new enquiry, 1 enquiry call due');
+    expect(enquiryAlertLabel({ fresh: 0, callsDue: 2, total: 2 })).toBe('2 enquiry calls due');
   });
 });

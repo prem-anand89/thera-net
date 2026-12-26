@@ -40,7 +40,7 @@ import { CheckInSheet } from '@/components/schedule/CheckInSheet';
 import { matchesTherapistFilter } from '@/components/schedule/todayPartition';
 import { useDeskPresent } from '@/app/useDeskPresent';
 import { AwaitingOpenedStrip, useAwaitingOpening, type OpenedSlot } from '@/components/schedule/AwaitingOpenedStrip';
-import { awaitingMessage, awaitingWants, bookedNoteFor } from '@/domain/awaiting';
+import { awaitingMessage, awaitingWants, bookedAppointmentLabel, bookedNoteFor } from '@/domain/awaiting';
 import { countNeedsAttention, enquiryKind } from '@/domain/enquiry';
 import { phoneKey } from '@/domain/phoneDigits';
 import { requestWants } from '@/components/schedule/RequestsInbox';
@@ -493,6 +493,7 @@ export function WorkspacePage() {
   const [declined, setDeclined] = useState<DeclinedRequest | null>(null);
   const enquiryActions = useEnquiryActions({
     today: clinicToday(clinic),
+    zone: clinicTimezone(clinic),
     therapists: (workspaceTherapists ?? []).filter((t) => t.active !== false),
     onBook: setConfirmingRequest,
     // Only a request for an appointment offers the "tell them" message; a question has nothing to cancel.
@@ -1655,16 +1656,17 @@ export function WorkspacePage() {
             zone={clinicTimezone(clinic)}
             countryCode={clinicCountryCode(clinic)}
             limit={5}
+            table
             therapistNameFor={(id) => (id ? therapistRoster.get(id)?.name ?? null : null)}
             sourceNameFor={referralSources.nameFor}
             onBook={enquiryActions.bookRequest}
-            onContacted={enquiryActions.contactRequest}
+            onUpdate={enquiryActions.updateRequest}
             onHistory={enquiryActions.historyRequest}
-            onClose={enquiryActions.closeRequest}
             onReopen={enquiryActions.reopenRequest}
             onMessage={(r) => bookingService.sendText(awaitingMessage({ patientName: r.name, clinicName: clinic.name, kind: enquiryKind(r) }), r.phone)}
             canMessage={(r) => !doNotMessagePhones.has(phoneKey(r.phone, clinicCountryCode(clinic)))}
             bookedNoteFor={(r) => bookedNoteFor(r, workspaceAppointments ?? [], new Date(), clinicTimezone(clinic), clinicCountryCode(clinic))}
+            appointmentLabelFor={(r) => bookedAppointmentLabel(r, workspaceAppointments ?? [], clinicTimezone(clinic))}
             onSeeAll={() => void navigate({ to: '/enquiries' })}
           />
         </SectionCard>

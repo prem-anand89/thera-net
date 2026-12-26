@@ -25,7 +25,8 @@ import { ClinicContext } from './clinicContext';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { CreateClinicForm } from '@/features/settings/CreateClinicForm';
 import { setClinicRuntime } from '@/domain/clinicRuntime';
-import { clinicCountryCode } from '@/domain/clinicRegion';
+import { clinicCountryCode, clinicToday } from '@/domain/clinicRegion';
+import { enquiryAlertLabel, enquiryAlerts, type EnquiryAlert } from '@/domain/enquiry';
 import { activePhoneTab, isNavActive } from './navActive';
 import { PAGE_WIDTH_CLS, pageWidthFor } from './pageWidth';
 import { SyncBadge, SyncStatusBanners } from '@/components/SyncBadge';
@@ -156,7 +157,8 @@ export function Shell() {
         : undefined,
     [clinic?.id, role]
   );
-  const pendingRequestsCount = appointmentRequests?.filter(r => r.status === 'pending').length ?? 0;
+  // New enquiries and calls that are due, not everyone still open.
+  const enquiryAlert = enquiryAlerts(appointmentRequests ?? [], clinic ? clinicToday(clinic) : '');
   // Local-part of the email, not the full address — the account area used
   // to show the raw email everywhere; this is the fallback for anyone who
   // hasn't set a display name yet, not a full replacement for a real name.
@@ -458,7 +460,7 @@ export function Shell() {
                 <DesktopNav
                   nav={nav}
                   pathname={pathname}
-                  pendingRequestsCount={pendingRequestsCount}
+                  enquiryAlert={enquiryAlert}
                   teamLeavePending={teamLeave.total}
                   hepPainDot={hepPainDot}
                   hepComingSoon={!hepAvailable}
@@ -482,7 +484,7 @@ export function Shell() {
                         <NotificationBell
                           clinicId={clinic.id}
                           userId={session?.user?.id}
-                          pendingRequestsCount={pendingRequestsCount}
+                          enquiryAlert={enquiryAlert}
                           isAdmin={role === 'admin'}
                         />
                       )}
@@ -490,7 +492,6 @@ export function Shell() {
                         <NotificationBell
                           clinicId={clinic.id}
                           userId={session?.user?.id}
-                          pendingRequestsCount={0}
                           isAdmin={false}
                           therapistId={myTherapistId}
                         />
@@ -549,7 +550,7 @@ export function Shell() {
                 label="Schedule"
                 Icon={IconCalendar}
                 active={activePhoneTab(pathname) === '/schedule'}
-                badge={pendingRequestsCount}
+                badge={enquiryAlert.total}
               />
               <Link
                 to="/visits/new"
@@ -587,14 +588,15 @@ export function Shell() {
 export function DesktopNav({
   nav,
   pathname,
-  pendingRequestsCount,
+  enquiryAlert,
   teamLeavePending = 0,
   hepPainDot,
   hepComingSoon = false,
 }: {
   nav: ReadonlyArray<(typeof NAV)[number]>;
   pathname: string;
-  pendingRequestsCount: number;
+  /** Counts for the Schedule badge. */
+  enquiryAlert?: EnquiryAlert;
   teamLeavePending?: number;
   hepPainDot: boolean;
   hepComingSoon?: boolean;
@@ -638,12 +640,12 @@ export function DesktopNav({
           >
             <item.Icon className={`shrink-0 ${isNavActive(pathname, item.to) ? '[&_path]:stroke-[2.1]' : ''}`} />
             <span className={`${isNavActive(pathname, item.to) ? 'hidden tab:inline group-data-[tight2]/hdr:hidden' : 'hidden desktop:inline group-data-[tight1]/hdr:hidden'}`}>{item.label}</span>
-            {item.to === '/schedule' && pendingRequestsCount > 0 && (
+            {item.to === '/schedule' && enquiryAlert && enquiryAlert.total > 0 && (
               <span
-                title={`${pendingRequestsCount} open ${pendingRequestsCount === 1 ? 'enquiry' : 'enquiries'}`}
+                title={enquiryAlertLabel(enquiryAlert)}
                 className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--rust)] px-1 text-[10px] font-bold text-white"
               >
-                {pendingRequestsCount}
+                {enquiryAlert.total}
               </span>
             )}
             {item.to === '/team' && teamLeavePending > 0 && (

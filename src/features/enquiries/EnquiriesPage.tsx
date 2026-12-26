@@ -11,7 +11,7 @@ import { EnquiriesList } from '@/components/schedule/EnquiriesList';
 import { useEnquiryActions, useReferralSources } from '@/components/schedule/EnquiryActions';
 import { usePatientDirectory } from '@/components/usePatientDirectory';
 import { Pill, btnPrimary } from '@/components/ui';
-import { awaitingMessage, awaitingWants, bookedNoteFor } from '@/domain/awaiting';
+import { awaitingMessage, awaitingWants, bookedAppointmentLabel, bookedNoteFor } from '@/domain/awaiting';
 import { clinicCountryCode, clinicTimezone, clinicToday } from '@/domain/clinicRegion';
 import { departmentHours } from '@/domain/departmentHours';
 import { countNeedsAttention, enquiryKind } from '@/domain/enquiry';
@@ -47,7 +47,7 @@ export function EnquiriesPage() {
   const [confirming, setConfirming] = useState<AppointmentRequest | null>(null);
   const [booked, setBooked] = useState<BookedSlot | null>(null);
   const [addOpen, setAddOpen] = useState(false);
-  const actions = useEnquiryActions({ today, therapists: activeTherapists, onBook: setConfirming });
+  const actions = useEnquiryActions({ today, zone, therapists: activeTherapists, onBook: setConfirming });
 
   if (!allowed) {
     return <p className="text-sm text-[var(--muted)]">Enquiries are for the front desk, managers and admins.</p>;
@@ -81,13 +81,13 @@ export function EnquiriesPage() {
           therapistNameFor={(id) => (id ? nameById.get(id) ?? null : null)}
           sourceNameFor={referralSources.nameFor}
           onBook={actions.bookRequest}
-          onContacted={actions.contactRequest}
+          onUpdate={actions.updateRequest}
           onHistory={actions.historyRequest}
-          onClose={actions.closeRequest}
           onReopen={actions.reopenRequest}
           onMessage={(r) => bookingService.sendText(awaitingMessage({ patientName: r.name, clinicName: clinic.name, kind: enquiryKind(r) }), r.phone)}
           canMessage={(r) => !doNotMessagePhones.has(phoneKey(r.phone, cc))}
           bookedNoteFor={(r) => bookedNoteFor(r, appointments ?? [], new Date(), zone, cc)}
+          appointmentLabelFor={(r) => bookedAppointmentLabel(r, appointments ?? [], zone)}
           onSeeAll={() => {}}
         />
       </div>

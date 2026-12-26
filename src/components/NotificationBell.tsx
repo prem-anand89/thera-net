@@ -6,11 +6,12 @@ import {
   useNewTherapistAppointmentCount,
 } from '@/features/schedule/scheduleSignals';
 import { IconBell } from './NavIcons';
+import { enquiryAlertLabel, type EnquiryAlert } from '@/domain/enquiry';
 import type { UUID } from '@/domain/types';
 
 /**
- * Header-level alert, visible from any page. Aggregates pending booking
- * requests (passed in — Shell.tsx already computes this for the nav badge),
+ * Header-level alert, visible from any page. Aggregates enquiries
+ * to act on, new ones and calls due (passed in — Shell.tsx already computes this for the nav badge),
  * new feedback responses (admin-only), and — for a therapist viewer — their
  * own new/changed appointments. A given viewer only ever has one of
  * {isAdmin, therapistId} set, so the feedback and appointment counts never
@@ -25,14 +26,15 @@ import type { UUID } from '@/domain/types';
 export function NotificationBell({
   clinicId,
   userId,
-  pendingRequestsCount,
+  enquiryAlert,
   isAdmin,
   therapistId,
 }: {
   clinicId: UUID;
   /** The signed-in user: "new" is counted since THEIR last look, synced across devices. */
   userId: UUID | undefined;
-  pendingRequestsCount: number;
+  /** From `enquiryAlerts`. Omit for a therapist, who does not handle enquiries. */
+  enquiryAlert?: EnquiryAlert;
   isAdmin: boolean;
   /** Set only for a therapist viewer. Omit for admin/front_desk. */
   therapistId?: UUID;
@@ -42,13 +44,13 @@ export function NotificationBell({
   const newFeedbackCount = useNewFeedbackResponseCount(clinicId, userId, isAdmin);
   const lowRatingCount = useNewLowRatingFeedbackCount(clinicId, userId, isAdmin);
   const newAppointmentCount = useNewTherapistAppointmentCount(clinicId, userId, therapistId, !!therapistId);
-  const total = pendingRequestsCount + newFeedbackCount + newAppointmentCount;
+  const total = (enquiryAlert?.total ?? 0) + newFeedbackCount + newAppointmentCount;
   const alert = lowRatingCount > 0;
 
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const rows: { key: string; label: string; tab: 'bookings' | 'feedback'; view?: 'requests' }[] = [];
-  if (pendingRequestsCount > 0) {
-    rows.push({ key: 'requests', label: plural(pendingRequestsCount, 'new appointment request'), tab: 'bookings', view: 'requests' });
+  if (enquiryAlert && enquiryAlert.total > 0) {
+    rows.push({ key: 'requests', label: enquiryAlertLabel(enquiryAlert), tab: 'bookings', view: 'requests' });
   }
   if (newFeedbackCount > 0) {
     const low = lowRatingCount > 0 ? ` · ${lowRatingCount} low-rated` : '';

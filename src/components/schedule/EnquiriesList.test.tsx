@@ -25,7 +25,7 @@ const req = (id: string, over: Partial<AppointmentRequest> = {}): AppointmentReq
   }) as AppointmentRequest;
 
 function setup(requests: AppointmentRequest[], limit = 3, bookedNoteFor?: (r: AppointmentRequest) => string | null) {
-  const fns = { onBook: vi.fn(), onMessage: vi.fn(), onContacted: vi.fn(), onClose: vi.fn(), onReopen: vi.fn(), onSeeAll: vi.fn() };
+  const fns = { onBook: vi.fn(), onMessage: vi.fn(), onUpdate: vi.fn(), onReopen: vi.fn(), onSeeAll: vi.fn() };
   render(<EnquiriesList requests={requests} today="2026-11-05" limit={limit} therapistNameFor={(id) => (id ? 'Prem Anand' : null)} sourceNameFor={(id) => (id === 's1' ? 'Google' : null)} bookedNoteFor={bookedNoteFor} {...fns} />);
   return fns;
 }
@@ -34,7 +34,7 @@ describe('EnquiriesList full page', () => {
   function full(requests: AppointmentRequest[]) {
     render(
       <EnquiriesList full requests={requests} today="2026-11-05" limit={3} therapistNameFor={() => null} sourceNameFor={() => null}
-        onBook={vi.fn()} onMessage={vi.fn()} onContacted={vi.fn()} onClose={vi.fn()} onReopen={vi.fn()} onSeeAll={vi.fn()} />
+        onBook={vi.fn()} onMessage={vi.fn()} onUpdate={vi.fn()} onReopen={vi.fn()} onSeeAll={vi.fn()} />
     );
   }
   it('lists every open row (no cap) and filters by kind', () => {
@@ -45,11 +45,32 @@ describe('EnquiriesList full page', () => {
   });
   it('searches by name or phone digits', () => {
     full([req('Meera', { phone: '9820000111' }), req('Ravi', { phone: '9811112222' })]);
-    fireEvent.change(screen.getByLabelText('Search enquiries by name or phone'), { target: { value: '98200' } });
+    fireEvent.change(screen.getByLabelText('Search enquiries'), { target: { value: '98200' } });
     expect(screen.getAllByRole('listitem').length).toBe(1);
     expect(screen.getByText('Meera')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Search enquiries by name or phone'), { target: { value: 'rav' } });
+    fireEvent.change(screen.getByLabelText('Search enquiries'), { target: { value: 'rav' } });
     expect(screen.getByText('Ravi')).toBeInTheDocument();
+  });
+  it('searches notes, topic and Source too, and says when nothing matches', () => {
+    render(
+      <EnquiriesList full requests={[req('Meera', { notes: 'Right shoulder' }), req('Ravi', { kind: 'general', topic: 'fees' }), req('Tara', { referringSourceId: 's1' })]} today="2026-11-05" limit={3} therapistNameFor={() => null} sourceNameFor={(id) => (id === 's1' ? 'Google' : null)}
+        onBook={vi.fn()} onMessage={vi.fn()} onUpdate={vi.fn()} onReopen={vi.fn()} onSeeAll={vi.fn()} />
+    );
+    const search = (value: string) => fireEvent.change(screen.getByLabelText('Search enquiries'), { target: { value } });
+    search('shoulder');
+    expect(screen.getAllByRole('listitem').map((r) => r.textContent)).toEqual([expect.stringContaining('Meera')]);
+    search('fees');
+    expect(screen.getAllByRole('listitem').map((r) => r.textContent)).toEqual([expect.stringContaining('Ravi')]);
+    search('google');
+    expect(screen.getAllByRole('listitem').map((r) => r.textContent)).toEqual([expect.stringContaining('Tara')]);
+    search('zzz');
+    expect(screen.getByText('Nothing matches')).toBeInTheDocument();
+  });
+  it('filters to what needs attention', () => {
+    full([req('due', { lastContactResult: 'spoke', followUpOn: '2026-11-05' }), req('later', { lastContactResult: 'spoke', followUpOn: '2026-11-09' })]);
+    fireEvent.click(screen.getByRole('button', { name: 'Needs attention 1' }));
+    expect(screen.getAllByRole('listitem').length).toBe(1);
+    expect(screen.getByText('due')).toBeInTheDocument();
   });
   it('pages closed history 20 at a time', () => {
     const closed = Array.from({ length: 25 }, (_, i) => req(`x${i}`, { status: 'declined', closedAt: `2026-11-0${(i % 4) + 1}T10:00:00Z` }));
@@ -64,7 +85,7 @@ describe('EnquiriesList full page', () => {
 describe('EnquiriesList', () => {
   it('shows who, how long ago, the phone, when and with whom, and the reason, with nothing truncated', () => {
     setup([req('Meera', { preferredDate: '2026-11-06', preferredTimeOfDay: 'morning', preferredTherapistId: 't1', notes: 'Right shoulder pain' })]);
-    const when = screen.getByText(/Fri, 6 Nov, morning/).parentElement!;
+    const when = screen.getByText(/Fri, 6 Nov, morning/).parentElement!.parentElement!;
     expect(when).toHaveTextContent('with Prem Anand');
     expect(when).toHaveTextContent('Right shoulder pain');
     expect(when.className).not.toContain('truncate');
@@ -81,14 +102,14 @@ describe('EnquiriesList', () => {
     expect(screen.getAllByText(/Already booked for/)).toHaveLength(1);
   });
 
-  it('Book, WhatsApp and Dismiss each act on their own row', () => {
+  it('Book, WhatsApp and Update each act on their own row', () => {
     const f = setup([req('a', { createdAt: '2026-11-01T10:00:00Z' }), req('b', { createdAt: '2026-11-02T10:00:00Z' })]);
     fireEvent.click(screen.getByRole('button', { name: 'Book b' }));
     fireEvent.click(screen.getByRole('button', { name: 'WhatsApp a' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Close a' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Update a' }));
     expect(f.onBook).toHaveBeenCalledWith(expect.objectContaining({ id: 'b' }));
     expect(f.onMessage).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }));
-    expect(f.onClose).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }));
+    expect(f.onUpdate).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }));
   });
 
   it('puts a past entry last, marked "Preferred date passed (3 Nov)", and still lets it be booked', () => {
@@ -112,7 +133,7 @@ describe('EnquiriesList', () => {
     const now = new Date('2026-11-05T12:00:00Z').getTime();
     const ago = (hours: number) => new Date(now - hours * 3_600_000).toISOString();
     const renderAt = (requests: AppointmentRequest[]) =>
-      render(<EnquiriesList requests={requests} today="2026-11-05" limit={5} now={now} therapistNameFor={() => null} sourceNameFor={() => null} onBook={vi.fn()} onMessage={vi.fn()} onContacted={vi.fn()} onClose={vi.fn()} onReopen={vi.fn()} onSeeAll={vi.fn()} />);
+      render(<EnquiriesList requests={requests} today="2026-11-05" limit={5} now={now} therapistNameFor={() => null} sourceNameFor={() => null} onBook={vi.fn()} onMessage={vi.fn()} onUpdate={vi.fn()} onReopen={vi.fn()} onSeeAll={vi.fn()} />);
 
     it('shows a plain chip when fresh, amber over 24 h and rust over 3 days, with a stripe on the overdue rows', () => {
       renderAt([req('fresh', { createdAt: ago(2) }), req('late', { createdAt: ago(27) }), req('old', { createdAt: ago(24 * 4) })]);
@@ -126,6 +147,16 @@ describe('EnquiriesList', () => {
       expect(rowOf('old').className).toContain('var(--rust)');
     });
 
+    it('goes quiet by age once there is a later reminder, and colours the row again when the call is due', () => {
+      const spoke = { createdAt: ago(24 * 9), lastContactResult: 'spoke' as const, lastContactAt: ago(20) };
+      renderAt([req('waiting', { ...spoke, followUpOn: '2026-11-09' }), req('due', { ...spoke, followUpOn: '2026-11-05' }), req('missed', { ...spoke, followUpOn: '2026-11-03' })]);
+      const rowOf = (name: string) => screen.getAllByRole('listitem').find((r) => r.textContent?.includes(name))!;
+      expect(rowOf('waiting').className).not.toContain('inset');
+      expect(within(rowOf('waiting')).getByText('9 days ago')).toHaveAttribute('data-age', 'normal');
+      expect(rowOf('due').className).toContain('var(--amber)');
+      expect(rowOf('missed').className).toContain('var(--rust)');
+    });
+
     it('says the preferred date passed on a request whose day has gone', () => {
       renderAt([req('x', { createdAt: ago(1), preferredDate: '2026-11-03' })]);
       expect(screen.getByText('Preferred date passed (3 Nov)')).toBeInTheDocument();
@@ -135,35 +166,38 @@ describe('EnquiriesList', () => {
   describe('Enquiries: kinds, contact state, tabs', () => {
     const now = new Date('2026-11-05T12:00:00Z').getTime();
     const renderAt = (requests: AppointmentRequest[]) => {
-      const fns = { onBook: vi.fn(), onMessage: vi.fn(), onContacted: vi.fn(), onClose: vi.fn(), onReopen: vi.fn(), onSeeAll: vi.fn() };
-      render(<EnquiriesList requests={requests} today="2026-11-05" limit={5} now={now} therapistNameFor={() => null} sourceNameFor={(id) => (id === 's1' ? 'Google' : null)} {...fns} />);
+      const fns = { onBook: vi.fn(), onMessage: vi.fn(), onUpdate: vi.fn(), onReopen: vi.fn(), onSeeAll: vi.fn(), onHistory: vi.fn() };
+      render(<EnquiriesList requests={requests} today="2026-11-05" limit={5} now={now} appointmentLabelFor={(r) => (r.appointmentId === 'ap1' ? 'Appointment Fri, 6 Nov, 9:30 am' : null)} therapistNameFor={() => null} sourceNameFor={(id) => (id === 's1' ? 'Google' : null)} {...fns} />);
       return fns;
     };
 
-    it('an appointment request leads with Book; a general enquiry leads with Contacted and keeps Book second', () => {
+    it('every open row has Update, Book and WhatsApp; the filled one is Book, or Update for a general enquiry', () => {
       renderAt([req('appt'), req('ask', { kind: 'general', topic: 'fees', createdAt: '2026-11-02T10:00:00Z' })]);
       const buttonNames = (row: string) =>
         within(screen.getAllByRole('listitem').find((r) => r.textContent?.includes(row))!)
           .getAllByRole('button')
           .map((b) => b.textContent);
-      expect(buttonNames('appt')).toEqual(['Book', 'Contacted', 'WhatsApp', 'Close']);
-      expect(buttonNames('ask')).toEqual(['Contacted', 'Book', 'WhatsApp', 'Close']);
+      expect(buttonNames('appt')).toEqual(['Update', 'Book', 'WhatsApp']);
+      expect(buttonNames('ask')).toEqual(['Update', 'Book', 'WhatsApp']);
+      expect(screen.getByRole('button', { name: 'Book appt' }).className).toContain('text-white');
+      expect(screen.getByRole('button', { name: 'Update ask' }).className).toContain('text-white');
       expect(screen.getByText('General enquiry')).toBeInTheDocument();
       expect(screen.getByText('Fees')).toBeInTheDocument();
     });
 
-    it('shows New until contacted, then Contacted with the last contact and a follow-up that is due', () => {
+    it('shows New until contacted, then what to do next, with the last contact and its note', () => {
       renderAt([
         req('fresh'),
         req('talked', { firstContactAt: '2026-11-05T10:00:00Z', lastContactAt: '2026-11-05T10:00:00Z', lastContactResult: 'spoke', lastContactNote: 'Wants Friday', followUpOn: '2026-11-05' }),
+        req('later', { lastContactResult: 'no_reply', followUpOn: '2026-11-08' }),
       ]);
       const fresh = screen.getAllByRole('listitem').find((r) => r.textContent?.includes('fresh'))!;
       const talked = screen.getAllByRole('listitem').find((r) => r.textContent?.includes('talked'))!;
       expect(within(fresh).getByText('New')).toBeInTheDocument();
-      expect(within(talked).getByText('Contacted', { selector: 'span' })).toBeInTheDocument();
+      expect(within(talked).getByText('Call today')).toBeInTheDocument();
+      expect(screen.getByText('Call again 8 Nov')).toBeInTheDocument();
       expect(talked).toHaveTextContent('Last contact: Spoke to them, 2 h ago');
       expect(talked).toHaveTextContent('Wants Friday');
-      expect(talked).toHaveTextContent('Follow up today (5 Nov)');
     });
 
     it('shows the Source name on a row', () => {
@@ -171,10 +205,18 @@ describe('EnquiriesList', () => {
       expect(screen.getByText('Source: Google')).toBeInTheDocument();
     });
 
-    it('Contacted acts on its own row', () => {
-      const f = renderAt([req('a')]);
-      fireEvent.click(screen.getByRole('button', { name: 'Contacted a' }));
-      expect(f.onContacted).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }));
+    it('offers History wherever there was a contact, on every tab', () => {
+      const f = renderAt([
+        req('fresh'),
+        req('done', { status: 'confirmed', appointmentId: 'ap1', lastContactResult: 'spoke' }),
+        req('gone', { status: 'declined', closedReason: 'cost', lastContactResult: 'spoke' }),
+      ]);
+      expect(screen.queryByRole('button', { name: 'Contact history fresh' })).toBeNull();
+      fireEvent.click(screen.getByRole('tab', { name: 'Booked 1' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Contact history done' }));
+      expect(f.onHistory).toHaveBeenCalledWith(expect.objectContaining({ id: 'done' }));
+      fireEvent.click(screen.getByRole('tab', { name: 'Closed 1' }));
+      expect(screen.getByRole('button', { name: 'Contact history gone' })).toBeInTheDocument();
     });
 
     it('has Open, Booked and Closed tabs with counts; Closed shows the reason and a Reopen pill', () => {
@@ -190,6 +232,7 @@ describe('EnquiriesList', () => {
       expect(screen.getByRole('tab', { name: 'Booked 1' })).toBeInTheDocument();
       fireEvent.click(screen.getByRole('tab', { name: 'Booked 1' }));
       expect(screen.getByText('done')).toBeInTheDocument();
+      expect(screen.getByText('Appointment Fri, 6 Nov, 9:30 am')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /^Book / })).toBeNull();
       fireEvent.click(screen.getByRole('tab', { name: 'Closed 4' }));
       const rowOf = (name: string) => screen.getAllByRole('listitem').find((r) => r.textContent?.includes(name))!;

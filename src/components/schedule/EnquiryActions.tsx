@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Field, SheetDialog, btnPrimary, btnSecondary, filterChip, inputCls } from '@/components/ui';
+import { Field, SheetDialog, btnPrimary, btnSecondary, filterChip, inputCls, linkChip } from '@/components/ui';
 import { bookingService, repos } from '@/services';
 import { notify } from '@/lib/notify';
 import { toFriendlyMessage } from '@/lib/errors';
-import { CLOSE_REASONS, CONTACT_RESULT_LABEL, isAppointmentRequest, reopenFollowUp } from '@/domain/enquiry';
+import { awaitingWants } from '@/domain/awaiting';
+import { CLOSE_REASONS, CONTACT_RESULT_LABEL, KIND_LABEL, isAppointmentRequest, reopenFollowUp, shortDay, topicLabel } from '@/domain/enquiry';
 import { addDays } from '@/domain/schedule';
 import type { TimeOfDay } from '@/domain/waitlistMatch';
-import type { AppointmentRequest, EnquiryCloseReason, EnquiryContactResult, ReferringSourceItem, UUID } from '@/domain/types';
+import type { AppointmentRequest, EnquiryCloseReason, ReferringSourceItem, UUID } from '@/domain/types';
 
 /** The clinic's Referral sources (Settings → General): all of them for names on rows, the active ones for the Source dropdown. */
 export function useReferralSources(clinicId: UUID): { all: ReferringSourceItem[]; active: ReferringSourceItem[]; nameFor: (id: string | null | undefined) => string | null } {
@@ -19,21 +20,109 @@ export function useReferralSources(clinicId: UUID): { all: ReferringSourceItem[]
   }, [all]);
 }
 
-/** "Contacted": how did it go? Only the latest result is kept, with an optional note and follow-up date. Online only. */
-export function ContactedSheet({ request, today, onClose }: { request: AppointmentRequest; today: string; onClose: () => void }) {
-  const [result, setResult] = useState<EnquiryContactResult | null>(null);
+type UpdateOutcome = 'spoke' | 'no_reply' | 'wants_to_book' | 'not_going_ahead';
+
+const OUTCOMES: { value: UpdateOutcome; label: string; hint: string }[] = [
+  { value: 'spoke', label: 'Spoke, call again', hint: 'Still deciding' },
+  { value: 'no_reply', label: 'No reply', hint: 'Try again later' },
+  { value: 'wants_to_book', label: 'Wants to book', hint: 'Opens the booking screen' },
+  { value: 'not_going_ahead', label: 'Not going ahead', hint: 'Closes the enquiry' },
+];
+
+type Reminder = 'tomorrow' | 'three_days' | 'week' | 'date' | 'none';
+
+const REMINDERS: { value: Reminder; label: string; days?: number }[] = [
+  { value: 'tomorrow', label: 'Tomorrow', days: 1 },
+  { value: 'three_days', label: 'In 3 days', days: 3 },
+  { value: 'week', label: 'In a week', days: 7 },
+  { value: 'date', label: 'Pick a date' },
+  { value: 'none', label: 'No reminder' },
+];
+
+const SAVE_LABEL: Record<UpdateOutcome, string> = {
+  spoke: 'Save',
+  no_reply: 'Save',
+  wants_to_book: 'Save and book',
+  not_going_ahead: 'Close enquiry',
+};
+
+/**
+ * "Update": what happened with this person? One sheet for every outcome of a call. Spoke and No reply need a reminder
+ * choice ("No reminder" is one), so nobody is dropped by leaving a box empty; an existing later reminder is offered
+ * again rather than wiped. Wants to book saves the call, then opens booking. Not going ahead asks why and closes it.
+ * Online only.
+ */
+export function UpdateEnquirySheet({
+  request,
+  today,
+  onClose,
+  onBook,
+  onClosed,
+}: {
+  request: AppointmentRequest;
+  today: string;
+  onClose: () => void;
+  /** Called after the contact is saved, for Wants to book. */
+  onBook: (request: AppointmentRequest) => void;
+  /** Called after the enquiry is closed, for Not going ahead. */
+  onClosed: (request: AppointmentRequest) => void;
+}) {
+  const current = request.followUpOn && request.followUpOn > today ? request.followUpOn : null;
+  const [outcome, setOutcome] = useState<UpdateOutcome | null>(null);
+  const [pickedReminder, setPickedReminder] = useState<Reminder | null>(null);
+  const [date, setDate] = useState(current ?? '');
+  const [reason, setReason] = useState<Exclude<EnquiryCloseReason, 'lapsed'> | null>(null);
   const [note, setNote] = useState('');
-  const [followUpOn, setFollowUpOn] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const asksReminder = outcome === 'spoke' || outcome === 'no_reply';
+  // Until staff choose: No reply means try tomorrow; Spoke keeps the reminder already set, if there is one.
+  const reminder = pickedReminder ?? (outcome === 'no_reply' ? 'tomorrow' : outcome === 'spoke' && current ? 'date' : null);
+  const wants = isAppointmentRequest(request) ? awaitingWants(request, today) : topicLabel(request.topic) ?? KIND_LABEL.general;
+
+  function problem(): string | null {
+    if (!outcome) return 'Choose what happened.';
+    if (outcome === 'not_going_ahead') {
+      if (!reason) return 'Choose why they are not going ahead.';
+      if (reason === 'other' && !note.trim()) return 'Add a note for Other.';
+    }
+    if (asksReminder) {
+      if (!reminder) return 'Choose when to call again, or No reminder.';
+      if (reminder === 'date' && !date) return 'Pick a date.';
+      if (reminder === 'date' && date < today) return 'Pick today or a later date.';
+    }
+    return null;
+  }
+
+  function followUpOn(): string | null {
+    // If the booking is not finished, they stay on today's list instead of being forgotten.
+    if (outcome === 'wants_to_book') return today;
+    if (reminder === 'date') return date;
+    const days = REMINDERS.find((r) => r.value === reminder)?.days;
+    return days ? addDays(today, days) : null;
+  }
+
   async function save() {
-    if (!result) return setError('Choose how it went.');
+    const wrong = problem();
+    if (wrong || !outcome) return setError(wrong);
     setBusy(true);
     setError(null);
     try {
-      await bookingService.logEnquiryContact({ requestId: request.id, result, note, followUpOn: followUpOn || null });
+      if (outcome === 'not_going_ahead') {
+        await bookingService.closeEnquiry(request.id, reason!, note.trim() || null);
+        onClosed(request);
+        onClose();
+        return;
+      }
+      await bookingService.logEnquiryContact({
+        requestId: request.id,
+        result: outcome === 'no_reply' ? 'no_reply' : 'spoke',
+        note,
+        followUpOn: followUpOn(),
+      });
       onClose();
+      if (outcome === 'wants_to_book') onBook(request);
     } catch (saveError) {
       setError(toFriendlyMessage(saveError));
     } finally {
@@ -44,7 +133,7 @@ export function ContactedSheet({ request, today, onClose }: { request: Appointme
   return (
     <SheetDialog
       open
-      title="How did it go?"
+      title={`What happened with ${request.name}?`}
       onClose={onClose}
       busy={busy}
       error={error}
@@ -54,52 +143,86 @@ export function ContactedSheet({ request, today, onClose }: { request: Appointme
             Cancel
           </button>
           <button type="button" className={btnPrimary} onClick={() => void save()} disabled={busy}>
-            {busy ? 'Saving…' : 'Save'}
+            {busy ? 'Saving…' : outcome ? SAVE_LABEL[outcome] : 'Save'}
           </button>
         </>
       }
     >
-      <p className="text-sm text-[var(--muted)]">{request.name}. Needs a connection.</p>
-      <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Result">
-        {(['spoke', 'no_reply'] as const).map((value) => (
-          <button key={value} type="button" className={filterChip(result === value)} aria-pressed={result === value} onClick={() => setResult(value)}>
-            {CONTACT_RESULT_LABEL[value]}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[var(--muted)]">
+        <a href={`tel:${request.phone}`} className={linkChip}>
+          {request.phone}
+        </a>
+        <span>{wants}</span>
       </div>
-      <div className="mt-3">
-        <Field label="Note (optional)" htmlFor="enquiry-contact-note">
-          <textarea id="enquiry-contact-note" rows={2} className={`${inputCls} h-auto py-2`} value={note} onChange={(event) => setNote(event.target.value)} />
-        </Field>
-      </div>
-      <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Follow up quickly">
-        {[
-          { label: 'Tomorrow', days: 1 },
-          { label: 'In 3 days', days: 3 },
-          { label: 'In a week', days: 7 },
-        ].map(({ label, days }) => (
+      {request.notes && <p className="mt-1 text-sm text-[var(--ink)]">{request.notes}</p>}
+
+      <div className="mt-3 grid grid-cols-2 gap-2" role="group" aria-label="What happened">
+        {OUTCOMES.map(({ value, label, hint }) => (
           <button
-            key={label}
+            key={value}
             type="button"
-            className={filterChip(followUpOn === addDays(today, days))}
-            aria-pressed={followUpOn === addDays(today, days)}
-            onClick={() => setFollowUpOn(followUpOn === addDays(today, days) ? '' : addDays(today, days))}
+            aria-label={label}
+            aria-pressed={outcome === value}
+            disabled={busy}
+            className={`flex min-h-14 flex-col items-start justify-center rounded-lg border px-3 py-2 text-left transition-colors ${
+              outcome === value ? 'border-[var(--teal)] bg-[var(--teal-light)] ring-1 ring-[var(--teal)]' : 'border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--paper)]'
+            }`}
+            onClick={() => {
+              setOutcome(value);
+              setError(null);
+            }}
           >
-            {label}
+            <span className={`text-sm font-semibold ${outcome === value ? 'text-[var(--teal-strong)]' : 'text-[var(--ink)]'}`}>{label}</span>
+            <span className="text-xs text-[var(--muted)]">{hint}</span>
           </button>
         ))}
       </div>
-      <div className="mt-3">
-        <Field label="Follow up on (optional)" htmlFor="enquiry-follow-up">
-          <input id="enquiry-follow-up" type="date" min={today} className={inputCls} value={followUpOn} onChange={(event) => setFollowUpOn(event.target.value)} />
-        </Field>
-      </div>
+
+      {asksReminder && (
+        <div className="mt-4">
+          <p className="text-xs font-medium text-[var(--muted)]">Remind me to call again</p>
+          <div className="mt-1.5 flex flex-wrap gap-2" role="group" aria-label="Remind me to call again">
+            {REMINDERS.map(({ value, label }) => (
+              <button key={value} type="button" className={filterChip(reminder === value)} aria-pressed={reminder === value} onClick={() => setPickedReminder(value)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {reminder === 'date' && (
+            <input type="date" aria-label="Reminder date" min={today} className={`${inputCls} mt-2 sm:w-48`} value={date} onChange={(event) => setDate(event.target.value)} />
+          )}
+          {reminder === 'none' && <p className="mt-1.5 text-xs text-[var(--muted)]">Nobody will be reminded, and the enquiry closes by itself later.</p>}
+          {current && reminder !== 'date' && <p className="mt-1.5 text-xs text-[var(--muted)]">This replaces the reminder for {shortDay(current)}.</p>}
+        </div>
+      )}
+
+      {outcome === 'not_going_ahead' && (
+        <div className="mt-4">
+          <p className="text-xs font-medium text-[var(--muted)]">Why not? You can reopen it later.</p>
+          <div className="mt-1.5 flex flex-wrap gap-2" role="group" aria-label="Why not">
+            {CLOSE_REASONS.map(({ value, label }) => (
+              <button key={value} type="button" className={filterChip(reason === value)} aria-pressed={reason === value} onClick={() => setReason(value)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {outcome && (
+        <div className="mt-4">
+          <Field label={reason === 'other' && outcome === 'not_going_ahead' ? 'Note (required)' : 'Note (optional)'} htmlFor="enquiry-update-note">
+            <textarea id="enquiry-update-note" rows={2} className={`${inputCls} h-auto py-2`} value={note} onChange={(event) => setNote(event.target.value)} />
+          </Field>
+        </div>
+      )}
+      <p className="mt-3 text-xs text-[var(--muted)]">Needs a connection.</p>
     </SheetDialog>
   );
 }
 
 /** Every contact recorded for an enquiry, newest first. Online only. */
-export function ContactHistorySheet({ request, onClose }: { request: AppointmentRequest; onClose: () => void }) {
+export function ContactHistorySheet({ request, zone, onClose }: { request: AppointmentRequest; zone?: string; onClose: () => void }) {
   const [rows, setRows] = useState<Awaited<ReturnType<typeof bookingService.listEnquiryContacts>> | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -132,7 +255,7 @@ export function ContactHistorySheet({ request, onClose }: { request: Appointment
           {rows.map((row) => (
             <li key={row.id} className="py-2 text-sm">
               <span className="font-medium text-[var(--ink)]">{CONTACT_RESULT_LABEL[row.result]}</span>
-              <span className="text-xs text-[var(--muted)]"> · {new Date(row.contactedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span>
+              <span className="text-xs text-[var(--muted)]"> · {new Date(row.contactedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', ...(zone ? { timeZone: zone } : {}) })}</span>
               {row.note && <span className="block text-xs text-[var(--ink)]">{row.note}</span>}
             </li>
           ))}
@@ -337,31 +460,45 @@ export function ChangeToAppointmentSheet({
  */
 export function useEnquiryActions({
   today,
+  zone,
   therapists,
   onBook,
   onClosed,
 }: {
   today: string;
+  /** The clinic's time zone, for the times in the contact history. */
+  zone?: string;
   therapists: { id: UUID; name: string }[];
   onBook: (request: AppointmentRequest) => void;
   onClosed?: (request: AppointmentRequest) => void;
 }): {
-  contactRequest: (request: AppointmentRequest) => void;
+  updateRequest: (request: AppointmentRequest) => void;
   historyRequest: (request: AppointmentRequest) => void;
   closeRequest: (request: AppointmentRequest) => void;
   bookRequest: (request: AppointmentRequest) => void;
   reopenRequest: (request: AppointmentRequest) => void;
   sheets: ReactNode;
 } {
-  const [contacting, setContacting] = useState<AppointmentRequest | null>(null);
+  const [updating, setUpdating] = useState<AppointmentRequest | null>(null);
   const [closing, setClosing] = useState<AppointmentRequest | null>(null);
   const [viewingHistory, setViewingHistory] = useState<AppointmentRequest | null>(null);
   const [changing, setChanging] = useState<AppointmentRequest | null>(null);
 
+  const bookRequest = (request: AppointmentRequest) => (isAppointmentRequest(request) ? onBook(request) : setChanging(request));
+
   const sheets = (
     <>
-      {contacting && <ContactedSheet key={contacting.id} request={contacting} today={today} onClose={() => setContacting(null)} />}
-      {viewingHistory && <ContactHistorySheet key={viewingHistory.id} request={viewingHistory} onClose={() => setViewingHistory(null)} />}
+      {updating && (
+        <UpdateEnquirySheet
+          key={updating.id}
+          request={updating}
+          today={today}
+          onClose={() => setUpdating(null)}
+          onBook={bookRequest}
+          onClosed={(request) => onClosed?.(request)}
+        />
+      )}
+      {viewingHistory && <ContactHistorySheet key={viewingHistory.id} request={viewingHistory} zone={zone} onClose={() => setViewingHistory(null)} />}
       {closing && (
         <CloseEnquirySheet key={closing.id} request={closing} onClose={() => setClosing(null)} onClosed={(request) => onClosed?.(request)} />
       )}
@@ -382,10 +519,10 @@ export function useEnquiryActions({
   );
 
   return {
-    contactRequest: setContacting,
+    updateRequest: setUpdating,
     historyRequest: setViewingHistory,
     closeRequest: setClosing,
-    bookRequest: (request) => (isAppointmentRequest(request) ? onBook(request) : setChanging(request)),
+    bookRequest,
     reopenRequest: (request) => {
       bookingService.reopenEnquiry(request.id, reopenFollowUp(request, today)).catch((error: unknown) => notify.error(toFriendlyMessage(error)));
     },

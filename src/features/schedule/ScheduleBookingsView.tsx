@@ -56,7 +56,7 @@ import { WorkingHoursSheet } from '@/components/schedule/WorkingHoursSheet';
 import { ShiftRequestSheet } from '@/components/schedule/ShiftRequestSheet';
 import { AssignShiftSheet } from '@/components/schedule/AssignShiftSheet';
 import { phoneKey } from '@/domain/phoneDigits';
-import { awaitingMessage, awaitingWants, bookedNoteFor } from '@/domain/awaiting';
+import { awaitingMessage, awaitingWants, bookedAppointmentLabel, bookedNoteFor } from '@/domain/awaiting';
 import { clinicCountryCode, clinicTimezone, clinicToday } from '@/domain/clinicRegion';
 import { enquiryKind, isAppointmentRequest } from '@/domain/enquiry';
 import { RequestsInbox, requestWants } from '@/components/schedule/RequestsInbox';
@@ -675,6 +675,7 @@ export function ScheduleBookingsView({
   const [declined, setDeclined] = useState<DeclinedRequest | null>(null);
   const enquiryActions = useEnquiryActions({
     today: clinicToday(clinic),
+    zone: clinicTimezone(clinic),
     therapists: bookableRoster.filter((t) => t.active !== false),
     onBook: (request) => {
       setSchedule({ view: 'schedule' });
@@ -1481,13 +1482,13 @@ export function ScheduleBookingsView({
           therapistNameFor={(id) => (id ? rosterById.get(id)?.name ?? null : null)}
           sourceNameFor={referralSources.nameFor}
           onBook={enquiryActions.bookRequest}
-          onContacted={enquiryActions.contactRequest}
+          onUpdate={enquiryActions.updateRequest}
           onHistory={enquiryActions.historyRequest}
-          onClose={enquiryActions.closeRequest}
           onReopen={enquiryActions.reopenRequest}
           onMessage={messageAwaiting}
           canMessage={canMessageRequest}
           bookedNoteFor={bookedNoteForRequest}
+          appointmentLabelFor={(request) => bookedAppointmentLabel(request, allAppointments ?? [], clinicTimezone(clinic))}
           onSeeAll={() => { }}
         />
       </Panel>

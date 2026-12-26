@@ -184,11 +184,11 @@ describe('useHepPainDot', () => {
 describe('HEP pain dot in main nav and MorePage', () => {
   it('shows the pain dot on the HEP item in DesktopNav only when hepPainDot is true', () => {
     const nav = filterNavItems('therapist');
-    const { rerender } = render(<DesktopNav nav={nav} pathname="/workspace" pendingRequestsCount={0} hepPainDot={false} />);
+    const { rerender } = render(<DesktopNav nav={nav} pathname="/workspace" hepPainDot={false} />);
     expect(screen.getByRole('link', { name: 'HEP' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'HEP, pain report waiting' })).toBeNull();
 
-    rerender(<DesktopNav nav={nav} pathname="/workspace" pendingRequestsCount={0} hepPainDot />);
+    rerender(<DesktopNav nav={nav} pathname="/workspace" hepPainDot />);
     expect(screen.getByRole('link', { name: 'HEP, pain report waiting' })).toBeInTheDocument();
   });
 
@@ -203,7 +203,7 @@ describe('HEP pain dot in main nav and MorePage', () => {
 
   it('shows HEP as Coming soon (disabled) in DesktopNav when hepComingSoon is true', () => {
     const nav = filterNavItems('therapist');
-    render(<DesktopNav nav={nav} pathname="/workspace" pendingRequestsCount={0} hepPainDot={false} hepComingSoon />);
+    render(<DesktopNav nav={nav} pathname="/workspace" hepPainDot={false} hepComingSoon />);
     expect(screen.queryByRole('link', { name: /HEP/ })).toBeNull();
     const disabled = screen.getByLabelText('HEP (Coming soon)');
     expect(disabled).toHaveAttribute('aria-disabled', 'true');

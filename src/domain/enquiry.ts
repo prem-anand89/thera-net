@@ -5,7 +5,7 @@ import type {
   EnquiryKind,
   EnquiryTopic,
 } from './types';
-import { ageLabel, isPastDay } from './awaiting';
+import { ageClass, ageLabel, isPastDay, type AgeClass } from './awaiting';
 import { addDays } from './schedule';
 import { phoneKey } from './phoneDigits';
 
@@ -90,9 +90,85 @@ export function countFollowUpsDue(requests: readonly Pick<AppointmentRequest, 's
   return requests.filter((r) => r.status === 'pending' && r.followUpOn && r.followUpOn <= today).length;
 }
 
-/** Which action leads a row: Book for an appointment request, Contacted for a general enquiry. */
-export function primaryAction(request: Pick<AppointmentRequest, 'kind'>): 'book' | 'contacted' {
-  return enquiryKind(request) === 'general' ? 'contacted' : 'book';
+/** Which action is the filled one on a row: Book for an appointment request, Update for a general enquiry. */
+export function primaryAction(request: Pick<AppointmentRequest, 'kind'>): 'book' | 'update' {
+  return enquiryKind(request) === 'general' ? 'update' : 'book';
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "29 Dec" from a YYYY-MM-DD date. */
+export function shortDay(isoDate: string): string {
+  const [, m, d] = isoDate.split('-').map(Number);
+  return `${d} ${MONTHS[m - 1]}`;
+}
+
+type ContactFields = Pick<AppointmentRequest, 'followUpOn' | 'firstContactAt' | 'lastContactAt' | 'lastContactResult'>;
+
+/** The status words on an open row, which say what to do next rather than what was done. */
+export function enquiryStatus(request: ContactFields, today: string): { label: string; tone: 'new' | 'quiet' | 'due' | 'overdue' } {
+  const contacted = enquiryStage(request) === 'contacted';
+  switch (followUpState(request, today)) {
+    case 'overdue':
+      return { label: `Overdue since ${shortDay(request.followUpOn!)}`, tone: 'overdue' };
+    case 'today':
+      return { label: 'Call today', tone: 'due' };
+    case 'upcoming':
+      return { label: `${contacted ? 'Call again' : 'Call'} ${shortDay(request.followUpOn!)}`, tone: 'quiet' };
+    default:
+      return contacted ? { label: 'No reminder', tone: 'quiet' } : { label: 'New', tone: 'new' };
+  }
+}
+
+/**
+ * The colour of an open row's stripe. Age only matters while nobody has dealt with it: once there is a reminder the
+ * reminder decides (quiet until it is due), and a contacted row left without one is quiet.
+ */
+export function rowUrgency(request: ContactFields & Pick<AppointmentRequest, 'createdAt'>, today: string, now: number = Date.now()): AgeClass {
+  const followUp = followUpState(request, today);
+  if (followUp) return followUp === 'overdue' ? 'rust' : followUp === 'today' ? 'amber' : 'normal';
+  return enquiryStage(request) === 'new' ? ageClass(request.createdAt, now) : 'normal';
+}
+
+export interface EnquiryAlert {
+  /** Nobody has contacted them yet. */
+  fresh: number;
+  /** The reminder is for today or earlier. */
+  callsDue: number;
+  total: number;
+}
+
+/**
+ * What the Schedule badge and the bell count: enquiries nobody has contacted yet (from the moment they arrive, so a new
+ * online request is never silent) and calls that are due. People already spoken to, with a later reminder, do not count.
+ */
+export function enquiryAlerts(requests: readonly (ContactFields & Pick<AppointmentRequest, 'status'>)[], today: string): EnquiryAlert {
+  let fresh = 0;
+  let callsDue = 0;
+  for (const r of requests) {
+    if (r.status !== 'pending') continue;
+    if (r.followUpOn) callsDue += r.followUpOn <= today ? 1 : 0;
+    else if (enquiryStage(r) === 'new') fresh += 1;
+  }
+  return { fresh, callsDue, total: fresh + callsDue };
+}
+
+/** "2 new enquiries, 1 call due"; empty when there is nothing. */
+export function enquiryAlertLabel({ fresh, callsDue }: EnquiryAlert): string {
+  const parts: string[] = [];
+  if (fresh > 0) parts.push(`${fresh} new ${fresh === 1 ? 'enquiry' : 'enquiries'}`);
+  if (callsDue > 0) parts.push(`${callsDue} enquiry ${callsDue === 1 ? 'call' : 'calls'} due`);
+  return parts.join(', ');
+}
+
+/** Search on the full page: name, phone digits, what they asked, any note, and the Source. */
+export function matchesEnquirySearch(request: AppointmentRequest, query: string, source: string | null, countryCode?: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const words = [request.name, request.notes, topicLabel(request.topic), request.lastContactNote, request.closedNote, source];
+  if (words.some((text) => text?.toLowerCase().includes(q))) return true;
+  const digits = q.replace(/\D/g, '');
+  return digits.length >= 3 && phoneKey(request.phone, countryCode).includes(phoneKey(digits, countryCode));
 }
 
 export type EnquiryTab = 'open' | 'booked' | 'closed';
@@ -134,8 +210,9 @@ export function linkableEnquiry<T extends Pick<AppointmentRequest, 'status' | 'k
 const DAY_MS = 24 * 3_600_000;
 
 /**
- * Needs a person now: a follow-up that is due or overdue, or a New enquiry nobody has contacted for over 24 h.
- * This is what the Workspace tile, the card's header chip and the nav badge count (not age alone).
+ * Needs a person now: a follow-up that is due or overdue, or a New enquiry nobody has contacted for over 24 h (a later
+ * reminder keeps it quiet until then). This is what the Workspace tile, the card's header chip and the Needs attention
+ * filter count (not age alone). The Schedule badge and the bell use `enquiryAlerts`, which also counts fresh ones.
  */
 export function needsAttention(
   request: Pick<AppointmentRequest, 'status' | 'followUpOn' | 'createdAt' | 'firstContactAt' | 'lastContactAt' | 'lastContactResult'>,
@@ -143,7 +220,7 @@ export function needsAttention(
   now: number = Date.now()
 ): boolean {
   if (request.status !== 'pending') return false;
-  if (request.followUpOn && request.followUpOn <= today) return true;
+  if (request.followUpOn) return request.followUpOn <= today;
   return enquiryStage(request) === 'new' && now - new Date(request.createdAt).getTime() > DAY_MS;
 }
 

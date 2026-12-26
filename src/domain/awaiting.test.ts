@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AppointmentRequest } from './types';
-import { ageClass, ageLabel, countOpenOverHours, awaitingDuplicateNotes, bookedNoteFor, awaitingMessage, awaitingOrder, awaitingWants, isPastDay, openingFor } from './awaiting';
+import { bookedAppointmentLabel, ageClass, ageLabel, countOpenOverHours, awaitingDuplicateNotes, bookedNoteFor, awaitingMessage, awaitingOrder, awaitingWants, isPastDay, openingFor } from './awaiting';
 import { matchingWaitlistEntries } from './waitlistMatch';
 
 const req = (id: string, over: Partial<AppointmentRequest> = {}): AppointmentRequest =>
@@ -137,5 +137,14 @@ describe('age cues', () => {
     expect(ageLabel(ago(0.5), now)).toBe('30 min ago');
     expect(ageLabel(ago(27), now)).toBe('27 h ago');
     expect(ageLabel(ago(24 * 3), now)).toBe('3 days ago');
+  });
+});
+
+describe('bookedAppointmentLabel', () => {
+  const appointments = [{ id: 'ap1', scheduledAt: '2026-11-06T04:00:00Z' }];
+  it('gives the linked appointment in the clinic zone, or null when it is not here', () => {
+    expect(bookedAppointmentLabel({ appointmentId: 'ap1' }, appointments, 'Asia/Kolkata')).toMatch(/^Appointment Fri, 6 Nov, 9:30\s?am$/i);
+    expect(bookedAppointmentLabel({ appointmentId: 'gone' }, appointments)).toBeNull();
+    expect(bookedAppointmentLabel({ appointmentId: null }, appointments)).toBeNull();
   });
 });

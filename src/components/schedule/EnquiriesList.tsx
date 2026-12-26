@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { filterChip, inputCls, linkChip, pillSmAccent, pillSmNeutral, pillSmPrimary, segOption, segTrack } from '@/components/ui';
 import type { AppointmentRequest, EnquiryKind } from '@/domain/types';
-import { ageClass, ageLabel, awaitingWants, isPastDay, type AgeClass } from '@/domain/awaiting';
+import { ageLabel, awaitingWants, isPastDay, type AgeClass } from '@/domain/awaiting';
 import {
   KIND_LABEL,
   closeReasonLabel,
@@ -9,12 +9,16 @@ import {
   enquiriesForTab,
   enquiryKind,
   enquiryStage,
-  followUpState,
+  enquiryStatus,
+  matchesEnquirySearch,
+  needsAttention,
+  primaryAction,
+  rowUrgency,
+  shortDay,
   topicLabel,
   workOrder,
   type EnquiryTab,
 } from '@/domain/enquiry';
-import { phoneKey } from '@/domain/phoneDigits';
 import { OnlineTag } from './RequestsInbox';
 
 /** The age chip: quiet text when fresh, amber over 24 h, rust over 3 days. */
@@ -24,7 +28,7 @@ const AGE_CHIP: Record<AgeClass, string> = {
   rust: 'rounded-full bg-[var(--rust-light)] px-1.5 text-[11px] font-medium leading-4 text-[var(--rust)]',
 };
 
-/** Left stripe on a row that has waited too long (an inset shadow, so the row does not shift). */
+/** Left stripe on a row nobody has dealt with in time, or whose call is due (an inset shadow, so the row does not shift). */
 const AGE_STRIPE: Record<AgeClass, string> = {
   normal: '',
   amber: 'shadow-[inset_4px_0_0_var(--amber)]',
@@ -40,22 +44,24 @@ const TABS: { tab: EnquiryTab; label: string }[] = [
 /** Booked and Closed are history: only the latest rows are listed in the card. */
 const HISTORY_LIMIT = 20;
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-function shortDay(isoDate: string): string {
-  const [, m, d] = isoDate.split('-').map(Number);
-  return `${d} ${MONTHS[m - 1]}`;
-}
+const STATUS_CHIP: Record<ReturnType<typeof enquiryStatus>['tone'], string> = {
+  new: 'bg-[var(--teal-light)] text-[var(--teal-strong)]',
+  quiet: 'bg-[var(--paper)] text-[var(--muted)] ring-1 ring-[var(--border)]',
+  due: 'bg-[var(--amber-light)] text-[var(--amber-strong)]',
+  overdue: 'bg-[var(--rust-light)] text-[var(--rust)]',
+};
 
-const KIND_FILTER_LABEL = { all: 'All open', appointment: 'Appointment requests', general: 'General enquiries' } as const;
+type OpenFilter = 'all' | 'attention' | EnquiryKind;
+const OPEN_FILTERS: { value: OpenFilter; label: string }[] = [
+  { value: 'all', label: 'All open' },
+  { value: 'attention', label: 'Needs attention' },
+  { value: 'appointment', label: 'Appointment requests' },
+  { value: 'general', label: 'General enquiries' },
+];
 
-function matchesFilters(r: AppointmentRequest, kind: 'all' | EnquiryKind, query: string, countryCode?: string): boolean {
-  if (kind !== 'all' && enquiryKind(r) !== kind) return false;
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
-  if (r.name.toLowerCase().includes(q)) return true;
-  const digits = q.replace(/\D/g, '');
-  return digits.length >= 3 && phoneKey(r.phone, countryCode).includes(phoneKey(digits, countryCode));
-}
+/** The columns from iPad up. The actions column has a fixed width so every row and the headings line up. */
+const TABLE_COLS =
+  'tab:gap-x-4 tab:grid-cols-[minmax(8.5rem,1.3fr)_minmax(0,1.4fr)_5rem_minmax(0,1.2fr)_8.25rem] desktop:grid-cols-[minmax(0,1.2fr)_minmax(0,1.6fr)_6rem_minmax(0,1.4fr)_14.5rem]';
 
 /** The day a row was closed, in the clinic's zone (the stamp is UTC, so slicing it gives the wrong day near midnight). */
 function closedDay(closedAt: string, zone?: string): string {
@@ -64,8 +70,10 @@ function closedDay(closedAt: string, zone?: string): string {
 
 /**
  * Enquiries: everyone who asked for an appointment or asked a question. One list with Open / Booked / Closed tabs, shared
- * by the Workspace card and the Schedule panel. Open rows lead with Book for an appointment request and with Contacted for
- * a general enquiry; every action is a pill. Closed rows show why and can be reopened (unless they were booked).
+ * by the Workspace card, the full page and the Schedule panel. An open row has Update (what happened), Book and WhatsApp;
+ * the filled one is Book for an appointment request and Update for a general enquiry. Closed rows show why and can be
+ * reopened (unless they were booked). `table` spreads each row into columns from iPad up; phones and the narrow Schedule
+ * panel stack the same parts.
  */
 export function EnquiriesList({
   requests,
@@ -75,16 +83,17 @@ export function EnquiriesList({
   sourceNameFor,
   onBook,
   onMessage,
-  onContacted,
-  onClose,
+  onUpdate,
   onReopen,
   onHistory,
   onSeeAll,
   zone,
   countryCode,
   full = false,
+  table = full,
   canMessage = () => true,
   bookedNoteFor,
+  appointmentLabelFor,
   now = Date.now(),
 }: {
   /** Every request, whatever its status: the tabs sort them. */
@@ -98,22 +107,26 @@ export function EnquiriesList({
   sourceNameFor: (id: string | null | undefined) => string | null;
   onBook: (request: AppointmentRequest) => void;
   onMessage: (request: AppointmentRequest) => void;
-  onContacted: (request: AppointmentRequest) => void;
-  onClose: (request: AppointmentRequest) => void;
+  /** Opens "What happened?": a call, a reminder, booking or closing. */
+  onUpdate: (request: AppointmentRequest) => void;
   onReopen: (request: AppointmentRequest) => void;
-  /** Opens the contact history (shown on a row that has been contacted). */
+  /** Opens the contact history (shown on a row that has been contacted, on every tab). */
   onHistory?: (request: AppointmentRequest) => void;
   onSeeAll: () => void;
   /** The clinic's time zone, for the closed date. */
   zone?: string;
   /** The clinic's phone country code, so a search by digits ignores the code and a leading 0. */
   countryCode?: string;
-  /** The full page: kind filter, search by name or phone, and "Show 20 more" paging (no cap on the open list). */
+  /** The full page: filters, search, and "Show 20 more" paging (no cap on the open list). */
   full?: boolean;
+  /** Columns from iPad up. On for the full page; the Workspace card turns it on too. */
+  table?: boolean;
   /** False when this number belongs to a patient who asked not to be messaged. */
   canMessage?: (request: AppointmentRequest) => boolean;
   /** "Already booked for Fri, 6 Nov, 9:30 AM" when this person has an upcoming appointment. */
   bookedNoteFor?: (request: AppointmentRequest) => string | null;
+  /** "Appointment Fri, 6 Nov, 9:30 am" for a booked row. */
+  appointmentLabelFor?: (request: AppointmentRequest) => string | null;
   /** Clock for the age cues (epoch ms); tests inject it. */
   now?: number;
 }) {
@@ -123,40 +136,41 @@ export function EnquiriesList({
     booked: requests.filter((r) => r.status === 'confirmed').length,
     closed: requests.filter((r) => r.status === 'declined').length,
   };
-  const [kind, setKind] = useState<'all' | EnquiryKind>('all');
+  const [filter, setFilter] = useState<OpenFilter>('all');
   const [query, setQuery] = useState('');
   const [extra, setExtra] = useState(0);
+  const inFilter = (r: AppointmentRequest, value: OpenFilter) =>
+    value === 'all' || (value === 'attention' ? needsAttention(r, today, now) : enquiryKind(r) === value);
   const base = tab === 'open' ? workOrder(requests, today, now) : enquiriesForTab(requests, tab);
-  const ordered = full ? base.filter((r) => matchesFilters(r, tab === 'open' ? kind : 'all', query, countryCode)) : base;
+  const ordered = full
+    ? base.filter((r) => (tab !== 'open' || inFilter(r, filter)) && matchesEnquirySearch(r, query, sourceNameFor(r.referringSourceId), countryCode))
+    : base;
   const cap = full ? (tab === 'open' ? ordered.length : HISTORY_LIMIT + extra) : tab === 'open' ? limit : Math.min(limit, HISTORY_LIMIT);
   const shown = ordered.slice(0, cap);
-  const kindCounts = {
-    all: counts.open,
-    appointment: requests.filter((r) => r.status === 'pending' && enquiryKind(r) === 'appointment').length,
-    general: requests.filter((r) => r.status === 'pending' && enquiryKind(r) === 'general').length,
-  };
+  const openCount = (value: OpenFilter) => requests.filter((r) => r.status === 'pending' && inFilter(r, value)).length;
+  const narrowed = full && (query.trim() !== '' || (tab === 'open' && filter !== 'all'));
 
   return (
     <div>
       <div className={`${segTrack} mb-2`} role="tablist" aria-label="Enquiries">
         {TABS.map(({ tab: value, label }) => (
           <button key={value} type="button" role="tab" aria-selected={tab === value} className={segOption(tab === value)} onClick={() => { setTab(value); setExtra(0); }}>
-            {label} <span className="font-num tabular-nums opacity-80">{counts[value]}</span>
+            {label} <span className="ml-1 font-num tabular-nums opacity-80">{counts[value]}</span>
           </button>
         ))}
       </div>
       {full && (
         <div className="mb-3 flex flex-wrap items-center gap-2">
           {tab === 'open' &&
-            (['all', 'appointment', 'general'] as const).map((value) => (
-              <button key={value} type="button" className={filterChip(kind === value)} aria-pressed={kind === value} onClick={() => setKind(value)}>
-                {KIND_FILTER_LABEL[value]} <span className="font-num tabular-nums opacity-80">{kindCounts[value]}</span>
+            OPEN_FILTERS.map(({ value, label }) => (
+              <button key={value} type="button" className={filterChip(filter === value)} aria-pressed={filter === value} onClick={() => setFilter(value)}>
+                {label} <span className="font-num tabular-nums opacity-80">{openCount(value)}</span>
               </button>
             ))}
           <input
             type="search"
-            aria-label="Search enquiries by name or phone"
-            placeholder="Search name or phone"
+            aria-label="Search enquiries"
+            placeholder="Search name, phone or notes"
             className={`${inputCls} ml-auto w-full sm:w-64`}
             value={query}
             onChange={(event) => { setQuery(event.target.value); setExtra(0); }}
@@ -164,19 +178,19 @@ export function EnquiriesList({
         </div>
       )}
       {ordered.length === 0 ? (
-        <p className="text-sm text-[var(--muted)]">{tab === 'open' ? 'No open enquiries' : tab === 'booked' ? 'No booked enquiries' : 'No closed enquiries'}</p>
+        <p className="text-sm text-[var(--muted)]">{narrowed ? 'Nothing matches' : tab === 'open' ? 'No open enquiries' : tab === 'booked' ? 'No booked enquiries' : 'No closed enquiries'}</p>
       ) : (
         <>
-        {full && (
+        {table && (
           <div
             aria-hidden="true"
-            className="-mx-5 hidden gap-x-4 border-t border-[var(--border)] bg-[var(--paper)] px-5 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)] md:grid md:grid-cols-[minmax(0,1.2fr)_minmax(0,1.6fr)_6.5rem_minmax(0,1.4fr)_auto]"
+            className={`-mx-5 hidden border-t border-[var(--border)] bg-[var(--paper)] px-5 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)] tab:grid ${TABLE_COLS}`}
           >
             <span>Who</span>
-            <span>Enquiry</span>
+            <span>Asked for</span>
             <span>Received</span>
-            <span>{tab === 'closed' ? 'Outcome' : 'Last contact'}</span>
-            <span className="text-right">Actions</span>
+            <span>{tab === 'open' ? 'Last contact' : 'Outcome'}</span>
+            <span>Actions</span>
           </div>
         )}
         <ul className="-mx-5 divide-y divide-[var(--border)] border-y border-[var(--border)]" aria-label={`${TABS.find((t) => t.tab === tab)!.label} enquiries`}>
@@ -191,14 +205,14 @@ export function EnquiriesList({
               therapist={therapistNameFor(request.preferredTherapistId)}
               source={sourceNameFor(request.referringSourceId)}
               bookedNote={bookedNoteFor?.(request) ?? null}
+              appointmentLabel={appointmentLabelFor?.(request) ?? null}
               canMessage={canMessage(request)}
               onBook={onBook}
               onMessage={onMessage}
-              onContacted={onContacted}
-              onClose={onClose}
+              onUpdate={onUpdate}
               onReopen={onReopen}
               onHistory={onHistory}
-              grid={full}
+              table={table}
             />
           ))}
           {ordered.length > shown.length && (
@@ -234,17 +248,15 @@ function EnquiryRow({
   therapist,
   source,
   bookedNote,
+  appointmentLabel,
   canMessage,
   onBook,
   onMessage,
-  onContacted,
-  onClose,
+  onUpdate,
   onReopen,
   onHistory,
-  grid = false,
+  table,
 }: {
-  onHistory?: (request: AppointmentRequest) => void;
-  grid?: boolean;
   request: AppointmentRequest;
   tab: EnquiryTab;
   today: string;
@@ -253,137 +265,96 @@ function EnquiryRow({
   therapist: string | null;
   source: string | null;
   bookedNote: string | null;
+  appointmentLabel: string | null;
   canMessage: boolean;
   onBook: (request: AppointmentRequest) => void;
   onMessage: (request: AppointmentRequest) => void;
-  onContacted: (request: AppointmentRequest) => void;
-  onClose: (request: AppointmentRequest) => void;
+  onUpdate: (request: AppointmentRequest) => void;
   onReopen: (request: AppointmentRequest) => void;
+  onHistory?: (request: AppointmentRequest) => void;
+  table: boolean;
 }) {
   const general = enquiryKind(request) === 'general';
   const open = tab === 'open';
-  const age = ageClass(request.createdAt, now);
-  const past = isPastDay(request, today);
-  const stage = enquiryStage(request);
+  const contacted = enquiryStage(request) === 'contacted';
+  const status = enquiryStatus(request, today);
+  const urgency = open ? rowUrgency(request, today, now) : 'normal';
+  // Once there is a reminder or a contact, the status chip carries the colour and the age goes quiet.
+  const age: AgeClass = status.tone === 'new' ? urgency : 'normal';
   const last = contactLine(request, now);
-  const followUp = followUpState(request, today);
   const topic = topicLabel(request.topic);
-  const book = (
-    <button
-      key="book"
-      type="button"
-      className={general ? pillSmAccent : pillSmPrimary}
-      aria-label={`Book ${request.name}`}
-      onClick={() => onBook(request)}
-    >
-      Book
+  const lead = primaryAction(request);
+  const history = onHistory && contacted && (
+    <button type="button" className={pillSmNeutral} aria-label={`Contact history ${request.name}`} onClick={() => onHistory(request)}>
+      History
     </button>
   );
-  const contacted = (
-    <button
-      key="contacted"
-      type="button"
-      className={general ? pillSmPrimary : pillSmNeutral}
-      aria-label={`Contacted ${request.name}`}
-      onClick={() => onContacted(request)}
+  const quiet = 'text-xs text-[var(--muted)]';
+  /** A part that takes the full width when stacked and one column in the table. */
+  const cell = (order: string) => `min-w-0 col-span-2 ${order} ${table ? 'tab:order-none tab:col-span-1' : ''}`;
+
+  return (
+    <li
+      className={`grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 px-5 py-3 ${table ? TABLE_COLS : ''} ${AGE_STRIPE[urgency]}`}
     >
-      Contacted
-    </button>
-  );
-  const actionPills = (
-    <>
-      {open && (
-        <span className="flex shrink-0 flex-wrap items-center gap-2">
-          {general ? [contacted, book] : [book, contacted]}
-          {canMessage && (
-            <button type="button" className={pillSmAccent} aria-label={`WhatsApp ${request.name}`} onClick={() => onMessage(request)}>
-              WhatsApp
-            </button>
+      <div className={`order-1 min-w-0 space-y-1 ${table ? 'tab:order-none' : ''}`}>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="font-display text-sm font-medium text-[var(--ink)]">{request.name}</span>
+          {open && (
+            <span data-status={status.tone} className={`whitespace-nowrap rounded-full px-1.5 text-[11px] font-semibold leading-4 ${STATUS_CHIP[status.tone]}`}>
+              {status.label}
+            </span>
           )}
-          {onHistory && stage === 'contacted' && (
-            <button type="button" className={pillSmNeutral} aria-label={`Contact history ${request.name}`} onClick={() => onHistory(request)}>
-              History
-            </button>
-          )}
-          <button type="button" className={pillSmNeutral} aria-label={`Close ${request.name}`} onClick={() => onClose(request)}>
-            Close
-          </button>
-        </span>
-      )}
-      {tab === 'closed' && !request.appointmentId && (
-        <span className="flex shrink-0 items-center gap-2">
-          <button type="button" className={pillSmNeutral} aria-label={`Reopen ${request.name}`} onClick={() => onReopen(request)}>
-            Reopen
-          </button>
-        </span>
-      )}
-    </>
-  );
-  if (grid) {
-    const stageChip = (
-      <span
-        data-stage={stage}
-        className={
-          stage === 'new'
-            ? 'rounded-full bg-[var(--teal-light)] px-1.5 text-[10px] font-semibold leading-4 text-[var(--teal-strong)]'
-            : 'rounded-full bg-[var(--paper)] px-1.5 text-[10px] font-semibold leading-4 text-[var(--muted)] ring-1 ring-[var(--border)]'
-        }
-      >
-        {stage === 'new' ? 'New' : 'Contacted'}
-      </span>
-    );
-    const kindChip = (
-      <span className="rounded-full bg-[var(--paper)] px-1.5 text-[10px] font-semibold leading-4 text-[var(--muted)] ring-1 ring-[var(--border)]">
-        {KIND_LABEL[enquiryKind(request)]}
-      </span>
-    );
-    return (
-      <li
-        className={`grid gap-x-4 gap-y-1.5 px-5 py-3 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1.6fr)_6.5rem_minmax(0,1.4fr)_auto] md:items-start ${open ? AGE_STRIPE[age] : ''}`.trim()}
-      >
-        <div className="min-w-0 space-y-0.5">
-          <div className="font-display text-sm font-medium text-[var(--ink)]">{request.name}</div>
-          <a href={`tel:${request.phone}`} className={linkChip}>
-            {request.phone}
-          </a>
-          <div className="flex flex-wrap items-center gap-1">
-            {source && <span className="text-xs text-[var(--muted)]">Source: {source}</span>}
-            <OnlineTag request={request} />
-          </div>
+          <OnlineTag request={request} />
         </div>
-        <div className="min-w-0 space-y-0.5 text-xs text-[var(--muted)]">
-          <div>{kindChip}</div>
-          <div>
-            {general ? (
-              topic ?? 'General enquiry'
-            ) : (
-              <>
-                <span className={open && past ? 'font-medium text-[var(--amber-strong)]' : undefined}>{awaitingWants(request, today)}</span>
-                {therapist ? `, with ${therapist}` : ''}
-              </>
-            )}
-          </div>
-          {request.notes && <div className="text-[var(--ink)]">{request.notes}</div>}
-          {open && bookedNote && <div className="font-medium text-[var(--teal-strong)]">{bookedNote}</div>}
-        </div>
+        <a href={`tel:${request.phone}`} className={`${linkChip} whitespace-nowrap`}>
+          {request.phone}
+        </a>
+        {source && <div className={quiet}>Source: {source}</div>}
+      </div>
+
+      <div className={`${cell('order-3')} space-y-0.5 pt-0.5 ${quiet}`}>
         <div>
-          <span data-age={open ? age : 'normal'} className={open ? AGE_CHIP[age] : AGE_CHIP.normal}>
-            {ageLabel(request.createdAt, now)}
-          </span>
+          {general ? (
+            <>
+              <span className="whitespace-nowrap rounded-full bg-[var(--paper)] px-1.5 text-[11px] font-semibold leading-4 text-[var(--muted)] ring-1 ring-[var(--border)]">
+                {KIND_LABEL.general}
+              </span>
+              {topic && <span className="ml-1.5">{topic}</span>}
+            </>
+          ) : (
+            <>
+              <span className={open && isPastDay(request, today) ? 'font-medium text-[var(--amber-strong)]' : undefined}>{awaitingWants(request, today)}</span>
+              {therapist ? `, with ${therapist}` : ''}
+            </>
+          )}
         </div>
-        <div className="min-w-0 space-y-0.5 text-xs text-[var(--muted)]">
-          {open && <div>{stageChip}</div>}
+        {request.notes && <div className="break-words text-[var(--ink)]">{request.notes}</div>}
+        {open && bookedNote && <div className="font-medium text-[var(--teal-strong)]">{bookedNote}</div>}
+      </div>
+
+      <div className={`order-2 pt-0.5 text-xs leading-4 ${table ? 'tab:order-none' : ''}`}>
+        <span data-age={age} className={`whitespace-nowrap ${AGE_CHIP[age]}`}>
+          {ageLabel(request.createdAt, now)}
+        </span>
+      </div>
+
+      {open && !last && !contacted ? (
+        // The New chip already says this when stacked; the table column should not look empty.
+        table && <div className={`hidden pt-0.5 tab:block ${quiet}`}>Not contacted yet</div>
+      ) : (
+        <div className={`${cell('order-4')} space-y-1 pt-0.5 ${quiet}`}>
           {open && last && (
-            <div>
-              {last}
-              {request.lastContactNote && <span className="text-[var(--ink)]"> · {request.lastContactNote}</span>}
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span>
+                <span className={table ? 'tab:hidden' : undefined}>Last contact: </span>
+                {last}
+              </span>
+              {history}
             </div>
           )}
-          {open && followUp && (
-            <div className={followUp === 'upcoming' ? undefined : 'font-medium text-[var(--amber-strong)]'}>
-              {followUp === 'overdue' ? 'Follow-up overdue' : followUp === 'today' ? 'Follow up today' : 'Follow up'} ({shortDay(request.followUpOn!)})
-            </div>
-          )}
+          {open && request.lastContactNote && <div className="break-words text-[var(--ink)]">{request.lastContactNote}</div>}
+          {tab === 'booked' && <div className="font-medium text-[var(--ink)]">{appointmentLabel ?? 'Booked'}</div>}
           {tab === 'closed' && (
             <div>
               <span className={request.closedReason === 'lapsed' ? 'font-medium text-[var(--amber-strong)]' : 'font-medium text-[var(--ink)]'}>
@@ -393,76 +364,32 @@ function EnquiryRow({
               {request.closedAt && ` · ${shortDay(closedDay(request.closedAt, zone))}`}
             </div>
           )}
+          {!(open && last) && history && <div>{history}</div>}
         </div>
-        <div className="md:justify-self-end">{actionPills}</div>
-      </li>
-    );
-  }
-  return (
-    <li className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 px-5 py-2.5 ${open ? AGE_STRIPE[age] : ''}`.trim()}>
-      <span className="min-w-0 flex-1 basis-48">
-        <span className="flex flex-wrap items-baseline gap-x-2">
-          <span className="font-display text-sm font-medium text-[var(--ink)]">{request.name}</span>
-          {general && (
-            <span className="rounded-full bg-[var(--paper)] px-1.5 text-[10px] font-semibold leading-4 text-[var(--muted)] ring-1 ring-[var(--border)]">
-              {KIND_LABEL.general}
-            </span>
-          )}
-          <OnlineTag request={request} />
-          {open && (
-            <span
-              data-stage={stage}
-              className={
-                stage === 'new'
-                  ? 'rounded-full bg-[var(--teal-light)] px-1.5 text-[10px] font-semibold leading-4 text-[var(--teal-strong)]'
-                  : 'rounded-full bg-[var(--paper)] px-1.5 text-[10px] font-semibold leading-4 text-[var(--muted)] ring-1 ring-[var(--border)]'
-              }
-            >
-              {stage === 'new' ? 'New' : 'Contacted'}
-            </span>
-          )}
-          <span data-age={open ? age : 'normal'} className={open ? AGE_CHIP[age] : AGE_CHIP.normal}>
-            {ageLabel(request.createdAt, now)}
-          </span>
-          <a href={`tel:${request.phone}`} className={linkChip}>
-            {request.phone}
-          </a>
-        </span>
-        <span className="block text-xs text-[var(--muted)]">
-          {general ? (
-            topic ?? 'General enquiry'
-          ) : (
-            <>
-              <span className={open && past ? 'font-medium text-[var(--amber-strong)]' : undefined}>{awaitingWants(request, today)}</span>
-              {therapist ? `, with ${therapist}` : ''}
-            </>
-          )}
-          {request.notes && <span className="text-[var(--ink)]"> · {request.notes}</span>}
-        </span>
-        {source && <span className="block text-xs text-[var(--muted)]">Source: {source}</span>}
-        {open && last && (
-          <span className="block text-xs text-[var(--muted)]">
-            Last contact: {last}
-            {request.lastContactNote && <span className="text-[var(--ink)]"> · {request.lastContactNote}</span>}
-          </span>
+      )}
+
+      <div className={`${cell('order-5')} flex flex-wrap items-center gap-2`}>
+        {open && (
+          <>
+            <button type="button" className={lead === 'update' ? pillSmPrimary : pillSmAccent} aria-label={`Update ${request.name}`} onClick={() => onUpdate(request)}>
+              Update
+            </button>
+            <button type="button" className={lead === 'book' ? pillSmPrimary : pillSmAccent} aria-label={`Book ${request.name}`} onClick={() => onBook(request)}>
+              Book
+            </button>
+            {canMessage && (
+              <button type="button" className={pillSmNeutral} aria-label={`WhatsApp ${request.name}`} onClick={() => onMessage(request)}>
+                WhatsApp
+              </button>
+            )}
+          </>
         )}
-        {open && followUp && (
-          <span className={`block text-xs ${followUp === 'upcoming' ? 'text-[var(--muted)]' : 'font-medium text-[var(--amber-strong)]'}`}>
-            {followUp === 'overdue' ? 'Follow-up overdue' : followUp === 'today' ? 'Follow up today' : 'Follow up'} ({shortDay(request.followUpOn!)})
-          </span>
+        {tab === 'closed' && !request.appointmentId && (
+          <button type="button" className={pillSmNeutral} aria-label={`Reopen ${request.name}`} onClick={() => onReopen(request)}>
+            Reopen
+          </button>
         )}
-        {tab === 'closed' && (
-          <span className="block text-xs text-[var(--muted)]">
-            <span className={request.closedReason === 'lapsed' ? 'font-medium text-[var(--amber-strong)]' : 'font-medium text-[var(--ink)]'}>
-              {closeReasonLabel(request.closedReason)}
-            </span>
-            {request.closedNote && <span className="text-[var(--ink)]"> · {request.closedNote}</span>}
-            {request.closedAt && ` · ${shortDay(closedDay(request.closedAt, zone))}`}
-          </span>
-        )}
-        {open && bookedNote && <span className="block text-xs font-medium text-[var(--teal-strong)]">{bookedNote}</span>}
-      </span>
-      {actionPills}
+      </div>
     </li>
   );
 }
