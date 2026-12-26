@@ -7,12 +7,13 @@ const AUTO_DISMISS_MS = { error: 30_000, info: 5_000 } as const;
 function NoticeItem({ notice }: { notice: Notice }) {
   // Hovering or focusing a notice pauses its auto-dismiss, so it can be read and copied.
   const [paused, setPaused] = useState(false);
+  const waits = Boolean(notice.link);
   useEffect(() => {
-    if (paused) return;
+    if (paused || waits) return;
     const id = window.setTimeout(() => noticeStore.dismiss(notice.id), AUTO_DISMISS_MS[notice.kind]);
     return () => window.clearTimeout(id);
     // `count` restarts the timer when the same message is raised again.
-  }, [notice.id, notice.kind, notice.count, paused]);
+  }, [notice.id, notice.kind, notice.count, paused, waits]);
   const error = notice.kind === 'error';
   return (
     <div
@@ -30,6 +31,17 @@ function NoticeItem({ notice }: { notice: Notice }) {
       <span className="min-w-0 flex-1">
         {notice.message}
         {notice.count > 1 && <span className="ml-1.5 rounded-full bg-black/10 px-1.5 text-xs font-medium">×{notice.count}</span>}
+        {notice.link && (
+          <a
+            href={notice.link.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-2 flex min-h-10 w-fit items-center rounded-lg bg-[var(--teal)] px-4 font-medium text-white hover:bg-[var(--teal-strong)]"
+            onClick={() => noticeStore.dismiss(notice.id)}
+          >
+            {notice.link.label}
+          </a>
+        )}
       </span>
       <button
         type="button"

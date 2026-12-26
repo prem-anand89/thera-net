@@ -7,10 +7,17 @@ import type { ReactNode } from 'react';
  * once in main.tsx, renders them.
  */
 
+export interface NoticeLink {
+  label: string;
+  href: string;
+}
+
 export interface Notice {
   id: number;
   kind: 'error' | 'info';
   message: string;
+  /** Something to open from the notice. A real link, so no pop-up blocker stops it; the notice then waits to be used or closed. */
+  link?: NoticeLink;
   /** How many times this same message was raised while it was on screen. */
   count: number;
 }
@@ -62,19 +69,19 @@ export const noticeStore = {
 /** At most this many notices are on screen; the oldest is dropped first. */
 export const MAX_NOTICES = 3;
 
-function push(kind: Notice['kind'], message: string) {
+function push(kind: Notice['kind'], message: string, link?: NoticeLink) {
   // The same message again (a repeated failure): count it instead of stacking copies.
-  const existing = notices.find((n) => n.kind === kind && n.message === message);
+  const existing = notices.find((n) => n.kind === kind && n.message === message && n.link?.href === link?.href);
   if (existing) {
     notices = notices.map((n) => (n.id === existing.id ? { ...n, count: n.count + 1 } : n));
   } else {
-    notices = [...notices, { id: nextId++, kind, message, count: 1 }].slice(-MAX_NOTICES);
+    notices = [...notices, { id: nextId++, kind, message, count: 1, ...(link ? { link } : {}) }].slice(-MAX_NOTICES);
   }
   emit();
 }
 
 export const notify = {
-  error: (message: string) => push('error', message),
+  error: (message: string, link?: NoticeLink) => push('error', message, link),
   info: (message: string) => push('info', message),
 };
 
