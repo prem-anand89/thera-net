@@ -620,7 +620,7 @@ describe('ChiefComplaintSection — complaint areas (plan rev 2, step 3)', { tim
     render(<Harness />);
     pickArea('Spine & trunk', 'Pelvis');
     expect(screen.queryByText('Where:')).toBeNull();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Lower abdomen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lower abdomen' }));
     expect(screen.getByText('Where:')).toBeTruthy();
     expect(read().chiefComplaint.areaSpots).toEqual({ pelvis: { spots: ['Lower abdomen'] } });
   });
@@ -630,7 +630,7 @@ describe('ChiefComplaintSection — complaint areas (plan rev 2, step 3)', { tim
     pickArea('Lower limb', 'Knee');
     fireEvent.click(screen.getByRole('button', { name: '+ Secondary complaint' }));
     pickArea('Upper limb', 'Elbow', 'Secondary complaint 1 areas');
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Outer side' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Outer side' }));
     const cc = read().chiefComplaint;
     expect(cc.areaSpots).toBeUndefined();
     expect(cc.secondaryComplaints?.[0]).toMatchObject({ complaintAreas: ['elbow'], areaSpots: { elbow: { faces: ['La'] } } });

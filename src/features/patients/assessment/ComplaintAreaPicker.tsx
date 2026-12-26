@@ -40,6 +40,8 @@ const smallBtn =
 const linkBtn = 'min-h-8 rounded px-1.5 text-xs font-medium';
 const boxCls = 'flex min-h-10 w-full items-center justify-between gap-2 rounded-lg border bg-[var(--surface)] px-3 py-1.5 text-left text-label';
 const miniLabel = 'text-xs font-semibold text-[var(--ink)]';
+/** On a phone Region fills the row beside Side and Location has its own; from iPad up all three share one row. */
+const regionCls = 'min-w-0 flex-1 tab:w-60 tab:flex-none';
 const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 const toggled = <T,>(list: readonly T[] | undefined, x: T): T[] => (list?.includes(x) ? list.filter((y) => y !== x) : [...(list ?? []), x]);
 
@@ -164,10 +166,16 @@ export function ComplaintAreaPicker({
     showLocation();
   }
 
+  // The body parts are a small joined bar (like Onset) and the regions pills (like Primary symptoms): only one list is
+  // ever open, so the pills never stack on other pills.
   function regionList(index: number) {
     return (
       <div className="space-y-2">
-        <div className="grid grid-cols-4 gap-px overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--border)]" role="tablist" aria-label={`${label} body part`}>
+        <div
+          className="grid grid-cols-4 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)] tab:inline-flex tab:w-fit"
+          role="tablist"
+          aria-label={`${label} body part`}
+        >
           {COMPLAINT_AREA_GROUPS.map((g) => (
             <Button
               key={g.key}
@@ -175,10 +183,8 @@ export function ComplaintAreaPicker({
               role="tab"
               aria-selected={g.key === group}
               onClick={() => setGroup(g.key === group ? null : g.key)}
-              className={`min-h-11 px-1 text-xs font-semibold leading-tight transition-colors ${
-                g.key === group
-                  ? 'bg-[var(--teal-light)] text-[var(--teal-strong)] shadow-[inset_0_-3px_var(--teal)]'
-                  : 'bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--teal-light)]'
+              className={`min-h-9 border-l border-[var(--border)] px-1 text-xs font-medium leading-tight transition-colors first:border-l-0 tab:px-3 tab:text-label ${
+                g.key === group ? 'bg-[var(--teal-mid)] text-white' : 'text-[#5c6469] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
               }`}
             >
               {g.label}
@@ -186,22 +192,12 @@ export function ComplaintAreaPicker({
           ))}
         </div>
         {group && (
-          <div className="overflow-hidden rounded-lg border border-[var(--border)]" role="tabpanel">
-            <div className="-mb-px -mr-px grid grid-cols-3">
-              {COMPLAINT_AREA_KEYS.filter((k) => COMPLAINT_AREAS[k].group === group && (k === areas[index] || !areas.includes(k))).map((k) => (
-                <Button
-                  key={k}
-                  type="button"
-                  aria-pressed={k === areas[index]}
-                  onClick={() => pick(index, k)}
-                  className={`min-h-11 border-b border-r border-[var(--border)] px-1 text-label font-medium transition-colors ${
-                    k === areas[index] ? 'bg-[var(--teal-mid)] text-white' : 'bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--teal-light)]'
-                  }`}
-                >
-                  {COMPLAINT_AREAS[k].label}
-                </Button>
-              ))}
-            </div>
+          <div className="flex flex-wrap gap-1.5" role="tabpanel">
+            {COMPLAINT_AREA_KEYS.filter((k) => COMPLAINT_AREAS[k].group === group && (k === areas[index] || !areas.includes(k))).map((k) => (
+              <ChipButton key={k} selected={k === areas[index]} onClick={() => pick(index, k)}>
+                {COMPLAINT_AREAS[k].label}
+              </ChipButton>
+            ))}
           </div>
         )}
       </div>
@@ -265,21 +261,22 @@ export function ComplaintAreaPicker({
     );
   }
 
-  const location = (k: ComplaintAreaKey) => (
-    <AreaLocation
-      label={label}
-      area={k}
-      spot={cleanSpot(areaSpots?.[k]) ?? {}}
-      disabled={disabled}
-      open={open?.list === 'location' && open.area === k}
-      onToggle={() => setOpen(open?.list === 'location' && open.area === k ? null : { list: 'location', area: k })}
-      onChange={(s) => onSpotChange(k, s)}
-    />
+  const locationOpen = (k: ComplaintAreaKey) => open?.list === 'location' && open.area === k;
+  const spotOf = (k: ComplaintAreaKey): AreaSpot => cleanSpot(areaSpots?.[k]) ?? {};
+  const locationBox = (k: ComplaintAreaKey) => (
+    <LocationBox area={k} spot={spotOf(k)} disabled={disabled} open={locationOpen(k)} onToggle={() => setOpen(locationOpen(k) ? null : { list: 'location', area: k })} />
   );
+  /** The one list that is open for a row, under it. */
+  const openList = (index: number) => {
+    const k = areas[index];
+    if (disabled) return null;
+    if (regionOpen(index)) return regionList(index);
+    return k && locationOpen(k) ? <LocationList label={label} area={k} spot={spotOf(k)} onChange={(sp) => onSpotChange(k, sp)} /> : null;
+  };
 
   return (
-    <div role="group" aria-label={label} ref={root} className="max-w-xl space-y-2.5">
-      <div className="flex items-end gap-3">
+    <div role="group" aria-label={label} ref={root} className="space-y-2.5">
+      <div className="flex flex-wrap items-end gap-x-3 gap-y-2.5">
         <div data-testid="complaint-side">
           <p className={`${miniLabel} mb-1`}>Side</p>
           <div role="group" aria-label={sideLabel} className="inline-flex overflow-hidden rounded-lg border border-[var(--border)]">
@@ -301,22 +298,24 @@ export function ComplaintAreaPicker({
             ))}
           </div>
         </div>
-        <div className="min-w-0 flex-1">
+        <div className={regionCls}>
           <Row action={regionActions(0)}>Region</Row>
           {regionBox(0)}
         </div>
+        {areas[0] && locationBox(areas[0])}
       </div>
-      {!disabled && regionOpen(0) && regionList(0)}
-      {areas[0] && location(areas[0])}
+      {openList(0)}
 
       {areas.slice(1).map((k, n) => (
         <div key={k} className="space-y-2.5 border-t border-[var(--border)] pt-2">
-          <div>
-            <Row action={regionActions(n + 1)}>Region {n + 2}</Row>
-            {regionBox(n + 1)}
+          <div className="flex flex-wrap items-end gap-x-3 gap-y-2.5">
+            <div className={regionCls}>
+              <Row action={regionActions(n + 1)}>Region {n + 2}</Row>
+              {regionBox(n + 1)}
+            </div>
+            {locationBox(k)}
           </div>
-          {!disabled && regionOpen(n + 1) && regionList(n + 1)}
-          {location(k)}
+          {openList(n + 1)}
         </div>
       ))}
 
@@ -395,85 +394,77 @@ const Row = ({ children, action }: { children: ReactNode; action?: ReactNode }) 
   </div>
 );
 
-/** Where inside one region: a tick list, so several places can be chosen, and a line to type your own. */
-function AreaLocation({
-  label,
+/** The chosen places of one region, in words; opens `LocationList`. In a completed note, the words only. */
+function LocationBox({
   area,
   spot,
   disabled,
   open,
   onToggle,
-  onChange,
 }: {
-  label: string;
   area: ComplaintAreaKey;
   spot: AreaSpot;
   disabled?: boolean;
   open: boolean;
   onToggle: () => void;
-  onChange: (spot: AreaSpot) => void;
 }) {
+  const words = cap(spotWords(area, spot));
+  const listed = AREA_SPOT_OPTIONS[area].faces.length + AREA_SPOT_OPTIONS[area].spots.length > 0;
+  if (disabled && !words) return null;
+  return (
+    <div className="min-w-0 basis-full tab:max-w-md tab:flex-1 tab:basis-0">
+      <p className={`${miniLabel} mb-1`}>
+        Location {!disabled && <span className="font-normal text-[var(--muted)]">Optional</span>}
+      </p>
+      {disabled ? (
+        <p className="flex min-h-10 items-center text-label text-[var(--ink)]" data-testid="area-spots-read">
+          {words}
+        </p>
+      ) : (
+        <Button
+          type="button"
+          data-location={area}
+          aria-expanded={open}
+          aria-label={`Location, ${COMPLAINT_AREAS[area].label}${words ? `: ${words}` : ''}`}
+          onClick={onToggle}
+          className={`${boxCls} ${open ? 'border-[var(--teal)] ring-1 ring-inset ring-[var(--teal)]' : 'border-[var(--border)]'}`}
+        >
+          <span className={`min-w-0 ${words ? 'font-semibold text-[var(--ink)]' : 'text-[var(--muted)]'}`}>
+            {words || (open && listed ? 'Pick any that apply' : 'Add location')}
+          </span>
+          <Caret open={open} />
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** Where inside one region: pills, several can be chosen, and a line to type your own. */
+function LocationList({ label, area, spot, onChange }: { label: string; area: ComplaintAreaKey; spot: AreaSpot; onChange: (spot: AreaSpot) => void }) {
   const { faces, spots } = AREA_SPOT_OPTIONS[area];
   const name = COMPLAINT_AREAS[area].label;
-  const words = cap(spotWords(area, spot));
-  if (disabled) {
-    return words ? (
-      <p className="text-label text-[var(--ink)]" data-testid="area-spots-read">
-        <span className={miniLabel}>Location</span> {words}
-      </p>
-    ) : null;
-  }
   // A word saved from an earlier list still shows, so it can be read and removed.
   const allSpots = [...spots, ...(spot.spots ?? []).filter((s) => !spots.includes(s))];
-  const tick = (text: string, on: boolean, next: () => AreaSpot) => (
-    <label key={text} className="flex min-h-10 cursor-pointer items-center gap-2 text-label text-[var(--ink)]">
-      <input type="checkbox" className="h-4 w-4 shrink-0 accent-[var(--teal-mid)]" checked={on} onChange={() => onChange(next())} />
-      {text}
-    </label>
-  );
-  const faceTicks = faces.map((f) => tick(f.label, Boolean(spot.faces?.includes(f.key)), () => ({ ...spot, faces: toggled(spot.faces, f.key) })));
-  const spotTicks = allSpots.map((s) => tick(s, Boolean(spot.spots?.includes(s)), () => ({ ...spot, spots: toggled(spot.spots, s) })));
-  const both = faceTicks.length > 0 && spotTicks.length > 0;
   return (
-    <div>
-      <p className={`${miniLabel} mb-1`}>
-        Location <span className="font-normal text-[var(--muted)]">Optional</span>
-      </p>
-      <Button
-        type="button"
-        data-location={area}
-        aria-expanded={open}
-        aria-label={`Location, ${name}${words ? `: ${words}` : ''}`}
-        onClick={onToggle}
-        className={`${boxCls} ${open ? 'border-[var(--teal)] ring-1 ring-inset ring-[var(--teal)]' : 'border-[var(--border)]'}`}
-      >
-        <span className={`min-w-0 ${words ? 'font-semibold text-[var(--ink)]' : 'text-[var(--muted)]'}`}>
-          {words || (open && (faces.length > 0 || spots.length > 0) ? 'Tick any that apply' : 'Add location')}
-        </span>
-        <Caret open={open} />
-      </Button>
-      {open && (
-        <div role="group" aria-label={`${label}, ${name} location`} className="mt-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 pb-3 pt-1">
-          <div className={`grid gap-x-3 ${both ? 'grid-cols-[1fr_1.3fr]' : 'grid-cols-2'}`}>
-            {both ? (
-              <>
-                <div>{faceTicks}</div>
-                <div>{spotTicks}</div>
-              </>
-            ) : (
-              [...faceTicks, ...spotTicks]
-            )}
-          </div>
-          <input
-            aria-label={`${name}, other location`}
-            className="mt-1.5 min-h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
-            placeholder="Or type your own"
-            maxLength={80}
-            value={spot.other ?? ''}
-            onChange={(e) => onChange({ ...spot, other: e.target.value })}
-          />
-        </div>
-      )}
+    <div role="group" aria-label={`${label}, ${name} location`} className="flex flex-wrap items-center gap-1.5">
+      {faces.map((f) => (
+        <ChipButton key={f.key} selected={Boolean(spot.faces?.includes(f.key))} onClick={() => onChange({ ...spot, faces: toggled(spot.faces, f.key) })}>
+          {f.label}
+        </ChipButton>
+      ))}
+      {allSpots.map((s) => (
+        <ChipButton key={s} selected={Boolean(spot.spots?.includes(s))} onClick={() => onChange({ ...spot, spots: toggled(spot.spots, s) })}>
+          {s}
+        </ChipButton>
+      ))}
+      <input
+        aria-label={`${name}, other location`}
+        className="min-h-8 w-44 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-label"
+        placeholder="Or type your own"
+        maxLength={80}
+        value={spot.other ?? ''}
+        onChange={(e) => onChange({ ...spot, other: e.target.value })}
+      />
     </div>
   );
 }
