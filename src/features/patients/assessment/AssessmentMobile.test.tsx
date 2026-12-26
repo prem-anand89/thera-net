@@ -135,7 +135,7 @@ describe('AssessmentEditorPage phone layout at 390px (P3 slice 3b)', () => {
     fireEvent.click(within(ccSec).getByRole('button', { name: 'Expand Chief complaint' }));
 
     // Slice 13: Side sits in Problem & region, Primary symptoms in Symptoms & onset
-    expect(within(screen.getByTestId('cc-block-problem')).getByTestId('cc-side-col')).toBeTruthy();
+    expect(within(screen.getByTestId('cc-block-problem')).getByTestId('complaint-side')).toBeTruthy();
     expect(within(screen.getByTestId('cc-block-symptoms')).getByTestId('cc-symptoms-col')).toBeTruthy();
 
     // Space rules (owner, 2026-11-27): Presenting problem starts at one line and grows with its text

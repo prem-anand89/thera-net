@@ -16,7 +16,10 @@ afterEach(() => {
 /** Opens a body-part tab of a complaint-areas picker and taps an area. */
 function pickArea(group: string, area: string, pickerName = 'Complaint areas') {
   const picker = screen.getByRole('group', { name: pickerName });
-  fireEvent.click(within(picker).getByRole('tab', { name: group }));
+  // With a region chosen the body parts are folded: + Add region opens them for another one.
+  if (!within(picker).queryByRole('tablist')) fireEvent.click(within(picker).getByRole('button', { name: /^Add to / }));
+  const tab = within(picker).getByRole('tab', { name: group });
+  if (tab.getAttribute('aria-selected') !== 'true') fireEvent.click(tab);
   fireEvent.click(within(picker).getByRole('button', { name: area }));
 }
 
@@ -494,7 +497,7 @@ describe('ChiefComplaintSection — complaint areas (plan rev 2, step 3)', { tim
   const read = () =>
     JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
 
-  it('the first area is main; Make main swaps it and the exam region follows; the tab count shows', () => {
+  it('the first area is main; Make main swaps it and the exam region follows', () => {
     render(<Harness />);
     pickArea('Upper limb', 'Shoulder');
     pickArea('Upper limb', 'Scapula');
@@ -506,8 +509,7 @@ describe('ChiefComplaintSection — complaint areas (plan rev 2, step 3)', { tim
 
     pickArea('Head & neck', 'Neck');
     expect(read().chiefComplaint.complaintAreas).toEqual(['scapula', 'shoulder', 'neck']);
-    const tab = screen.getByRole('tab', { name: 'Head & neck' });
-    expect(tab.textContent).toContain('1');
+    expect(screen.queryByRole('tab')).toBeNull();
   });
 
   it('an area that is not next to the others asks: Add as secondary complaint', () => {
@@ -595,6 +597,10 @@ describe('ChiefComplaintSection — complaint areas (plan rev 2, step 3)', { tim
     expect(screen.getByRole('button', { name: 'Headache' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Jaw (TMJ)' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Headache' }));
+    // The condition is a question of its own under Symptoms, not part of the location.
+    expect(within(screen.getByTestId('cc-block-symptoms')).getByRole('button', { name: 'Headache' })).toBeTruthy();
+    // A lone region is taken off from its open list.
+    fireEvent.click(screen.getByRole('button', { name: 'Region 1: Head' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove Head' }));
     pickArea('Head & neck', 'Face / jaw');
     expect(screen.getByRole('button', { name: 'Jaw (TMJ)' })).toBeTruthy();
@@ -608,6 +614,26 @@ describe('ChiefComplaintSection — complaint areas (plan rev 2, step 3)', { tim
     pickArea('Spine & trunk', 'Abdomen');
     expect(screen.getByText('Where:')).toBeTruthy();
     expect(read().chiefComplaint.anatomicalRegion).toBe('');
+  });
+
+  it('Pelvis with Lower abdomen asks the abdominal questions too', () => {
+    render(<Harness />);
+    pickArea('Spine & trunk', 'Pelvis');
+    expect(screen.queryByText('Where:')).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Lower abdomen' }));
+    expect(screen.getByText('Where:')).toBeTruthy();
+    expect(read().chiefComplaint.areaSpots).toEqual({ pelvis: { spots: ['Lower abdomen'] } });
+  });
+
+  it('a secondary complaint records its own side, region and location', () => {
+    render(<Harness />);
+    pickArea('Lower limb', 'Knee');
+    fireEvent.click(screen.getByRole('button', { name: '+ Secondary complaint' }));
+    pickArea('Upper limb', 'Elbow', 'Secondary complaint 1 areas');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Outer side' }));
+    const cc = read().chiefComplaint;
+    expect(cc.areaSpots).toBeUndefined();
+    expect(cc.secondaryComplaints?.[0]).toMatchObject({ complaintAreas: ['elbow'], areaSpots: { elbow: { faces: ['La'] } } });
   });
 
   it('removing the main area drops aggravating movements the new region does not offer', () => {

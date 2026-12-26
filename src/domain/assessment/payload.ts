@@ -39,11 +39,22 @@ export const COMPLAINT_AREA_KEYS = [
 ] as const;
 export type ComplaintAreaKey = (typeof COMPLAINT_AREA_KEYS)[number];
 
+/** A side of the body part: front, back, inner, outer. The letters are the FM chart's own (an, re, me, la). */
+export type AreaFace = 'An' | 'Re' | 'Me' | 'La';
+/** Where exactly inside one complaint area: `areaSpots.ts` has the choices and the wording. */
+export interface AreaSpot {
+  faces?: AreaFace[];
+  spots?: string[];
+  other?: string;
+}
+
 /** Where a complaint is (shared by the chief complaint and every secondary complaint). All optional: a note
  *  without `complaintAreas` is an older note and keeps its region-only behaviour and wording. */
 export interface ComplaintSiteV14 {
   /** Index 0 is the main area (★). A connected run of neighbouring segments, at most 3 distinct segments. */
   complaintAreas?: ComplaintAreaKey[];
+  /** Where exactly the patient feels it inside a chosen area. */
+  areaSpots?: Partial<Record<ComplaintAreaKey, AreaSpot>>;
   /** Radiating pain: where it is felt (never opens an exam). Counts toward the 3 segments. */
   radiatesTo?: ComplaintAreaKey[];
   /** Side of the radiating limb when the complaint itself is Central / unset (e.g. central low back → right foot). */

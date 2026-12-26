@@ -1,6 +1,7 @@
 import type { AssessmentPayloadV14, SinceUnit } from '../payload';
 import { cleanAreas } from '../complaintAreas';
 import { regionPhrase } from '../regions';
+import { sitePhrase } from '../areaSpots';
 import { complaintSubject, courseClause, onsetClause } from './complaintSite';
 
 const MON = [
@@ -172,7 +173,10 @@ export function secondaryItems(
           : andList(sy);
       const prefix = 'secondary complaint' + (all.length > 1 ? ' ' + (i + 1) : '') + ': ';
 
-      if (!full) return head ? { prefix, body: head } : null;
+      const spot = withAreas ? sitePhrase(row, row.symptoms ?? []) : '';
+      const at = spot ? ` (${spot})` : '';
+
+      if (!full) return head ? { prefix, body: head + at } : null;
 
       const cur = row.nrs?.current;
       const worst = row.nrs?.worst;
@@ -186,7 +190,7 @@ export function secondaryItems(
               ? `worst ${worst}/10`
               : '';
       const headWithPain =
-        hasNrs && head && /\bpain$/i.test(head) ? `${head} ${nrsScore}` : head;
+        (hasNrs && head && /\bpain$/i.test(head) ? `${head} ${nrsScore}` : head) + at;
       const sev = hasNrs
         ? /\bpain$/i.test(head)
           ? ''
