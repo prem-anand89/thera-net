@@ -104,4 +104,14 @@ describe('LetterheadPreview', () => {
     expect(logo).toBeInTheDocument();
     expect(logo).toHaveAttribute('src', 'https://example.com/logo.png');
   });
+
+  it('lays the letterhead out as a full page whatever the screen width', () => {
+    const { container } = render(
+      <LetterheadPreview draft={{ ...mockClinic, tagline: null } as unknown as Clinic} logoUrl={null} partnerLogoUrl={null} />
+    );
+    const header = container.querySelector('header')!;
+    expect(header.closest('.doc-fixed-page')).not.toBeNull();
+    // `sm:` follows the phone's width, not the page's, and would drop the address under the logo.
+    expect(container.querySelector('.doc-fixed-page')!.innerHTML).not.toMatch(/[\s"]sm:/);
+  });
 });

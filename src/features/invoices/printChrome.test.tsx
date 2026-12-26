@@ -45,17 +45,17 @@ describe('PrintLetterhead', () => {
     expect(screen.getByText('Partner')).toBeInTheDocument();
   });
 
-  it('stacks the letterhead below sm: to avoid colliding on phones while keeping sm:/print: two-column', () => {
+  it('stacks the letterhead below doc-wide: to avoid colliding on phones while keeping doc-wide:/print: two-column', () => {
     const { container } = render(<PrintLetterhead clinic={{ ...clinic, name: 'Beyond Mechanics' }} logoUrl={null} partnerLogoUrl={null} />);
     const header = container.querySelector('header')!;
     expect(header.className).toContain('grid-cols-1');
-    expect(header.className).toContain('sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]');
+    expect(header.className).toContain('doc-wide:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]');
     expect(header.className).toContain('print:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]');
   });
 
   it('steps down the clinic name font size for long names so they balance cleanly', () => {
     const { rerender } = render(<PrintLetterhead clinic={{ ...clinic, name: 'Beyond Mechanics' }} logoUrl={null} partnerLogoUrl={null} />);
-    expect(screen.getByRole('heading', { level: 1 }).className).toContain('sm:text-[24px]');
+    expect(screen.getByRole('heading', { level: 1 }).className).toContain('doc-wide:text-[24px]');
 
     rerender(
       <PrintLetterhead
@@ -65,7 +65,7 @@ describe('PrintLetterhead', () => {
       />
     );
     const h1 = screen.getByRole('heading', { level: 1 });
-    expect(h1.className).toContain('sm:text-[18px]');
+    expect(h1.className).toContain('doc-wide:text-[18px]');
     expect(h1.className).toContain('[text-wrap:balance]');
   });
 });

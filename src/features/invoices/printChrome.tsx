@@ -15,11 +15,11 @@ import type { Clinic } from '@/domain/types';
 function letterheadNameSizeClass(name: string, compact: boolean): string {
   const len = name.trim().length;
   if (compact) {
-    return len > 36 ? 'text-base sm:text-[17px] print:text-[17px]' : 'text-xl';
+    return len > 36 ? 'text-base doc-wide:text-[17px] print:text-[17px]' : 'text-xl';
   }
-  if (len > 46) return 'text-base sm:text-[18px] print:text-[18px]';
-  if (len > 28) return 'text-lg sm:text-[20px] print:text-[20px]';
-  return 'text-xl sm:text-[24px] print:text-[24px]';
+  if (len > 46) return 'text-base doc-wide:text-[18px] print:text-[18px]';
+  if (len > 28) return 'text-lg doc-wide:text-[20px] print:text-[20px]';
+  return 'text-xl doc-wide:text-[24px] print:text-[24px]';
 }
 
 export function PrintLetterhead({
@@ -45,7 +45,7 @@ export function PrintLetterhead({
   // name alone doesn't mean there is a partner: only a clinic with partner mode on prints it.
   const partnerName = clinic.hasPartner ? clinic.partnerHospitalName : null;
   return (
-    <header className="doc-paper grid grid-cols-1 gap-3 border-b-[1.5px] border-[var(--doc-rule)] pb-3 sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] sm:items-start sm:gap-5 print:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] print:items-start print:gap-5">
+    <header className="doc-paper grid grid-cols-1 gap-3 border-b-[1.5px] border-[var(--doc-rule)] pb-3 doc-wide:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] doc-wide:items-start doc-wide:gap-5 print:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] print:items-start print:gap-5">
       <div className="flex min-w-0 items-start gap-3.5">
         {logoUrl && (
           <img
@@ -88,8 +88,8 @@ export function PrintLetterhead({
       </div>
 
       <div
-        className={`${compact ? 'sm:max-w-[185px] print:max-w-[185px]' : 'sm:max-w-[280px] print:max-w-[280px]'
-          } space-y-0.5 sm:justify-self-end print:justify-self-end text-left sm:text-right print:text-right leading-snug text-[var(--muted)] ${small}`}
+        className={`${compact ? 'doc-wide:max-w-[185px] print:max-w-[185px]' : 'doc-wide:max-w-[280px] print:max-w-[280px]'
+          } space-y-0.5 doc-wide:justify-self-end print:justify-self-end text-left doc-wide:text-right print:text-right leading-snug text-[var(--muted)] ${small}`}
       >
         {clinic.address && <p className="whitespace-pre-line break-words">{clinic.address}</p>}
         {clinic.phone && <p>{clinic.phone}</p>}
@@ -271,9 +271,9 @@ export function PrintSignatureFooter({
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const showImage = Boolean(signatureUrl) && failedUrl !== signatureUrl;
   return (
-    <footer className="mt-6 flex flex-wrap items-end justify-between gap-4 border-t border-[var(--border)] pt-3 text-[10px] text-[var(--muted)] sm:flex-nowrap sm:gap-5 print:flex-nowrap print:gap-5">
+    <footer className="mt-6 flex flex-wrap items-end justify-between gap-4 border-t border-[var(--border)] pt-3 text-[10px] text-[var(--muted)] doc-wide:flex-nowrap doc-wide:gap-5 print:flex-nowrap print:gap-5">
       <div className="min-w-0">{left}</div>
-      <div className="min-w-0 shrink-0 text-center sm:min-w-[170px] print:min-w-[170px]">
+      <div className="min-w-0 shrink-0 text-center doc-wide:min-w-[170px] print:min-w-[170px]">
         <div className="flex h-10 items-end justify-center">
           {showImage && (
             <img
