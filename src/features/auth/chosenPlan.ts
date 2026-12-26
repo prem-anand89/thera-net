@@ -1,4 +1,4 @@
-import { PLAN_TIER_LABELS, tierRank } from '@/domain/plans';
+import { tierRank } from '@/domain/plans';
 import type { PaidTier, PlanBilling } from '@/domain/planOffer';
 import type { PlanTier, UUID } from '@/domain/types';
 import { db } from '@/lib/db';
@@ -79,26 +79,18 @@ export async function requestChosenPlan(clinic: { id: UUID; name: string }, acco
   }
   if (!tier) return;
   try {
-    await planRequestService.send(
-      clinic,
-      { tier, source: 'signup', feature: null, billing },
-      [
-        `New clinic, chose ${PLAN_TIER_LABELS[tier]} on the website`,
-        '',
-        `Clinic: ${clinic.name}`,
-        `Current plan: ${PLAN_TIER_LABELS.lite}`,
-        ...(billing ? [`Wants to pay: ${billing}`] : []),
-      ].join('\n')
-    );
-    await db.meta.put({ key: noteKey(clinic.id), value: tier });
+    await planRequestService.send(clinic, { tier, source: 'signup', feature: null, billing });
+    await db.meta.put({ key: noteKey(clinic.id), value: billing ? `${tier}:${billing}` : tier });
   } catch (e) {
     console.error('Could not send the chosen plan:', e);
   }
 }
 
 /** What Workspace says about the plan chosen at sign-up: null once dismissed, or once the clinic has it. */
-export async function chosenPlanToMention(clinicId: UUID, current: PlanTier): Promise<PaidTier | null> {
-  const tier = paidTier((await db.meta.get(noteKey(clinicId)))?.value);
-  return tier && tierRank(tier) > tierRank(current) ? tier : null;
+export async function chosenPlanToMention(clinicId: UUID, current: PlanTier): Promise<{ tier: PaidTier; billing: PlanBilling | null } | null> {
+  // "solo:yearly", or "solo" when they did not say how to pay (and in notes kept before billing was).
+  const [plan, billing] = String((await db.meta.get(noteKey(clinicId)))?.value ?? '').split(':');
+  const tier = paidTier(plan);
+  return tier && tierRank(tier) > tierRank(current) ? { tier, billing: billingOf(billing) } : null;
 }
 export const dismissChosenPlan = (clinicId: UUID) => db.meta.delete(noteKey(clinicId));

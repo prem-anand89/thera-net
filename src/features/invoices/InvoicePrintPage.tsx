@@ -306,8 +306,7 @@ export function InvoicePrintPage() {
   const letterheadRegNo = printedRegistrationNo(clinic, null).letterhead;
 
   // "Save as PDF" in the browser's print dialog names the file after
-  // document.title, which is otherwise stuck on the app-wide "TheraNet —
-  // Patient Visit Ledger" — useless for a document staff hand to a patient
+  // document.title, which is otherwise stuck on the app-wide "TheraNet" — useless for a document staff hand to a patient
   // or file with a claim. Restored on unmount so navigating away doesn't
   // leave the browser tab mistitled.
   useEffect(() => {

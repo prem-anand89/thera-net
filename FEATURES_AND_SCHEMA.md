@@ -2360,8 +2360,8 @@ supabase/                SQL migrations, RLS policies, RPCs, realtime
 
 ### Security hardening (edge functions and browser)
 
-- **Internal hooks fail closed.** `send-push`, `send-agenda` and `notify-therapist` (database-triggered, `verify_jwt = false`) accept a call only with the `x-hook-secret` header equal to the `EDGE_HOOK_SECRET` function secret (`_shared/hookAuth.ts`). With no secret set every call is refused, so the secret (same value as the vault's `edge_hook_secret`) must exist before these functions are deployed.
-- **`brevo-mailer` needs a signed-in user.** It verifies the login (`auth.getUser`), takes the sender's id and name from it, accepts only the `bug`/`feature`/`support` categories, and caps every field's length. `src/lib/errorReporting.ts` sends only a sanitised path (`sanitizeUrl`: no query/hash, tokens and ids replaced) and only while signed in; the message and stack go through `scrubText`, which removes phone numbers, emails, ids, tokens, dumped records and the values a database error quotes. It works by shape and cannot recognise a bare name, so never put patient details in an error message.
+- **Internal hooks fail closed.** `send-push`, `send-agenda`, `notify-therapist` and the plan request path of `brevo-mailer` (database-triggered, `verify_jwt = false`) accept a call only with the `x-hook-secret` header equal to the `EDGE_HOOK_SECRET` function secret (`_shared/hookAuth.ts`). With no secret set every call is refused, so the secret (same value as the vault's `edge_hook_secret`) must exist before these functions are deployed.
+- **`brevo-mailer` needs a signed-in user, or the database's hook secret** (plan requests only). The emails are written in `_shared/supportEmails.ts` and sent by `_shared/sendSupportEmail.ts` (three tries). Reply goes to the customer's **confirmed** address (`replyTo`), never to one the browser names; the clinic's name and phone are read as that person, so a clinic they are not in stays unnamed. For a signed-in user it verifies the login (`auth.getUser`), takes the sender's id and name from it, accepts only the `bug`/`feature`/`support` categories, and caps every field's length. `src/lib/errorReporting.ts` sends only a sanitised path (`sanitizeUrl`: no query/hash, tokens and ids replaced) and only while signed in; the message and stack go through `scrubText`, which removes phone numbers, emails, ids, tokens, dumped records and the values a database error quotes. It works by shape and cannot recognise a bare name, so never put patient details in an error message.
 - **CORS.** Functions the browser calls (`invite-therapist`, `brevo-mailer`, `send-whatsapp-template`, `hep-media`) answer only the app's own origins (`_shared/cors.ts`, `applyCors`): the `ALLOWED_ORIGINS` secret (comma-separated exact origins) or, when unset, the production URL and localhost 5173/5174. Add a new domain or preview URL to the secret before using it, or the browser blocks its calls. Other origins get no `Access-Control-Allow-Origin`.
 - **HTTP headers (`vercel.json`).** Every page gets `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy` (camera, microphone and geolocation off) and HSTS, plus an **enforced** `Content-Security-Policy` (since 2026-12-24) that allows only the app, Google Fonts, Supabase (https and wss) and the R2 picture host. `/f/` and `/p/` links also get `X-Robots-Tag: noindex, nofollow`. The page has no inline script (the blank-page recovery code is `public/blank-recovery.js`); a new third-party host or inline script needs the policy updated, or the browser blocks it (test the built app with these headers: the dev server sends none).
 - **CSV exports** (`src/domain/csv.ts`): every export cell goes through `csvQuoted`/`csvMinimal`, which prefix text starting with `=`, `+`, `-` or `@` with an apostrophe; numbers and numeric text are left alone.
@@ -3984,9 +3984,15 @@ Requests are rows in **`plan_requests`** (`20270110100000_plan_requests.sql`): `
 `handled_at` (null = open), `billing` (`yearly | monthly`, null when not said; `20270111100000_plan_request_billing.sql`). RLS: the clinic's admins read; nobody writes directly. `request_plan(clinic, tier, source,
 feature, billing)` is admins only, refuses a plan the clinic already has, and keeps **one open request per clinic and plan** (asking
 again keeps the first date and notes the latest thing tapped). Reaching the plan closes its request (trigger
-`clinic_plans_close_requests`). Server-only and online: `planRequestService`, not synced. After saving, the app also sends
-the request to the support inbox through `brevo-mailer` (the same as Help & feedback); a failed email does not fail the
-request. The owner of TheraNet reads `platform_admin.open_plan_requests`. SQL checks (rolled back):
+`clinic_plans_close_requests`). Server-only and online: `planRequestService`, not synced.
+
+**The email to support is sent by the database, not the browser** (`20270116100000_plan_request_email.sql`). Saving a request
+fires `plan_requests_email`, which calls `brevo-mailer` with the hook secret; the cron job `plan-request-emails` (every 10
+minutes, only while one is unsent) calls it again. The mailer takes what is due with `claim_plan_request_emails()` (service
+role only; it also marks the try, so two runs never send the same one), tries Brevo three times, logs a failure, and
+records success with `mark_plan_request_emailed()`. A failed one waits 10, 20, 30 … minutes, up to 6 hours, for as long as
+the request is open. `emailed_at` empty with several `email_attempts` means the email is failing; both are in the owner's
+list. Asking again an hour or more after the last email sends a new one. The owner of TheraNet reads `platform_admin.open_plan_requests`. SQL checks (rolled back):
 `supabase/tests/plan_requests_checks.sql`.
 
 No UI reads this yet — Phase 1 only builds the read path. Enforcement

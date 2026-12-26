@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'vitest';
-import { scrubText, sanitizeUrl } from './errorReporting';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { reportError, scrubText, sanitizeUrl } from './errorReporting';
+
+const invoke = vi.hoisted(() => vi.fn(async () => ({})));
+vi.mock('@/lib/supabase', () => ({
+  getSupabase: () => ({ auth: { getSession: async () => ({ data: { session: {} } }) }, functions: { invoke } }),
+}));
 
 describe('sanitizeUrl', () => {
   it('hides feedback, patient-page and booking tokens', () => {
@@ -37,5 +42,35 @@ describe('scrubText', () => {
     expect(scrubText(plain)).toBe(plain);
     expect(scrubText('duplicate key value violates unique constraint "visits_pkey"')).toBe('duplicate key value violates unique constraint "visits_pkey"');
     expect(scrubText('Timed out after 30000 ms on 2026-12-24')).toBe('Timed out after 30000 ms on 2026-12-24');
+  });
+});
+
+describe('reportError', () => {
+  const kept = new Map<string, string>();
+  beforeEach(() => {
+    kept.clear();
+    invoke.mockClear();
+    vi.stubGlobal('sessionStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    'ResizeObserver loop completed with undelivered notifications.',
+    'ResizeObserver loop limit exceeded',
+  ])('does not report "%s", and a real error right after it still goes out', async (notice) => {
+    reportError(notice, 'window.onerror');
+    reportError(new Error(notice), 'window.onerror');
+    reportError(new Error('A real fault'), 'window.onerror');
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
+    expect(invoke).toHaveBeenCalledWith('brevo-mailer', { body: expect.objectContaining({ type: 'error', message: 'A real fault' }) });
+  });
+
+  it('still reports another error that only mentions ResizeObserver', async () => {
+    reportError(new Error("can't access property offsetWidth in ResizeObserver loop"), 'window.onerror');
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
   });
 });

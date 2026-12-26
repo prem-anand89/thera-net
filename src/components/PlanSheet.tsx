@@ -17,7 +17,6 @@ export function requestedOnLabel(createdAt: string, clinic: { timezone?: string 
 /** Everything about asking for one plan: whether it was already asked for, and sending it. */
 function useUpgradeRequest(offer: PlanOffer) {
   const clinic = useClinic();
-  const { tier, visitsThisMonth, visitCapPerMonth } = useEntitlements(clinic.id);
   const requests = usePlanRequests(clinic.id, true);
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
@@ -30,18 +29,7 @@ function useUpgradeRequest(offer: PlanOffer) {
     setBusy(true);
     setError(null);
     try {
-      await planRequestService.send(
-        clinic,
-        offer,
-        [
-          `Upgrade request: ${plan}`,
-          '',
-          `Clinic: ${clinic.name}`,
-          `Current plan: ${PLAN_TIER_LABELS[tier]}`,
-          `Asked from: ${offer.featureName ?? offer.feature ?? 'Account'}`,
-          `Visits this month: ${visitsThisMonth}${visitCapPerMonth === null ? '' : ` of ${visitCapPerMonth}`}`,
-        ].join('\n')
-      );
+      await planRequestService.send(clinic, offer);
       setSent(true);
       announcePlanRequest();
     } catch (e) {

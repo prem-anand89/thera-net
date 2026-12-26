@@ -27,3 +27,9 @@ it('says what was chosen and what they are on, until Got it', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Got it' }));
   await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
 });
+
+it.each(['yearly', 'monthly'])('says %s billing when it was chosen', async (billing) => {
+  render(<ChosenPlanNote />);
+  await requestChosenPlan({ id: 'c1', name: 'Apex' }, { chosen_plan: 'solo', chosen_billing: billing });
+  expect(await screen.findByRole('status')).toHaveTextContent(`You chose Solo, billed ${billing}. You’re on Starter until it’s set up`);
+});

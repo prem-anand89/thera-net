@@ -34,7 +34,10 @@ export default defineConfig({
       filename: 'sw.ts',
       // The ONE web app manifest (index.html no longer links a hand-written one).
       manifest: {
-        name: 'TheraNet — Patient Visit Ledger',
+        // What an installed copy is matched by. It is what browsers already used (start_url), so a new name updates the
+        // copy on people's phones instead of looking like another app. Never change it.
+        id: '/',
+        name: 'TheraNet',
         short_name: 'TheraNet',
         description: 'Patient visits, billing, and clinical notes for physiotherapy clinics.',
         start_url: '/',

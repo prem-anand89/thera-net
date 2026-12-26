@@ -32,12 +32,11 @@ export const planRequestService = {
   },
 
   /**
-   * Saves the request, then emails TheraNet's support inbox through the same function as Help & feedback. The saved
-   * request is what counts: an email that does not go out is not an error for the person asking.
+   * Saves the request. The database tells TheraNet's support inbox (`plan_requests_email`), and keeps trying until the
+   * email has gone out, so nothing here depends on this tab staying open.
    */
-  async send(clinic: { id: UUID; name: string }, offer: Pick<PlanOffer, 'tier' | 'source' | 'feature'> & { billing?: PlanBilling | null }, emailText: string): Promise<void> {
-    const supabase = supabaseOrThrow();
-    const { error } = await supabase.rpc('request_plan', {
+  async send(clinic: { id: UUID; name: string }, offer: Pick<PlanOffer, 'tier' | 'source' | 'feature'> & { billing?: PlanBilling | null }): Promise<void> {
+    const { error } = await supabaseOrThrow().rpc('request_plan', {
       p_clinic: clinic.id,
       p_tier: offer.tier,
       p_source: offer.source,
@@ -45,8 +44,5 @@ export const planRequestService = {
       ...(offer.billing ? { p_billing: offer.billing } : {}),
     });
     if (error) throw new Error(error.message);
-    void supabase.functions
-      .invoke('brevo-mailer', { body: { type: 'feedback', category: 'support', message: emailText, clinicId: clinic.id } })
-      .catch(() => undefined);
   },
 };
