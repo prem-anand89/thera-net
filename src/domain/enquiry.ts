@@ -46,15 +46,15 @@ export const CLOSE_REASONS: { value: Exclude<EnquiryCloseReason, 'lapsed'>; labe
   { value: 'other', label: 'Other' },
 ];
 
-/** "Cost", "Lapsed", or "Not recorded" for a row closed before reasons existed. */
+/** "Cost", "Closed automatically" (nobody updated it in time), or "Not recorded" for a row closed before reasons existed. */
 export function closeReasonLabel(reason: EnquiryCloseReason | null | undefined): string {
   if (!reason) return 'Not recorded';
-  if (reason === 'lapsed') return 'Lapsed';
+  if (reason === 'lapsed') return 'Closed automatically';
   return CLOSE_REASONS.find((r) => r.value === reason)?.label ?? 'Not recorded';
 }
 
 export const CONTACT_RESULT_LABEL: Record<EnquiryContactResult, string> = {
-  spoke: 'Spoke to them',
+  spoke: 'Spoke',
   no_reply: 'No reply',
 };
 
@@ -65,7 +65,7 @@ export function enquiryStage(request: Pick<AppointmentRequest, 'firstContactAt' 
   return request.firstContactAt || request.lastContactAt || request.lastContactResult ? 'contacted' : 'new';
 }
 
-/** "Spoke to them, 2 h ago", or null when there has been no contact. */
+/** "Spoke, 2 h ago", or null when there has been no contact. */
 export function contactLine(
   request: Pick<AppointmentRequest, 'lastContactResult' | 'lastContactAt'>,
   now: number = Date.now()

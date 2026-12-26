@@ -144,7 +144,7 @@ export function AddToWaitlistSheet({
   return (
     <SheetDialog
       open={open}
-      title={kind === 'general' ? 'New general enquiry' : 'New appointment request'}
+      title="New enquiry"
       onClose={onClose}
       busy={busy}
       error={error}
@@ -154,7 +154,7 @@ export function AddToWaitlistSheet({
             Cancel
           </button>
           <button type="button" className={btnPrimary} onClick={() => void save()} disabled={busy}>
-            {busy ? 'Adding…' : kind === 'general' ? 'Add enquiry' : 'Add request'}
+            {busy ? 'Adding…' : 'Add enquiry'}
           </button>
         </>
       }
@@ -168,9 +168,9 @@ export function AddToWaitlistSheet({
       </div>
       <p className="text-sm text-[var(--muted)]">
         {kind === 'general'
-          ? 'For someone who asked a question and has not asked for a time. '
-          : 'For someone who called or walked in and there is no time for them yet. '}
-        They stay under Enquiries on Workspace until you book or close them. Needs a connection.
+          ? 'They asked a question and do not want a time yet. '
+          : 'They want an appointment but no time is fixed yet. '}
+        They stay on the Enquiries list until you book or close them. Needs a connection.
       </p>
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>

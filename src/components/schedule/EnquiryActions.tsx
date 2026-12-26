@@ -49,7 +49,8 @@ const SAVE_LABEL: Record<UpdateOutcome, string> = {
 /**
  * "Update": what happened with this person? One sheet for every outcome of a call. Spoke and No reply need a reminder
  * choice ("No reminder" is one), so nobody is dropped by leaving a box empty; an existing later reminder is offered
- * again rather than wiped. Wants to book saves the call, then opens booking. Not going ahead asks why and closes it.
+ * again rather than wiped. After No reply it offers a WhatsApp (its own tap, because browsers block a window opened
+ * after a save). Wants to book saves the call, then opens booking. Not going ahead asks why and closes it.
  * Online only.
  */
 export function UpdateEnquirySheet({
@@ -58,6 +59,7 @@ export function UpdateEnquirySheet({
   onClose,
   onBook,
   onClosed,
+  onMessage,
 }: {
   request: AppointmentRequest;
   today: string;
@@ -66,6 +68,8 @@ export function UpdateEnquirySheet({
   onBook: (request: AppointmentRequest) => void;
   /** Called after the enquiry is closed, for Not going ahead. */
   onClosed: (request: AppointmentRequest) => void;
+  /** Opens the "we tried to call you" WhatsApp. Omit when this person must not be messaged. */
+  onMessage?: (request: AppointmentRequest) => void;
 }) {
   const current = request.followUpOn && request.followUpOn > today ? request.followUpOn : null;
   const [outcome, setOutcome] = useState<UpdateOutcome | null>(null);
@@ -75,6 +79,9 @@ export function UpdateEnquirySheet({
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  /** No reply is saved and the WhatsApp is on offer. */
+  const [missedCallSaved, setMissedCallSaved] = useState(false);
 
   const asksReminder = outcome === 'spoke' || outcome === 'no_reply';
   // Until staff choose: No reply means try tomorrow; Spoke keeps the reminder already set, if there is one.
@@ -121,6 +128,7 @@ export function UpdateEnquirySheet({
         note,
         followUpOn: followUpOn(),
       });
+      if (outcome === 'no_reply' && onMessage) return setMissedCallSaved(true);
       onClose();
       if (outcome === 'wants_to_book') onBook(request);
     } catch (saveError) {
@@ -128,6 +136,39 @@ export function UpdateEnquirySheet({
     } finally {
       setBusy(false);
     }
+  }
+
+  if (missedCallSaved && onMessage) {
+    const next = followUpOn();
+    return (
+      <SheetDialog
+        open
+        title="Saved"
+        onClose={onClose}
+        footer={
+          <>
+            <button type="button" className={btnSecondary} onClick={onClose}>
+              Done
+            </button>
+            <button
+              type="button"
+              className={btnPrimary}
+              onClick={() => {
+                onMessage({ ...request, lastContactResult: 'no_reply' });
+                onClose();
+              }}
+            >
+              Message on WhatsApp
+            </button>
+          </>
+        }
+      >
+        <p className="text-sm text-[var(--ink)]">
+          {request.name} did not answer. {next ? `You will be reminded to call again on ${shortDay(next)}.` : 'No reminder is set.'}
+        </p>
+        <p className="mt-1 text-sm text-[var(--muted)]">Want to let them know you tried to call?</p>
+      </SheetDialog>
+    );
   }
 
   return (
@@ -464,6 +505,8 @@ export function useEnquiryActions({
   therapists,
   onBook,
   onClosed,
+  onMessage,
+  canMessage = () => true,
 }: {
   today: string;
   /** The clinic's time zone, for the times in the contact history. */
@@ -471,6 +514,10 @@ export function useEnquiryActions({
   therapists: { id: UUID; name: string }[];
   onBook: (request: AppointmentRequest) => void;
   onClosed?: (request: AppointmentRequest) => void;
+  /** Opens the WhatsApp for a row; offered after No reply. */
+  onMessage?: (request: AppointmentRequest) => void;
+  /** False when this number belongs to a patient who asked not to be messaged. */
+  canMessage?: (request: AppointmentRequest) => boolean;
 }): {
   updateRequest: (request: AppointmentRequest) => void;
   historyRequest: (request: AppointmentRequest) => void;
@@ -496,6 +543,7 @@ export function useEnquiryActions({
           onClose={() => setUpdating(null)}
           onBook={bookRequest}
           onClosed={(request) => onClosed?.(request)}
+          onMessage={onMessage && canMessage(updating) ? onMessage : undefined}
         />
       )}
       {viewingHistory && <ContactHistorySheet key={viewingHistory.id} request={viewingHistory} zone={zone} onClose={() => setViewingHistory(null)} />}

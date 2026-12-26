@@ -491,11 +491,16 @@ export function WorkspacePage() {
   // After a booking, a strip offers the one-tap WhatsApp to the patient (booking never messages anyone itself).
   const [booked, setBooked] = useState<BookedSlot | null>(null);
   const [declined, setDeclined] = useState<DeclinedRequest | null>(null);
+  const messageEnquiry = (r: AppointmentRequest) =>
+    bookingService.sendText(awaitingMessage({ patientName: r.name, clinicName: clinic.name, kind: enquiryKind(r), missedCall: r.lastContactResult === 'no_reply' }), r.phone);
+  const canMessageEnquiry = (r: AppointmentRequest) => !doNotMessagePhones.has(phoneKey(r.phone, clinicCountryCode(clinic)));
   const enquiryActions = useEnquiryActions({
     today: clinicToday(clinic),
     zone: clinicTimezone(clinic),
     therapists: (workspaceTherapists ?? []).filter((t) => t.active !== false),
     onBook: setConfirmingRequest,
+    onMessage: messageEnquiry,
+    canMessage: canMessageEnquiry,
     // Only a request for an appointment offers the "tell them" message; a question has nothing to cancel.
     onClosed: (request) => {
       if (enquiryKind(request) !== 'appointment') return;
@@ -1663,8 +1668,8 @@ export function WorkspacePage() {
             onUpdate={enquiryActions.updateRequest}
             onHistory={enquiryActions.historyRequest}
             onReopen={enquiryActions.reopenRequest}
-            onMessage={(r) => bookingService.sendText(awaitingMessage({ patientName: r.name, clinicName: clinic.name, kind: enquiryKind(r) }), r.phone)}
-            canMessage={(r) => !doNotMessagePhones.has(phoneKey(r.phone, clinicCountryCode(clinic)))}
+            onMessage={messageEnquiry}
+            canMessage={canMessageEnquiry}
             bookedNoteFor={(r) => bookedNoteFor(r, workspaceAppointments ?? [], new Date(), clinicTimezone(clinic), clinicCountryCode(clinic))}
             appointmentLabelFor={(r) => bookedAppointmentLabel(r, workspaceAppointments ?? [], clinicTimezone(clinic))}
             onSeeAll={() => void navigate({ to: '/enquiries' })}

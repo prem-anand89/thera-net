@@ -47,7 +47,10 @@ export function EnquiriesPage() {
   const [confirming, setConfirming] = useState<AppointmentRequest | null>(null);
   const [booked, setBooked] = useState<BookedSlot | null>(null);
   const [addOpen, setAddOpen] = useState(false);
-  const actions = useEnquiryActions({ today, zone, therapists: activeTherapists, onBook: setConfirming });
+  const messageEnquiry = (r: AppointmentRequest) =>
+    bookingService.sendText(awaitingMessage({ patientName: r.name, clinicName: clinic.name, kind: enquiryKind(r), missedCall: r.lastContactResult === 'no_reply' }), r.phone);
+  const canMessageEnquiry = (r: AppointmentRequest) => !doNotMessagePhones.has(phoneKey(r.phone, cc));
+  const actions = useEnquiryActions({ today, zone, therapists: activeTherapists, onBook: setConfirming, onMessage: messageEnquiry, canMessage: canMessageEnquiry });
 
   if (!allowed) {
     return <p className="text-sm text-[var(--muted)]">Enquiries are for the front desk, managers and admins.</p>;
@@ -68,7 +71,7 @@ export function EnquiriesPage() {
           + Enquiry
         </button>
       </header>
-      <p className="text-xs text-[var(--muted)]">Oldest first, with anything that needs attention at the top. Source is the clinic&apos;s Referral sources list.</p>
+      <p className="text-xs text-[var(--muted)]">Anything that needs attention comes first, then the oldest.</p>
 
       <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
         <EnquiriesList
@@ -84,8 +87,8 @@ export function EnquiriesPage() {
           onUpdate={actions.updateRequest}
           onHistory={actions.historyRequest}
           onReopen={actions.reopenRequest}
-          onMessage={(r) => bookingService.sendText(awaitingMessage({ patientName: r.name, clinicName: clinic.name, kind: enquiryKind(r) }), r.phone)}
-          canMessage={(r) => !doNotMessagePhones.has(phoneKey(r.phone, cc))}
+          onMessage={messageEnquiry}
+          canMessage={canMessageEnquiry}
           bookedNoteFor={(r) => bookedNoteFor(r, appointments ?? [], new Date(), zone, cc)}
           appointmentLabelFor={(r) => bookedAppointmentLabel(r, appointments ?? [], zone)}
           onSeeAll={() => {}}

@@ -31,9 +31,9 @@ const open = (extra: Partial<React.ComponentProps<typeof AddToWaitlistSheet>> = 
   render(<AddToWaitlistSheet open clinicId="c1" initialDate="2026-11-05" therapists={[{ id: 't1', name: 'Dr Prem' }]} onClose={vi.fn()} {...extra} />);
 
 describe('AddToWaitlistSheet', () => {
-  it('is titled "New appointment request" and says it needs a connection', () => {
+  it('is titled "New enquiry" and says it needs a connection', () => {
     open();
-    expect(screen.getByRole('dialog')).toHaveAccessibleName('New appointment request');
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('New enquiry');
     expect(screen.getByText(/Needs a connection/)).toBeInTheDocument();
   });
 
@@ -45,7 +45,7 @@ describe('AddToWaitlistSheet', () => {
     fireEvent.click(within(screen.getByRole('list', { name: 'Matching patients' })).getByRole('button', { name: /Suresh Kumar/ }));
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Suresh Kumar');
     expect(screen.queryByRole('list', { name: 'Matching patients' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Add request' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add enquiry' }));
     await waitFor(() => expect(add).toHaveBeenCalledTimes(1));
     expect(add.mock.calls[0][0]).toMatchObject({ clinicId: 'c1', kind: 'appointment', name: 'Suresh Kumar', preferredDate: '2026-11-05', preferredTimeOfDay: 'any' });
     expect(String(add.mock.calls[0][0].phone)).toContain('9820000001');
@@ -60,7 +60,7 @@ describe('AddToWaitlistSheet', () => {
     fireEvent.click(within(screen.getByRole('list', { name: 'Matching patients' })).getByRole('button', { name: /Suresh Kumar/ }));
     expect(screen.getByRole('note')).toHaveTextContent('Suresh already has an open enquiry (added 3 Nov).');
     expect(screen.getByRole('note')).toHaveTextContent('You can still add them.');
-    fireEvent.click(screen.getByRole('button', { name: 'Add request' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add enquiry' }));
     await waitFor(() => expect(add).toHaveBeenCalledTimes(1));
   });
 
@@ -76,7 +76,7 @@ describe('AddToWaitlistSheet', () => {
   it('a name with no phone cannot be added, and says why', async () => {
     open();
     fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Walk In' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add request' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add enquiry' }));
     expect(await screen.findByText(/phone number is needed/)).toBeInTheDocument();
     expect(add).not.toHaveBeenCalled();
   });
@@ -87,7 +87,7 @@ describe('AddToWaitlistSheet', () => {
     open({ onClose });
     fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'sure' } });
     fireEvent.click(within(screen.getByRole('list', { name: 'Matching patients' })).getByRole('button', { name: /Suresh Kumar/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add request' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add enquiry' }));
     expect(await screen.findByText(/offline/i)).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -98,7 +98,7 @@ describe('AddToWaitlistSheet', () => {
     expect(screen.getByLabelText('Preferred day')).toBeInTheDocument();
     expect(screen.getByLabelText('Preferred therapist')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'General enquiry' }));
-    expect(screen.getByRole('dialog')).toHaveAccessibleName('New general enquiry');
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('New enquiry');
     expect(screen.queryByLabelText('Preferred day')).toBeNull();
     expect(screen.queryByLabelText('Time of day')).toBeNull();
     expect(screen.queryByLabelText('Preferred therapist')).toBeNull();
@@ -115,7 +115,7 @@ describe('AddToWaitlistSheet', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Asha' } });
     fireEvent.change(screen.getByLabelText('Phone'), { target: { value: '9820000009' } });
     fireEvent.change(screen.getByLabelText('Source'), { target: { value: 's1' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add request' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add enquiry' }));
     await waitFor(() => expect(add).toHaveBeenCalledTimes(1));
     expect(add.mock.calls[0][0]).toMatchObject({ referringSourceId: 's1' });
   });

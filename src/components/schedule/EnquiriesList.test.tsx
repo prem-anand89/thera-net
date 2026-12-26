@@ -196,7 +196,7 @@ describe('EnquiriesList', () => {
       expect(within(fresh).getByText('New')).toBeInTheDocument();
       expect(within(talked).getByText('Call today')).toBeInTheDocument();
       expect(screen.getByText('Call again 8 Nov')).toBeInTheDocument();
-      expect(talked).toHaveTextContent('Last contact: Spoke to them, 2 h ago');
+      expect(talked).toHaveTextContent('Last contact: Spoke, 2 h ago');
       expect(talked).toHaveTextContent('Wants Friday');
     });
 
@@ -237,7 +237,7 @@ describe('EnquiriesList', () => {
       fireEvent.click(screen.getByRole('tab', { name: 'Closed 4' }));
       const rowOf = (name: string) => screen.getAllByRole('listitem').find((r) => r.textContent?.includes(name))!;
       expect(rowOf('gone')).toHaveTextContent('Cost');
-      expect(rowOf('stale')).toHaveTextContent('Lapsed');
+      expect(rowOf('stale')).toHaveTextContent('Closed automatically');
       expect(rowOf('legacy')).toHaveTextContent('Not recorded');
       expect(within(rowOf('wasBooked')).queryByRole('button', { name: /Reopen/ })).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'Reopen gone' }));

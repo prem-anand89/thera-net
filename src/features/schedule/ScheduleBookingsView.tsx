@@ -681,6 +681,8 @@ export function ScheduleBookingsView({
       setSchedule({ view: 'schedule' });
       confirmRequest(request);
     },
+    onMessage: (request) => messageAwaiting(request),
+    canMessage: (request) => canMessageRequest(request),
     // Only a request for an appointment offers the "tell them" message; a question has nothing to cancel.
     onClosed: (request) => {
       if (!isAppointmentRequest(request)) return;
@@ -777,7 +779,7 @@ export function ScheduleBookingsView({
   const bookedNoteForRequest = (request: AppointmentRequest) => bookedNoteFor(request, allAppointments ?? [], new Date(), clinicTimezone(clinic), clinicCountryCode(clinic));
 
   function messageAwaiting(request: AppointmentRequest) {
-    bookingService.sendText(awaitingMessage({ patientName: request.name, clinicName: clinic.name, kind: enquiryKind(request) }), request.phone);
+    bookingService.sendText(awaitingMessage({ patientName: request.name, clinicName: clinic.name, kind: enquiryKind(request), missedCall: request.lastContactResult === 'no_reply' }), request.phone);
   }
 
   function confirmRequest(request: AppointmentRequest, opened?: OpenedSlot | null) {
@@ -1052,7 +1054,7 @@ export function ScheduleBookingsView({
         ...(isPhone
           ? [{ id: 'reminders', label: 'Send reminders', hint: 'WhatsApp, one tap each', icon: 'bell' as const, group: 'actions' as const, onSelect: () => setReminderOpen(true) }]
           : []),
-        { id: 'waitlist', label: 'New appointment request', hint: 'For an earlier slot', icon: 'waitlist', group: 'actions', onSelect: () => setAddWaitlistOpen(true) },
+        { id: 'waitlist', label: 'New enquiry', hint: 'Someone who asked for a time or a question', icon: 'waitlist', group: 'actions', onSelect: () => setAddWaitlistOpen(true) },
         { id: 'closed-days', label: 'Set closed days', hint: 'Clinic holidays', icon: 'closed', group: 'manage', onSelect: () => setClosedSheetOpen(true) },
         { id: 'assign-shift', label: 'Assign shift…', hint: 'Per therapist', icon: 'shift', group: 'manage', onSelect: () => chooseTherapist('shift') },
         { id: 'working-hours', label: 'Working hours…', hint: 'Hours and breaks', icon: 'hours', group: 'manage', onSelect: () => chooseTherapist('hours') },

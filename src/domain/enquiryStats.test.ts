@@ -97,7 +97,7 @@ describe('enquiryStats: closed by reason and booked by Referral source', () => {
     { id: 's2', name: 'Doctor referral' },
   ];
 
-  it('counts closed rows by reason in list order, with Lapsed and Not recorded last, leaving zero rows out', () => {
+  it('counts closed rows by reason in list order, with Closed automatically and Not recorded last, leaving zero rows out', () => {
     const requests = [
       req('a', 5, { status: 'declined', closedReason: 'cost' }),
       req('b', 6, { status: 'declined', closedReason: 'cost' }),
@@ -110,7 +110,7 @@ describe('enquiryStats: closed by reason and booked by Referral source', () => {
     expect(s.closedByReason).toEqual([
       { label: 'Chose another provider', count: 1 },
       { label: 'Cost', count: 2 },
-      { label: 'Lapsed', count: 1 },
+      { label: 'Closed automatically', count: 1 },
       { label: 'Not recorded', count: 1 },
     ]);
     expect(s.closed).toBe(5);

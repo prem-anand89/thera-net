@@ -38,7 +38,7 @@ export interface EnquiryStats {
   bookedBySource: { online: number; staff: number; notRecorded: number };
   /** Booked, by the clinic's Referral source name (from `referringSourceId`), most first; "Not recorded" when none. */
   bookedByReferralSource: { label: string; count: number }[];
-  /** Closed, by reason, in the reason-list order, then Lapsed, then Not recorded (rows closed before reasons existed). Zero rows are left out. */
+  /** Closed, by reason, in the reason-list order, then Closed automatically, then Not recorded (rows closed before reasons existed). Zero rows are left out. */
   closedByReason: { label: string; count: number }[];
 }
 

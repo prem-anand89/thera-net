@@ -67,9 +67,13 @@ export function awaitingWants(request: AppointmentRequest, today: string): strin
 
 /**
  * The WhatsApp for someone with an open enquiry. It must not promise one: it only says they are noted and will be
- * called. The "confirmed" message stays with the booking (BookedStrip).
+ * called. The "confirmed" message stays with the booking (BookedStrip). When the last call was not answered it says so
+ * and asks them to reply.
  */
-export function awaitingMessage(input: { patientName: string; clinicName: string; kind?: 'appointment' | 'general' }): string {
+export function awaitingMessage(input: { patientName: string; clinicName: string; kind?: 'appointment' | 'general'; missedCall?: boolean }): string {
+  if (input.missedCall) {
+    return `Hi ${input.patientName}, this is ${input.clinicName}. We tried to call you about your enquiry. Please reply here or call us when it suits you.`;
+  }
   if (input.kind === 'general') {
     return `Hi ${input.patientName}, this is ${input.clinicName}. Thank you for getting in touch. We will call you shortly.`;
   }

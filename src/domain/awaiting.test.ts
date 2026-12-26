@@ -60,6 +60,9 @@ describe('awaitingWants', () => {
 });
 
 describe('awaitingMessage', () => {
+  it('after a missed call says so and asks for a reply, for either kind', () => {
+    expect(awaitingMessage({ patientName: 'Suresh', clinicName: 'Test Clinic', kind: 'general', missedCall: true })).toBe('Hi Suresh, this is Test Clinic. We tried to call you about your enquiry. Please reply here or call us when it suits you.');
+  });
   it('notes the request and promises a call, never a slot', () => {
     const text = awaitingMessage({ patientName: 'Suresh', clinicName: 'Beyond Mechanics' });
     expect(text).toBe("Hi Suresh, this is Beyond Mechanics. We've noted your request for an appointment and will call you as soon as a time is free.");

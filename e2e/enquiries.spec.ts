@@ -32,7 +32,7 @@ test.describe('enquiries flow', () => {
     await page.getByRole('button', { name: '+ Enquiry' }).click();
     await page.locator('#awaiting-name').fill(name);
     await page.locator('#waitlist-phone').fill('9876500123');
-    await page.getByRole('button', { name: 'Add request' }).click();
+    await page.getByRole('button', { name: 'Add enquiry' }).click();
 
     const row = page.getByRole('listitem').filter({ hasText: name });
     await expect(row).toBeVisible({ timeout: 20_000 });

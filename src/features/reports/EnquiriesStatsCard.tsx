@@ -21,7 +21,7 @@ export function EnquiriesStatsCard({ clinicId, today }: { clinicId: UUID; today?
       badge={
         <InfoTip
           align="left"
-          text="Requests received in the period, from the online booking page and added by staff. Booked means an enquiry that became an appointment; Attended means that appointment was marked arrived. Source is the clinic's Referral source."
+          text="Requests received in the period, from the online booking page and added by staff. Booked means an enquiry that became an appointment; Attended means that appointment was marked arrived. Usual time is the middle value (median): half were quicker, half slower. Source is the clinic's Referral source."
         />
       }
       action={
@@ -50,12 +50,12 @@ export function EnquiriesStatsCard({ clinicId, today }: { clinicId: UUID; today?
             <StatTile label="Attended" value={stats.attended} />
             <StatTile label="Closed" value={stats.closed} />
             <StatTile label="Open" value={stats.open} detail={`${stats.openOver24h} over 24 h`} />
-            <StatTile label="First contact, median" value={formatWait(stats.medianFirstContactMs)} />
-            <StatTile label="Follow-ups overdue" value={stats.followUpsOverdue} />
+            <StatTile label="Usual time to first contact" value={formatWait(stats.medianFirstContactMs)} />
+            <StatTile label="Calls overdue" value={stats.followUpsOverdue} />
           </div>
 
           <div>
-            <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">By kind</h3>
+            <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">By type</h3>
             <dl className="space-y-1 text-sm">
               <Row label="Appointment requests" value={`${stats.byKind.appointment.received} received, ${stats.byKind.appointment.booked} booked (${pct(stats.byKind.appointment.booked, stats.byKind.appointment.received)}), ${stats.byKind.appointment.attended} attended`} />
               <Row label="General enquiries" value={`${stats.byKind.general.received} received, ${stats.byKind.general.closed} closed, ${stats.byKind.general.open} open`} />
@@ -64,7 +64,7 @@ export function EnquiriesStatsCard({ clinicId, today }: { clinicId: UUID; today?
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Open, by age</h3>
+              <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Open, by time waiting</h3>
               <dl className="space-y-1 text-sm">
                 <Row label="Today" value={stats.openByAge.today} />
                 <Row label="1-2 days" value={stats.openByAge.oneToTwoDays} />
@@ -75,7 +75,7 @@ export function EnquiriesStatsCard({ clinicId, today }: { clinicId: UUID; today?
             <div className="space-y-3">
               <div>
                 <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
-                  Received to booked, median
+                  Usual time to book
                 </h3>
                 <p className="font-num text-sm font-semibold">{formatWait(stats.medianToBookedMs)}</p>
               </div>

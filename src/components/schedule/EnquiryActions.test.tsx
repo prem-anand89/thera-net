@@ -55,6 +55,21 @@ describe('UpdateEnquirySheet', () => {
     expect(f.onBook).not.toHaveBeenCalled();
   });
 
+  it('after No reply offers the WhatsApp, once the call is saved', async () => {
+    svc.logEnquiryContact.mockResolvedValue(undefined);
+    const onMessage = vi.fn();
+    const onClose = vi.fn();
+    render(<UpdateEnquirySheet request={req()} today="2026-11-05" onClose={onClose} onBook={vi.fn()} onClosed={vi.fn()} onMessage={onMessage} />);
+    click('No reply');
+    click('Save');
+    expect(await screen.findByText(/You will be reminded to call again on 6 Nov/)).toBeInTheDocument();
+    expect(svc.logEnquiryContact).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    click('Message on WhatsApp');
+    expect(onMessage).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1', lastContactResult: 'no_reply' }));
+    expect(onClose).toHaveBeenCalled();
+  });
+
   it('Spoke needs a reminder choice; No reminder is a choice', async () => {
     svc.logEnquiryContact.mockResolvedValue(undefined);
     open();
@@ -183,6 +198,29 @@ function Host({ onBook, request }: { onBook: (r: AppointmentRequest) => void; re
     </>
   );
 }
+
+describe('useEnquiryActions: WhatsApp after No reply', () => {
+  function UpdateHost({ allowed }: { allowed: boolean }) {
+    const actions = useEnquiryActions({ today: '2026-11-05', therapists: [], onBook: vi.fn(), onMessage: vi.fn(), canMessage: () => allowed });
+    return (
+      <>
+        <button type="button" onClick={() => actions.updateRequest(req())}>
+          update
+        </button>
+        {actions.sheets}
+      </>
+    );
+  }
+  it.each([true, false])('is offered only to someone who may be messaged (%s)', async (allowed) => {
+    svc.logEnquiryContact.mockResolvedValue(undefined);
+    render(<UpdateHost allowed={allowed} />);
+    fireEvent.click(screen.getByRole('button', { name: 'update' }));
+    fireEvent.click(screen.getByRole('button', { name: 'No reply' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    if (allowed) expect(await screen.findByRole('button', { name: 'Message on WhatsApp' })).toBeInTheDocument();
+    else await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+});
 
 describe('useEnquiryActions: Book on a general enquiry', () => {
   it('goes straight to booking for an appointment request', () => {

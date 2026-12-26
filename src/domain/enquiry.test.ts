@@ -49,7 +49,7 @@ describe('contactLine', () => {
     expect(contactLine({ lastContactResult: null, lastContactAt: null }, NOW)).toBeNull();
   });
   it('shows the result and how long ago', () => {
-    expect(contactLine({ lastContactResult: 'spoke', lastContactAt: '2026-12-19T10:00:00Z' }, NOW)).toBe('Spoke to them, 2 h ago');
+    expect(contactLine({ lastContactResult: 'spoke', lastContactAt: '2026-12-19T10:00:00Z' }, NOW)).toBe('Spoke, 2 h ago');
     expect(contactLine({ lastContactResult: 'no_reply', lastContactAt: '2026-12-19T11:50:00Z' }, NOW)).toBe('No reply, 10 min ago');
   });
 });
@@ -80,7 +80,7 @@ describe('close reasons', () => {
     ]);
   });
   it('labels lapsed, a known reason, and a legacy row with none', () => {
-    expect(closeReasonLabel('lapsed')).toBe('Lapsed');
+    expect(closeReasonLabel('lapsed')).toBe('Closed automatically');
     expect(closeReasonLabel('not_suitable')).toBe('Not suitable for our services');
     expect(closeReasonLabel(null)).toBe('Not recorded');
     expect(closeReasonLabel(undefined)).toBe('Not recorded');
