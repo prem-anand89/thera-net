@@ -97,7 +97,15 @@ describe('openPatientWhatsAppChat', () => {
       createElement: () => ({ click: vi.fn(), remove: vi.fn() }),
     });
     openPatientWhatsAppChat('Hello', '9876543210');
-    expect(noticeStore.notices().map((n) => n.message).join(' ')).toContain('blocking pop-ups');
+    // One more tap on the notice's own link always works.
+    const [notice] = noticeStore.notices();
+    expect(notice.link).toEqual({ label: 'Open WhatsApp', href: 'https://wa.me/919876543210?text=Hello' });
+    // A second patient's message is a notice of its own, not a count on the first.
+    openPatientWhatsAppChat('Hello', '9876543211');
+    expect(noticeStore.notices().map((n) => n.link?.href)).toEqual([
+      'https://wa.me/919876543210?text=Hello',
+      'https://wa.me/919876543211?text=Hello',
+    ]);
   });
 
   it('notifies error when patient phone is missing or contains no digits', () => {
