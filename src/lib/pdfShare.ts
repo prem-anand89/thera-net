@@ -192,7 +192,7 @@ export function downloadFile(file: File): void {
 
 /** Opens WhatsApp with a message; with no phone on file, the person picks the chat there. */
 export function openWhatsAppWithText(text: string, toPhone?: string | null): boolean {
-  return openWhatsAppUrl(buildWhatsAppSendUrl(text, toPhone), text);
+  return openWhatsAppUrl(buildWhatsAppSendUrl(text, toPhone));
 }
 
 /** Same entry as visit-row "Send WhatsApp reminder" — direct wa.me, no blank tab. */
@@ -206,7 +206,7 @@ export function openPatientWhatsAppChat(
     return;
   }
   const url = buildWhatsAppSendUrl(text, normalized);
-  openWhatsAppUrl(url, text);
+  openWhatsAppUrl(url);
 }
 
 /**
@@ -234,22 +234,15 @@ export function buildWhatsAppSendUrl(text: string, toPhone?: string | null): str
     : `https://wa.me/?text=${encodeURIComponent(text)}`;
 }
 
-/** When wa.me cannot open (popup blocker or tab closed), copy text for manual paste. */
-export function notifyWhatsAppOpenFailed(shareText: string): void {
-  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-    void navigator.clipboard.writeText(shareText).catch(() => {});
-  }
-  notify.error(
-    'Could not open WhatsApp automatically — your browser may be blocking pop-ups. ' +
-      'The message was copied to your clipboard; open WhatsApp, pick the patient, and paste. ' +
-      'Or allow pop-ups for this site and try again.'
-  );
+/**
+ * WhatsApp could not open: the browser refuses a new tab once the tap that asked for it has gone stale (a feedback link
+ * waits for the server first). The notice carries the same message as a link, and one more tap always opens it.
+ */
+export function notifyWhatsAppOpenFailed(url: string): void {
+  notify.error('Your browser stopped WhatsApp from opening. The message is ready to send.', { label: 'Open WhatsApp', href: url });
 }
 
-function openWhatsAppUrl(
-  url: string,
-  clipboardText: string
-): boolean {
+function openWhatsAppUrl(url: string): boolean {
   let opened: Window | null = null;
   try {
     // Note: Do NOT pass 'noopener,noreferrer' in the 3rd argument (windowFeatures)
@@ -269,7 +262,7 @@ function openWhatsAppUrl(
     }
     return true;
   }
-  notifyWhatsAppOpenFailed(clipboardText);
+  notifyWhatsAppOpenFailed(url);
   return false;
 }
 
@@ -278,11 +271,11 @@ function openWhatsAppUrl(
  */
 export function openWhatsAppChat(text: string, toPhone?: string | null): boolean {
   if (!toPhone?.trim()) {
-    notifyWhatsAppOpenFailed(text);
+    notifyWhatsAppOpenFailed(buildWhatsAppSendUrl(text));
     return false;
   }
   const url = buildWhatsAppSendUrl(text, toPhone);
-  return openWhatsAppUrl(url, text);
+  return openWhatsAppUrl(url);
 }
 
 export async function shareTextViaWhatsApp(

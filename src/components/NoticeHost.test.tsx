@@ -73,6 +73,23 @@ describe('NoticeHost', () => {
     expect(screen.queryByText(/Could not save/)).not.toBeInTheDocument();
   });
 
+  it('a notice with a link waits to be used, and goes once it is', () => {
+    vi.useFakeTimers();
+    try {
+      render(<NoticeHost />);
+      act(() => notify.error('Blocked', { label: 'Open WhatsApp', href: 'https://wa.me/91' }));
+      act(() => vi.advanceTimersByTime(120_000));
+      const link = screen.getByRole('link', { name: 'Open WhatsApp' });
+      expect(link).toHaveAttribute('href', 'https://wa.me/91');
+      expect(link).toHaveAttribute('target', '_blank');
+      link.addEventListener('click', (e) => e.preventDefault());
+      fireEvent.click(link);
+      expect(screen.queryByText('Blocked')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('pauses auto-dismiss while hovered', () => {
     vi.useFakeTimers();
     render(<NoticeHost />);
