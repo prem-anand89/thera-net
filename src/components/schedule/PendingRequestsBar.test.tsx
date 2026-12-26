@@ -26,8 +26,8 @@ describe('mostUrgentRequest', () => {
 describe('PendingRequestsBar', () => {
   afterEach(cleanup);
   const setup = (requests: AppointmentRequest[]) => {
-    const handlers = { onConfirm: vi.fn(), onDecline: vi.fn(), onFocus: vi.fn(), onSeeAll: vi.fn() };
-    render(<PendingRequestsBar requests={requests} therapistNameFor={() => 'Prem Anand'} {...handlers} />);
+    const handlers = { onConfirm: vi.fn(), onUpdate: vi.fn(), onFocus: vi.fn(), onSeeAll: vi.fn() };
+    render(<PendingRequestsBar today="2026-10-20" requests={requests} therapistNameFor={() => 'Prem Anand'} {...handlers} />);
     return handlers;
   };
 
@@ -35,10 +35,10 @@ describe('PendingRequestsBar', () => {
     const h = setup([request({})]);
     expect(screen.getByRole('region', { name: 'Enquiries' })).toHaveTextContent('John Doe asked for Fri, 30 Oct, 10:00 AM · Prem Anand');
     fireEvent.click(screen.getByRole('button', { name: 'Book' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
     fireEvent.click(screen.getByRole('button', { name: 'Show on calendar' }));
     expect(h.onConfirm).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1' }));
-    expect(h.onDecline).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1' }));
+    expect(h.onUpdate).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1' }));
     expect(h.onFocus).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1' }));
     expect(screen.queryByRole('button', { name: /more/ })).toBeNull();
   });
@@ -49,8 +49,18 @@ describe('PendingRequestsBar', () => {
     expect(h.onSeeAll).toHaveBeenCalled();
   });
 
+  it('moves on from someone with a later reminder, and brings them back on the day', () => {
+    const spoken = request({ lastContactResult: 'no_reply', followUpOn: '2026-10-21' });
+    setup([spoken, request({ id: 'r2', name: 'Meera', preferredDate: '2026-11-02' })]);
+    expect(screen.getByRole('region', { name: 'Enquiries' })).toHaveTextContent('Meera asked for');
+    expect(screen.queryByRole('button', { name: /more/ })).toBeNull();
+    cleanup();
+    setup([{ ...spoken, followUpOn: '2026-10-20' }]);
+    expect(screen.getByRole('region', { name: 'Enquiries' })).toHaveTextContent('Call today');
+  });
+
   it('renders nothing when no request waits', () => {
-    const { container } = render(<PendingRequestsBar requests={[]} therapistNameFor={() => null} onConfirm={vi.fn()} onDecline={vi.fn()} onFocus={vi.fn()} onSeeAll={vi.fn()} />);
+    const { container } = render(<PendingRequestsBar today="2026-10-20" requests={[]} therapistNameFor={() => null} onConfirm={vi.fn()} onUpdate={vi.fn()} onFocus={vi.fn()} onSeeAll={vi.fn()} />);
     expect(container).toBeEmptyDOMElement();
   });
 });

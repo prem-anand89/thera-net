@@ -1,5 +1,7 @@
-import { linkChip, pillSmPrimary, pillSmNeutral } from '@/components/ui';
+import { linkChip, pillSmAccent, pillSmPrimary } from '@/components/ui';
+import { followUpState } from '@/domain/enquiry';
 import type { AppointmentRequest, UUID } from '@/domain/types';
+import { EnquiryStatusChip } from './EnquiryStatusChip';
 import { requestWants, timeAgo } from './RequestsInbox';
 
 /** The request staff should look at first: the one wanted soonest (no date = last), then the one waiting longest. */
@@ -15,27 +17,32 @@ export function mostUrgentRequest(requests: AppointmentRequest[]): AppointmentRe
 /**
  * The bar above the calendar: always there while a booking request waits, whatever day is on screen, so whoever
  * is at the desk can answer it straight away instead of finding it in the side list. Shows the most urgent one with
- * Confirm / Decline / Show on calendar; any others are one tap away.
+ * Update / Book / Show on calendar; any others are one tap away. Someone with a reminder for a later day is left out
+ * until then, so answering "No reply" moves the bar on; they stay in the side list.
  */
 export function PendingRequestsBar({
   requests,
   therapistNameFor,
   onConfirm,
-  onDecline,
+  onUpdate,
   onFocus,
   onSeeAll,
+  today,
 }: {
   requests: AppointmentRequest[];
   therapistNameFor: (id: UUID | null) => string | null;
   onConfirm: (request: AppointmentRequest) => void;
-  onDecline: (request: AppointmentRequest) => void;
+  onUpdate: (request: AppointmentRequest) => void;
   onFocus: (request: AppointmentRequest) => void;
   onSeeAll: () => void;
+  /** ISO date of today in the clinic's zone. */
+  today: string;
 }) {
-  const request = mostUrgentRequest(requests);
+  const waiting = requests.filter((r) => followUpState(r, today) !== 'upcoming');
+  const request = mostUrgentRequest(waiting);
   if (!request) return null;
   const therapist = therapistNameFor(request.preferredTherapistId);
-  const others = requests.length - 1;
+  const others = waiting.length - 1;
   return (
     <div
       role="region"
@@ -45,7 +52,7 @@ export function PendingRequestsBar({
       <span className="min-w-0">
         <strong className="font-medium">{request.name}</strong> asked for {requestWants(request)}
         {therapist ? ` · ${therapist}` : ''}
-        <span className="text-xs text-[var(--muted)]"> · {timeAgo(request.createdAt)}</span>
+        <span className="text-xs text-[var(--muted)]"> · {timeAgo(request.createdAt)}</span> <EnquiryStatusChip request={request} today={today} />
         {others > 0 && (
           <button type="button" className={`ml-2 ${linkChip}`} onClick={onSeeAll}>
             +{others} more
@@ -53,11 +60,11 @@ export function PendingRequestsBar({
         )}
       </span>
       <span className="flex items-center gap-2">
+        <button type="button" className={pillSmAccent} onClick={() => onUpdate(request)}>
+          Update
+        </button>
         <button type="button" className={pillSmPrimary} onClick={() => onConfirm(request)}>
           Book
-        </button>
-        <button type="button" className={pillSmNeutral} onClick={() => onDecline(request)}>
-          Close
         </button>
         <button type="button" className={linkChip} onClick={() => onFocus(request)}>
           Show on calendar

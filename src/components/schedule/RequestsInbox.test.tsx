@@ -16,22 +16,22 @@ describe('RequestsInbox', () => {
 
   it('renders nothing when there are no requests', () => {
     const { container } = render(
-      <RequestsInbox variant="strip" requests={[]} therapistNameFor={() => null} onConfirm={vi.fn()} onDecline={vi.fn()} onSeeAll={vi.fn()} />
+      <RequestsInbox variant="strip" requests={[]} therapistNameFor={() => null} onConfirm={vi.fn()} onUpdate={vi.fn()} today="2026-10-01" onSeeAll={vi.fn()} />
     );
     expect(container).toBeEmptyDOMElement();
   });
 
   it('strip: collapsed summary, expands to rows with actions', () => {
     const onConfirm = vi.fn();
-    const onDecline = vi.fn();
+    const onUpdate = vi.fn();
     render(
       <RequestsInbox
         variant="strip"
         requests={[request({}), request({ id: 'r2', name: 'Kiran', preferredTherapistId: 't1' })]}
         therapistNameFor={(id) => (id === 't1' ? 'Dr Asha' : null)}
         onConfirm={onConfirm}
-        onDecline={onDecline}
-        onSeeAll={vi.fn()}
+        onUpdate={onUpdate}
+        today="2026-10-01" onSeeAll={vi.fn()}
       />
     );
     expect(screen.getByText('2 open enquiries')).toBeInTheDocument();
@@ -41,11 +41,11 @@ describe('RequestsInbox', () => {
     expect(screen.getByText(/Fri, 2 Oct, 10:30 AM · Dr Asha/)).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('button', { name: 'Book' })[0]);
     expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1' }));
-    fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[1]);
-    expect(onDecline).toHaveBeenCalledWith(expect.objectContaining({ id: 'r2' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Update' })[1]);
+    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ id: 'r2' }));
   });
 
-  it('rail: the name and time are the jump button; Book, Dismiss and the phone link stay separate, and nothing truncates', () => {
+  it('rail: the name and time are the jump button; Update, Book and the phone link stay separate, and nothing truncates', () => {
     const onFocus = vi.fn();
     const onConfirm = vi.fn();
     render(
@@ -54,8 +54,8 @@ describe('RequestsInbox', () => {
         requests={[request({ notes: 'ACL rehab' })]}
         therapistNameFor={() => 'Prem Anand'}
         onConfirm={onConfirm}
-        onDecline={vi.fn()}
-        onSeeAll={vi.fn()}
+        onUpdate={vi.fn()}
+        today="2026-10-01" onSeeAll={vi.fn()}
         onFocus={onFocus}
       />
     );
@@ -79,8 +79,8 @@ describe('RequestsInbox', () => {
         requests={[request({}), request({ id: 'r2', name: 'Kiran' })]}
         therapistNameFor={() => null}
         onConfirm={vi.fn()}
-        onDecline={vi.fn()}
-        onSeeAll={onSeeAll}
+        onUpdate={vi.fn()}
+        today="2026-10-01" onSeeAll={onSeeAll}
       />
     );
     expect(screen.getByText('Meera', { exact: false })).toBeInTheDocument();

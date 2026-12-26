@@ -29,7 +29,6 @@ const MAX_SUGGESTIONS = 4;
 export function AddToWaitlistSheet({
   open,
   clinicId,
-  initialDate,
   today,
   zone,
   countryCode,
@@ -42,9 +41,8 @@ export function AddToWaitlistSheet({
 }: {
   open: boolean;
   clinicId: UUID;
-  initialDate: string;
-  /** Today in the clinic's zone: the earliest day that can be picked. Defaults to the opening date. */
-  today?: string;
+  /** Today in the clinic's zone: the earliest day that can be picked. */
+  today: string;
   /** The clinic's time zone, for the dates in the duplicate notes. */
   zone?: string;
   /** The clinic's phone country code, to match this number against open enquiries and appointments. */
@@ -68,7 +66,7 @@ export function AddToWaitlistSheet({
   const [phone, setPhone] = useState('');
   const [picked, setPicked] = useState(false);
   const [preferredTherapistId, setPreferredTherapistId] = useState('');
-  const [preferredDate, setPreferredDate] = useState(initialDate);
+  const [preferredDate, setPreferredDate] = useState('');
   const [preferredTimeOfDay, setPreferredTimeOfDay] = useState<TimeOfDay | 'any'>('any');
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
@@ -83,7 +81,7 @@ export function AddToWaitlistSheet({
     setPhone('');
     setPicked(false);
     setPreferredTherapistId('');
-    setPreferredDate(initialDate);
+    setPreferredDate('');
     setPreferredTimeOfDay('any');
     setNotes('');
     setError(null);
@@ -239,8 +237,8 @@ export function AddToWaitlistSheet({
       )}
       {kind === 'appointment' && (
       <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Field label="Preferred day" htmlFor="awaiting-day">
-          <input id="awaiting-day" type="date" min={today ?? initialDate} className={inputCls} value={preferredDate} onChange={(event) => setPreferredDate(event.target.value)} />
+        <Field label="Preferred day (empty = any day)" htmlFor="awaiting-day">
+          <input id="awaiting-day" type="date" min={today} className={inputCls} value={preferredDate} onChange={(event) => setPreferredDate(event.target.value)} />
         </Field>
         <Field label="Time of day" htmlFor="awaiting-time">
           <select id="awaiting-time" className={inputCls} value={preferredTimeOfDay} onChange={(event) => setPreferredTimeOfDay(event.target.value as TimeOfDay | 'any')}>

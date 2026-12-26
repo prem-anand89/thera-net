@@ -19,6 +19,7 @@ import {
   workOrder,
   type EnquiryTab,
 } from '@/domain/enquiry';
+import { EnquiryStatusChip } from './EnquiryStatusChip';
 import { OnlineTag } from './RequestsInbox';
 
 /** The age chip: quiet text when fresh, amber over 24 h, rust over 3 days. */
@@ -43,13 +44,6 @@ const TABS: { tab: EnquiryTab; label: string }[] = [
 
 /** Booked and Closed are history: only the latest rows are listed in the card. */
 const HISTORY_LIMIT = 20;
-
-const STATUS_CHIP: Record<ReturnType<typeof enquiryStatus>['tone'], string> = {
-  new: 'bg-[var(--teal-light)] text-[var(--teal-strong)]',
-  quiet: 'bg-[var(--paper)] text-[var(--muted)] ring-1 ring-[var(--border)]',
-  due: 'bg-[var(--amber-light)] text-[var(--amber-strong)]',
-  overdue: 'bg-[var(--rust-light)] text-[var(--rust)]',
-};
 
 type OpenFilter = 'all' | 'attention' | EnquiryKind;
 const OPEN_FILTERS: { value: OpenFilter; label: string }[] = [
@@ -300,11 +294,7 @@ function EnquiryRow({
       <div className={`order-1 min-w-0 space-y-1 ${table ? 'tab:order-none' : ''}`}>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="font-display text-sm font-medium text-[var(--ink)]">{request.name}</span>
-          {open && (
-            <span data-status={status.tone} className={`whitespace-nowrap rounded-full px-1.5 text-[11px] font-semibold leading-4 ${STATUS_CHIP[status.tone]}`}>
-              {status.label}
-            </span>
-          )}
+          {open && <EnquiryStatusChip request={request} today={today} />}
           <OnlineTag request={request} />
         </div>
         <a href={`tel:${request.phone}`} className={`${linkChip} whitespace-nowrap`}>

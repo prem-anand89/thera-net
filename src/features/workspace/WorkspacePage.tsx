@@ -1202,7 +1202,6 @@ export function WorkspacePage() {
       <AddToWaitlistSheet
         open={addAwaitingOpen}
         clinicId={clinic.id}
-        initialDate={clinicTodayStr}
         today={clinicTodayStr}
         zone={clinicTimezone(clinic)}
         countryCode={clinicCountryCode(clinic)}

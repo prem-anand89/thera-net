@@ -13,7 +13,7 @@ const svc = vi.hoisted(() => ({
 vi.mock('@/services', () => ({ bookingService: svc, repos: { referringSourceCatalog: { list: async () => [] } } }));
 vi.mock('dexie-react-hooks', () => ({ useLiveQuery: () => undefined }));
 
-import { CloseEnquirySheet, UpdateEnquirySheet, useEnquiryActions } from './EnquiryActions';
+import { UpdateEnquirySheet, useEnquiryActions } from './EnquiryActions';
 
 afterEach(() => {
   cleanup();
@@ -136,6 +136,17 @@ describe('UpdateEnquirySheet', () => {
     expect(f.onClosed).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1' }));
   });
 
+  it('stays open with the offline message when closing fails', async () => {
+    svc.closeEnquiry.mockRejectedValue(new TypeError('Failed to fetch'));
+    const f = open();
+    click('Not going ahead');
+    click('Duplicate');
+    click('Close enquiry');
+    expect(await screen.findByText(/offline/i)).toBeInTheDocument();
+    expect(f.onClose).not.toHaveBeenCalled();
+    expect(f.onClosed).not.toHaveBeenCalled();
+  });
+
   it('stays open with the offline message, and does not book, when the save fails', async () => {
     svc.logEnquiryContact.mockRejectedValue(new TypeError('Failed to fetch'));
     const f = open();
@@ -144,46 +155,6 @@ describe('UpdateEnquirySheet', () => {
     expect(await screen.findByText(/offline/i)).toBeInTheDocument();
     expect(f.onClose).not.toHaveBeenCalled();
     expect(f.onBook).not.toHaveBeenCalled();
-  });
-});
-
-describe('CloseEnquirySheet', () => {
-  it('lists the eight reasons; one tap on a reason closes the enquiry', async () => {
-    svc.closeEnquiry.mockResolvedValue(undefined);
-    const onClose = vi.fn();
-    const onClosed = vi.fn();
-    render(<CloseEnquirySheet request={req()} onClose={onClose} onClosed={onClosed} />);
-    const labels = screen.getAllByRole('listitem').map((li) => li.textContent);
-    expect(labels).toEqual(['Chose another provider', 'Cost', 'Timing or location', 'Not suitable for our services', 'Unable to contact', 'Information only', 'Duplicate', 'Other']);
-    expect(screen.getByText(/You can reopen this later/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Cost' }));
-    await waitFor(() => expect(svc.closeEnquiry).toHaveBeenCalledWith('r1', 'cost', null));
-    expect(onClosed).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1' }));
-    expect(onClose).toHaveBeenCalled();
-  });
-
-  it('Other asks for a note and cannot close without one', async () => {
-    svc.closeEnquiry.mockResolvedValue(undefined);
-    render(<CloseEnquirySheet request={req()} onClose={vi.fn()} onClosed={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Other' }));
-    const close = screen.getByRole('button', { name: 'Close enquiry' });
-    expect(close).toBeDisabled();
-    expect(svc.closeEnquiry).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText('Note (required)'), { target: { value: 'Moved abroad' } });
-    expect(close).toBeEnabled();
-    fireEvent.click(close);
-    await waitFor(() => expect(svc.closeEnquiry).toHaveBeenCalledWith('r1', 'other', 'Moved abroad'));
-  });
-
-  it('stays open with the offline message when the close fails', async () => {
-    svc.closeEnquiry.mockRejectedValue(new TypeError('Failed to fetch'));
-    const onClose = vi.fn();
-    const onClosed = vi.fn();
-    render(<CloseEnquirySheet request={req()} onClose={onClose} onClosed={onClosed} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
-    expect(await screen.findByText(/offline/i)).toBeInTheDocument();
-    expect(onClose).not.toHaveBeenCalled();
-    expect(onClosed).not.toHaveBeenCalled();
   });
 });
 
@@ -239,8 +210,8 @@ describe('useEnquiryActions: Book on a general enquiry', () => {
     expect(onBook).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog')).toHaveAccessibleName('Change to appointment request');
     fireEvent.click(screen.getByRole('button', { name: 'Change and book' }));
-    await waitFor(() => expect(svc.setEnquiryKind).toHaveBeenCalledWith({ requestId: 'r1', preferredTherapistId: null, preferredDate: '2026-11-05', preferredTimeOfDay: 'any' }));
-    expect(onBook).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1', kind: 'appointment', preferredDate: '2026-11-05' }));
+    await waitFor(() => expect(svc.setEnquiryKind).toHaveBeenCalledWith({ requestId: 'r1', preferredTherapistId: null, preferredDate: null, preferredTimeOfDay: 'any' }));
+    expect(onBook).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1', kind: 'appointment', preferredDate: null }));
   });
 
   it('does not book when the change fails, and shows the offline message', async () => {

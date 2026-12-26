@@ -861,7 +861,7 @@ export function ScheduleBookingsView({
           therapistId,
           highlight: request.id === highlightRequestId,
           onConfirm: () => confirmRequest(request),
-          onDecline: () => enquiryActions.closeRequest(request),
+          onUpdate: () => enquiryActions.updateRequest(request),
         },
       ];
     });
@@ -1134,7 +1134,8 @@ export function ScheduleBookingsView({
                     requests={appointmentRequestsPending}
                     therapistNameFor={(id) => (id ? rosterById.get(id)?.name ?? null : null)}
                     onConfirm={confirmRequest}
-                    onDecline={enquiryActions.closeRequest}
+                    onUpdate={enquiryActions.updateRequest}
+                    today={clinicToday(clinic)}
                     onMessage={messageAwaiting}
                     canMessage={canMessageRequest}
                     bookedNoteFor={bookedNoteForRequest}
@@ -1156,7 +1157,8 @@ export function ScheduleBookingsView({
                   requests={appointmentRequestsPending}
                   therapistNameFor={(id) => (id ? rosterById.get(id)?.name ?? null : null)}
                   onConfirm={confirmRequest}
-                  onDecline={enquiryActions.closeRequest}
+                  onUpdate={enquiryActions.updateRequest}
+                  today={clinicToday(clinic)}
                   onMessage={messageAwaiting}
                   canMessage={canMessageRequest}
                   bookedNoteFor={bookedNoteForRequest}
@@ -1303,7 +1305,8 @@ export function ScheduleBookingsView({
                   requests={appointmentRequestsPending}
                   therapistNameFor={(id) => (id ? rosterById.get(id)?.name ?? null : null)}
                   onConfirm={confirmRequest}
-                  onDecline={enquiryActions.closeRequest}
+                  onUpdate={enquiryActions.updateRequest}
+                  today={clinicToday(clinic)}
                   onFocus={showRequestOnCalendar}
                   onSeeAll={() => setSchedule({ view: 'requests' })}
                 />
@@ -1699,7 +1702,6 @@ export function ScheduleBookingsView({
       <AddToWaitlistSheet
         open={addWaitlistOpen}
         clinicId={clinic.id}
-        initialDate={date < today ? today : date}
         today={clinicToday(clinic)}
         zone={clinicTimezone(clinic)}
         countryCode={clinicCountryCode(clinic)}

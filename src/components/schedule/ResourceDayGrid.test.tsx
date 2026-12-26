@@ -58,7 +58,7 @@ describe('ResourceDayGrid', () => {
 
   it("draws a booking request in its therapist's column on that date only, shrunk when an appointment is there", () => {
     const ghost = (id: string, over: object) => ({
-      id, name: `Req ${id}`, date: '2026-10-01', minutes: 11 * 60, therapistId: 't2', onConfirm: vi.fn(), onDecline: vi.fn(), ...over,
+      id, name: `Req ${id}`, date: '2026-10-01', minutes: 11 * 60, therapistId: 't2', onConfirm: vi.fn(), onUpdate: vi.fn(), ...over,
     });
     render(
       <ResourceDayGrid

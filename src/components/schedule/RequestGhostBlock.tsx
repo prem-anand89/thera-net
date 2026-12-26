@@ -14,12 +14,12 @@ export type RequestGhost = {
   /** Brought into view and ringed (the sidebar card was tapped). */
   highlight?: boolean;
   onConfirm: () => void;
-  onDecline: () => void;
+  onUpdate: () => void;
 };
 
 /**
  * A quiet dashed marker for a booking request, not an appointment: it takes no time, blocks nothing and can't be
- * dragged. Tap it for Book / Close. When an appointment already sits at that time it shrinks to a small tab on
+ * dragged. Tap it for Update / Book. When an appointment already sits at that time it shrinks to a small tab on
  * the column's right edge so neither one covers the other.
  */
 export function RequestGhostBlock({
@@ -91,6 +91,16 @@ export function RequestGhostBlock({
           <div className="mt-2 flex items-center gap-2">
             <button
               type="button"
+              className="min-h-8 flex-1 rounded-lg border border-[var(--teal)] px-2 text-xs font-medium text-[var(--teal)]"
+              onClick={() => {
+                setOpen(false);
+                ghost.onUpdate();
+              }}
+            >
+              Update
+            </button>
+            <button
+              type="button"
               className="min-h-8 flex-1 rounded-lg bg-[var(--teal)] px-2 text-xs font-medium text-white"
               onClick={() => {
                 setOpen(false);
@@ -98,16 +108,6 @@ export function RequestGhostBlock({
               }}
             >
               Book
-            </button>
-            <button
-              type="button"
-              className="min-h-8 px-2 text-xs font-medium text-[var(--muted)] hover:text-[var(--rust)]"
-              onClick={() => {
-                setOpen(false);
-                ghost.onDecline();
-              }}
-            >
-              Close
             </button>
           </div>
         </div>

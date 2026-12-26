@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { AppointmentRequest } from '@/domain/types';
-import { linkChip } from '@/components/ui';
+import { linkChip, pillSmAccent, pillSmNeutral, pillSmPrimary } from '@/components/ui';
+import { EnquiryStatusChip } from './EnquiryStatusChip';
 
 export function timeAgo(iso: string, now = Date.now()): string {
   const minutes = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60_000));
@@ -29,17 +30,19 @@ function RequestRow({
   request,
   therapistName,
   onConfirm,
-  onDecline,
+  onUpdate,
   onFocus,
   onMessage,
   bookedNote,
+  today,
 }: {
   request: AppointmentRequest;
   therapistName: string | null;
   onConfirm: () => void;
-  onDecline: () => void;
+  onUpdate: () => void;
   onMessage?: () => void;
   bookedNote?: string | null;
+  today: string;
   /** Show it on the calendar (jump to its day and time). The name and time become the button; the phone link and actions stay separate. */
   onFocus?: () => void;
 }) {
@@ -52,6 +55,7 @@ function RequestRow({
         {requestWants(request)}
         {therapistName ? ` · ${therapistName}` : ''}
       </span>
+      <EnquiryStatusChip request={request} today={today} />
     </>
   );
   return (
@@ -68,18 +72,18 @@ function RequestRow({
       </a>
       {request.notes && <p className="line-clamp-2 text-xs text-[var(--ink)]">{request.notes}</p>}
       {bookedNote && <p className="text-xs font-medium text-[var(--teal-strong)]">{bookedNote}</p>}
-      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-        <button type="button" className="min-h-9 rounded-lg bg-[var(--teal)] px-3 text-xs font-medium text-white" onClick={onConfirm}>
+      <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-2">
+        <button type="button" className={pillSmAccent} onClick={onUpdate}>
+          Update
+        </button>
+        <button type="button" className={pillSmPrimary} onClick={onConfirm}>
           Book
         </button>
         {onMessage && (
-          <button type="button" className="min-h-9 rounded-lg border border-[var(--border)] px-3 text-xs font-medium text-[var(--teal)]" onClick={onMessage}>
+          <button type="button" className={pillSmNeutral} onClick={onMessage}>
             WhatsApp
           </button>
         )}
-        <button type="button" className="min-h-9 px-2 text-xs font-medium text-[var(--muted)] hover:text-[var(--rust)]" onClick={onDecline}>
-          Close
-        </button>
       </div>
     </li>
   );
@@ -95,19 +99,20 @@ export function RequestsInbox({
   variant,
   therapistNameFor,
   onConfirm,
-  onDecline,
+  onUpdate,
   onSeeAll,
   onFocus,
   onMessage,
   canMessage,
   bookedNoteFor,
+  today,
   limit = 5,
 }: {
   requests: AppointmentRequest[];
   variant: 'strip' | 'rail' | 'list';
   therapistNameFor: (id: string | null) => string | null;
   onConfirm: (request: AppointmentRequest) => void;
-  onDecline: (request: AppointmentRequest) => void;
+  onUpdate: (request: AppointmentRequest) => void;
   onSeeAll: () => void;
   /** Jump the calendar to a request's day and time (Schedule only). */
   onFocus?: (request: AppointmentRequest) => void;
@@ -117,6 +122,8 @@ export function RequestsInbox({
   canMessage?: (request: AppointmentRequest) => boolean;
   /** "Already booked for …" when the person has an upcoming appointment. */
   bookedNoteFor?: (request: AppointmentRequest) => string | null;
+  /** ISO date of today in the clinic's zone, for the status words. */
+  today: string;
   limit?: number;
 }) {
   const [open, setOpen] = useState(false);
@@ -131,7 +138,8 @@ export function RequestsInbox({
           request={request}
           therapistName={therapistNameFor(request.preferredTherapistId)}
           onConfirm={() => onConfirm(request)}
-          onDecline={() => onDecline(request)}
+          onUpdate={() => onUpdate(request)}
+          today={today}
           onFocus={onFocus ? () => onFocus(request) : undefined}
           onMessage={onMessage && (canMessage?.(request) ?? true) ? () => onMessage(request) : undefined}
           bookedNote={bookedNoteFor?.(request) ?? null}

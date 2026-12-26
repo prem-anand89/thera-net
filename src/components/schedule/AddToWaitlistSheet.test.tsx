@@ -28,7 +28,7 @@ afterEach(() => {
 });
 
 const open = (extra: Partial<React.ComponentProps<typeof AddToWaitlistSheet>> = {}) =>
-  render(<AddToWaitlistSheet open clinicId="c1" initialDate="2026-11-05" therapists={[{ id: 't1', name: 'Dr Prem' }]} onClose={vi.fn()} {...extra} />);
+  render(<AddToWaitlistSheet open clinicId="c1" today="2026-11-05" therapists={[{ id: 't1', name: 'Dr Prem' }]} onClose={vi.fn()} {...extra} />);
 
 describe('AddToWaitlistSheet', () => {
   it('is titled "New enquiry" and says it needs a connection', () => {
@@ -37,7 +37,7 @@ describe('AddToWaitlistSheet', () => {
     expect(screen.getByText(/Needs a connection/)).toBeInTheDocument();
   });
 
-  it('choosing an existing patient fills in their phone, and it saves with today as the day', async () => {
+  it('choosing an existing patient fills in their phone, and it saves as any day unless one is picked', async () => {
     const onAdded = vi.fn();
     const onClose = vi.fn();
     open({ onAdded, onClose });
@@ -47,7 +47,7 @@ describe('AddToWaitlistSheet', () => {
     expect(screen.queryByRole('list', { name: 'Matching patients' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Add enquiry' }));
     await waitFor(() => expect(add).toHaveBeenCalledTimes(1));
-    expect(add.mock.calls[0][0]).toMatchObject({ clinicId: 'c1', kind: 'appointment', name: 'Suresh Kumar', preferredDate: '2026-11-05', preferredTimeOfDay: 'any' });
+    expect(add.mock.calls[0][0]).toMatchObject({ clinicId: 'c1', kind: 'appointment', name: 'Suresh Kumar', preferredDate: null, preferredTimeOfDay: 'any' });
     expect(String(add.mock.calls[0][0].phone)).toContain('9820000001');
     expect(onAdded).toHaveBeenCalled();
     expect(onClose).toHaveBeenCalled();
@@ -95,11 +95,11 @@ describe('AddToWaitlistSheet', () => {
   it('has an Appointment request | General enquiry switch; a general enquiry has no day, time or therapist and gains a topic', async () => {
     open();
     expect(screen.getByRole('button', { name: 'Appointment request' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByLabelText('Preferred day')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Preferred day/)).toBeInTheDocument();
     expect(screen.getByLabelText('Preferred therapist')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'General enquiry' }));
     expect(screen.getByRole('dialog')).toHaveAccessibleName('New enquiry');
-    expect(screen.queryByLabelText('Preferred day')).toBeNull();
+    expect(screen.queryByLabelText(/Preferred day/)).toBeNull();
     expect(screen.queryByLabelText('Time of day')).toBeNull();
     expect(screen.queryByLabelText('Preferred therapist')).toBeNull();
     fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Asha' } });

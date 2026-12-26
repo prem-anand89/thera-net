@@ -122,7 +122,6 @@ export function EnquiriesPage() {
       <AddToWaitlistSheet
         open={addOpen}
         clinicId={clinic.id}
-        initialDate={today}
         today={today}
         zone={zone}
         countryCode={cc}

@@ -306,89 +306,6 @@ export function ContactHistorySheet({ request, zone, onClose }: { request: Appoi
   );
 }
 
-/** Close enquiry: one tap on a reason closes it. Other asks for a note first. Online only. */
-export function CloseEnquirySheet({
-  request,
-  onClose,
-  onClosed,
-}: {
-  request: AppointmentRequest;
-  onClose: () => void;
-  onClosed: (request: AppointmentRequest) => void;
-}) {
-  const [otherChosen, setOtherChosen] = useState(false);
-  const [note, setNote] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function close(reason: Exclude<EnquiryCloseReason, 'lapsed'>) {
-    if (reason === 'other' && !note.trim()) return setError('Add a note for Other.');
-    setBusy(true);
-    setError(null);
-    try {
-      await bookingService.closeEnquiry(request.id, reason, reason === 'other' ? note : null);
-      onClosed(request);
-      onClose();
-    } catch (closeError) {
-      setError(toFriendlyMessage(closeError));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <SheetDialog
-      open
-      title="Close enquiry"
-      onClose={onClose}
-      busy={busy}
-      error={error}
-      footer={
-        <>
-          <button type="button" className={btnSecondary} onClick={onClose} disabled={busy}>
-            Cancel
-          </button>
-          {otherChosen && (
-            <button type="button" className={btnPrimary} onClick={() => void close('other')} disabled={busy || !note.trim()}>
-              {busy ? 'Closing…' : 'Close enquiry'}
-            </button>
-          )}
-        </>
-      }
-    >
-      <p className="text-sm text-[var(--muted)]">
-        {request.name}. Choose why. You can reopen this later. Needs a connection.
-      </p>
-      <ul className="mt-3 space-y-1.5" aria-label="Reason">
-        {CLOSE_REASONS.map((reason) => (
-          <li key={reason.value}>
-            <button
-              type="button"
-              disabled={busy}
-              aria-pressed={reason.value === 'other' ? otherChosen : undefined}
-              className={`flex min-h-11 w-full items-center rounded-lg border px-3 text-left text-sm font-medium transition-colors disabled:opacity-50 ${
-                reason.value === 'other' && otherChosen
-                  ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
-                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--paper)]'
-              }`}
-              onClick={() => (reason.value === 'other' ? setOtherChosen(true) : void close(reason.value))}
-            >
-              {reason.label}
-            </button>
-          </li>
-        ))}
-      </ul>
-      {otherChosen && (
-        <div className="mt-3">
-          <Field label="Note (required)" htmlFor="enquiry-close-note">
-            <textarea id="enquiry-close-note" rows={2} className={`${inputCls} h-auto py-2`} value={note} onChange={(event) => setNote(event.target.value)} autoFocus />
-          </Field>
-        </div>
-      )}
-    </SheetDialog>
-  );
-}
-
 const TIME_OF_DAY_OPTIONS: { value: TimeOfDay | 'any'; label: string }[] = [
   { value: 'any', label: 'Any time' },
   { value: 'morning', label: 'Morning' },
@@ -411,7 +328,7 @@ export function ChangeToAppointmentSheet({
   /** The request as an appointment request, ready for the usual Book step. */
   onChanged: (request: AppointmentRequest) => void;
 }) {
-  const [preferredDate, setPreferredDate] = useState(today);
+  const [preferredDate, setPreferredDate] = useState('');
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay | 'any'>('any');
   const [therapistId, setTherapistId] = useState('');
   const [busy, setBusy] = useState(false);
@@ -463,7 +380,7 @@ export function ChangeToAppointmentSheet({
         {request.name} asked a question. To book a time, this becomes an appointment request first. Needs a connection.
       </p>
       <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Field label="Preferred day" htmlFor="enquiry-kind-day">
+        <Field label="Preferred day (empty = any day)" htmlFor="enquiry-kind-day">
           <input id="enquiry-kind-day" type="date" min={today} className={inputCls} value={preferredDate} onChange={(event) => setPreferredDate(event.target.value)} />
         </Field>
         <Field label="Time of day" htmlFor="enquiry-kind-time">
@@ -521,13 +438,11 @@ export function useEnquiryActions({
 }): {
   updateRequest: (request: AppointmentRequest) => void;
   historyRequest: (request: AppointmentRequest) => void;
-  closeRequest: (request: AppointmentRequest) => void;
   bookRequest: (request: AppointmentRequest) => void;
   reopenRequest: (request: AppointmentRequest) => void;
   sheets: ReactNode;
 } {
   const [updating, setUpdating] = useState<AppointmentRequest | null>(null);
-  const [closing, setClosing] = useState<AppointmentRequest | null>(null);
   const [viewingHistory, setViewingHistory] = useState<AppointmentRequest | null>(null);
   const [changing, setChanging] = useState<AppointmentRequest | null>(null);
 
@@ -547,9 +462,6 @@ export function useEnquiryActions({
         />
       )}
       {viewingHistory && <ContactHistorySheet key={viewingHistory.id} request={viewingHistory} zone={zone} onClose={() => setViewingHistory(null)} />}
-      {closing && (
-        <CloseEnquirySheet key={closing.id} request={closing} onClose={() => setClosing(null)} onClosed={(request) => onClosed?.(request)} />
-      )}
       {changing && (
         <ChangeToAppointmentSheet
           key={changing.id}
@@ -569,7 +481,6 @@ export function useEnquiryActions({
   return {
     updateRequest: setUpdating,
     historyRequest: setViewingHistory,
-    closeRequest: setClosing,
     bookRequest,
     reopenRequest: (request) => {
       bookingService.reopenEnquiry(request.id, reopenFollowUp(request, today)).catch((error: unknown) => notify.error(toFriendlyMessage(error)));
