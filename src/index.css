@@ -19,6 +19,20 @@
  * layout (`tab:`-gated tables etc.) at full width, with just the nav
  * itself staying as horizontal chips through the whole tablet range.
  */
+/*
+ * `doc-wide:` — the side-by-side layout of a printed page's letterhead and signature. On from Tailwind's `sm` width, and
+ * always inside `.doc-fixed-page`: a full-size A4 page shrunk to fit (the Settings bill preview), where the screen's own
+ * width says nothing about the page's. A plain `sm:` there stacks the letterhead on phones.
+ */
+@custom-variant doc-wide {
+  @media (width >= 40rem) {
+    @slot;
+  }
+  &:where(.doc-fixed-page *) {
+    @slot;
+  }
+}
+
 @theme {
   --breakpoint-tab: 46.5rem;
   --breakpoint-desktop: 62.5rem;
