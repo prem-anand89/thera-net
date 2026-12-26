@@ -14,6 +14,10 @@ const FACE: Readonly<Record<AreaFace, string>> = { An: 'Front', Re: 'Back', Me: 
 /** Below the elbow "inner" and "outer" depend on how the hand is turned, so the sides are named by finger. */
 const HAND_FACE: Readonly<Record<AreaFace, string>> = { An: 'Palm side', Re: 'Back of hand side', Me: 'Little finger side', La: 'Thumb side' };
 
+const PARTS = ['Upper part', 'Middle part', 'Lower part'] as const;
+/** Listed under Pelvis (owner, 2026-12-26); it still asks the abdominal questions, see `isAbdominalComplaint`. */
+const LOWER_ABDOMEN = 'Lower abdomen';
+
 export interface AreaSpotOptions {
   readonly faces: readonly { key: AreaFace; label: string }[];
   readonly spots: readonly string[];
@@ -29,26 +33,26 @@ export const AREA_SPOT_OPTIONS: Readonly<Record<ComplaintAreaKey, AreaSpotOption
   neck: opt(['An', 'Re', 'La'], ['Base of the skull', 'Lower neck'], { La: 'Side' }),
   chest: opt(['An', 'La'], ['Breastbone', 'Upper ribs', 'Lower ribs'], { La: 'Side' }),
   upperBack: opt([], ['Along the spine', 'Beside the spine', 'Between the shoulder blades']),
-  abdomen: opt([], ['Upper', 'Around the navel', 'Lower', 'Side']),
+  abdomen: opt([], ['Upper', 'Around the navel', 'Side']),
   lowBack: opt([], ['Along the spine', 'Beside the spine', 'Belt line', 'Flank']),
-  pelvis: opt([], ['Pubic bone', 'Sacrum', 'Tailbone', 'Pelvic floor']),
+  pelvis: opt([], [LOWER_ABDOMEN, 'Pubic bone', 'Sacrum', 'Tailbone', 'Pelvic floor']),
   sij: opt([], []),
   scapula: opt([], ['Top', 'Inner border', 'Lower tip', 'Over the blade']),
   shoulder: opt(['An', 'Re', 'La'], ['Top of the shoulder', 'Deep inside']),
-  upperArm: opt(['An', 'Re', 'Me', 'La']),
+  upperArm: opt(['An', 'Re', 'Me', 'La'], PARTS),
   elbow: opt(['An', 'Re', 'Me', 'La'], ['Point of the elbow']),
-  forearm: opt(['An', 'Re', 'Me', 'La'], [], HAND_FACE),
+  forearm: opt(['An', 'Re', 'Me', 'La'], PARTS, HAND_FACE),
   wrist: opt(['An', 'Re', 'Me', 'La'], ['Base of the thumb'], HAND_FACE),
   hand: opt(['An', 'Re'], ['Thumb', 'Index finger', 'Middle finger', 'Ring finger', 'Little finger', 'Fingertips'], { An: 'Palm', Re: 'Back of the hand' }),
   hip: opt(['An', 'Re', 'La'], ['Deep inside']),
   groin: opt([], ['Groin crease', 'Inner thigh attachment']),
   buttock: opt([], ['Upper', 'Lower', 'Deep inside', 'Sit bone']),
-  thigh: opt(['An', 'Re', 'Me', 'La'], ['Upper part', 'Middle part', 'Lower part']),
+  thigh: opt(['An', 'Re', 'Me', 'La'], PARTS),
   knee: opt(['An', 'Re', 'Me', 'La'], ['Kneecap', 'Above the kneecap', 'Below the kneecap', 'Joint line', 'Deep inside']),
-  lowerLeg: opt(['An', 'Re', 'Me', 'La'], ['Upper part', 'Middle part', 'Lower part'], { An: 'Shin', Re: 'Calf' }),
+  lowerLeg: opt(['An', 'Re', 'Me', 'La'], PARTS, { An: 'Shin', Re: 'Calf' }),
   ankle: opt(['An', 'Re', 'Me', 'La'], ['Achilles tendon', 'Inner ankle bone', 'Outer ankle bone']),
-  foot: opt(['Re', 'Me', 'La'], ['Top of the foot', 'Arch', 'Ball of the foot', 'Big toe', 'Other toes'], { Re: 'Sole' }),
-  heel: opt(['Me', 'La'], ['Under the heel', 'Back of the heel']),
+  foot: opt(['An', 'Re', 'Me', 'La'], ['Arch', 'Ball of the foot', 'Big toe', 'Other toes'], { An: 'Top of the foot', Re: 'Sole' }),
+  heel: opt(['Re', 'Me', 'La'], ['Under the heel'], { Re: 'Back of the heel' }),
 };
 
 const isFace = (x: unknown): x is AreaFace => (AREA_FACES as readonly unknown[]).includes(x);
@@ -63,6 +67,12 @@ export function cleanSpot(raw: unknown): AreaSpot | undefined {
   if (!faces.length && !spots.length && !other.trim()) return undefined;
   return { ...(faces.length ? { faces } : {}), ...(spots.length ? { spots } : {}), ...(other.trim() ? { other } : {}) };
 }
+
+/** An abdominal complaint: the Abdomen, or the Pelvis with "Lower abdomen". It opens Systemic symptoms. */
+export const isAbdominalComplaint = (site: ComplaintSiteV14): boolean => {
+  const areas = cleanAreas(site.complaintAreas);
+  return areas.includes('abdomen') || (areas.includes('pelvis') && Boolean(cleanSpot(site.areaSpots?.pelvis)?.spots?.includes(LOWER_ABDOMEN)));
+};
 
 /** The complaint with one area's answer set (an empty one is removed). */
 export function withAreaSpot<T extends ComplaintSiteV14>(site: T, area: ComplaintAreaKey, spot: AreaSpot | undefined): T {

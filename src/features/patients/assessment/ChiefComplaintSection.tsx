@@ -86,8 +86,7 @@ import {
   revealChipSmCls,
 } from './AssessmentControls';
 import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
-import { withAreaSpot } from '@/domain/assessment/areaSpots';
-import { AreaSpotsRow } from './AreaSpotsRow';
+import { isAbdominalComplaint, withAreaSpot } from '@/domain/assessment/areaSpots';
 import { ComplaintAreaPicker, RadiatesToRow } from './ComplaintAreaPicker';
 import { DurationInput, FIRST_STARTED_UNITS } from './DurationInput';
 import { PartialDateLine } from './PartialDateLine';
@@ -337,6 +336,13 @@ export function ChiefComplaintSection({
     ? headFaceProblemsFor(areas, HEAD_FACE_PROBLEMS)
     : HEAD_FACE_PROBLEMS;
 
+  const headFaceLabel =
+    areas.includes('head') === areas.includes('face')
+      ? 'Head / face problem'
+      : areas.includes('head')
+        ? 'Head problem'
+        : 'Face problem';
+
   function toggleHeadFaceProblem(problem: HeadFaceProblem) {
     onChange((prev) => {
       const curCC = prev.chiefComplaint;
@@ -559,7 +565,7 @@ export function ChiefComplaintSection({
     showNonMech ||
     nonMechCount > 0 ||
     internalOn ||
-    areas.includes('abdomen') ||
+    isAbdominalComplaint(cc) ||
     Boolean(cc.headFaceProblems?.includes('Headache'));
   const easingCount = pain?.easing?.length ?? 0;
   const easingOpen = showEasing || easingCount > 0;
@@ -579,13 +585,13 @@ export function ChiefComplaintSection({
 
   // ---- Systemic visibility ----
   const sysSymptoms = cc.systemicSymptoms ?? [];
-  // The abdomen has no exam set; its complaint is asked about through Systemic symptoms.
+  // The abdomen (or the lower abdomen, listed under Pelvis) has no exam set; its complaint is asked about through Systemic symptoms.
   const sysAutoOpen = Boolean(
     sysSymptoms.length ||
     cc.internalLocation?.length ||
     cc.systemicNotes?.trim() ||
     internalOn ||
-    areas.includes('abdomen')
+    isAbdominalComplaint(cc)
   );
   const sysOpen = sysAutoOpen || sysOpenManual;
   const sysDetailOpen = showSysDetail || Boolean(cc.systemicDetail?.length);
@@ -896,7 +902,7 @@ export function ChiefComplaintSection({
               </div>
             </div>
 
-            {/* Complaint areas (group → area, ★ main) + Head / Face sub-row */}
+            {/* Side, region and location, in one picker (the secondary complaints use the same one) */}
             <FieldRow label="Complaint area" testId="cc-areas-col">
               {!areas.length && cc.anatomicalRegion && (
                 <p data-testid="cc-legacy-region" className="mb-2 text-xs text-[var(--muted)]">
@@ -906,7 +912,20 @@ export function ChiefComplaintSection({
               )}
               <ComplaintAreaPicker
                 label="Complaint areas"
+                sideLabel="Side"
+                side={cc.side}
+                sides={sideChoices(areas, cc.anatomicalRegion, cc.side)}
+                onSideChange={(side) =>
+                  onChange((prev) => ({
+                    ...prev,
+                    chiefComplaint: tidyRadiation({ ...prev.chiefComplaint, side }),
+                  }))
+                }
                 areas={areas}
+                areaSpots={cc.areaSpots}
+                onSpotChange={(area, spot) =>
+                  onChange((prev) => ({ ...prev, chiefComplaint: withAreaSpot(prev.chiefComplaint, area, spot) }))
+                }
                 radiatesTo={capDests}
                 disabled={readOnly}
                 onAreasChange={setPrimaryAreas}
@@ -915,66 +934,35 @@ export function ChiefComplaintSection({
                   { label: 'Make it the primary', onClick: makeAreaPrimary },
                 ]}
               />
-              <AreaSpotsRow
-                label="Where exactly"
-                areas={areas}
-                areaSpots={cc.areaSpots}
-                disabled={readOnly}
-                onChange={(area, spot) =>
-                  onChange((prev) => ({ ...prev, chiefComplaint: withAreaSpot(prev.chiefComplaint, area, spot) }))
-                }
-              />
-
-              {showHeadFace && headFaceChoices.length > 0 && (
-                <div className="mt-2.5 border-l-2 border-[var(--teal)]/40 pl-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-medium text-[var(--ink)]">Which problem?</span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {headFaceChoices.map((prob) => (
-                        <ChipButton
-                          key={prob}
-                          selected={Boolean(cc.headFaceProblems?.includes(prob))}
-                          disabled={readOnly}
-                          onClick={() => toggleHeadFaceProblem(prob)}
-                        >
-                          {prob}
-                        </ChipButton>
-                      ))}
-                    </div>
-                  </div>
-                  {cc.headFaceProblems?.includes('Facial pain / TN') && (
-                    <p className="mt-2 text-xs text-[var(--muted)]">
-                      Facial pain / TN: no TMJ provocation tests are suggested (a trigger zone can
-                      set off an attack). Consider a medical or neurology referral if it is not
-                      already diagnosed.
-                    </p>
-                  )}
-                </div>
-              )}
-            </FieldRow>
-
-            {/* Side — always visible for every region (spine includes Central via sideOptionsFor) */}
-            <FieldRow label="Side" testId="cc-side-col">
-              <SegmentedChoice
-                ariaLabel="Side"
-                disabled={readOnly}
-                value={cc.side}
-                options={sideChoices(areas, cc.anatomicalRegion, cc.side).map((s) => ({
-                  key: s,
-                  label: s,
-                }))}
-                onChange={(side) =>
-                  onChange((prev) => ({
-                    ...prev,
-                    chiefComplaint: tidyRadiation({ ...prev.chiefComplaint, side }),
-                  }))
-                }
-              />
             </FieldRow>
           </Block>
 
           {/* 2. Symptoms & onset */}
           <Block title="Symptoms & onset" testId="cc-block-symptoms">
+            {/* Head / face condition: a condition, not a place, so it is asked here and not beside the location */}
+            {showHeadFace && headFaceChoices.length > 0 && (
+              <FieldRow label={headFaceLabel} testId="cc-headface-col">
+                <div className="flex flex-wrap gap-1.5">
+                  {headFaceChoices.map((prob) => (
+                    <ChipButton
+                      key={prob}
+                      selected={Boolean(cc.headFaceProblems?.includes(prob))}
+                      disabled={readOnly}
+                      onClick={() => toggleHeadFaceProblem(prob)}
+                    >
+                      {prob}
+                    </ChipButton>
+                  ))}
+                </div>
+                {cc.headFaceProblems?.includes('Facial pain / TN') && (
+                  <p className="mt-2 text-xs text-[var(--muted)]">
+                    Facial pain / TN: no TMJ provocation tests are suggested (a trigger zone can set off an attack).
+                    Consider a medical or neurology referral if it is not already diagnosed.
+                  </p>
+                )}
+              </FieldRow>
+            )}
+
             {/* Primary symptoms */}
             <FieldRow label="Primary symptoms" testId="cc-symptoms-col">
               <div className="flex flex-wrap gap-1.5">
@@ -1389,8 +1377,8 @@ export function ChiefComplaintSection({
 
               {sysOpen && (
                 <div className="mt-3 space-y-3 border-l-2 border-[var(--border)] pl-3">
-                  {/* Where (internal location): shown when no MSK region or internal lens is on */}
-                  {(!cc.anatomicalRegion || internalOn) && (
+                  {/* Where (internal location): shown when no MSK region, for an abdominal complaint, or when internal lens is on */}
+                  {(!cc.anatomicalRegion || internalOn || isAbdominalComplaint(cc)) && (
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-medium text-[var(--muted)]">Where:</span>
                       {INTERNAL_LOCATIONS.map((loc) => (
@@ -2304,7 +2292,13 @@ export function ChiefComplaintSection({
                         )}
                         <ComplaintAreaPicker
                           label={`Secondary complaint ${idx + 1} areas`}
+                          sideLabel={`Secondary complaint ${idx + 1} side`}
+                          side={row.side}
+                          sides={sideChoices(rowAreas, row.region, row.side)}
+                          onSideChange={(side) => replaceRow(tidyRadiation({ ...row, side }))}
                           areas={rowAreas}
+                          areaSpots={row.areaSpots}
+                          onSpotChange={(area, spot) => replaceRow(withAreaSpot(row, area, spot))}
                           radiatesTo={
                             row.symptoms?.includes('Radiating pain')
                               ? cleanAreas(row.radiatesTo)
@@ -2319,29 +2313,9 @@ export function ChiefComplaintSection({
                             },
                           ]}
                         />
-                        <AreaSpotsRow
-                          label={`Secondary complaint ${idx + 1} where exactly`}
-                          areas={rowAreas}
-                          areaSpots={row.areaSpots}
-                          disabled={readOnly}
-                          onChange={(area, spot) => replaceRow(withAreaSpot(row, area, spot))}
-                        />
                       </div>
 
                       <div className="flex flex-col gap-3 tab:flex-row tab:flex-wrap tab:gap-4">
-                        <div>
-                          <FieldLabel>Side</FieldLabel>
-                          <SegmentedChoice
-                            ariaLabel={`Secondary complaint ${idx + 1} side`}
-                            disabled={readOnly}
-                            value={row.side}
-                            options={sideChoices(rowAreas, row.region, row.side).map((s) => ({
-                              key: s,
-                              label: s,
-                            }))}
-                            onChange={(side) => replaceRow(tidyRadiation({ ...row, side }))}
-                          />
-                        </div>
                         <div>
                           <FieldLabel>Since</FieldLabel>
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">

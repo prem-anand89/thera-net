@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AREA_SPOT_OPTIONS, cleanSpot, fmLocation, sitePhrase, tidySpots, withAreaSpot } from './areaSpots';
+import { AREA_SPOT_OPTIONS, cleanSpot, fmLocation, isAbdominalComplaint, sitePhrase, tidySpots, withAreaSpot } from './areaSpots';
 import { carryChiefComplaint } from './carryForward';
 import { promoteAreaToPrimary, withPrimaryAreas, withSecondaryAreas } from './complaintSiteEdit';
 import { COMPLAINT_AREA_KEYS, type ChiefComplaintV14, type ComplaintSiteV14 } from './payload';
@@ -72,5 +72,25 @@ describe('area spots in the note', () => {
     const p = payload(cc({ secondaryComplaints: [{ id: 's', side: 'Left', symptoms: ['Pain'], nrs: { current: 4 }, complaintAreas: ['hip'], areaSpots: { hip: { faces: ['La'] } } }] }));
     expect(secondarySentence(p, 'print')).toContain('left hip pain 4/10 (outer side)');
     expect(secondarySentence(p, 'fold')).toContain('left hip pain (outer side)');
+  });
+
+  it('lists the lower abdomen under Pelvis, which then counts as an abdominal complaint', () => {
+    expect(AREA_SPOT_OPTIONS.pelvis.spots[0]).toBe('Lower abdomen');
+    expect(AREA_SPOT_OPTIONS.abdomen.spots).not.toContain('Lower');
+    expect(isAbdominalComplaint({ complaintAreas: ['abdomen'] })).toBe(true);
+    expect(isAbdominalComplaint({ complaintAreas: ['pelvis'] })).toBe(false);
+    expect(isAbdominalComplaint({ complaintAreas: ['pelvis'], areaSpots: { pelvis: { spots: ['Lower abdomen'] } } })).toBe(true);
+  });
+
+  it('gives the FM side for the top of the foot and the back of the heel', () => {
+    expect(fmLocation({ complaintAreas: ['foot'], areaSpots: { foot: { faces: ['An'] } } }, 'PE')).toBe('an');
+    expect(fmLocation({ complaintAreas: ['heel'], areaSpots: { heel: { faces: ['Re'] } } }, 'PE')).toBe('re');
+  });
+
+  it('never lists the same place twice in one region', () => {
+    for (const { faces, spots } of Object.values(AREA_SPOT_OPTIONS)) {
+      const all = [...faces.map((f) => f.label), ...spots];
+      expect(new Set(all).size).toBe(all.length);
+    }
   });
 });
