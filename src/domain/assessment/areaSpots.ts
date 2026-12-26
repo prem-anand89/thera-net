@@ -12,7 +12,7 @@ import type { AreaFace, AreaSpot, ComplaintAreaKey, ComplaintSiteV14 } from './p
 export const AREA_FACES: readonly AreaFace[] = ['An', 'Re', 'Me', 'La'];
 const FACE: Readonly<Record<AreaFace, string>> = { An: 'Front', Re: 'Back', Me: 'Inner side', La: 'Outer side' };
 /** Below the elbow "inner" and "outer" depend on how the hand is turned, so the sides are named by finger. */
-const HAND_FACE: Readonly<Record<AreaFace, string>> = { An: 'Palm side', Re: 'Back of the hand side', Me: 'Little finger side', La: 'Thumb side' };
+const HAND_FACE: Readonly<Record<AreaFace, string>> = { An: 'Palm side', Re: 'Back of hand side', Me: 'Little finger side', La: 'Thumb side' };
 
 export interface AreaSpotOptions {
   readonly faces: readonly { key: AreaFace; label: string }[];

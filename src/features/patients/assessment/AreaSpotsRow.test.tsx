@@ -22,27 +22,28 @@ describe('AreaSpotsRow', () => {
   it('picks several places with one tap each, and unpicks them', () => {
     render(<Harness start={{ complaintAreas: ['knee'] }} />);
     fireEvent.click(screen.getByRole('button', { name: 'Inner side' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Joint line' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Exact spot in the knee' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Joint line' }));
+    expect(screen.getByRole('button', { name: 'Exact spot in the knee: Joint line' })).toHaveTextContent('Joint line');
     expect(latest.areaSpots).toEqual({ knee: { faces: ['Me'], spots: ['Joint line'] } });
     fireEvent.click(screen.getByRole('button', { name: 'Inner side' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Joint line' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Joint line' }));
     expect(latest.areaSpots).toBeUndefined();
   });
 
-  it('takes typed words with spaces, and Other again clears them', () => {
+  it('takes typed words with spaces, and clearing them removes the answer', () => {
     render(<Harness start={{ complaintAreas: ['sij'] }} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Other' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Exact spot in the SIJ' }));
     const box = screen.getByRole('textbox', { name: 'Where exactly, SIJ, other' });
     fireEvent.change(box, { target: { value: 'over ' } });
     expect(box).toHaveValue('over ');
-    fireEvent.click(screen.getByRole('button', { name: 'Other' }));
+    fireEvent.change(box, { target: { value: '' } });
     expect(latest.areaSpots).toBeUndefined();
-    expect(screen.queryByRole('textbox')).toBeNull();
   });
 
   it('asks about each area by name when there are several', () => {
     render(<Harness start={{ complaintAreas: ['knee', 'thigh'] }} />);
-    expect(screen.getByRole('group', { name: 'Where exactly, Knee' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Where exactly, Knee' })).toHaveTextContent('Where in the knee?');
     expect(screen.getByRole('group', { name: 'Where exactly, Thigh' })).toBeInTheDocument();
   });
 

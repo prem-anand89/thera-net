@@ -16,6 +16,8 @@ afterEach(() => {
 /** Opens a body-part tab of a complaint-areas picker and taps an area. */
 function pickArea(group: string, area: string, pickerName = 'Complaint areas') {
   const picker = screen.getByRole('group', { name: pickerName });
+  // With an area chosen the list is folded: + Area opens it again.
+  if (!within(picker).queryByRole('tablist')) fireEvent.click(within(picker).getByRole('button', { name: /^Add to / }));
   fireEvent.click(within(picker).getByRole('tab', { name: group }));
   fireEvent.click(within(picker).getByRole('button', { name: area }));
 }
@@ -506,6 +508,9 @@ describe('ChiefComplaintSection — complaint areas (plan rev 2, step 3)', { tim
 
     pickArea('Head & neck', 'Neck');
     expect(read().chiefComplaint.complaintAreas).toEqual(['scapula', 'shoulder', 'neck']);
+    // Folded once picked; opened again, the body part still shows its count.
+    expect(screen.queryByRole('tab')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Add to complaint areas' }));
     const tab = screen.getByRole('tab', { name: 'Head & neck' });
     expect(tab.textContent).toContain('1');
   });

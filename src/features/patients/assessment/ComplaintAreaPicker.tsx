@@ -75,6 +75,9 @@ export function ComplaintAreaPicker({
     null
   );
   const [bridge, setBridge] = useState<ComplaintAreaKey | null>(null);
+  // Once an area is chosen the list folds away, so the questions under it are not lost among the area pills.
+  const [adding, setAdding] = useState(false);
+  const listOpen = areas.length === 0 || adding;
 
   function pickGroup(g: ComplaintAreaGroup) {
     setGroup(g);
@@ -101,6 +104,7 @@ export function ComplaintAreaPicker({
     const check = canAddArea(areas, radiatesTo, k);
     if (check.ok) {
       setBlocked(null);
+      setAdding(false);
       onAreasChange([...areas, k]);
     } else {
       setBlocked({ area: k, why: check.why });
@@ -160,10 +164,26 @@ export function ComplaintAreaPicker({
               </li>
             );
           })}
+          {!disabled && (
+            <li className="inline-flex">
+              <Button
+                type="button"
+                aria-expanded={listOpen}
+                aria-label={listOpen ? `Close the ${label.toLowerCase()} list` : `Add to ${label.toLowerCase()}`}
+                onClick={() => {
+                  setBlocked(null);
+                  setAdding(!adding);
+                }}
+                className={`${smallBtn} text-[var(--teal)] hover:bg-[var(--teal-light)]`}
+              >
+                {listOpen ? 'Close' : '+ Area'}
+              </Button>
+            </li>
+          )}
         </ul>
       )}
 
-      {!disabled && (
+      {!disabled && listOpen && (
         <>
           <div className="flex flex-wrap gap-1.5" role="tablist" aria-label={`${label} body part`}>
             {COMPLAINT_AREA_GROUPS.map((g) => {
@@ -229,6 +249,7 @@ export function ComplaintAreaPicker({
                 onClick={() => {
                   const area = blocked.area;
                   setBlocked(null);
+                  setAdding(false);
                   a.onClick(area);
                 }}
                 className={`${smallBtn} border border-[var(--teal)] bg-[var(--surface)] font-semibold text-[var(--teal)] hover:bg-[var(--teal-light)]`}
