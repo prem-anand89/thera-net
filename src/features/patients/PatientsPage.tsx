@@ -553,11 +553,12 @@ export function PatientsList() {
             q
               ? 'Check the spelling, or try the ID or phone number.'
               : (all ?? []).filter((p) => !p.deletedAt).length === 0
-                ? 'Patients are created from the Log visit flow.'
+                ? 'Add your first patient here, or while you log a visit. A name is enough.'
                 : 'Widen the period to see everyone.'
           }
           actions={[
             ...(q ? [{ label: 'Clear search', onClick: () => setQuery('') }] : []),
+            ...(!q && all && !all.some((p) => !p.deletedAt) ? [{ label: 'Add patient', onClick: () => setAdding(true) }] : []),
             ...(!q && (all ?? []).some((p) => !p.deletedAt) && month !== ''
               ? [{ label: 'Show full year', onClick: () => setMonth('') }]
               : []),
