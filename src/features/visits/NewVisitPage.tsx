@@ -944,6 +944,15 @@ export function NewVisitPage() {
     setTherapistId(myTherapistId);
   }, [patient, therapistId, myTherapistId]);
 
+  // A clinic with one active therapist has nobody else to credit: chosen from the start, whoever is logging (front desk,
+  // or an owner who does not treat). With two or more it still asks. A repeat or an appointment sets its own over this.
+  const activeInClinic = (therapists ?? []).filter((t) => t.active);
+  const onlyTherapistId =
+    activeInClinic.length === 1 && therapistList.some((t) => t.id === activeInClinic[0].id) ? activeInClinic[0].id : undefined;
+  useEffect(() => {
+    if (!therapistId && onlyTherapistId) setTherapistId(onlyTherapistId);
+  }, [therapistId, onlyTherapistId]);
+
   const activeTherapists = useMemo(() => therapistList.filter((t) => t.active), [therapistList]);
   // A clinic with one active therapist has nobody to assist.
   const showAssistant = activeTherapists.length > 1;
