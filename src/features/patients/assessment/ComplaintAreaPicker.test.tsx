@@ -33,7 +33,6 @@ function Harness({ start = {}, disabled }: { start?: ComplaintSiteV14 & { side?:
 }
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
-const tick = (name: string) => fireEvent.click(screen.getByRole('checkbox', { name }));
 
 describe('ComplaintAreaPicker: side, region, location', () => {
   afterEach(cleanup);
@@ -45,12 +44,12 @@ describe('ComplaintAreaPicker: side, region, location', () => {
     tab('Lower limb');
     click('Knee');
     expect(screen.queryByRole('tab')).toBeNull();
-    tick('Inner side');
-    tick('Joint line');
-    // Several can be ticked, so the first tick does not close it.
+    click('Inner side');
+    click('Joint line');
+    // Several can be chosen, so the first tap does not close it.
     expect(screen.getByRole('button', { name: 'Location, Knee: Inner side, joint line' })).toHaveAttribute('aria-expanded', 'true');
     click('Pain');
-    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Joint line' })).toBeNull();
     expect(screen.queryByRole('tab')).toBeNull();
     expect(screen.getByRole('button', { name: 'Region 1: Knee' })).toBeInTheDocument();
     expect(latest).toEqual({ side: 'Right', complaintAreas: ['knee'], areaSpots: { knee: { faces: ['Me'], spots: ['Joint line'] } } });
@@ -60,9 +59,9 @@ describe('ComplaintAreaPicker: side, region, location', () => {
     render(<Harness start={{ complaintAreas: ['knee'] }} />);
     expect(screen.queryByRole('tab')).toBeNull();
     click('Location, Knee');
-    expect(screen.getAllByRole('checkbox').length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Joint line' })).toBeInTheDocument();
     click('Region 1: Knee');
-    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Joint line' })).toBeNull();
     expect(screen.getByRole('tab', { name: 'Lower limb' })).toHaveAttribute('aria-selected', 'true');
   });
 
@@ -103,7 +102,7 @@ describe('ComplaintAreaPicker: side, region, location', () => {
   it('in a completed note shows the answers only', () => {
     render(<Harness disabled start={{ side: 'Right', complaintAreas: ['knee'], areaSpots: { knee: { faces: ['Re'] } } }} />);
     expect(screen.getByText('Knee')).toBeInTheDocument();
-    expect(screen.getByTestId('area-spots-read')).toHaveTextContent('Location Back');
+    expect(screen.getByTestId('area-spots-read')).toHaveTextContent('Back');
     expect(screen.getByRole('button', { name: 'Right' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: /Location|Region|Add/ })).toBeNull();
   });
