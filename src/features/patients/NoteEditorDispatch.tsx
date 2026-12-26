@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useState } from 'react';
+import { lazy, Suspense, useCallback, useRef, useState } from 'react';
 import { useChildMatches, useParams } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { usePermissions } from '@/app/usePermissions';
@@ -35,12 +35,15 @@ export function NoteEditorDispatch() {
   const address = noteId ? noteAddress(patientId, noteId) : `${patientId}/${newSession ? '(new session)' : '(new)'}`;
   const kindAtStart: EditorKind | null = noteId ? null : newSession ? 'session' : 'assessment';
   const [open, setOpen] = useState<OpenEditor>({ key: 0, address, kind: kindAtStart });
-  /** The note the open editor has just become; the address follows. */
-  const [taken, setTaken] = useState<{ key: number; address: string } | null>(null);
+  /**
+   * The note the open editor has just become; the address follows. A ref, not state: React renders the router's new address
+   * before a state update made in the same moment, and the editor would be taken for another note's and start again.
+   */
+  const taken = useRef<{ key: number; address: string } | null>(null);
 
   let editor = open;
   if (open.address !== address) {
-    editor = taken?.key === open.key && taken.address === address
+    editor = taken.current?.key === open.key && taken.current.address === address
       ? { ...open, address }
       : { key: open.key + 1, address, kind: kindAtStart };
     setOpen(editor);
@@ -48,7 +51,9 @@ export function NoteEditorDispatch() {
 
   const { key } = editor;
   // Stable while the editor is open: its loading effects depend on it.
-  const onNoteIdTaken = useCallback((id: string) => setTaken({ key, address: noteAddress(patientId, id) }), [key, patientId]);
+  const onNoteIdTaken = useCallback((id: string) => {
+    taken.current = { key, address: noteAddress(patientId, id) };
+  }, [key, patientId]);
 
   // The answer carries its id: on a change of note the previous answer stands until the new one arrives.
   const found = useLiveQuery(
