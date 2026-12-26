@@ -53,6 +53,7 @@ vi.mock('@/app/useEntitlements', () => ({
 }));
 
 let searchParams: Record<string, string> = {};
+let mockTherapists: Therapist[] = [];
 vi.mock('@tanstack/react-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tanstack/react-router')>();
   return {
@@ -66,7 +67,7 @@ vi.mock('@tanstack/react-router', async (importOriginal) => {
   };
 });
 
-const mockTherapists: Therapist[] = [
+const allTherapists: Therapist[] = [
   { id: 't1', clinicId: 'c1', name: 'Dr Prem', active: true, color: '#0f766e', careLocations: null, updatedAt: '2026-01-01' } as Therapist,
   { id: 't2', clinicId: 'c1', name: 'Dr Sneha', active: true, color: '#2563eb', careLocations: null, updatedAt: '2026-01-01' } as Therapist,
 ];
@@ -230,6 +231,7 @@ vi.mock('dexie-react-hooks', async () => {
 import { NewVisitPage } from './NewVisitPage';
 
 beforeEach(() => {
+  mockTherapists = allTherapists;
   mockPlan = {};
   mockRole = 'admin';
   mockCanWriteNotes = true;
@@ -259,6 +261,23 @@ async function pickExerciseTherapy() {
   fireEvent.focus(combobox);
   fireEvent.mouseDown(screen.getByRole('option', { name: /Exercise Therapy/ }));
 }
+
+describe('NewVisitPage — who treated the patient', () => {
+  const therapistButton = () => screen.getByRole('button', { name: /^Therapist/ });
+
+  it("a clinic's only active therapist is chosen before a patient is, whoever is logging", () => {
+    mockRole = 'front_desk';
+    const [first, second] = allTherapists;
+    mockTherapists = [{ ...first, userId: null }, { ...second, active: false }];
+    render(<NewVisitPage />);
+    expect(therapistButton()).toHaveTextContent(first.name);
+  });
+
+  it('with two active therapists it still asks', () => {
+    render(<NewVisitPage />);
+    expect(therapistButton()).toHaveTextContent('Choose therapist');
+  });
+});
 
 describe('NewVisitPage — Brief A (always-open Treatments + unified + Share)', () => {
   it('Treatments stays always open with no fold control, caps at 8 chips, and "↺ Same as last visit" ticks last visit treatments only', async () => {
