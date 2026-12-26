@@ -8,6 +8,7 @@
  *  - changing the main region drops aggravating movements the new region does not offer (typed "other" is kept).
  */
 import { AGGRAVATING_BY_REGION, bandFromExact } from './catalogs';
+import { tidySpots } from './areaSpots';
 import { monthsAgo } from './chartLayers';
 import {
   cleanAreas,
@@ -83,7 +84,7 @@ export function withPrimaryAreas(cc: ChiefComplaintV14, next: readonly Complaint
   if (areas.length && region !== (cc.anatomicalRegion ?? '') && cc.painProfile) {
     out.painProfile = { ...cc.painProfile, aggravating: keepOffered(cc.painProfile.aggravating, region) };
   }
-  return tidyRadiation(out);
+  return tidyRadiation(areas.length ? tidySpots(out) : out);
 }
 
 /** A secondary complaint with new areas. */
@@ -100,7 +101,7 @@ export function withSecondaryAreas(row: SecondaryComplaintV14, next: readonly Co
     if (kept.length) out.aggravating = kept;
     else delete out.aggravating;
   }
-  return tidyRadiation(out);
+  return tidyRadiation(areas.length ? tidySpots(out) : out);
 }
 
 /** A new secondary complaint holding one area; side and the rest are left for the therapist. */
@@ -127,6 +128,7 @@ export function promoteAreaToPrimary(cc: ChiefComplaintV14, area: ComplaintAreaK
   const moved: SecondaryComplaintV14 = tidyRadiation({
     id,
     ...(oldAreas.length ? { complaintAreas: oldAreas } : {}),
+    ...(cc.areaSpots ? { areaSpots: cc.areaSpots } : {}),
     ...(cc.anatomicalRegion ? { region: cc.anatomicalRegion } : {}),
     ...(cc.side ? { side: cc.side } : {}),
     ...(cc.primaryComplaint?.length ? { symptoms: [...cc.primaryComplaint] } : {}),
@@ -152,6 +154,7 @@ export function promoteAreaToPrimary(cc: ChiefComplaintV14, area: ComplaintAreaK
     secondaryComplaints: hasOld ? [moved, ...(cc.secondaryComplaints ?? [])] : cc.secondaryComplaints,
   };
   for (const k of [
+    'areaSpots',
     'side',
     'primaryComplaint',
     'radiatesTo',

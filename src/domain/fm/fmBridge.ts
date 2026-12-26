@@ -4,6 +4,7 @@
  * FM stores only what is FM-only: Int rows, the head refinement (CP1–3), notes. A complaint's pain and painful
  * movements are the complaint's own (owner, 2026-12-03): one value per complaint, shared with Core in both directions.
  */
+import { fmLocation, tidySpots } from '../assessment/areaSpots';
 import { AGGRAVATING_BY_REGION, aggravatingOptionsFor, bandFromExact } from '../assessment/catalogs';
 import {
   canAddArea,
@@ -38,6 +39,8 @@ export interface FmSegmentRow {
   role: FmRole;
   main?: boolean;
   radiates?: boolean;
+  /** Where on the segment, in chart shorthand ("an me"), from the complaint's "Where exactly?". */
+  location?: string;
   /** Read from the Chief complaint (false for an Int row, which is FM-only). */
   fromCore: boolean;
   /** The concurrent complaint a PaConc row belongs to (its secondary complaint id). */
@@ -128,6 +131,7 @@ export function fmSegmentRows(
       role: seed.role,
       ...(seed.main ? { main: true } : {}),
       ...(seed.radiates ? { radiates: true } : {}),
+      ...(!seed.radiates && fmLocation(source, seed.segment) ? { location: fmLocation(source, seed.segment) } : {}),
       fromCore: true,
       ...(secondary ? { complaintId: secondary.id } : {}),
       duration: durationOf(source),
@@ -454,7 +458,7 @@ export function removeSegmentFromComplaint(
     const areas = cleanAreas(sec.complaintAreas);
     const rest = areas.filter((a) => COMPLAINT_AREAS[a].segment !== stec);
     if (rest.length === areas.length) secondaries.push(sec);
-    else if (rest.length) secondaries.push({ ...sec, complaintAreas: rest });
+    else if (rest.length) secondaries.push(tidySpots({ ...sec, complaintAreas: rest }));
   }
   const { secondaryComplaints: _old, ...others } = cc;
   void _old;

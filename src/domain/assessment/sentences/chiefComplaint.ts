@@ -2,6 +2,7 @@ import { outcomesFoldText } from '../outcomes';
 import type { AssessmentPayloadV14, HeadFaceProblem, RegionKey } from '../payload';
 import { cleanAreas } from '../complaintAreas';
 import { regionPhrase } from '../regions';
+import { sitePhrase } from '../areaSpots';
 import { complaintSubject, courseClause, onsetClause, siteCoveredBy } from './complaintSite';
 import {
   andList,
@@ -405,7 +406,10 @@ export function chiefComplaintParts(
   const syms = cc.primaryComplaint ?? [];
   const hfInSubject = areas.includes('head') || areas.includes('face');
   const subj = complaintSubject(cc, syms, hfInSubject ? (cc.headFaceProblems ?? []) : []);
-  const lead = iLead ? andList(sysL) + whereOf : siteCoveredBy(pp, cc, syms) ? '' : subj;
+  const where = sitePhrase(cc, syms);
+  const subjAt = [subj, where && `(${where})`].filter(Boolean).join(' ');
+  // The typed words already say the area: only the exact place is left to add.
+  const lead = iLead ? andList(sysL) + whereOf : siteCoveredBy(pp, cc, syms) ? (where ? `felt at: ${where}` : '') : subjAt;
   const painy = syms.includes('Pain') || syms.includes('Radiating pain');
   const painNew = painy
     ? [
@@ -434,6 +438,6 @@ export function chiefComplaintParts(
     course: '',
     headFace: hfInSubject ? '' : base.headFace,
     pain: painNew,
-    associated: iLead ? (subj ? `associated ${subj}` : '') : base.associated,
+    associated: iLead ? (subj ? `associated ${subjAt}` : '') : base.associated,
   };
 }

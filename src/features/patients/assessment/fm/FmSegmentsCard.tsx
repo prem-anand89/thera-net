@@ -235,6 +235,11 @@ export function FmSegmentsCard({
             className="inline-flex items-center gap-0.5"
           >
             <span className="font-num text-sm font-semibold tracking-wide">{row.segment}</span>
+            {row.location && (
+              <span className="ml-1 text-xs text-[var(--ink)]" data-testid="fm-seg-location">
+                {row.location}
+              </span>
+            )}
             {row.radiates && (
               <span className="text-xs text-[var(--muted)]" aria-label="radiates">
                 ↗{row.side && row.side !== g.sideRow?.side ? ` ${row.side[0]}` : ''}

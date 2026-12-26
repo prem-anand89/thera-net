@@ -86,6 +86,8 @@ import {
   revealChipSmCls,
 } from './AssessmentControls';
 import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
+import { withAreaSpot } from '@/domain/assessment/areaSpots';
+import { AreaSpotsRow } from './AreaSpotsRow';
 import { ComplaintAreaPicker, RadiatesToRow } from './ComplaintAreaPicker';
 import { DurationInput, FIRST_STARTED_UNITS } from './DurationInput';
 import { PartialDateLine } from './PartialDateLine';
@@ -912,6 +914,15 @@ export function ChiefComplaintSection({
                   { label: 'Add as secondary complaint', onClick: addAreaAsSecondary },
                   { label: 'Make it the primary', onClick: makeAreaPrimary },
                 ]}
+              />
+              <AreaSpotsRow
+                label="Where exactly"
+                areas={areas}
+                areaSpots={cc.areaSpots}
+                disabled={readOnly}
+                onChange={(area, spot) =>
+                  onChange((prev) => ({ ...prev, chiefComplaint: withAreaSpot(prev.chiefComplaint, area, spot) }))
+                }
               />
 
               {showHeadFace && headFaceChoices.length > 0 && (
@@ -2307,6 +2318,13 @@ export function ChiefComplaintSection({
                               onClick: addAreaAsSecondary,
                             },
                           ]}
+                        />
+                        <AreaSpotsRow
+                          label={`Secondary complaint ${idx + 1} where exactly`}
+                          areas={rowAreas}
+                          areaSpots={row.areaSpots}
+                          disabled={readOnly}
+                          onChange={(area, spot) => replaceRow(withAreaSpot(row, area, spot))}
                         />
                       </div>
 
