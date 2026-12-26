@@ -13,10 +13,21 @@ let mockChild = '/notes/new';
 
 const getMock = vi.fn(async () => mockNoteById);
 
-vi.mock('@tanstack/react-router', () => ({
-  useParams: () => mockParams,
+/** Like the real router: a new address is an outside-store update, which React renders before an ordinary state update. */
+const routeListeners = new Set<() => void>();
+function moveTo(child: string, params: typeof mockParams) {
+  mockChild = child;
+  mockParams = params;
+  routeListeners.forEach((l) => l());
+}
+
+vi.mock('@tanstack/react-router', async () => {
+  const { useSyncExternalStore } = await import('react');
+  return {
+  useParams: () => useSyncExternalStore((l) => { routeListeners.add(l); return () => routeListeners.delete(l); }, () => mockParams),
   useChildMatches: ({ select }: { select: (m: { routeId: string }[]) => unknown }) => select([{ routeId: `/note-editor/patients/$patientId${mockChild}` }]),
-}));
+  };
+});
 
 vi.mock('@/app/usePermissions', () => ({
   usePermissions: () => ({ canViewClinicalNotes: mockCanView }),
@@ -55,6 +66,15 @@ const Stub = vi.hoisted(() => (testId: string) => ({ onNoteIdTaken }: { onNoteId
   <div data-testid={testId}>
     <input aria-label="Half typed" defaultValue="" />
     <button type="button" onClick={() => onNoteIdTaken?.('saved-1')}>First save</button>
+    <button
+      type="button"
+      onClick={() => setTimeout(() => {
+        onNoteIdTaken?.('saved-1');
+        moveTo('/notes/$noteId', { patientId: 'p1', noteId: 'saved-1' });
+      })}
+    >
+      Autosave
+    </button>
   </div>
 ));
 
@@ -172,6 +192,28 @@ describe('NoteEditorDispatch', () => {
     // New again is a fresh editor.
     await go(view, child, { patientId: 'p1' });
     expect(half().value).toBe('');
+  });
+
+  it('keeps its editor when an autosave changes the address in the same moment (the address renders first)', async () => {
+    render(<NoteEditorDispatch />);
+    await screen.findByTestId('v14-editor');
+    fireEvent.change(half(), { target: { value: '04' } });
+    const before = half();
+    // Outside `act`, which would apply both updates at once and hide the order a browser renders them in.
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      screen.getByText('Autosave').click();
+      // An autosave runs with no event under way; jsdom leaves the click there, which React would treat as urgent.
+      vi.stubGlobal('event', undefined);
+      await new Promise((done) => setTimeout(done, 50));
+    } finally {
+      env.IS_REACT_ACT_ENVIRONMENT = true;
+      vi.unstubAllGlobals();
+    }
+    expect(getMock).not.toHaveBeenCalled();
+    expect(half()).toBe(before);
+    expect(half().value).toBe('04');
   });
 
   it('another note opens a fresh editor, of the kind that note needs', async () => {
