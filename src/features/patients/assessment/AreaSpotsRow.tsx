@@ -110,7 +110,7 @@ function OneArea({ label, area, spot, onChange }: { label: string; area: Complai
           <input
             aria-label={`${label}, ${name}, other`}
             className="mb-1.5 min-h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
-            placeholder="Or type it, e.g. two fingers below the kneecap"
+            placeholder="Or type your own"
             maxLength={80}
             value={spot.other ?? ''}
             onChange={(e) => onChange({ ...spot, other: e.target.value })}
