@@ -46,11 +46,12 @@ const TABS: { tab: EnquiryTab; label: string }[] = [
 const HISTORY_LIMIT = 20;
 
 type OpenFilter = 'all' | 'attention' | EnquiryKind;
-const OPEN_FILTERS: { value: OpenFilter; label: string }[] = [
+/** `rest` is dropped on phones, so the filters take two lines instead of three. */
+const OPEN_FILTERS: { value: OpenFilter; label: string; rest?: string }[] = [
   { value: 'all', label: 'All open' },
   { value: 'attention', label: 'Needs attention' },
-  { value: 'appointment', label: 'Appointment requests' },
-  { value: 'general', label: 'General enquiries' },
+  { value: 'appointment', label: 'Appointment', rest: ' requests' },
+  { value: 'general', label: 'General', rest: ' enquiries' },
 ];
 
 /** The columns from iPad up. The actions column has a fixed width so every row and the headings line up. */
@@ -148,7 +149,7 @@ export function EnquiriesList({
     <div>
       <div className={`${segTrack} mb-2`} role="tablist" aria-label="Enquiries">
         {TABS.map(({ tab: value, label }) => (
-          <button key={value} type="button" role="tab" aria-selected={tab === value} className={segOption(tab === value)} onClick={() => { setTab(value); setExtra(0); }}>
+          <button key={value} type="button" role="tab" aria-selected={tab === value} className={`${segOption(tab === value)} pointer-coarse:min-h-9`} onClick={() => { setTab(value); setExtra(0); }}>
             {label} <span className="ml-1 font-num tabular-nums opacity-80">{counts[value]}</span>
           </button>
         ))}
@@ -156,9 +157,13 @@ export function EnquiriesList({
       {full && (
         <div className="mb-3 flex flex-wrap items-center gap-2">
           {tab === 'open' &&
-            OPEN_FILTERS.map(({ value, label }) => (
-              <button key={value} type="button" className={filterChip(filter === value)} aria-pressed={filter === value} onClick={() => setFilter(value)}>
-                {label} <span className="font-num tabular-nums opacity-80">{openCount(value)}</span>
+            OPEN_FILTERS.map(({ value, label, rest }) => (
+              <button key={value} type="button" className={`${filterChip(filter === value)} pointer-coarse:min-h-9`} aria-pressed={filter === value} aria-label={`${label}${rest ?? ''} ${openCount(value)}`} onClick={() => setFilter(value)}>
+                <span>
+                  {label}
+                  {rest && <span className="max-sm:hidden">{rest}</span>}
+                </span>{' '}
+                <span className="font-num tabular-nums opacity-80">{openCount(value)}</span>
               </button>
             ))}
           <input
@@ -187,7 +192,7 @@ export function EnquiriesList({
             <span>Actions</span>
           </div>
         )}
-        <ul className="-mx-5 divide-y divide-[var(--border)] border-y border-[var(--border)]" aria-label={`${TABS.find((t) => t.tab === tab)!.label} enquiries`}>
+        <ul className="-mx-4 divide-y sm:-mx-5 divide-[var(--border)] border-y border-[var(--border)]" aria-label={`${TABS.find((t) => t.tab === tab)!.label} enquiries`}>
           {shown.map((request) => (
             <EnquiryRow
               key={request.id}
@@ -210,7 +215,7 @@ export function EnquiriesList({
             />
           ))}
           {ordered.length > shown.length && (
-            <li className="px-5 py-2">
+            <li className="px-4 py-2 sm:px-5">
               {tab === 'open' ? (
                 <button type="button" className={linkChip} onClick={onSeeAll}>
                   See all {ordered.length} open enquiries
@@ -289,7 +294,7 @@ function EnquiryRow({
 
   return (
     <li
-      className={`grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 px-5 py-3 ${table ? TABLE_COLS : ''} ${AGE_STRIPE[urgency]}`}
+      className={`grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 px-4 py-3 sm:px-5 ${table ? TABLE_COLS : ''} ${AGE_STRIPE[urgency]}`}
     >
       <div className={`order-1 min-w-0 space-y-1 ${table ? 'tab:order-none' : ''}`}>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">

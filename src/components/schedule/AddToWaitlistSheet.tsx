@@ -159,7 +159,7 @@ export function AddToWaitlistSheet({
     >
       <div className={`${segTrack} mb-3`} role="group" aria-label="Enquiry type">
         {(['appointment', 'general'] as const).map((k) => (
-          <button key={k} type="button" className={segOption(kind === k)} aria-pressed={kind === k} onClick={() => setKind(k)}>
+          <button key={k} type="button" className={`${segOption(kind === k)} pointer-coarse:min-h-9`} aria-pressed={kind === k} onClick={() => setKind(k)}>
             {KIND_LABEL[k]}
           </button>
         ))}
@@ -256,7 +256,7 @@ export function AddToWaitlistSheet({
           <p className="mb-1.5 text-xs font-medium text-[var(--ink)]">Topic</p>
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Topic">
             {TOPICS.map((t) => (
-              <button key={t.value} type="button" className={filterChip(topic === t.value)} aria-pressed={topic === t.value} onClick={() => setTopic(topic === t.value ? null : t.value)}>
+              <button key={t.value} type="button" className={`${filterChip(topic === t.value)} pointer-coarse:min-h-10 pointer-coarse:px-3`} aria-pressed={topic === t.value} onClick={() => setTopic(topic === t.value ? null : t.value)}>
                 {t.label}
               </button>
             ))}

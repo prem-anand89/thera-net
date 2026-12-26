@@ -65,7 +65,7 @@ describe('UpdateEnquirySheet', () => {
     expect(await screen.findByText(/You will be reminded to call again on 6 Nov/)).toBeInTheDocument();
     expect(svc.logEnquiryContact).toHaveBeenCalledTimes(1);
     expect(onClose).not.toHaveBeenCalled();
-    click('Message on WhatsApp');
+    click('Open WhatsApp');
     expect(onMessage).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1', lastContactResult: 'no_reply' }));
     expect(onClose).toHaveBeenCalled();
   });
@@ -188,7 +188,7 @@ describe('useEnquiryActions: WhatsApp after No reply', () => {
     fireEvent.click(screen.getByRole('button', { name: 'update' }));
     fireEvent.click(screen.getByRole('button', { name: 'No reply' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    if (allowed) expect(await screen.findByRole('button', { name: 'Message on WhatsApp' })).toBeInTheDocument();
+    if (allowed) expect(await screen.findByRole('button', { name: 'Open WhatsApp' })).toBeInTheDocument();
     else await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });

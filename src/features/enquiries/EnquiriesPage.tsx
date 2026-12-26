@@ -73,7 +73,7 @@ export function EnquiriesPage() {
       </header>
       <p className="text-xs text-[var(--muted)]">Anything that needs attention comes first, then the oldest.</p>
 
-      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm sm:p-5">
         <EnquiriesList
           full
           requests={all}

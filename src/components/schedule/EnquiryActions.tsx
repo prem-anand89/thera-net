@@ -158,7 +158,7 @@ export function UpdateEnquirySheet({
                 onClose();
               }}
             >
-              Message on WhatsApp
+              Open WhatsApp
             </button>
           </>
         }
@@ -224,7 +224,7 @@ export function UpdateEnquirySheet({
           <p className="text-xs font-medium text-[var(--muted)]">Remind me to call again</p>
           <div className="mt-1.5 flex flex-wrap gap-2" role="group" aria-label="Remind me to call again">
             {REMINDERS.map(({ value, label }) => (
-              <button key={value} type="button" className={filterChip(reminder === value)} aria-pressed={reminder === value} onClick={() => setPickedReminder(value)}>
+              <button key={value} type="button" className={`${filterChip(reminder === value)} pointer-coarse:min-h-10 pointer-coarse:px-3`} aria-pressed={reminder === value} onClick={() => setPickedReminder(value)}>
                 {label}
               </button>
             ))}
@@ -242,7 +242,7 @@ export function UpdateEnquirySheet({
           <p className="text-xs font-medium text-[var(--muted)]">Why not? You can reopen it later.</p>
           <div className="mt-1.5 flex flex-wrap gap-2" role="group" aria-label="Why not">
             {CLOSE_REASONS.map(({ value, label }) => (
-              <button key={value} type="button" className={filterChip(reason === value)} aria-pressed={reason === value} onClick={() => setReason(value)}>
+              <button key={value} type="button" className={`${filterChip(reason === value)} pointer-coarse:min-h-10 pointer-coarse:px-3`} aria-pressed={reason === value} onClick={() => setReason(value)}>
                 {label}
               </button>
             ))}
