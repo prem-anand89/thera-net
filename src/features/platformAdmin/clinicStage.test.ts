@@ -95,7 +95,7 @@ describe('what needs the owner', () => {
   const ask = { requests: [{ id: 'r', tier: 'clinic' as const, billing: null, createdAt: daysAgo(1) }] };
   it('says why, a request first', () => {
     expect(attention(clinic(ask))).toBe('asked');
-    expect(attention(clinic({ therapists: 3 }))).toBe('Over the limit: 3 therapists of 1');
+    expect(attention(clinic({ therapists: 3 }))).toBe('Over limit: 3 therapists of 1');
     expect([7, 1, 0, -2].map((daysLeft) => attention(clinic({ daysLeft })))).toEqual(['Plan ends in 7 days', 'Plan ends in 1 day', 'Plan ends today', 'Plan has ended']);
   });
   it('says nothing for a clinic that is fine, free by choice with an old payment, or a test', () => {

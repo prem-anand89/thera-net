@@ -7,7 +7,7 @@ export const STUCK_AFTER_DAYS = 3;
 export const QUIET_AFTER_DAYS = 14;
 
 export type ClinicStage = 'new' | 'stuck' | 'inUse' | 'quiet';
-export const STAGE_LABELS: Record<ClinicStage, string> = { new: 'New', stuck: 'Stuck', inUse: 'In use', quiet: 'Quiet' };
+export const STAGE_LABELS: Record<ClinicStage, string> = { new: 'New', stuck: 'Not started', inUse: 'Active', quiet: 'Inactive' };
 
 /** Whole days since; null when it never happened. */
 export const daysSince = (at: string | null, now: number): number | null => (at === null ? null : Math.floor((now - Date.parse(at)) / DAY));
@@ -41,7 +41,7 @@ export function overLimits(c: Pick<AdminClinic, 'therapists' | 'maxTherapists' |
 
 export type ClinicFilter = 'all' | 'asked' | 'stuck' | 'quiet' | 'ending' | 'over' | 'test';
 export const FILTER_LABELS: Record<ClinicFilter, string> = {
-  all: 'All', asked: 'Asked for a plan', stuck: 'Stuck', quiet: 'Quiet', ending: 'Plan ending', over: 'Over the limit', test: 'Test clinics',
+  all: 'All', asked: 'Plan requested', stuck: 'Not started', quiet: 'Inactive', ending: 'Plan ending', over: 'Over limit', test: 'Test clinics',
 };
 
 /** Test clinics are only in their own filter, so they never count anywhere else. Free ones have no plan that ends. */
@@ -62,7 +62,7 @@ export function attention(c: AdminClinic): string | null {
   if (c.mark === 'test') return null;
   if (c.requests.length > 0) return 'asked';
   const over = overLimits(c);
-  if (over.length > 0) return `Over the limit: ${over.join(', ')}`;
+  if (over.length > 0) return `Over limit: ${over.join(', ')}`;
   if (c.mark === 'normal' && c.daysLeft !== null && c.daysLeft <= 7) return c.daysLeft < 0 ? 'Plan has ended' : c.daysLeft === 0 ? 'Plan ends today' : `Plan ends in ${c.daysLeft} ${c.daysLeft === 1 ? 'day' : 'days'}`;
   return null;
 }
@@ -74,21 +74,23 @@ export function byAttention(a: AdminClinic, b: AdminClinic): number {
 
 /** Who really pays: a payment that is still running. Being on a paid plan is not enough, as plans are also given. */
 export type PayGroup = 'paying' | 'notPaying' | 'starter';
-export const PAY_LABELS: Record<PayGroup, string> = { paying: 'Paying', notPaying: 'Paid plan, not paying', starter: 'Starter' };
+export const PAY_LABELS: Record<PayGroup, string> = { paying: 'Paying', notPaying: 'Unpaid plan', starter: 'Starter' };
 export function payGroup(c: Pick<AdminClinic, 'tier' | 'daysLeft'>): PayGroup {
   if (c.tier === 'lite') return 'starter';
   return c.daysLeft !== null && c.daysLeft >= 0 ? 'paying' : 'notPaying';
 }
 
 /** The one list of groups on the Clinics tab. */
-export type ClinicGroup = ClinicFilter | PayGroup;
-export const GROUP_LABELS: Record<ClinicGroup, string> = { ...FILTER_LABELS, ...PAY_LABELS, all: 'All clinics', starter: 'On Starter' };
-export const GROUPS: ClinicGroup[] = ['all', 'asked', 'ending', 'over', 'stuck', 'quiet', 'paying', 'notPaying', 'starter', 'test'];
+export type ClinicGroup = ClinicFilter | PayGroup | 'active' | 'new';
+export const GROUP_LABELS: Record<ClinicGroup, string> = { ...FILTER_LABELS, ...PAY_LABELS, all: 'All clinics', active: STAGE_LABELS.inUse, new: STAGE_LABELS.new };
+export const GROUPS: ClinicGroup[] = ['all', 'asked', 'ending', 'over', 'new', 'active', 'stuck', 'quiet', 'paying', 'notPaying', 'starter', 'test'];
 export const inGroup = (c: AdminClinic, g: ClinicGroup, now: number): boolean =>
-  g === 'paying' || g === 'notPaying' || g === 'starter' ? c.mark !== 'test' && payGroup(c) === g : matchesFilter(c, g, now);
+  g === 'paying' || g === 'notPaying' || g === 'starter' ? c.mark !== 'test' && payGroup(c) === g
+    : g === 'active' || g === 'new' ? c.mark !== 'test' && clinicStage(c, now) === (g === 'new' ? 'new' : 'inUse')
+    : matchesFilter(c, g, now);
 
 export type ClinicSort = 'needs' | 'newest' | 'busiest' | 'name';
-export const SORT_LABELS: Record<ClinicSort, string> = { needs: 'Needs you first', newest: 'Newest first', busiest: 'Most visits first', name: 'By name' };
+export const SORT_LABELS: Record<ClinicSort, string> = { needs: 'Needs attention first', newest: 'Newest first', busiest: 'Most visits first', name: 'By name' };
 export const SORTS: Record<ClinicSort, (a: AdminClinic, b: AdminClinic) => number> = {
   needs: byAttention,
   newest: (a, b) => (b.joinedAt ?? '').localeCompare(a.joinedAt ?? ''),

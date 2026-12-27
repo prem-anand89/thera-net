@@ -17,14 +17,14 @@ function roleLine(p: ClinicPerson): string {
 function lastUse(p: ClinicPerson, now: number): { text: string; look: boolean } | null {
   if (p.role === null) return null;
   if (p.neverSignedIn) return { text: 'Never signed in', look: true };
-  if (p.lastActiveAt === null) return { text: 'Not opened yet', look: false };
+  if (p.lastActiveAt === null) return { text: 'Not active yet', look: false };
   return { text: upperFirst(ago(p.lastActiveAt, now)), look: (daysSince(p.lastActiveAt, now) ?? 0) >= LONG_UNUSED_DAYS };
 }
 
 /** Everyone who works at the clinic, to notice a login that should not be there. Only the clinic's admin can change it. */
 export function ClinicPeople({ people, now }: { people: ClinicPerson[] | null; now: number }) {
   return (
-    <SectionCard title="People" subtitle="To add or remove someone, the clinic’s admin opens Team">
+    <SectionCard title="People" subtitle="Managed by the clinic’s own admin, under Team">
       {!people ? (
         <LoadingRows rows={3} />
       ) : (
@@ -41,7 +41,7 @@ export function ClinicPeople({ people, now }: { people: ClinicPerson[] | null; n
                 </div>
                 {last && (
                   <p className="shrink-0 text-right text-xs text-[var(--muted)]">
-                    {p.lastActiveAt && 'Last used'}
+                    {p.lastActiveAt && 'Last active'}
                     <span className={`block text-sm font-medium ${last.look ? 'text-[var(--amber-strong)]' : 'text-[var(--ink)]'}`}>{last.text}</span>
                   </p>
                 )}

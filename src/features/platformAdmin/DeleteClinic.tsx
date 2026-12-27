@@ -30,7 +30,7 @@ export function DeleteClinic({ clinic: c, open, onOpen, onDeleted }: { clinic: A
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-[var(--muted)]">No patients and no visits yet, so this clinic can be deleted.</p>
+        <p className="text-xs text-[var(--muted)]">This clinic has no patients or visits, so it can be deleted.</p>
         <button type="button" className={pillDanger} onClick={() => onOpen(true)}>
           Delete clinic
         </button>
@@ -54,8 +54,8 @@ export function DeleteClinic({ clinic: c, open, onOpen, onDeleted }: { clinic: A
           }
         >
           <div className="space-y-4 text-sm text-[var(--ink)]">
-            <p>Its services, staff list, settings and plan are deleted for good. This cannot be undone.</p>
-            <p>Its people keep their logins, and appear under No clinic yet if they have no other clinic.</p>
+            <p>Its services, staff list, settings and plan are permanently deleted. This cannot be undone.</p>
+            <p>Its people keep their logins, and appear under No clinic if they have no other clinic.</p>
             <Field label={`Type ${name} to confirm`}>
               <input type="text" className={inputCls} autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />
             </Field>

@@ -43,7 +43,7 @@ function PlanCard({ tier, current, picked, onPick }: { tier: PlanTier; current: 
       className={`flex flex-col rounded-xl border px-3 py-3 text-left ${picked ? 'border-[var(--teal)] bg-[var(--teal-light)] ring-1 ring-[var(--teal)]' : 'border-[var(--border)] hover:border-[var(--teal)]'} ${current ? 'bg-[var(--paper)] hover:border-[var(--border)]' : ''}`}
     >
       <span className="font-semibold text-[var(--ink)]">{PLAN_TIER_LABELS[tier]}</span>
-      <span className="text-xs text-[var(--muted)]">{current ? 'Their plan now' : !n ? '' : n.monthlyPaise === null ? 'Free' : `${formatAmount(n.yearlyPerMonthPaise ?? n.monthlyPaise)} a month${n.yearlyPerMonthPaise === null ? '' : ', yearly'}`}</span>
+      <span className="text-xs text-[var(--muted)]">{current ? 'Current plan' : !n ? '' : n.monthlyPaise === null ? 'Free' : `${formatAmount(n.yearlyPerMonthPaise ?? n.monthlyPaise)} a month${n.yearlyPerMonthPaise === null ? '' : ', yearly'}`}</span>
       {n && (
         <span className="mt-2 block w-full space-y-0.5 text-xs text-[var(--muted)]">
           {([['Therapists', n.therapists], ['Staff logins', n.otherLogins], ['Front desk', n.frontDesk], ['Visits a month', n.visitsPerMonth]] as const).map(([label, v]) => (
@@ -100,7 +100,7 @@ export function ChangePlanDialog({ clinic, used, busy, error, onClose, onChange 
             Cancel
           </button>
           <button type="button" className={`${btnPrimary} ${tall}`} disabled={busy || tier === null || (later && !on)} onClick={() => tier && onChange(tier, later ? on : null, note.trim())}>
-            {busy ? 'Saving…' : tier === null ? 'Choose a plan' : later ? `Plan the change to ${PLAN_TIER_LABELS[tier]}` : `Change to ${PLAN_TIER_LABELS[tier]} now`}
+            {busy ? 'Saving…' : tier === null ? 'Select a plan' : later ? `Schedule ${PLAN_TIER_LABELS[tier]}` : `Change to ${PLAN_TIER_LABELS[tier]} now`}
           </button>
         </>
       }
@@ -114,30 +114,30 @@ export function ChangePlanDialog({ clinic, used, busy, error, onClose, onChange 
         </div>
         <div tabIndex={0} role="region" aria-label="What changes" className="h-52 overflow-y-auto rounded-xl bg-[var(--paper)] px-4 py-3 text-sm">
           {!tier ? (
-            <p className="flex h-full items-center justify-center text-center text-[var(--muted)]">Pick a plan to see what changes.</p>
+            <p className="flex h-full items-center justify-center text-center text-[var(--muted)]">Select a plan to see what changes.</p>
           ) : (
             <div className="grid grid-cols-1 items-start gap-3 tab:grid-cols-2">
-              <List warn title="Please check first" lines={changeWarnings(clinic, tier, used)} />
-              <List title={smaller ? 'They lose' : 'They get'} lines={smaller ? lost : planAdds(clinic.tier, tier, { earlyAccess: false })} />
+              <List warn title="Check before changing" lines={changeWarnings(clinic, tier, used)} />
+              <List title={smaller ? 'Features removed' : 'Features added'} lines={smaller ? lost : planAdds(clinic.tier, tier, { earlyAccess: false })} />
               {smaller && <p className="text-xs text-[var(--muted)] tab:col-span-2">Nothing is deleted, and nobody loses their login. Limits set by hand for this clinic stay.</p>}
             </div>
           )}
         </div>
         <div className="grid gap-4 tab:grid-cols-2">
           <div className="space-y-1.5">
-            <p className="text-xs font-medium text-[var(--muted)]">When</p>
+            <p className="text-xs font-medium text-[var(--muted)]">Effective</p>
             <div className="flex gap-2">
-              <div role="group" aria-label="When" className={`${segGroup} shrink-0`}>
+              <div role="group" aria-label="Effective" className={`${segGroup} shrink-0`}>
                 {[false, true].map((l) => (
                   <button key={String(l)} type="button" aria-pressed={later === l} className={segBtn(later === l)} onClick={() => setLater(l)}>
-                    {l ? 'Later' : 'Now'}
+                    {l ? 'On a date' : 'Now'}
                   </button>
                 ))}
               </div>
-              <input type="date" aria-label="Day" className={`${inputCls} min-w-0 ${later ? '' : 'invisible'}`} value={on} onChange={(e) => setOn(e.target.value)} />
+              <input type="date" aria-label="Date" className={`${inputCls} min-w-0 ${later ? '' : 'invisible'}`} value={on} onChange={(e) => setOn(e.target.value)} />
             </div>
           </div>
-          <Field label="Why (only you see this)">
+          <Field label="Internal note">
             <input type="text" className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} />
           </Field>
         </div>

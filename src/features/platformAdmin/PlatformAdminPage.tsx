@@ -67,7 +67,7 @@ export function PlatformAdminPage() {
         Clinics
       </button>
       <button type="button" aria-pressed={tab === 'people'} className={segBtn(tab === 'people')} onClick={() => setTab('people')}>
-        No clinic yet ({load.people.length})
+        No clinic ({load.people.length})
       </button>
     </div>
   );
@@ -134,7 +134,7 @@ function People({ people, now }: { people: PersonWithoutClinic[]; now: number })
   if (people.length === 0) return <p className="py-8 text-center text-sm text-[var(--muted)]">Everyone with a login has a clinic.</p>;
   return (
     <div className="space-y-3">
-      <p className="text-sm text-[var(--muted)]">Logins that belong to no clinic: they stopped during sign-up, or their clinic was deleted.</p>
+      <p className="text-sm text-[var(--muted)]">Logins without a clinic: sign-up was not completed, or the clinic was deleted.</p>
       <ul className={`${card} divide-y divide-[var(--border)]`}>
         {people.map((p) => {
           const mail = p.confirmed && !p.invited

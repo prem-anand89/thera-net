@@ -41,14 +41,14 @@ export function UsageBar({ used, max, warn }: { used: number; max: number | null
 
 /** What is true about its money, in a few words. */
 export function payLine(c: AdminClinic): string {
-  if (c.mark === 'free') return 'Free by choice';
+  if (c.mark === 'free') return 'Complimentary';
   if (c.paidUntil) return `${c.daysLeft !== null && c.daysLeft < 0 ? 'Ended' : 'Paid until'} ${formatDateDMY(c.paidUntil)}`;
-  return c.tier === 'lite' ? 'Free plan' : 'No payment yet';
+  return c.tier === 'lite' ? 'Free plan' : 'No payment recorded';
 }
 
 /** Why it needs the owner, in words. */
 export const needLine = (c: AdminClinic, now: number): string =>
-  c.requests.length > 0 ? `Asked for ${c.requests.map((r) => PLAN_TIER_LABELS[r.tier]).join(' and ')} ${ago(c.requests[0].createdAt, now)}` : (attention(c) ?? '');
+  c.requests.length > 0 ? `Requested ${c.requests.map((r) => PLAN_TIER_LABELS[r.tier]).join(' and ')} ${ago(c.requests[0].createdAt, now)}` : (attention(c) ?? '');
 
 /** Second line of a row when nothing needs the owner: what it has not done yet, else who runs it. */
 function quietLine(c: AdminClinic, now: number): string {
