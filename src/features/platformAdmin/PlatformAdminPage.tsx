@@ -5,7 +5,7 @@ import { btnSecondary, LoadingRows, pillSmNeutral, segBtn, segGroup } from '@/co
 import { PLAN_TIER_LABELS } from '@/domain/plans';
 import type { PlanTier } from '@/domain/types';
 import { AdminAccessError, platformAdminService, type AdminClinic, type PersonWithoutClinic } from '@/services/platformAdminService';
-import { ago, ClinicList } from './ClinicList';
+import { ago, card, ClinicList, Initials } from './ClinicList';
 import { ClinicPage } from './ClinicPage';
 import { emailLink } from './messages';
 import { EnterCode, SetUpAuthenticator } from './SecondStep';
@@ -55,62 +55,69 @@ export function PlatformAdminPage() {
   };
   const clinic = load.state === 'ready' ? load.clinics.find((c) => c.id === search.clinic) : undefined;
 
-  return (
-    <main className="mx-auto min-h-screen max-w-3xl space-y-4 bg-[var(--paper)] px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]">
-      <div className="flex items-center justify-between gap-3">
-        <span className="flex items-center gap-2">
-          <BrandMark decorative />
-          <span className="font-display font-semibold text-[var(--ink)]">TheraNet admin</span>
-        </span>
-        <Link to="/workspace" className={pillSmNeutral}>
-          Back to the app
-        </Link>
-      </div>
+  const tabs = load.state === 'ready' && (
+    <div role="group" aria-label="View" className={segGroup}>
+      <button type="button" aria-pressed={tab === 'clinics'} className={segBtn(tab === 'clinics')} onClick={() => setTab('clinics')}>
+        Clinics
+      </button>
+      <button type="button" aria-pressed={tab === 'people'} className={segBtn(tab === 'people')} onClick={() => setTab('people')}>
+        No clinic yet ({load.people.length})
+      </button>
+    </div>
+  );
 
-      {settingUp ? (
-        <SetUpAuthenticator />
-      ) : load.state === 'loading' ? (
-        <LoadingRows rows={6} />
-      ) : load.state === 'code' ? (
-        <EnterCode onDone={() => void refresh()} />
-      ) : load.state === 'refused' ? (
-        <p className="py-10 text-center text-sm text-[var(--muted)]">This page isn’t available for your login.</p>
-      ) : load.state === 'failed' ? (
-        <div className="space-y-3 py-10 text-center text-sm text-[var(--muted)]">
-          <p role="alert">{load.message}</p>
-          <button type="button" className={btnSecondary} onClick={() => void refresh()}>
-            Try again
-          </button>
+  return (
+    <div className="min-h-screen bg-[var(--paper)]">
+      <header className="sticky top-0 z-10 border-b border-[var(--border)] bg-[var(--surface)] pt-[env(safe-area-inset-top)]">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5 tab:px-6">
+          <span className="flex min-w-0 items-center gap-2">
+            <BrandMark decorative />
+            <span className="truncate font-display font-semibold text-[var(--ink)]">TheraNet admin</span>
+          </span>
+          <Link to="/workspace" className={`${pillSmNeutral} shrink-0`}>
+            Back to the app
+          </Link>
         </div>
-      ) : clinic ? (
-        <ClinicPage key={clinic.id} clinic={clinic} now={load.at} onBack={() => open()} onChanged={refresh} />
-      ) : (
-        <>
-          <div role="group" aria-label="View" className={segGroup}>
-            <button type="button" aria-pressed={tab === 'clinics'} className={segBtn(tab === 'clinics')} onClick={() => setTab('clinics')}>
-              Clinics
-            </button>
-            <button type="button" aria-pressed={tab === 'people'} className={segBtn(tab === 'people')} onClick={() => setTab('people')}>
-              No clinic yet ({load.people.length})
+      </header>
+      <main className="mx-auto max-w-6xl space-y-4 px-4 pt-4 pb-[max(2rem,env(safe-area-inset-bottom))] tab:px-6 tab:pt-6">
+        {settingUp ? (
+          <SetUpAuthenticator />
+        ) : load.state === 'loading' ? (
+          <LoadingRows rows={6} />
+        ) : load.state === 'code' ? (
+          <EnterCode onDone={() => void refresh()} />
+        ) : load.state === 'refused' ? (
+          <p className="py-10 text-center text-sm text-[var(--muted)]">This page isn’t available for your login.</p>
+        ) : load.state === 'failed' ? (
+          <div className="space-y-3 py-10 text-center text-sm text-[var(--muted)]">
+            <p role="alert">{load.message}</p>
+            <button type="button" className={btnSecondary} onClick={() => void refresh()}>
+              Try again
             </button>
           </div>
-          {/* Kept while the other view is open, so a search or filter is still there on return. */}
-          <div hidden={tab !== 'clinics'}>
-            <ClinicList clinics={load.clinics} now={load.at} onOpen={open} />
-          </div>
-          {tab === 'people' && <People people={load.people} now={load.at} />}
-        </>
-      )}
-    </main>
+        ) : clinic ? (
+          <ClinicPage key={clinic.id} clinic={clinic} now={load.at} onBack={() => open()} onChanged={refresh} />
+        ) : (
+          <>
+            {tabs}
+            {/* Kept while the other view is open, so a search or filter is still there on return. */}
+            <div hidden={tab !== 'clinics'}>
+              <ClinicList clinics={load.clinics} now={load.at} onOpen={open} />
+            </div>
+            {tab === 'people' && <People people={load.people} now={load.at} />}
+          </>
+        )}
+      </main>
+    </div>
   );
 }
 
 function People({ people, now }: { people: PersonWithoutClinic[]; now: number }) {
   if (people.length === 0) return <p className="py-8 text-center text-sm text-[var(--muted)]">Everyone with a login has a clinic.</p>;
   return (
-    <div className="space-y-2">
-      <p className="text-xs text-[var(--muted)]">Logins that belong to no clinic: they stopped during sign-up, or their clinic was deleted.</p>
-      <ul className="divide-y divide-[var(--border)] overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+    <div className="space-y-3">
+      <p className="text-sm text-[var(--muted)]">Logins that belong to no clinic: they stopped during sign-up, or their clinic was deleted.</p>
+      <ul className={`${card} divide-y divide-[var(--border)]`}>
         {people.map((p) => {
           const mail = p.confirmed && !p.invited
             ? emailLink(p.email, 'Can we help you start with TheraNet?', `Hi${p.name ? ` ${p.name}` : ''}, this is TheraNet.\n\nYou signed up but haven’t set up your clinic yet. It takes about two minutes: ${window.location.origin}\n\nReply here if something stopped you.`)
@@ -118,13 +125,16 @@ function People({ people, now }: { people: PersonWithoutClinic[]; now: number })
           const plan = p.chosePlan ? PLAN_TIER_LABELS[p.chosePlan as PlanTier] : undefined;
           return (
             <li key={p.id} className="flex items-center justify-between gap-3 px-4 py-3">
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-[var(--ink)]">{p.name ?? p.email}</p>
-                <p className="text-xs break-words text-[var(--muted)]">
-                  {p.name && `${p.email} · `}
-                  {p.invited ? 'Invited by a clinic' : 'Signed up'} {ago(p.signedUpAt, now)} · {p.confirmed ? `last signed in ${ago(p.lastSignInAt, now)}` : 'email not confirmed'}
-                  {plan && ` · chose ${plan}`}
-                </p>
+              <div className="flex min-w-0 items-center gap-3">
+                <Initials name={p.name ?? p.email} />
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-[var(--ink)]">{p.name ?? p.email}</p>
+                  <p className="text-xs break-words text-[var(--muted)]">
+                    {p.name && `${p.email} · `}
+                    {p.invited ? 'Invited by a clinic' : 'Signed up'} {ago(p.signedUpAt, now)} · {p.confirmed ? `last signed in ${ago(p.lastSignInAt, now)}` : 'email not confirmed'}
+                    {plan && ` · chose ${plan}`}
+                  </p>
+                </div>
               </div>
               {mail && (
                 <a href={mail} className={`${pillSmNeutral} shrink-0`}>

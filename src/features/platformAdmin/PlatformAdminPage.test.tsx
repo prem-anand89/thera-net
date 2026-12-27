@@ -100,9 +100,11 @@ describe('clinics', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Stuck 1' }));
     expect(screen.queryByText('Apex Physio')).toBeNull();
     expect(screen.getByText(/No patients yet/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Test clinics 1' }));
+    fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'test' } });
     expect(screen.getByText('Try-out')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Quiet/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    expect(screen.getByText('Apex Physio')).toBeInTheDocument();
+    expect(screen.queryByText('Try-out')).toBeNull();
   });
 
   it('tells who pays from who was given a plan, together with the other filters', async () => {
@@ -111,12 +113,13 @@ describe('clinics', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Paying 1' }));
     expect(screen.getByText('Paid Physio')).toBeInTheDocument();
     expect(screen.queryByText('Apex Physio')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Paid plan, not paying 2' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Stuck 1' }));
+    fireEvent.change(screen.getByLabelText('Paying or not'), { target: { value: 'notPaying' } });
+    fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'stuck' } });
     expect(screen.getByText('Zen Rehab')).toBeInTheDocument();
     expect(screen.queryByText('Apex Physio')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Paid plan, not paying 1' })); // off again
-    fireEvent.click(screen.getByRole('button', { name: /^All/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stuck 1' })); // the tile shows every stuck clinic, paying or not
+    expect(screen.getByLabelText('Paying or not')).toHaveValue('');
+    fireEvent.click(screen.getByRole('button', { name: 'Stuck 1' })); // and pressed again, everyone
     expect(screen.getByText('Small Start')).toBeInTheDocument();
   });
 

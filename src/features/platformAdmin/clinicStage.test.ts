@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AdminClinic } from '@/services/platformAdminService';
 import { changeWarnings } from './ChangePlanDialog';
-import { clinicStage, matchesFilter, matchesSearch, nextStep, overLimits, payGroup } from './clinicStage';
+import { attention, byAttention, clinicStage, matchesFilter, matchesSearch, nextStep, overLimits, payGroup } from './clinicStage';
 import { emailLink, readyMessage, whatsAppLink } from './messages';
 
 const NOW = Date.parse('2027-01-20T10:00:00Z');
@@ -88,5 +88,21 @@ describe('ready messages', () => {
     expect(whatsAppLink(clinic({ phone: '+971 50 123 4567' }), 'Hi')).toContain('wa.me/971501234567');
     expect(whatsAppLink(clinic({ phone: null }), 'Hi')).toBeNull();
     expect(emailLink(null, 'a', 'b')).toBeNull();
+  });
+});
+
+describe('what needs the owner', () => {
+  const ask = { requests: [{ id: 'r', tier: 'clinic' as const, billing: null, createdAt: daysAgo(1) }] };
+  it('says why, a request first', () => {
+    expect(attention(clinic(ask))).toBe('asked');
+    expect(attention(clinic({ therapists: 3 }))).toBe('Over the limit: 3 therapists of 1');
+    expect([7, 1, 0, -2].map((daysLeft) => attention(clinic({ daysLeft })))).toEqual(['Plan ends in 7 days', 'Plan ends in 1 day', 'Plan ends today', 'Plan has ended']);
+  });
+  it('says nothing for a clinic that is fine, free by choice with an old payment, or a test', () => {
+    expect([clinic(), clinic({ daysLeft: 8 }), clinic({ mark: 'free', daysLeft: 0 }), clinic({ mark: 'test', ...ask })].map(attention)).toEqual([null, null, null, null]);
+  });
+  it('comes first in the list; the rest by who used it last', () => {
+    const list = [clinic({ id: 'old', lastActiveAt: daysAgo(9) }), clinic({ id: 'over', therapists: 3 }), clinic({ id: 'today', lastActiveAt: daysAgo(0) }), clinic({ id: 'never', lastActiveAt: null }), clinic({ id: 'asked', ...ask })];
+    expect(list.sort(byAttention).map((c) => c.id)).toEqual(['asked', 'over', 'today', 'old', 'never']);
   });
 });

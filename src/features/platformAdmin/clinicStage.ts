@@ -57,6 +57,21 @@ export function matchesFilter(c: AdminClinic, filter: ClinicFilter, now: number)
   }
 }
 
+/** Why the owner should look at this clinic: `asked`, or the reason in words; null when nothing does. Test clinics never do. */
+export function attention(c: AdminClinic): string | null {
+  if (c.mark === 'test') return null;
+  if (c.requests.length > 0) return 'asked';
+  const over = overLimits(c);
+  if (over.length > 0) return `Over the limit: ${over.join(', ')}`;
+  if (c.mark === 'normal' && c.daysLeft !== null && c.daysLeft <= 7) return c.daysLeft < 0 ? 'Plan has ended' : c.daysLeft === 0 ? 'Plan ends today' : `Plan ends in ${c.daysLeft} ${c.daysLeft === 1 ? 'day' : 'days'}`;
+  return null;
+}
+/** Requests first, then anything else that needs a look, then the most recently used. */
+export function byAttention(a: AdminClinic, b: AdminClinic): number {
+  const rank = (c: AdminClinic) => (attention(c) === 'asked' ? 0 : attention(c) ? 1 : 2);
+  return rank(a) - rank(b) || (b.lastActiveAt ?? '').localeCompare(a.lastActiveAt ?? '') || a.name.localeCompare(b.name);
+}
+
 /** Who really pays: a payment that is still running. Being on a paid plan is not enough, as plans are also given. */
 export type PayGroup = 'paying' | 'notPaying' | 'starter';
 export const PAY_LABELS: Record<PayGroup, string> = { paying: 'Paying', notPaying: 'Paid plan, not paying', starter: 'Starter' };
