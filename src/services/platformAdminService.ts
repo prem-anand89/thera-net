@@ -43,6 +43,19 @@ export interface AdminClinicDetail {
   history: { at: string; action: string; from?: PlanTier | null; to?: PlanTier | null; details?: Record<string, unknown>; note?: string | null }[];
 }
 
+/** Someone who works at a clinic. `role` null: a therapist without a login. */
+export interface ClinicPerson {
+  id: UUID;
+  name: string | null;
+  email: string | null;
+  role: 'admin' | 'manager' | 'therapist' | 'front_desk' | null;
+  sharedDesk: boolean;
+  /** Has an active therapist entry, so sees patients. */
+  treats: boolean;
+  lastActiveAt: string | null;
+  neverSignedIn: boolean;
+}
+
 export interface PersonWithoutClinic {
   id: UUID;
   email: string;
@@ -80,6 +93,7 @@ async function call<T>(fn: string, args?: Record<string, unknown>): Promise<T> {
 export const platformAdminService = {
   clinics: () => call<AdminClinic[]>('admin_clinics'),
   clinic: (id: UUID) => call<AdminClinicDetail>('admin_clinic', { p_clinic: id }),
+  clinicPeople: (id: UUID) => call<ClinicPerson[]>('admin_clinic_people', { p_clinic: id }),
   peopleWithoutClinic: () => call<PersonWithoutClinic[]>('admin_people_without_clinic'),
   /** `on` (YYYY-MM-DD) for a later day; null for now. */
   changePlan: (id: UUID, tier: PlanTier, on: string | null, note: string) => call<void>('admin_change_plan', { p_clinic: id, p_tier: tier, p_on: on, p_note: note || null }),

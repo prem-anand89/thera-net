@@ -3,7 +3,8 @@ import { btnPrimary, btnSecondary, chipSelect, chipSelectChevron, ConfirmDialog,
 import { formatDateDMY } from '@/domain/fiscalYear';
 import { PLAN_TIER_LABELS } from '@/domain/plans';
 import type { PlanTier } from '@/domain/types';
-import { platformAdminService, type AdminClinic, type AdminClinicDetail, type BillingMark } from '@/services/platformAdminService';
+import { platformAdminService, type AdminClinic, type AdminClinicDetail, type BillingMark, type ClinicPerson } from '@/services/platformAdminService';
+import { ClinicPeople } from './ClinicPeople';
 import { ChangePlanDialog } from './ChangePlanDialog';
 import { overLimits } from './clinicStage';
 import { ago, Initials, payLine, StagePill, upperFirst, UsageBar } from './ClinicList';
@@ -50,6 +51,7 @@ const Limit = ({ label, used, max, sub, warnAt = max === null ? null : max + 1 }
 
 export function ClinicPage({ clinic: c, now, onBack, onChanged }: { clinic: AdminClinic; now: number; onBack: () => void; onChanged: () => Promise<void> }) {
   const [detail, setDetail] = useState<AdminClinicDetail | null>(null);
+  const [people, setPeople] = useState<ClinicPerson[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [changing, setChanging] = useState(false);
@@ -58,7 +60,9 @@ export function ClinicPage({ clinic: c, now, onBack, onChanged }: { clinic: Admi
 
   const load = useCallback(async () => {
     try {
-      setDetail(await platformAdminService.clinic(c.id));
+      const [d, p] = await Promise.all([platformAdminService.clinic(c.id), platformAdminService.clinicPeople(c.id)]);
+      setDetail(d);
+      setPeople(p);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -165,6 +169,8 @@ export function ClinicPage({ clinic: c, now, onBack, onChanged }: { clinic: Admi
             </dl>
             {over.length > 0 && <p className="mt-4 rounded-xl bg-[var(--amber-light)] px-3 py-2 text-sm font-medium text-[var(--amber-strong)]">Over the limit: {over.join(', ')}</p>}
           </SectionCard>
+
+          <ClinicPeople people={people} now={now} />
 
           <SectionCard title="Activity">
             <dl className="grid grid-cols-2 gap-x-6 gap-y-4 tab:grid-cols-3">

@@ -40,6 +40,13 @@ beforeEach(() => {
     if (fn === 'admin_clinics') return { data: clinics, error: null };
     if (fn === 'admin_people_without_clinic') return { data: [{ id: 'p1', email: 'new@example.com', name: null, signedUpAt: at(4), lastSignInAt: at(4), invited: false, confirmed: true, chosePlan: 'solo' }], error: null };
     if (fn === 'admin_clinic') return { data: { used: { visits: 12, invoices: 5 }, admins: [{ userId: 'u1', name: 'Asha', email: 'asha@example.com', contact: true }], history: [] }, error: null };
+    if (fn === 'admin_clinic_people') {
+      const person = (change: object) => ({ id: 'u1', name: 'Asha', email: 'asha@example.com', role: 'admin', sharedDesk: false, treats: true, lastActiveAt: at(0), neverSignedIn: false, ...change });
+      return {
+        data: [person({}), person({ id: 'u2', name: null, email: 'old@example.com', role: 'front_desk', treats: false, lastActiveAt: at(90.5) }), person({ id: 'u3', name: 'Ravi', email: 'ravi@example.com', role: 'therapist', lastActiveAt: null, neverSignedIn: true }), person({ id: 't4', name: 'Meena', email: null, role: null, lastActiveAt: null })],
+        error: null,
+      };
+    }
     return { data: null, error: null };
   });
 });
@@ -128,6 +135,17 @@ describe('clinics', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'No clinic yet (1)' }));
     expect(screen.getByText(/chose Solo/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Email' })).toHaveAttribute('href', expect.stringContaining('mailto:new@example.com'));
+  });
+
+  it('shows everyone at the clinic, with their role and last use', async () => {
+    search = { clinic: 'c1' };
+    render(<PlatformAdminPage />);
+    const row = async (text: string) => (await screen.findByText(text)).closest('li')!;
+    expect(await row('asha@example.com')).toHaveTextContent('Admin, also treats patientsLast usedToday');
+    expect(await row('old@example.com')).toHaveTextContent('Front deskLast used90 days ago');
+    expect(await row('ravi@example.com')).toHaveTextContent('TherapistNever signed in');
+    expect(await row('Meena')).toHaveTextContent('Therapist, no login');
+    expect(await row('Meena')).not.toHaveTextContent('Last used');
   });
 
   it('without a phone number there is only email', async () => {
