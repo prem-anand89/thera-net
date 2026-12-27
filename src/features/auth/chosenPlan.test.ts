@@ -59,9 +59,8 @@ describe('requestChosenPlan', () => {
     await requestChosenPlan(clinic);
     await requestChosenPlan(clinic);
     expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0].slice(0, 2)).toEqual([clinic, { tier: 'solo', source: 'signup', feature: null, billing: null }]);
-    expect(send.mock.calls[0][2]).not.toContain('Wants to pay');
-    expect(await chosenPlanToMention('c1', 'lite')).toBe('solo');
+    expect(send.mock.calls[0]).toEqual([clinic, { tier: 'solo', source: 'signup', feature: null, billing: null }]);
+    expect(await chosenPlanToMention('c1', 'lite')).toEqual({ tier: 'solo', billing: null });
     expect(await chosenPlanToMention('c1', 'solo')).toBeNull();
     expect(await chosenPlanToMention('c2', 'lite')).toBeNull();
     await dismissChosenPlan('c1');
@@ -73,11 +72,11 @@ describe('requestChosenPlan', () => {
     expect(send.mock.calls[0][1]).toMatchObject({ tier: 'clinic' });
   });
 
-  it.each(['yearly', 'monthly'])('sends %s billing from the link, and says it in the email', async (billing) => {
+  it.each(['yearly', 'monthly'])('sends %s billing from the link, and Workspace can say it', async (billing) => {
     captureSignupLink(`?signup=1&plan=clinic&billing=${billing}`);
     await requestChosenPlan(clinic);
     expect(send.mock.calls[0][1]).toMatchObject({ tier: 'clinic', billing });
-    expect(send.mock.calls[0][2]).toContain(`Wants to pay: ${billing}`);
+    expect(await chosenPlanToMention('c1', 'lite')).toEqual({ tier: 'clinic', billing });
   });
 
   it('uses the billing kept with the account, but never pairs it with a newer link', async () => {

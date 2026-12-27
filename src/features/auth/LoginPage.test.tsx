@@ -54,7 +54,7 @@ describe('LoginPage sign-up', () => {
     openSignup();
     submitSignup();
     expect(await screen.findByText('Check your email')).toBeInTheDocument();
-    expect(screen.getByText(EMAIL)).toBeInTheDocument();
+    expect(screen.getByText((_, el) => el?.tagName === 'P' && Boolean(el.textContent?.includes(`We sent a link to ${EMAIL}. Open it`)))).toBeInTheDocument();
     expect(screen.getByText(/Spam/)).toBeInTheDocument();
     expect(screen.queryByText(/Account created! Sign in/)).not.toBeInTheDocument();
   });

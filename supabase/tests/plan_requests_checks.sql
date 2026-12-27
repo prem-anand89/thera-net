@@ -1,4 +1,4 @@
--- Checks for upgrade requests (migrations 20270110100000 and 20270111100000). Rolled back: nothing is kept. It makes its own clinics and
+-- Checks for upgrade requests (migrations 20270110100000, 20270111100000 and 20270116100000). Rolled back: nothing is kept. It makes its own clinics and
 -- borrows existing logins. The last statement raises on purpose, so the results come back as the error text.
 begin;
 
@@ -82,6 +82,39 @@ select pg_temp.attempt('and asked for again later', 'ok', pg_temp.ask(1, 'clinic
 insert into res (name, ok, got)
   select 'the app''s logins cannot reach the owner''s list',
          not has_schema_privilege('authenticated', 'platform_admin', 'usage') and not has_table_privilege('authenticated', 'platform_admin.open_plan_requests', 'select'), '';
+
+-- ---------- the email to support (20270116100000) ----------
+-- Other clinics' open requests are set aside for the checks (all of this is rolled back).
+update public.plan_requests set emailed_at = now() where clinic_id <> pg_temp.clinic(1);
+insert into res (name, ok, got)
+  select 'a new request waits for its email', count(*) = 1, count(*)::text from public.plan_requests where clinic_id = pg_temp.clinic(1) and handled_at is null and emailed_at is null;
+create temp table got as select * from public.claim_plan_request_emails();
+insert into res (name, ok, got)
+  select 'the mailer gets everything the email says',
+         count(*) = 1 and bool_and(clinic_name = 'Request check 1' and requested_tier = 'clinic_plus' and current_tier = 'solo' and source = 'account' and attempt = 1
+           and admin_email is not distinct from (select case when a.email_confirmed_at is not null then a.email end from auth.users a join u on u.id = a.id where u.n = 1)),
+         coalesce(string_agg(clinic_name || ' ' || requested_tier || ' ' || current_tier, ','), 'none') from got;
+insert into res (name, ok, got) select 'a second run at the same time gets nothing', count(*) = 0, count(*)::text from public.claim_plan_request_emails();
+update public.plan_requests set email_tried_at = now() - interval '11 minutes' where clinic_id = pg_temp.clinic(1) and handled_at is null;
+insert into res (name, ok, got) select 'an email that did not go out is tried again after 10 minutes', count(*) = 1 and max(attempt) = 2, count(*)::text from public.claim_plan_request_emails();
+update public.plan_requests set email_tried_at = now() - interval '11 minutes' where clinic_id = pg_temp.clinic(1) and handled_at is null;
+insert into res (name, ok, got) select 'and then waits longer', count(*) = 0, count(*)::text from public.claim_plan_request_emails();
+insert into res (name, ok, got) select 'the owner''s list shows it is still unsent', max(email_attempts) = 2 and bool_and(emailed_at is null), max(email_attempts)::text
+    from platform_admin.open_plan_requests where clinic_id = pg_temp.clinic(1);
+select public.mark_plan_request_emailed(request_id) from got;
+select pg_temp.be(1);
+select pg_temp.attempt('asking again straight away', 'ok', pg_temp.ask(1, 'clinic_plus', 'locked', 'hr'));
+insert into res (name, ok, got) select 'sends no second email', count(*) = 0, count(*)::text from public.plan_requests where clinic_id = pg_temp.clinic(1) and handled_at is null and emailed_at is null;
+update public.plan_requests set emailed_at = now() - interval '2 hours' where clinic_id = pg_temp.clinic(1) and handled_at is null;
+select pg_temp.attempt('asking again later', 'ok', pg_temp.ask(1, 'clinic_plus', 'locked', 'hr'));
+insert into res (name, ok, got) select 'sends a new one', count(*) = 1 and max(email_attempts) = 0, count(*)::text from public.plan_requests where clinic_id = pg_temp.clinic(1) and handled_at is null and emailed_at is null;
+select platform_admin.close_plan_request(request_id, 'Called') from platform_admin.open_plan_requests where clinic_id = pg_temp.clinic(1);
+insert into res (name, ok, got) select 'an answered request is not emailed', count(*) = 0, count(*)::text from public.claim_plan_request_emails();
+insert into res (name, ok, got)
+  select 'only the server can take or mark emails',
+         not has_function_privilege('authenticated', 'public.claim_plan_request_emails()', 'execute') and not has_function_privilege('anon', 'public.claim_plan_request_emails()', 'execute')
+         and not has_function_privilege('authenticated', 'public.mark_plan_request_emailed(uuid)', 'execute') and not has_function_privilege('authenticated', 'public.send_plan_request_emails()', 'execute')
+         and has_function_privilege('service_role', 'public.claim_plan_request_emails()', 'execute'), '';
 
 do $$ begin raise exception 'RESULTS % of % ok. Failed: %', (select count(*) filter (where ok) from res), (select count(*) from res),
   (select coalesce(json_agg(json_build_object('name', name, 'got', got) order by n), '[]') from res where ok is not true); end $$;

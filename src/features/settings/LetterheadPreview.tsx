@@ -4,7 +4,7 @@ import { BillTotals, DocFieldList, DocSpacer, PrintLetterhead, PrintSignatureFoo
 import { publicLogoUrl } from '@/lib/supabase';
 import type { Clinic } from '@/domain/types';
 import { createPortal } from 'react-dom';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatAmount } from '@/domain/money';
 
 export interface LetterheadPreviewProps {
@@ -119,6 +119,36 @@ function InvoiceMockContent({ clinic, logoUrl, partnerLogoUrl }: { clinic: Clini
   );
 }
 
+/** The A4 page in the expanded view: full size when there is room, scaled down to the width when there is not. */
+function ExpandedPage({ children }: { children: ReactNode }) {
+  const frameRef = useRef<HTMLDivElement>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
+  // An effect, not a ref callback: React 18 ignores a ref callback's cleanup, so its observer was never disconnected and a
+  // new one started on every render.
+  useEffect(() => {
+    if (!frameRef.current) return;
+    const updateScale = () => {
+      const frame = frameRef.current;
+      const page = pageRef.current;
+      if (!frame || !page) return;
+      const ratio = Math.min(1, frame.offsetWidth / 794);
+      page.style.transform = ratio === 1 ? 'none' : `scale(${ratio})`;
+      frame.style.height = `${Math.round(1123 * ratio)}px`;
+    };
+    updateScale();
+    const observer = new ResizeObserver(updateScale);
+    observer.observe(frameRef.current);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div className="w-full relative overflow-hidden" ref={frameRef}>
+      <div ref={pageRef} className="absolute top-0 left-0 origin-top-left flex flex-col">
+        {children}
+      </div>
+    </div>
+  );
+}
+
 export function LetterheadPreview({ draft, logoUrl, partnerLogoUrl, expanded: expandedProp, onExpandedChange }: LetterheadPreviewProps) {
   const realClinic = useClinic();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -132,10 +162,13 @@ export function LetterheadPreview({ draft, logoUrl, partnerLogoUrl, expanded: ex
   const dialogRef = useDialogBehavior<HTMLDivElement>(expanded, () => setExpanded(false));
 
   useEffect(() => {
-    if (!containerRef.current || !contentRef.current) return;
+    if (!containerRef.current) return;
     const updateScale = () => {
-      const parentWidth = containerRef.current!.offsetWidth;
-      contentRef.current!.style.transform = `scale(${parentWidth / 794})`;
+      // A last measurement can arrive after the preview has left the page.
+      const container = containerRef.current;
+      const content = contentRef.current;
+      if (!container || !content) return;
+      content.style.transform = `scale(${container.offsetWidth / 794})`;
     };
     const observer = new ResizeObserver(updateScale);
     observer.observe(containerRef.current);
@@ -201,30 +234,9 @@ export function LetterheadPreview({ draft, logoUrl, partnerLogoUrl, expanded: ex
             >
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
             </button>
-            <div className="w-full relative overflow-hidden" ref={el => {
-              if (!el) return;
-              const updateExpandedScale = () => {
-                const parentWidth = el.offsetWidth;
-                const innerContent = el.firstElementChild as HTMLElement;
-                if (!innerContent) return;
-                if (parentWidth >= 794) {
-                  innerContent.style.transform = 'none';
-                  el.style.height = '1123px';
-                } else {
-                  const ratio = parentWidth / 794;
-                  innerContent.style.transform = `scale(${ratio})`;
-                  el.style.height = `${Math.round(1123 * ratio)}px`;
-                }
-              };
-              updateExpandedScale();
-              const observer = new ResizeObserver(updateExpandedScale);
-              observer.observe(el);
-              return () => observer.disconnect();
-            }}>
-              <div className="absolute top-0 left-0 origin-top-left flex flex-col">
-                <InvoiceMockContent clinic={previewClinic} logoUrl={logoUrl} partnerLogoUrl={partnerLogoUrl} />
-              </div>
-            </div>
+            <ExpandedPage>
+              <InvoiceMockContent clinic={previewClinic} logoUrl={logoUrl} partnerLogoUrl={partnerLogoUrl} />
+            </ExpandedPage>
           </div>
         </div>,
         document.body

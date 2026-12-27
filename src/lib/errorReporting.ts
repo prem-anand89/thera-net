@@ -47,7 +47,12 @@ export function scrubText(text: string): string {
     .replace(/[+(]?\d[\d ()-]{7,}\d/g, (m) => (m.replace(/\D/g, '').length >= 10 && !/^\d{4}-\d{2}-\d{2}\b/.test(m) ? '[number]' : m));
 }
 
+/** Browser notices about layout timing, not faults: the browser simply measures again on the next frame. */
+const HARMLESS = /^ResizeObserver loop (completed with undelivered notifications|limit exceeded)/;
+
 export function reportError(error: unknown, context: string): void {
+  // Before the rate limit below, so a notice never uses up the report a real error needs.
+  if (HARMLESS.test(error instanceof Error ? error.message : String(error))) return;
   console.error(`[${context}]`, error);
 
   const now = Date.now();

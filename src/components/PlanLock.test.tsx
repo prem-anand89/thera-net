@@ -85,7 +85,6 @@ describe('the sheet', () => {
     expect(await screen.findByText('Request sent. We’ll contact you.')).toBeInTheDocument();
     expect(send).toHaveBeenCalledTimes(1);
     expect(send.mock.calls[0][1]).toMatchObject({ tier: 'solo', source: 'locked', feature: 'booking' });
-    expect(send.mock.calls[0][2]).toContain('Visits this month: 12 of 50');
     expect(screen.queryByRole('button', { name: 'Request upgrade' })).toBeNull();
   });
 

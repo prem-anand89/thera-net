@@ -114,4 +114,34 @@ describe('LetterheadPreview', () => {
     // `sm:` follows the phone's width, not the page's, and would drop the address under the logo.
     expect(container.querySelector('.doc-fixed-page')!.innerHTML).not.toMatch(/[\s"]sm:/);
   });
+
+  describe('measuring its own size', () => {
+    const observers: { run: () => void; disconnect: ReturnType<typeof vi.fn> }[] = [];
+    const draft = { name: 'Draft', address: null, phone: null, email: null, gstNo: null, partnerHospitalName: null };
+    const preview = (expanded = false) => <LetterheadPreview draft={draft} logoUrl={null} partnerLogoUrl={null} expanded={expanded} />;
+    beforeEach(() => {
+      observers.length = 0;
+      global.ResizeObserver = vi.fn().mockImplementation((run: () => void) => {
+        const disconnect = vi.fn();
+        observers.push({ run, disconnect });
+        return { observe: vi.fn(), unobserve: vi.fn(), disconnect };
+      });
+    });
+
+    it('a measurement that arrives after the preview is gone does nothing', () => {
+      const view = render(preview(true));
+      expect(observers).toHaveLength(2);
+      view.unmount();
+      for (const o of observers) expect(o.run).not.toThrow();
+    });
+
+    it('the expanded page keeps one observer while it is open, and stops it when it closes', () => {
+      const view = render(preview(true));
+      view.rerender(preview(true));
+      view.rerender(preview(true));
+      expect(observers).toHaveLength(2);
+      view.rerender(preview(false));
+      expect(observers.filter((o) => o.disconnect.mock.calls.length > 0)).toHaveLength(1);
+    });
+  });
 });

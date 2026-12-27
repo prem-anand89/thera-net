@@ -6,6 +6,7 @@ import { authErrorMessage } from '@/lib/errors';
 import { PLAN_TIER_LABELS } from '@/domain/plans';
 import { chosenPlan, chosenPlanAccountData, openedForSignup, signupLinkUsed } from './chosenPlan';
 import { UnsyncedNotice } from '@/app/UnsyncedNotice';
+import { EmailAddress } from '@/components/EmailAddress';
 import { Field, inputCls, btnPrimary, btnSecondary, ErrorNote, AuthBrandHeader } from '@/components/ui';
 
 /** Supabase sends a dead confirmation link back here with the reason in the address (#error_code=otp_expired). */
@@ -249,7 +250,7 @@ export function LoginPage() {
             <>
               <h2 className="font-display text-lg font-semibold text-[var(--ink)]">Check your email</h2>
               <p className="text-sm text-[var(--ink)]">
-                We sent a link to <span className="font-semibold break-all">{signupSentTo}</span>. Open it to finish
+                We sent a link to <EmailAddress address={signupSentTo} after="." /> Open it to finish
                 creating your account; it brings you straight back here.
               </p>
               <p className="text-xs text-[var(--muted)]">

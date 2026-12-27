@@ -14,7 +14,8 @@ export function ChosenPlanNote() {
   return (
     <div role="status" className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--paper)] px-4 py-3">
       <p className="text-sm text-[var(--ink)]">
-        You chose {PLAN_TIER_LABELS[chosen]}. You’re on {PLAN_TIER_LABELS[tier]} until it’s set up, and we’ll contact you.
+        You chose {PLAN_TIER_LABELS[chosen.tier]}
+        {chosen.billing && `, billed ${chosen.billing}`}. You’re on {PLAN_TIER_LABELS[tier]} until it’s set up, and we’ll contact you.
       </p>
       <button type="button" className={`${pillSmNeutral} shrink-0`} onClick={() => void dismissChosenPlan(clinic.id)}>
         Got it
