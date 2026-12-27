@@ -70,7 +70,10 @@ create temp table seen as select x from jsonb_array_elements(public.admin_clinic
 insert into res (name, ok, got) select 'the owner sees clinics with their counts and who to write to',
   count(*) = 2 and bool_and(x ->> 'contactEmail' = 'admin-page-check-2@example.com' and x ->> 'tier' = 'lite' and x ->> 'mark' = 'normal') and max((x ->> 'patients')::int) = 1, coalesce(string_agg(x ->> 'contactEmail', ','), 'none') from seen;
 insert into res (name, ok, got) select 'no patient''s name in any answer',
-  position('Secret Patient' in public.admin_clinics()::text || public.admin_clinic(pg_temp.c(1))::text || public.admin_people_without_clinic()::text) = 0, '';
+  position('Secret Patient' in public.admin_clinics()::text || public.admin_clinic(pg_temp.c(1))::text || public.admin_people_without_clinic()::text || public.admin_clinic_people(pg_temp.c(1))::text) = 0, '';
+insert into res (name, ok, got) select 'a clinic''s people: its logins by role, admins first, and nobody from elsewhere',
+  jsonb_path_query_array(x, '$[*].role') = '["admin", "therapist"]' and jsonb_path_query_array(x, '$[*].email') = '["admin-page-check-2@example.com", "admin-page-check-3@example.com"]' and (x -> 1 ->> 'neverSignedIn')::boolean, x::text
+  from public.admin_clinic_people(pg_temp.c(1)) x;
 insert into res (name, ok, got) select 'the last 30 days are counted', (public.admin_clinic(pg_temp.c(1)) -> 'used' ->> 'patients')::int = 1, public.admin_clinic(pg_temp.c(1)) ->> 'used';
 insert into res (name, ok, got) select 'a login with no clinic is listed, one with a clinic is not', count(*) filter (where x ->> 'email' = 'admin-page-check-4@example.com') = 1 and count(*) filter (where x ->> 'email' = 'admin-page-check-3@example.com') = 0, ''
   from jsonb_array_elements(public.admin_people_without_clinic()) x;
