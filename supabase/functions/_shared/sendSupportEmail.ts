@@ -10,9 +10,13 @@ export interface MailerDeps {
   sleep?: (ms: number) => Promise<void>;
   /** Null until its secrets are set: customers then get no payment email. */
   payee?: UpiPayee | null;
+  /** Where the app is, for the payment page's link. */
+  appOrigin?: string;
   /** A QR code of the text, as a base64 PNG. */
   qrPng?: (text: string) => Promise<string>;
 }
+
+const APP_ORIGIN = 'https://thera-net-three.vercel.app';
 
 /** One try, then again after 1 and 4 seconds. */
 const RETRY_AFTER_MS = [1_000, 4_000];
@@ -64,7 +68,7 @@ const reasonOf = (error: unknown) => (error instanceof Error ? error.message : S
 /** Sends the customer the payment details once, and returns what to tell support about it. Never throws. */
 async function sendPaymentDetails(row: PlanRequestRow, db: PlanRequestStore, deps: MailerDeps, log: (message: string) => void): Promise<string> {
   if (row.payment_emailed_at) return 'Sent';
-  const mail = paymentEmail(row, deps.payee ?? null);
+  const mail = paymentEmail(row, deps.payee ?? null, deps.appOrigin ?? APP_ORIGIN);
   if ('skip' in mail) return `Not sent: ${mail.skip}. Please send the price yourself.`;
   const { asked, upiUri, ...email } = mail;
   try {
@@ -97,7 +101,7 @@ export async function sendDuePlanRequests(
   const summary = { sent: 0, failed: 0 };
   for (const row of await db.claim()) {
     try {
-      await sendSupportEmail(planRequestEmail(row, await sendPaymentDetails(row, db, deps, log), paymentWhatsApp(row, deps.payee ?? null)), deps);
+      await sendSupportEmail(planRequestEmail(row, await sendPaymentDetails(row, db, deps, log), paymentWhatsApp(row, deps.payee ?? null, deps.appOrigin ?? APP_ORIGIN)), deps);
       await db.markSent(row.request_id);
       summary.sent++;
     } catch (error) {

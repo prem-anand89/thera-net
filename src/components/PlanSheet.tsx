@@ -6,6 +6,7 @@ import { PLAN_HEADLINES, planOffer, priceLines, type PlanAsk, type PlanOffer } f
 import { PLAN_TIER_LABELS } from '@/domain/plans';
 import { toFriendlyMessage } from '@/lib/errors';
 import { planRequestService } from '@/services/planRequestService';
+import { HowToPay } from './HowToPay';
 import { btnPrimary, btnSecondary, ErrorNote, SheetDialog } from './ui';
 import { announcePlanRequest, usePlanRequests } from './usePlanRequests';
 
@@ -19,7 +20,7 @@ function useUpgradeRequest(offer: PlanOffer) {
   const clinic = useClinic();
   const requests = usePlanRequests(clinic.id, true);
   const [busy, setBusy] = useState(false);
-  const [sent, setSent] = useState(false);
+  const [sent, setSent] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const plan = PLAN_TIER_LABELS[offer.tier];
   const earlier = requests?.find((r) => r.requestedTier === offer.tier);
@@ -29,8 +30,7 @@ function useUpgradeRequest(offer: PlanOffer) {
     setBusy(true);
     setError(null);
     try {
-      await planRequestService.send(clinic, offer);
-      setSent(true);
+      setSent(await planRequestService.send(clinic, offer));
       announcePlanRequest();
     } catch (e) {
       setError(toFriendlyMessage(e));
@@ -44,7 +44,7 @@ function useUpgradeRequest(offer: PlanOffer) {
     : earlier
       ? `Upgrade to ${plan} requested on ${requestedOnLabel(earlier.createdAt, clinic)}. We’ll contact you.`
       : null;
-  return { busy, error, done, checking: requests === null, send };
+  return { busy, error, done, requestId: sent ?? earlier?.id ?? null, checking: requests === null, send };
 }
 
 function OfferBody({ offer, showPlan }: { offer: PlanOffer; showPlan: boolean }) {
@@ -96,10 +96,11 @@ function RequestButton({ request }: { request: ReturnType<typeof useUpgradeReque
   );
 }
 
-const Done = ({ text }: { text: string }) => (
-  <p role="status" className="rounded-xl bg-[var(--moss-light)] px-3.5 py-3 text-sm font-medium text-[var(--moss-strong)]">
-    {text}
-  </p>
+const Done = ({ text, requestId }: { text: string; requestId: string | null }) => (
+  <div role="status" className="flex items-center justify-between gap-3 rounded-xl bg-[var(--moss-light)] px-3.5 py-3 text-sm font-medium text-[var(--moss-strong)]">
+    <p>{text}</p>
+    {requestId && <HowToPay requestId={requestId} />}
+  </div>
 );
 
 function OfferSheet({ offer, onClose }: { offer: PlanOffer; onClose: () => void }) {
@@ -122,7 +123,7 @@ function OfferSheet({ offer, onClose }: { offer: PlanOffer; onClose: () => void 
     >
       <div className="space-y-4">
         <OfferBody offer={offer} showPlan />
-        {request.done && <Done text={request.done} />}
+        {request.done && <Done text={request.done} requestId={request.requestId} />}
       </div>
     </SheetDialog>
   );
@@ -154,7 +155,7 @@ function OfferPanel({ offer }: { offer: PlanOffer }) {
       <h2 className="font-display text-base font-semibold text-[var(--ink)]">{offer.featureName ?? PLAN_TIER_LABELS[offer.tier]}</h2>
       <OfferBody offer={offer} showPlan />
       <ErrorNote message={request.error} />
-      {request.done ? <Done text={request.done} /> : <RequestButton request={request} />}
+      {request.done ? <Done text={request.done} requestId={request.requestId} /> : <RequestButton request={request} />}
     </section>
   );
 }

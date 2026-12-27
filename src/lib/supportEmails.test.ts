@@ -2,10 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { LAUNCH_PRICE_UNTIL, PLAN_PRICES } from '@/domain/planOffer';
 import { PLAN_TIER_LABELS } from '@/domain/plans';
 import { buildUpiPayUri } from '@/domain/upiPay';
-import { paymentEmail, paymentWhatsApp, PRICES, whatsappDigits, YEARLY_PRICE_UNTIL, type PaymentEmail } from '../../supabase/functions/_shared/paymentEmail';
+import { paymentEmail, paymentPage, paymentWhatsApp, PRICES, whatsappDigits, YEARLY_PRICE_UNTIL, type PaymentEmail } from '../../supabase/functions/_shared/paymentEmail';
 import { sendDuePlanRequests, sendSupportEmail, type MailerDeps } from '../../supabase/functions/_shared/sendSupportEmail';
 import { errorEmail, feedbackEmail, isOldPlanRequestMessage, PLAN_NAMES, planRequestEmail, type PlanRequestRow } from '../../supabase/functions/_shared/supportEmails';
 
+const APP = 'https://app.example.com';
 const row: PlanRequestRow = {
   request_id: 'r1', clinic_name: 'Test Clinic', clinic_phone: '+91 98765 43210', admin_name: 'Asha Nair', admin_email: 'asha@example.com',
   current_tier: 'lite', requested_tier: 'solo', billing: 'yearly', source: 'signup', feature: null, visits_this_month: 0, visit_cap: 60, attempt: 1,
@@ -51,7 +52,7 @@ describe('planRequestEmail', () => {
 describe('paymentEmail', () => {
   const payee = { id: 'theranet@okbank', name: 'Test Payee' };
   const sent = (change: Partial<PlanRequestRow> = {}) => {
-    const mail = paymentEmail({ ...row, ...change }, payee);
+    const mail = paymentEmail({ ...row, ...change }, payee, APP);
     if ('skip' in mail) throw new Error(mail.skip);
     return mail as PaymentEmail;
   };
@@ -69,6 +70,8 @@ describe('paymentEmail', () => {
     expect(mail.subject).toBe('Your TheraNet Practice plan: payment details');
     for (const line of ['Hi Asha Nair, thanks', 'Amount: ₹11,988 for 1 year', 'UPI ID: theranet@okbank', 'Paid to: Test Payee', '12-digit UPI reference']) expect(mail.text).toContain(line);
     expect(mail.asked).toBe('₹11,988 a year');
+    expect(mail.html).toContain('href="https://app.example.com/pay/r1"');
+    expect(mail.html).toContain('Pay ₹11,988</a>');
     expect(sent({ billing: 'monthly' }).text).toContain('Amount: ₹399 for 1 month');
   });
 
@@ -95,20 +98,37 @@ describe('paymentEmail', () => {
     ['an unconfirmed address', { admin_email: null }, 'no confirmed email'],
     ['a yearly price that has ended', { clinic_today: '2027-07-01' }, 'has ended'],
   ])('is left to a person for %s', (_name, change, reason) => {
-    expect(paymentEmail({ ...row, ...change }, payee)).toEqual({ skip: expect.stringContaining(reason) });
+    expect(paymentEmail({ ...row, ...change }, payee, APP)).toEqual({ skip: expect.stringContaining(reason) });
   });
 
   it('is never sent without a UPI ID that looks right', () => {
-    for (const p of [null, { id: 'not a upi id', name: 'X' }, { id: payee.id, name: ' ' }]) expect(paymentEmail(row, p)).toEqual({ skip: 'your UPI ID is not set up' });
+    for (const p of [null, { id: 'not a upi id', name: 'X' }, { id: payee.id, name: ' ' }]) expect(paymentEmail(row, p, APP)).toEqual({ skip: 'your UPI ID is not set up' });
   });
 
   it('keeps a clinic name from breaking the page', () => expect(sent({ clinic_name: '<b>B</b>' }).html).not.toContain('<b>B</b>'));
 });
 
+describe('paymentPage', () => {
+  const payee = { id: 'theranet@okbank', name: 'Test Payee' };
+  const facts = { ...row, closed: false };
+  it('shows one price, or both when they did not say, each with its own code', () => {
+    expect(paymentPage(facts, payee)).toMatchObject({ state: 'pay', clinic: 'Test Clinic', plan: 'Solo', upiId: payee.id, choices: [{ period: 'year', amount: 3588 }] });
+    const both = paymentPage({ ...facts, billing: null }, payee);
+    expect(both.state === 'pay' && both.choices.map((c) => c.upiUri.match(/am=[\d.]+/)![0])).toEqual(['am=3588.00', 'am=399.00']);
+  });
+  it('tells nothing about a person', () => expect(JSON.stringify(paymentPage(facts, payee))).not.toMatch(/Asha|asha@|98765/));
+  it('asks for no money when the price needs a person, the UPI ID is missing or the request is closed', () => {
+    expect(paymentPage({ ...facts, has_other_clinic: true }, payee)).toEqual({ state: 'ask' });
+    expect(paymentPage(facts, null)).toEqual({ state: 'ask' });
+    expect(paymentPage({ ...facts, closed: true }, payee)).toEqual({ state: 'closed' });
+    expect(paymentPage(null, payee)).toEqual({ state: 'unknown' });
+  });
+});
+
 describe('paymentWhatsApp', () => {
   const payee = { id: 'theranet@okbank', name: 'Test Payee' };
   const open = (change: Partial<PlanRequestRow> = {}) => {
-    const link = paymentWhatsApp({ ...row, ...change }, payee)!;
+    const link = paymentWhatsApp({ ...row, ...change }, payee, APP)!;
     const url = new URL(link.url);
     return { to: url.pathname.slice(1), text: url.searchParams.get('text')!, note: link.note };
   };
@@ -117,13 +137,14 @@ describe('paymentWhatsApp', () => {
     const { to, text } = open();
     expect(to).toBe('919876543210');
     expect(text).toBe(
-      'Hi Asha Nair, thanks for choosing TheraNet Solo for Test Clinic.\n\n*Amount:* ₹3,588 for 1 year\n*UPI ID:* theranet@okbank\n*Paid to:* Test Payee\n\nOnce you have paid, please send the 12-digit UPI reference number here. We will check the payment and switch Solo on.'
+      'Hi Asha Nair, thanks for choosing TheraNet Solo for Test Clinic.\n\n*Amount:* ₹3,588 for 1 year\n*UPI ID:* theranet@okbank\n*Paid to:* Test Payee\n\nPay here: https://app.example.com/pay/r1\n\nOnce you have paid, please send the 12-digit UPI reference number here. We will check the payment and switch Solo on.'
     );
   });
 
   it('leaves the amount open when the price needs a person', () => {
     const { text, note } = open({ has_other_clinic: true });
     expect(text).toContain('*Amount:* ₹____\n');
+    expect(text).not.toContain('/pay/'); // the page has no price to show either
     expect(note).toContain('fill in the amount');
   });
 
@@ -145,9 +166,9 @@ describe('paymentWhatsApp', () => {
   ])('reads %s', (phone, code, digits) => expect(whatsappDigits(phone, code)).toBe(digits));
 
   it('is a button in the email to support, and only once there is a UPI ID', () => {
-    expect(planRequestEmail(row, 'Sent', paymentWhatsApp(row, payee)).html).toContain('Send price on WhatsApp</a>');
-    expect(paymentWhatsApp(row, null)).toBeNull();
-    expect(paymentWhatsApp({ ...row, currency_code: 'AED' }, payee)).toBeNull();
+    expect(planRequestEmail(row, 'Sent', paymentWhatsApp(row, payee, APP)).html).toContain('Send price on WhatsApp</a>');
+    expect(paymentWhatsApp(row, null, APP)).toBeNull();
+    expect(paymentWhatsApp({ ...row, currency_code: 'AED' }, payee, APP)).toBeNull();
     expect(planRequestEmail(row, 'Not sent', null).html).not.toContain('WhatsApp');
   });
 });

@@ -11,11 +11,11 @@ const offer = { tier: 'solo', source: 'locked', feature: 'booking' } as const;
 describe('planRequestService.send', () => {
   beforeEach(() => {
     vi.stubGlobal('navigator', { onLine: true });
-    rpc.mockReset().mockResolvedValue({ error: null });
+    rpc.mockReset().mockResolvedValue({ data: 'r1', error: null });
   });
 
   it('saves the request; the database sends the email', async () => {
-    await planRequestService.send(clinic, offer);
+    expect(await planRequestService.send(clinic, offer)).toBe('r1');
     expect(rpc).toHaveBeenCalledWith('request_plan', { p_clinic: 'c1', p_tier: 'solo', p_source: 'locked', p_feature: 'booking' });
   });
 

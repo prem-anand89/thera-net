@@ -13,7 +13,7 @@ const clinic = { id: 'c1', name: 'Apex' };
 beforeEach(async () => {
   localStorage.clear();
   signupLinkUsed();
-  send.mockReset().mockResolvedValue(undefined);
+  send.mockReset().mockResolvedValue('r1');
   await db.meta.clear();
 });
 afterEach(() => vi.useRealTimers());
@@ -56,15 +56,22 @@ describe('captureSignupLink', () => {
 describe('requestChosenPlan', () => {
   it('sends it once, then Workspace mentions it until it is dismissed or the clinic has the plan', async () => {
     captureSignupLink('?signup=1&plan=solo');
-    await requestChosenPlan(clinic);
-    await requestChosenPlan(clinic);
+    expect(await requestChosenPlan(clinic)).toBe('r1');
+    expect(await requestChosenPlan(clinic)).toBeNull();
     expect(send).toHaveBeenCalledTimes(1);
     expect(send.mock.calls[0]).toEqual([clinic, { tier: 'solo', source: 'signup', feature: null, billing: null }]);
-    expect(await chosenPlanToMention('c1', 'lite')).toEqual({ tier: 'solo', billing: null });
+    expect(await chosenPlanToMention('c1', 'lite')).toEqual({ tier: 'solo', billing: null, requestId: 'r1' });
     expect(await chosenPlanToMention('c1', 'solo')).toBeNull();
     expect(await chosenPlanToMention('c2', 'lite')).toBeNull();
     await dismissChosenPlan('c1');
     expect(await chosenPlanToMention('c1', 'lite')).toBeNull();
+  });
+
+  it('still reads a note kept by an older version', async () => {
+    await db.meta.put({ key: 'chosenPlan:c1', value: 'solo:yearly' });
+    expect(await chosenPlanToMention('c1', 'lite')).toEqual({ tier: 'solo', billing: 'yearly', requestId: null });
+    await db.meta.put({ key: 'chosenPlan:c1', value: 'clinic' });
+    expect(await chosenPlanToMention('c1', 'lite')).toEqual({ tier: 'clinic', billing: null, requestId: null });
   });
 
   it('uses the plan kept with the account when the email was confirmed on another device', async () => {
@@ -76,7 +83,7 @@ describe('requestChosenPlan', () => {
     captureSignupLink(`?signup=1&plan=clinic&billing=${billing}`);
     await requestChosenPlan(clinic);
     expect(send.mock.calls[0][1]).toMatchObject({ tier: 'clinic', billing });
-    expect(await chosenPlanToMention('c1', 'lite')).toEqual({ tier: 'clinic', billing });
+    expect(await chosenPlanToMention('c1', 'lite')).toEqual({ tier: 'clinic', billing, requestId: 'r1' });
   });
 
   it('uses the billing kept with the account, but never pairs it with a newer link', async () => {
@@ -104,7 +111,7 @@ describe('requestChosenPlan', () => {
     vi.spyOn(console, 'error').mockImplementationOnce(() => {});
     send.mockRejectedValueOnce(new Error('offline'));
     captureSignupLink('?signup=1&plan=solo');
-    await expect(requestChosenPlan(clinic)).resolves.toBeUndefined();
+    await expect(requestChosenPlan(clinic)).resolves.toBeNull();
     expect(await chosenPlanToMention('c1', 'lite')).toBeNull();
   });
 });

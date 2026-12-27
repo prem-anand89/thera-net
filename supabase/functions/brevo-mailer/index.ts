@@ -33,6 +33,7 @@ function mailer(): MailerDeps {
     supportEmail,
     fetch,
     payee: id && name ? { id, name } : null,
+    appOrigin: Deno.env.get('APP_ORIGIN') || undefined,
     qrPng: async (text) => (await QRCode.toDataURL(text, { width: 480, margin: 2 })).split(',')[1],
   };
 }
