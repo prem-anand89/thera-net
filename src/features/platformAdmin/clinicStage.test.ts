@@ -69,7 +69,7 @@ describe('limits and filters', () => {
 describe('changing to a smaller plan', () => {
   it('warns about people over the new limits and what they used lately', () => {
     const c = clinic({ tier: 'clinic_plus', therapists: 4, frontDesk: 3, otherLogins: 6 });
-    expect(changeWarnings(c, 'solo', { invoices: 5, leave: 1, visits: 90 })).toEqual(['4 therapists of 1', '3 front desk logins of 2', '6 other logins of 1', '1 leave request in the last 30 days']);
+    expect(changeWarnings(c, 'solo', { invoices: 5, leave: 1, visits: 90 })).toEqual(['4 therapists of 1', '3 front desk logins of 2', '6 staff logins of 1', '1 leave request in the last 30 days']);
     expect(changeWarnings(c, 'lite', { invoices: 5 })).toContain('5 bills made in the last 30 days');
   });
   it('a bigger plan has nothing to warn about', () => expect(changeWarnings(clinic({ therapists: 9 }), 'clinic', { invoices: 5 })).toEqual([]));

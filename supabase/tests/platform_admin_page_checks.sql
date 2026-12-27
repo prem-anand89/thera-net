@@ -121,6 +121,22 @@ set local role authenticated;
 select pg_temp.attempt('a request can be closed', 'ok', (select format('select public.admin_close_request(%L, ''Changed their mind'')', x -> 'requests' -> 0 ->> 'id') from jsonb_array_elements(public.admin_clinics()) x where x ->> 'id' = pg_temp.c(1)::text));
 reset role;
 insert into res (name, ok, got) select 'and it stays closed with the reason', count(*) = 1, count(*)::text from public.plan_requests where clinic_id = pg_temp.c(1) and handled_at is not null and note = 'Changed their mind';
+
+-- ---------- home, and deleting an unused clinic (20270124100000) ----------
+set local role authenticated;
+create temp table home as select public.admin_home() x;
+insert into res (name, ok, got) select 'home has eight weeks, and this one counts the new logins and the clinic that added a patient',
+  jsonb_array_length(x -> 'weeks') = 8 and (x -> 'weeks' -> 7 ->> 'signUps')::int >= 4 and (x -> 'weeks' -> 7 ->> 'inUse')::int >= 1, (x -> 'weeks' -> 7)::text from home;
+insert into res (name, ok, got) select 'what happened: the first patient, the request and the plan, by clinic, with no patient''s name',
+  array['firstPatient', 'asked', 'plan'] <@ array(select e ->> 'kind' from jsonb_array_elements(x -> 'events') e where e ->> 'clinicId' = pg_temp.c(1)::text) and position('Secret Patient' in x::text) = 0, (x -> 'events')::text from home;
+select pg_temp.attempt('marked as a test', 'ok', format('select public.admin_set_clinic_flags(%L, ''test'', null)', pg_temp.c(1)));
+insert into res (name, ok, got) select 'a test clinic is left out', position(pg_temp.c(1)::text in public.admin_home()::text) = 0, '';
+select pg_temp.attempt('a clinic with records cannot be deleted', 'has records', format('select public.admin_remove_empty_clinic(%L, ''Admin page check 1'')', pg_temp.c(1)));
+select pg_temp.attempt('nor an unused one without its name', 'not this clinic', format('select public.admin_remove_empty_clinic(%L, ''Admin page check'')', pg_temp.c(2)));
+select pg_temp.attempt('with its name it can', 'ok', format('select public.admin_remove_empty_clinic(%L, '' admin page check 2'')', pg_temp.c(2)));
+reset role;
+insert into res (name, ok, got) select 'it is gone, its people keep their logins, and it is written down',
+  not exists (select 1 from public.clinics where id = pg_temp.c(2)) and exists (select 1 from auth.users where id = pg_temp.p(2)) and exists (select 1 from platform_admin.actions where action = 'clinic_deleted' and details ->> 'name' = 'Admin page check 2' and actor = pg_temp.p(1)), '';
 delete from public.clinics where id = pg_temp.c(1);
 insert into res (name, ok, got) select 'a deleted clinic leaves nothing here', (select count(*) from platform_admin.actions where clinic_id = pg_temp.c(1)) + (select count(*) from platform_admin.clinic_flags where clinic_id = pg_temp.c(1)) + (select count(*) from platform_admin.scheduled_plan_changes where clinic_id = pg_temp.c(1)) = 0, '';
 

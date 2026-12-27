@@ -34,7 +34,7 @@ export function overLimits(c: Pick<AdminClinic, 'therapists' | 'maxTherapists' |
   return [
     above(c.therapists, c.maxTherapists) && `${c.therapists} therapists of ${c.maxTherapists}`,
     above(c.frontDesk, c.maxFrontDesk) && `${c.frontDesk} front desk logins of ${c.maxFrontDesk}`,
-    above(c.otherLogins, c.maxOtherLogins) && `${c.otherLogins} other logins of ${c.maxOtherLogins}`,
+    above(c.otherLogins, c.maxOtherLogins) && `${c.otherLogins} staff logins of ${c.maxOtherLogins}`,
     c.visitCap !== null && c.visitsThisMonth >= c.visitCap && `${c.visitsThisMonth} visits of ${c.visitCap} this month`,
   ].filter((x): x is string => Boolean(x));
 }
@@ -79,6 +79,22 @@ export function payGroup(c: Pick<AdminClinic, 'tier' | 'daysLeft'>): PayGroup {
   if (c.tier === 'lite') return 'starter';
   return c.daysLeft !== null && c.daysLeft >= 0 ? 'paying' : 'notPaying';
 }
+
+/** The one list of groups on the Clinics tab. */
+export type ClinicGroup = ClinicFilter | PayGroup;
+export const GROUP_LABELS: Record<ClinicGroup, string> = { ...FILTER_LABELS, ...PAY_LABELS, all: 'All clinics', starter: 'On Starter' };
+export const GROUPS: ClinicGroup[] = ['all', 'asked', 'ending', 'over', 'stuck', 'quiet', 'paying', 'notPaying', 'starter', 'test'];
+export const inGroup = (c: AdminClinic, g: ClinicGroup, now: number): boolean =>
+  g === 'paying' || g === 'notPaying' || g === 'starter' ? c.mark !== 'test' && payGroup(c) === g : matchesFilter(c, g, now);
+
+export type ClinicSort = 'needs' | 'newest' | 'busiest' | 'name';
+export const SORT_LABELS: Record<ClinicSort, string> = { needs: 'Needs you first', newest: 'Newest first', busiest: 'Most visits first', name: 'By name' };
+export const SORTS: Record<ClinicSort, (a: AdminClinic, b: AdminClinic) => number> = {
+  needs: byAttention,
+  newest: (a, b) => (b.joinedAt ?? '').localeCompare(a.joinedAt ?? ''),
+  busiest: (a, b) => b.visitsThisMonth - a.visitsThisMonth || a.name.localeCompare(b.name),
+  name: (a, b) => a.name.localeCompare(b.name),
+};
 
 export function matchesSearch(c: Pick<AdminClinic, 'name' | 'phone' | 'contactEmail' | 'contactName'>, text: string): boolean {
   const q = text.trim().toLowerCase();

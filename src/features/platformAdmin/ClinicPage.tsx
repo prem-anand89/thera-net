@@ -5,6 +5,7 @@ import { PLAN_TIER_LABELS } from '@/domain/plans';
 import type { PlanTier } from '@/domain/types';
 import { platformAdminService, type AdminClinic, type AdminClinicDetail, type BillingMark, type ClinicPerson } from '@/services/platformAdminService';
 import { ClinicPeople } from './ClinicPeople';
+import { DeleteClinic } from './DeleteClinic';
 import { ChangePlanDialog } from './ChangePlanDialog';
 import { overLimits } from './clinicStage';
 import { ago, Initials, payLine, StagePill, upperFirst, UsageBar } from './ClinicList';
@@ -42,7 +43,7 @@ const Limit = ({ label, used, max, sub, warnAt = max === null ? null : max + 1 }
   <div className="min-w-0">
     <dt className="text-xs text-[var(--muted)]">{label}</dt>
     <dd className="text-sm font-semibold text-[var(--ink)]">
-      {used} <span className="font-normal text-[var(--muted)]">{max === null ? 'no limit' : `of ${max}`}</span>
+      {max === 0 && used === 0 ? <span className="font-normal text-[var(--muted)]">Not in this plan</span> : <>{used} <span className="font-normal text-[var(--muted)]">{max === null ? 'no limit' : `of ${max}`}</span></>}
       <UsageBar used={used} max={max} warn={warnAt !== null && used >= warnAt} />
     </dd>
     {sub && <dd className="mt-1 text-xs text-[var(--muted)]">{sub}</dd>}
@@ -50,6 +51,7 @@ const Limit = ({ label, used, max, sub, warnAt = max === null ? null : max + 1 }
 );
 
 export function ClinicPage({ clinic: c, now, onBack, onChanged }: { clinic: AdminClinic; now: number; onBack: () => void; onChanged: () => Promise<void> }) {
+  const [deleting, setDeleting] = useState(false);
   const [detail, setDetail] = useState<AdminClinicDetail | null>(null);
   const [people, setPeople] = useState<ClinicPerson[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -130,6 +132,23 @@ export function ClinicPage({ clinic: c, now, onBack, onChanged }: { clinic: Admi
         </div>
       </header>
 
+      <div className="flex flex-wrap gap-2">
+        <select aria-label="Kind of clinic" className={chipSelect} style={chipSelectChevron} value={c.mark} disabled={busy || !detail}
+          onChange={(e) => void act(() => platformAdminService.setFlags(c.id, e.target.value as BillingMark, contact))}>
+          {(Object.keys(MARKS) as BillingMark[]).map((m) => (
+            <option key={m} value={m}>{MARKS[m]}</option>
+          ))}
+        </select>
+        {detail && detail.admins.length > 0 && (
+          <select aria-label="Who to write to" className={chipSelect} style={chipSelectChevron} value={contact ?? ''} disabled={busy}
+            onChange={(e) => void act(() => platformAdminService.setFlags(c.id, c.mark, e.target.value))}>
+            {detail.admins.map((a) => (
+              <option key={a.userId} value={a.userId}>Write to {a.name ?? a.email}</option>
+            ))}
+          </select>
+        )}
+      </div>
+
       {!changing && <ErrorNote message={error} />}
       {c.requests.map((r) => (
         <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--amber)] bg-[var(--amber-light)] px-4 py-3 text-sm text-[var(--amber-strong)]">
@@ -165,7 +184,7 @@ export function ClinicPage({ clinic: c, now, onBack, onChanged }: { clinic: Admi
               <Limit label="Visits this month" used={c.visitsThisMonth} max={c.visitCap} warnAt={c.visitCap} />
               <Limit label="Therapists" used={c.therapists} max={c.maxTherapists} />
               <Limit label="Front desk logins" used={c.frontDesk} max={c.maxFrontDesk} />
-              <Limit label="Other logins" used={c.otherLogins} max={c.maxOtherLogins} sub={c.waitingInvites ? `${c.waitingInvites} never signed in` : undefined} />
+              <Limit label="Staff logins" used={c.otherLogins} max={c.maxOtherLogins} sub={c.waitingInvites ? `${c.waitingInvites} never signed in` : 'Admins, managers and therapists'} />
             </dl>
             {over.length > 0 && <p className="mt-4 rounded-xl bg-[var(--amber-light)] px-3 py-2 text-sm font-medium text-[var(--amber-strong)]">Over the limit: {over.join(', ')}</p>}
           </SectionCard>
@@ -198,24 +217,8 @@ export function ClinicPage({ clinic: c, now, onBack, onChanged }: { clinic: Admi
           </SectionCard>
         </div>
 
-      <SectionCard title="For you" subtitle="The clinic never sees this">
+      <SectionCard title="Notes and history" subtitle="The clinic never sees this">
         <div className="space-y-3">
-          <div className="flex flex-wrap gap-2">
-            <select aria-label="Kind of clinic" className={chipSelect} style={chipSelectChevron} value={c.mark} disabled={busy || !detail}
-              onChange={(e) => void act(() => platformAdminService.setFlags(c.id, e.target.value as BillingMark, contact))}>
-              {(Object.keys(MARKS) as BillingMark[]).map((m) => (
-                <option key={m} value={m}>{MARKS[m]}</option>
-              ))}
-            </select>
-            {detail && detail.admins.length > 0 && (
-              <select aria-label="Who to write to" className={chipSelect} style={chipSelectChevron} value={contact ?? ''} disabled={busy}
-                onChange={(e) => void act(() => platformAdminService.setFlags(c.id, c.mark, e.target.value))}>
-                {detail.admins.map((a) => (
-                  <option key={a.userId} value={a.userId}>Write to {a.name ?? a.email}</option>
-                ))}
-              </select>
-            )}
-          </div>
           <form
             className="flex gap-2"
             onSubmit={(e) => {
@@ -241,6 +244,8 @@ export function ClinicPage({ clinic: c, now, onBack, onChanged }: { clinic: Admi
         </div>
       </SectionCard>
       </div>
+
+      <DeleteClinic key={c.id} clinic={c} open={deleting} onOpen={setDeleting} onDeleted={() => { onBack(); void onChanged(); }} />
 
       {changing && detail && (
         <ChangePlanDialog

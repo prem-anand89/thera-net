@@ -40,6 +40,10 @@ beforeEach(() => {
     if (fn === 'admin_clinics') return { data: clinics, error: null };
     if (fn === 'admin_people_without_clinic') return { data: [{ id: 'p1', email: 'new@example.com', name: null, signedUpAt: at(4), lastSignInAt: at(4), invited: false, confirmed: true, chosePlan: 'solo' }], error: null };
     if (fn === 'admin_clinic') return { data: { used: { visits: 12, invoices: 5 }, admins: [{ userId: 'u1', name: 'Asha', email: 'asha@example.com', contact: true }], history: [] }, error: null };
+    if (fn === 'admin_home') {
+      const week = (n: number) => ({ from: at(n), signUps: n === 7 ? 3 : 1, clinics: 0, inUse: 2, visits: n === 7 ? 4 : 9 });
+      return { data: { weeks: [56, 49, 42, 35, 28, 21, 14, 7].map(week), events: [{ at: at(0), kind: 'firstVisit', clinicId: 'c1', clinic: 'Apex Physio', tier: null }, { at: at(2), kind: 'asked', clinicId: 'c2', clinic: 'Zen Rehab', tier: 'solo' }] }, error: null };
+    }
     if (fn === 'admin_clinic_people') {
       const person = (change: object) => ({ id: 'u1', name: 'Asha', email: 'asha@example.com', role: 'admin', sharedDesk: false, treats: true, lastActiveAt: at(0), neverSignedIn: false, ...change });
       return {
@@ -51,6 +55,7 @@ beforeEach(() => {
   });
 });
 afterEach(cleanup);
+const openClinics = async () => fireEvent.click(await screen.findByRole('button', { name: 'Clinics' }));
 
 describe('getting in', () => {
   it('asks for a code when the server wants one, then shows the clinics', async () => {
@@ -62,7 +67,7 @@ describe('getting in', () => {
     render(<PlatformAdminPage />);
     fireEvent.change(await screen.findByLabelText('6-digit code'), { target: { value: '12 34x56' } });
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(await screen.findByText('Apex Physio')).toBeInTheDocument();
+    expect(await screen.findByText('The last 7 days')).toBeInTheDocument();
     expect(mfa.challengeAndVerify).toHaveBeenCalledWith({ factorId: 'f1', code: '123456' });
   });
 
@@ -102,32 +107,64 @@ describe('getting in', () => {
 describe('clinics', () => {
   it('leaves test clinics out until asked for, and finds the stuck ones', async () => {
     render(<PlatformAdminPage />);
-    expect(await screen.findByText('Apex Physio')).toBeInTheDocument();
-    expect(screen.queryByText('Try-out')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Stuck 1' }));
-    expect(screen.queryByText('Apex Physio')).toBeNull();
-    expect(screen.getByText(/No patients yet/)).toBeInTheDocument();
+    await openClinics();
+    const list = () => screen.getAllByRole('listitem').map((x) => x.textContent!);
+    expect(list()).toHaveLength(2);
+    fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'stuck' } });
+    expect(list()).toHaveLength(1);
+    expect(list()[0]).toMatch(/Zen Rehab.*No patients yet/);
     fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'test' } });
-    expect(screen.getByText('Try-out')).toBeInTheDocument();
+    expect(list()[0]).toContain('Try-out');
     fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
-    expect(screen.getByText('Apex Physio')).toBeInTheDocument();
-    expect(screen.queryByText('Try-out')).toBeNull();
+    expect(list().join()).not.toContain('Try-out');
   });
 
-  it('tells who pays from who was given a plan, together with the other filters', async () => {
-    clinics.push(clinic({ id: 'c4', name: 'Paid Physio', daysLeft: 200 }), clinic({ id: 'c5', name: 'Small Start', tier: 'lite' }));
+  it('tells who pays from who was given a plan, and can be put in another order', async () => {
+    clinics.push(clinic({ id: 'c4', name: 'Paid Physio', daysLeft: 200, visitsThisMonth: 90 }), clinic({ id: 'c5', name: 'Small Start', tier: 'lite' }));
     render(<PlatformAdminPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Paying 1' }));
-    expect(screen.getByText('Paid Physio')).toBeInTheDocument();
-    expect(screen.queryByText('Apex Physio')).toBeNull();
-    fireEvent.change(screen.getByLabelText('Paying or not'), { target: { value: 'notPaying' } });
-    fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'stuck' } });
-    expect(screen.getByText('Zen Rehab')).toBeInTheDocument();
-    expect(screen.queryByText('Apex Physio')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Stuck 1' })); // the tile shows every stuck clinic, paying or not
-    expect(screen.getByLabelText('Paying or not')).toHaveValue('');
-    fireEvent.click(screen.getByRole('button', { name: 'Stuck 1' })); // and pressed again, everyone
-    expect(screen.getByText('Small Start')).toBeInTheDocument();
+    await openClinics();
+    const names = () => screen.getAllByRole('listitem').map((x) => /Apex|Zen|Paid Ph|Small/.exec(x.textContent!)![0]);
+    fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'paying' } });
+    expect(names()).toEqual(['Paid Ph']);
+    fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'notPaying' } });
+    expect(names().sort()).toEqual(['Apex', 'Zen']);
+    fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'all' } });
+    fireEvent.change(screen.getByLabelText('Order'), { target: { value: 'busiest' } });
+    expect(names()[0]).toBe('Paid Ph');
+    fireEvent.change(screen.getByLabelText('Order'), { target: { value: 'name' } });
+    expect(names()).toEqual(['Apex', 'Paid Ph', 'Small', 'Zen']);
+  });
+
+  it('home compares the last 7 days with the 7 before, says what happened, and leads to the clinics', async () => {
+    clinics[1] = clinic({ id: 'c2', name: 'Zen Rehab', visits: 0, patients: 0, requests: [{ id: 'r1', tier: 'solo', billing: null, createdAt: at(2.5) }] });
+    render(<PlatformAdminPage />);
+    const week = within(await screen.findByRole('region', { name: 'The last 7 days' }));
+    expect(week.getByText('New sign-ups').parentElement).toHaveTextContent('3▲ 2 more than the week before');
+    expect(week.getByText('Visits added').parentElement).toHaveTextContent('4▼ 5 fewer');
+    expect(week.getByText('Clinics in use').parentElement).toHaveTextContent('2Same as the week before');
+    expect(screen.getAllByRole('button', { name: /Zen Rehab.*Asked for Solo 2 days ago/ })[0]).toBeVisible();
+    expect(screen.getByText('saved its first visit', { exact: false })).toHaveTextContent('Apex Physio saved its first visit');
+    fireEvent.click(screen.getByRole('button', { name: 'Stuck 1' }));
+    expect(screen.getByLabelText('Show')).toHaveValue('stuck');
+  });
+
+  it('an unused clinic can be deleted once its name is typed; one with records cannot', async () => {
+    search = { clinic: 'c2' };
+    render(<PlatformAdminPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete clinic' }));
+    const dialog = within(screen.getByRole('dialog'));
+    const button = dialog.getByRole('button', { name: 'Delete clinic' });
+    fireEvent.change(dialog.getByLabelText('Type Zen Rehab to confirm'), { target: { value: 'Zen' } });
+    expect(button).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText('Type Zen Rehab to confirm'), { target: { value: 'zen rehab' } });
+    fireEvent.click(button);
+    await waitFor(() => expect(calls('admin_remove_empty_clinic')).toEqual([{ p_clinic: 'c2', p_name: 'zen rehab' }]));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: '/platform-admin', search: {} }));
+    cleanup();
+    search = { clinic: 'c1' };
+    render(<PlatformAdminPage />);
+    expect(await screen.findByText(/only its own admin can delete it/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete clinic' })).toBeNull();
   });
 
   it('lists people who never made a clinic, with a way to write to them', async () => {
@@ -185,7 +222,7 @@ describe('changing a plan', () => {
   it('a later day has to be picked, and a refusal keeps the dialog open', async () => {
     const dialog = await openDialog();
     fireEvent.click(dialog.getByRole('radio', { name: /Practice Pro/ }));
-    fireEvent.click(dialog.getByRole('button', { name: 'On a later day' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Later' }));
     expect(dialog.getByRole('button', { name: 'Plan the change to Practice Pro' })).toBeDisabled();
     fireEvent.change(dialog.getByLabelText('Day'), { target: { value: '2027-03-01' } });
     rpc.mockImplementationOnce(async () => ({ data: null, error: { message: 'Choose a later day, or change it now.' } }));
