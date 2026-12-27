@@ -1,5 +1,4 @@
 /** The notice of a higher price, at least 30 days before it counts, as the Terms promise. Pure, so the app's tests can read it. */
-import { sendSupportEmail, type MailerDeps } from './sendSupportEmail.ts';
 import { emailShell, escapeHtml } from './staffEmails.ts';
 import { oneLine, PLAN_NAMES, type SupportEmail } from './supportEmails.ts';
 
@@ -37,24 +36,4 @@ export function priceNoticeEmail(r: PriceNoticeRow, supportEmail: string): Suppo
     html: emailShell({ preview: `${after} from your first renewal on or after ${from}.`, title: 'Your price is changing', body: [hello, change, when, leave].map(p).join('\n    '), footer: `You're receiving this because you are an admin of ${escapeHtml(clinic)} on TheraNet.` }),
     text: [hello, change, when, leave].join('\n\n'),
   };
-}
-
-/** Sends every notice that is due. One that fails stays unsent and is tried again by the timer; it counts only once emailed. */
-export async function sendDuePriceNotices(
-  db: { claim: () => Promise<PriceNoticeRow[]>; markSent: (id: string) => Promise<void> },
-  deps: MailerDeps,
-  log: (message: string) => void = console.error
-): Promise<{ sent: number; failed: number }> {
-  const summary = { sent: 0, failed: 0 };
-  for (const row of await db.claim()) {
-    try {
-      await sendSupportEmail(priceNoticeEmail(row, deps.supportEmail), deps);
-      await db.markSent(row.notice_id);
-      summary.sent++;
-    } catch (error) {
-      summary.failed++;
-      log(`price notice ${row.notice_id}: email not sent (try ${row.attempt}): ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-  return summary;
 }

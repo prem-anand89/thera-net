@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PLAN_TIER_LABELS } from '@/domain/plans';
 import { buildUpiPayUri } from '@/domain/upiPay';
-import { paymentEmail, paymentPage, paymentWhatsApp, whatsappDigits, type PaymentEmail } from '../../supabase/functions/_shared/paymentEmail';
+import { paymentEmail, paymentPage, renewalPage, type RenewalRow, paymentWhatsApp, whatsappDigits, type PaymentEmail } from '../../supabase/functions/_shared/paymentEmail';
 import { sendDuePlanRequests, sendSupportEmail, type MailerDeps } from '../../supabase/functions/_shared/sendSupportEmail';
 import { errorEmail, feedbackEmail, isOldPlanRequestMessage, PLAN_NAMES, planRequestEmail, type PlanRequestRow, type RequestPrice } from '../../supabase/functions/_shared/supportEmails';
 
@@ -122,6 +122,22 @@ describe('paymentPage', () => {
     expect(paymentPage(facts, null)).toEqual({ state: 'ask' });
     expect(paymentPage({ ...facts, closed: true }, payee)).toEqual({ state: 'closed' });
     expect(paymentPage(null, payee)).toEqual({ state: 'unknown' });
+  });
+});
+
+describe('renewalPage', () => {
+  const payee = { id: 'theranet@okbank', name: 'Test Payee' };
+  const renewal: RenewalRow = { state: 'pay', clinic: 'Test Clinic', tier: 'solo', period: 'year', until: '2028-02-01', price: 3588, credit: 588, amount: 3000 };
+  it('asks for the price less the credit, and the code carries it', () => {
+    const page = renewalPage(renewal, payee);
+    expect(page).toMatchObject({ state: 'pay', plan: 'Solo', choices: [{ period: 'year', amount: 3000 }], renewal: { until: '2028-02-01', price: 3588, credit: 588 } });
+    expect(page.state === 'pay' && page.choices[0].upiUri).toContain('am=3000.00');
+  });
+  it('gives out no UPI ID unless there is something to pay', () => {
+    for (const state of ['paid', 'covered', 'ask', 'closed'] as const) expect(JSON.stringify(renewalPage({ ...renewal, state }, payee))).not.toContain('okbank');
+    expect(renewalPage(renewal, null)).toEqual({ state: 'ask', renewal: true });
+    expect(renewalPage({ ...renewal, amount: 0 }, payee)).toEqual({ state: 'ask', renewal: true });
+    expect(renewalPage(null, payee)).toEqual({ state: 'unknown' });
   });
 });
 

@@ -3,6 +3,7 @@ import { Link, useParams } from '@tanstack/react-router';
 import { useSession } from '@/app/useSession';
 import { BrandMark } from '@/components/BrandMark';
 import { btnPrimary, btnSecondary } from '@/components/ui';
+import { formatDateDMY } from '@/domain/fiscalYear';
 import { formatAmount } from '@/domain/money';
 import { planPaymentService, type PlanPayment, type PlanPrice } from '@/services/planPaymentService';
 
@@ -10,8 +11,8 @@ const SUPPORT = 'support@theranet.in';
 const PERIOD = { year: { name: 'Yearly', length: '1 year' }, month: { name: 'Monthly', length: '1 month' } } as const;
 
 /**
- * How a clinic pays TheraNet for its plan (`/pay/<request id>`): opened after signing up from a plan on the website, from
- * "How to pay" in the app, and from the payment email and WhatsApp message. Works without a login. The payment happens in
+ * How a clinic pays TheraNet for its plan (`/pay/<id>`): opened after signing up from a plan on the website, from "How to
+ * pay" in the app, from the payment email and WhatsApp message, and from a clinic's own renewal link. Works without a login. The payment happens in
  * the person's UPI app, so this page cannot know about it: TheraNet checks its bank and switches the plan on.
  */
 export function PlanPaymentPage() {
@@ -49,9 +50,27 @@ export function PlanPaymentPage() {
         <p role="status" className="py-10 text-center text-sm text-[var(--muted)]">
           Loading…
         </p>
+      ) : payment.state === 'ask' && payment.renewal ? (
+        <Message title="We’ll confirm your price">
+          <p>
+            Please write to <SupportLink /> to renew. We’ll send you the exact amount and how to pay it.
+          </p>
+        </Message>
       ) : payment.state === 'ask' ? (
         <Message title="We’ll confirm your price">
           <p>Your request has reached us. We’ll email you the exact amount and how to pay it. Please don’t pay before then.</p>
+        </Message>
+      ) : payment.state === 'paid' ? (
+        <Message title={`Paid until ${formatDateDMY(payment.until)}`}>
+          <p>
+            TheraNet {payment.plan} is on for {payment.clinic}. There’s nothing to pay now. This link will show your renewal from 30 days before that date.
+          </p>
+        </Message>
+      ) : payment.state === 'covered' ? (
+        <Message title="Your credit covers this renewal">
+          <p>
+            TheraNet {payment.plan} for {payment.clinic} is paid until {formatDateDMY(payment.until)}. There’s nothing to pay. To renew with your credit, write to <SupportLink />.
+          </p>
         </Message>
       ) : payment.state === 'closed' ? (
         <Message title="Nothing to pay here">
@@ -91,15 +110,19 @@ function Message({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function Pay({ payment }: { payment: Extract<PlanPayment, { state: 'pay' }> }) {
+  const { renewal } = payment;
   const [period, setPeriod] = useState(payment.choices[0].period);
   const price = payment.choices.find((c) => c.period === period) ?? payment.choices[0];
-  const reference = `mailto:${SUPPORT}?subject=${encodeURIComponent(`Payment for ${payment.plan}: ${payment.clinic}`)}&body=${encodeURIComponent('UPI reference number: ')}`;
+  const reference = `mailto:${SUPPORT}?subject=${encodeURIComponent(`${renewal ? 'Renewal of' : 'Payment for'} ${payment.plan}: ${payment.clinic}`)}&body=${encodeURIComponent('UPI reference number: ')}`;
   return (
     <>
       <section className="space-y-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
         <div>
-          <h1 className="font-display text-lg font-semibold text-[var(--ink)]">Pay for TheraNet {payment.plan}</h1>
-          <p className="text-sm text-[var(--muted)]">{payment.clinic}</p>
+          <h1 className="font-display text-lg font-semibold text-[var(--ink)]">{renewal ? 'Renew' : 'Pay for'} TheraNet {payment.plan}</h1>
+          <p className="text-sm text-[var(--muted)]">
+            {payment.clinic}
+            {renewal && ` · paid until ${formatDateDMY(renewal.until)}`}
+          </p>
         </div>
         {payment.choices.length > 1 && (
           <div role="group" aria-label="How often you pay" className="grid grid-cols-2 gap-2">
@@ -121,6 +144,11 @@ function Pay({ payment }: { payment: Extract<PlanPayment, { state: 'pay' }> }) {
         <p className="font-display text-3xl font-semibold text-[var(--ink)]">
           {formatAmount(price.amountPaise)} <span className="text-sm font-normal text-[var(--muted)]">for {PERIOD[price.period].length}</span>
         </p>
+        {renewal && renewal.creditPaise > 0 && (
+          <p className="-mt-2 text-sm text-[var(--muted)]">
+            {formatAmount(renewal.pricePaise)} less your credit of {formatAmount(renewal.creditPaise)}
+          </p>
+        )}
         {/* A upi: link does nothing on a computer, so the button is for touch screens and the code leads elsewhere. */}
         <a href={price.upiUri} className={`${btnPrimary} hidden items-center justify-center text-base pointer-coarse:flex`}>
           Pay with a UPI app
@@ -130,7 +158,10 @@ function Pay({ payment }: { payment: Extract<PlanPayment, { state: 'pay' }> }) {
       </section>
       <section className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 text-sm text-[var(--ink)]">
         <h2 className="font-display text-base font-semibold">After you pay</h2>
-        <p>Send us the 12-digit UPI reference number. We check the payment and switch {payment.plan} on. Until then you stay on your present plan.</p>
+        <p>
+          Send us the 12-digit UPI reference number.{' '}
+          {renewal ? `We check the payment and renew ${payment.plan}. If you have already paid, there’s no need to pay again.` : `We check the payment and switch ${payment.plan} on. Until then you stay on your present plan.`}
+        </p>
         <a href={reference} className={`${btnSecondary} inline-flex items-center`}>
           Email the reference number
         </a>

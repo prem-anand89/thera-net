@@ -105,6 +105,8 @@ export interface ClinicPayment {
   creditedPaise: number | null;
   /** Why it was undone; null when it was not. */
   undone: string | null;
+  /** The receipt by email; null when none was asked for. */
+  receipt: 'sent' | 'waiting' | null;
   canUndo: boolean;
 }
 export interface NoticeDue {
@@ -121,6 +123,8 @@ export interface ClinicMoney {
   /** What this clinic pays each time; null until its first payment. */
   agreed: { tier: PaidTier; period: PayPeriod; pricePaise: number; launch: boolean; since: string } | null;
   renewal: PaymentQuote | null;
+  /** Its renewal page is `/pay/<this>`, the same one for good. */
+  payLink: UUID | null;
   noticeDue: NoticeDue | null;
   notices: { at: string; emailedAt: string | null; attempts: number; oldPaise: number; newPaise: number; from: string }[];
   payments: ClinicPayment[];
@@ -138,6 +142,8 @@ export interface NewPayment {
   paidOn: string;
   reference: string;
   note: string;
+  /** Email a receipt to the clinic's main contact. */
+  receipt: boolean;
 }
 
 export interface AdminHome {
@@ -206,7 +212,7 @@ export const platformAdminService = {
   clinicMoney: (id: UUID) => call<ClinicMoney>('admin_clinic_money', { p_clinic: id }),
   paymentQuote: (id: UUID, tier: PaidTier, period: PayPeriod, paidOn: string) => call<PaymentQuote>('admin_payment_quote', { p_clinic: id, p_tier: tier, p_period: period, p_paid_on: paidOn }),
   recordPayment: (clinic: UUID, p: NewPayment) =>
-    call<void>('admin_record_payment', { p_id: p.id, p_clinic: clinic, p_tier: p.tier, p_period: p.period, p_price: p.pricePaise, p_amount: p.amountPaise, p_credit: p.creditPaise, p_method: p.method, p_paid_on: p.paidOn, p_reference: p.reference || null, p_note: p.note || null }),
+    call<void>('admin_record_payment', { p_id: p.id, p_clinic: clinic, p_tier: p.tier, p_period: p.period, p_price: p.pricePaise, p_amount: p.amountPaise, p_credit: p.creditPaise, p_method: p.method, p_paid_on: p.paidOn, p_reference: p.reference || null, p_note: p.note || null, p_receipt: p.receipt }),
   undoPayment: (payment: UUID, reason: string) => call<void>('admin_undo_payment', { p_payment: payment, p_reason: reason }),
   priceNotices: () => call<(NoticeDue & { clinicId: UUID; clinic: string; canEmail: boolean })[]>('admin_price_notices'),
   /** By clinic, the new price that was shown: one that has changed since is refused. */

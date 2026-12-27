@@ -94,7 +94,7 @@ export function ClinicPage({ clinic: c, now, onBack, onChanged }: { clinic: Admi
     }
   }
 
-  const message = readyMessage(c, window.location.origin, now, money?.renewal?.pricePaise ? Math.max(money.renewal.pricePaise - money.renewal.creditPaise, 0) : null);
+  const message = readyMessage(c, window.location.origin, now, money?.renewal?.pricePaise ? Math.max(money.renewal.pricePaise - money.renewal.creditPaise, 0) : null, money?.payLink ?? null);
   const whatsapp = whatsAppLink(c, message.text);
   const email = emailLink(c.contactEmail, message.subject, message.text);
   const over = overLimits(c);
