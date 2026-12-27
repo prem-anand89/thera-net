@@ -207,6 +207,17 @@ export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFo
         return;
       }
       const userId = userData.user.id;
+      const account = userData.user.user_metadata;
+      const ownerName = yourName.trim();
+      // The account's own name: the emails to TheraNet's support inbox say who is writing from it. A clinic added later
+      // does not rename an account that has one. Never holds up the clinic.
+      const nameSaved =
+        variant === 'page' || !account?.display_name
+          ? Promise.race([
+              supabase.auth.updateUser({ data: { display_name: ownerName } }).catch(() => undefined),
+              new Promise((done) => setTimeout(done, 5_000)),
+            ])
+          : Promise.resolve();
 
       const zone = browserTimezone();
       const { data, error: rpcError } = await supabase.rpc('create_clinic_with_admin', {
@@ -228,13 +239,15 @@ export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFo
       const mapped = rowToDomain<Clinic>(data as Record<string, unknown>);
       clinic = { ...mapped, starterCurator: mapped.starterCurator === true };
       // The plan picked on the website belongs to the first clinic only, not to one added later.
-      if (variant === 'page') void requestChosenPlan(clinic, userData.user.user_metadata);
+      // After the name, because the request's email goes out within seconds.
+      const newClinic = clinic;
+      if (variant === 'page') void nameSaved.then(() => requestChosenPlan(newClinic, account));
       const now = new Date().toISOString();
       if (iTreat) {
         await repos.therapists.put({
           id: crypto.randomUUID(),
           clinicId: clinic.id,
-          name: yourName.trim(),
+          name: ownerName,
           userId,
           active: true,
           registrationNo: null,
@@ -244,6 +257,16 @@ export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFo
           color: nextUnusedColor([]),
           updatedAt: now,
         });
+      } else {
+        // No therapist entry to carry it, so the name goes on their login in this clinic.
+        void supabase
+          .from('clinic_members')
+          .update({ display_name: ownerName })
+          .eq('clinic_id', clinic.id)
+          .eq('user_id', userId)
+          .then(({ error: nameError }) => {
+            if (nameError) console.error('Could not save the owner name:', nameError);
+          });
       }
       await catalogService.addServices(catalogItemsFromDrafts(clinic.id, drafts, now, chargesPatients));
       if (chargesPatients) {
