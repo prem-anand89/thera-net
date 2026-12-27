@@ -10,11 +10,14 @@ export interface SupportEmail {
   text: string;
   /** The customer's confirmed address. Without one, Reply would only reach the support inbox itself. */
   replyTo?: { email: string; name?: string };
+  /** Sent to a customer instead of support, from support's address, so their Reply reaches it. */
+  to?: { email: string; name?: string };
+  attachment?: { name: string; content: string }[];
 }
 
-type Row = [label: string, value: string | null | undefined, href?: string];
+export type Row = [label: string, value: string | null | undefined, href?: string];
 
-const rowsHtml = (rows: Row[]) =>
+export const rowsHtml = (rows: Row[]) =>
   `<table role="presentation" style="border-collapse:collapse;width:100%;font-size:15px;">${rows
     .filter(([, value]) => value)
     .map(([label, value, href]) => {
@@ -23,9 +26,9 @@ const rowsHtml = (rows: Row[]) =>
       return `<tr><td style="padding:8px 16px 8px 0;border-top:1px solid #ececea;color:#666666;white-space:nowrap;vertical-align:top;">${label}</td><td style="padding:8px 0;border-top:1px solid #ececea;font-weight:600;word-break:break-word;">${cell}</td></tr>`;
     })
     .join('')}</table>`;
-const rowsText = (rows: Row[]) => rows.filter(([, value]) => value).map(([label, value]) => `${label}: ${value}`).join('\n');
+export const rowsText = (rows: Row[]) => rows.filter(([, value]) => value).map(([label, value]) => `${label}: ${value}`).join('\n');
 /** One line, so a name typed with a line break cannot reach the email's headers. */
-const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
+export const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
 const small = (html: string) => `<p style="margin:20px 0 0;font-size:12px;line-height:1.5;color:#888888;word-break:break-all;">${html}</p>`;
 const answer = (replyTo: SupportEmail['replyTo'], who: string) =>
   replyTo ? `Press Reply to answer ${escapeHtml(who)} at ${escapeHtml(replyTo.email)}.` : 'No confirmed email address, so Reply will not reach them.';
@@ -70,9 +73,18 @@ export interface PlanRequestRow {
   visits_this_month: number;
   visit_cap: number | null;
   attempt: number;
+  currency_code: string | null;
+  /** Today where the clinic is, as YYYY-MM-DD. */
+  clinic_today: string;
+  /** The same person has another clinic on a paid plan, or asking for one: this one is half price. */
+  has_other_clinic: boolean;
+  /** For a phone number saved without one: "+91". */
+  default_country_code: string | null;
+  payment_emailed_at: string | null;
 }
 
-export function planRequestEmail(r: PlanRequestRow): SupportEmail {
+/** `payment` says what became of the customer's payment email; `whatsapp` opens the same details as a message to them. */
+export function planRequestEmail(r: PlanRequestRow, payment?: string, whatsapp?: { url: string; note: string } | null): SupportEmail {
   const clinic = oneLine(r.clinic_name);
   const wants = PLAN_NAMES[r.requested_tier] ?? r.requested_tier;
   const signup = r.source === 'signup';
@@ -89,6 +101,7 @@ export function planRequestEmail(r: PlanRequestRow): SupportEmail {
     ['Asked from', signup ? 'Website, at sign-up' : r.feature ? (TAPPED[r.feature] ?? r.feature) : 'Settings, Account'],
     // A clinic made a minute ago has none.
     ['Visits this month', signup ? null : `${r.visits_this_month}${r.visit_cap === null ? '' : ` of ${r.visit_cap}`}`],
+    ['Payment email', payment],
   ];
   const title = `${clinic} wants ${wants}`;
   return {
@@ -97,9 +110,10 @@ export function planRequestEmail(r: PlanRequestRow): SupportEmail {
       preview: `${signup ? 'New clinic' : `On ${PLAN_NAMES[r.current_tier] ?? r.current_tier}`}${r.clinic_phone ? ` · ${r.clinic_phone}` : ''}`,
       title,
       body: `${rowsHtml(rows)}${small(`Request ${escapeHtml(r.request_id)}`)}`,
-      footer: answer(replyTo, who),
+      button: whatsapp ? { label: 'Send price on WhatsApp', url: whatsapp.url } : undefined,
+      footer: `${whatsapp ? `${escapeHtml(whatsapp.note)}<br />` : ''}${answer(replyTo, who)}`,
     }),
-    text: `${title}\n\n${rowsText(rows)}\n\nRequest ${r.request_id}`,
+    text: `${title}\n\n${rowsText(rows)}${whatsapp ? `\n\nSend price on WhatsApp: ${whatsapp.url}\n${whatsapp.note}` : ''}\n\nRequest ${r.request_id}`,
     replyTo,
   };
 }

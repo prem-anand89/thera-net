@@ -1,12 +1,13 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.47.0';
+import QRCode from 'npm:qrcode@1.5.4';
 import { applyCors, corsHeaders } from '../_shared/cors.ts';
 import { hookAllowed } from '../_shared/hookAuth.ts';
 import { sendDuePlanRequests, sendSupportEmail, type MailerDeps } from '../_shared/sendSupportEmail.ts';
 import { errorEmail, feedbackEmail, isOldPlanRequestMessage, type PlanRequestRow } from '../_shared/supportEmails.ts';
 
 /**
- * Mail to TheraNet's support inbox. Two callers:
+ * Mail to TheraNet's support inbox, and the payment details to a customer who asks for a plan. Two callers:
  * - the database (`x-hook-secret`), when a plan request is saved and every 10 minutes while one is still unsent;
  * - a signed-in person's browser: Help & feedback, and app errors.
  */
@@ -25,7 +26,15 @@ function mailer(): MailerDeps {
   const apiKey = Deno.env.get('BREVO_API_KEY');
   const supportEmail = Deno.env.get('SUPPORT_EMAIL');
   if (!apiKey || !supportEmail) throw new Error('BREVO_API_KEY or SUPPORT_EMAIL is not set in environment variables');
-  return { apiKey, supportEmail, fetch };
+  const id = Deno.env.get('PAYMENT_UPI_ID');
+  const name = Deno.env.get('PAYMENT_UPI_NAME');
+  return {
+    apiKey,
+    supportEmail,
+    fetch,
+    payee: id && name ? { id, name } : null,
+    qrPng: async (text) => (await QRCode.toDataURL(text, { width: 480, margin: 2 })).split(',')[1],
+  };
 }
 
 serve(async (req) => applyCors(req, await handle(req)));
@@ -59,6 +68,10 @@ async function planRequests(req: Request): Promise<Response> {
       markSent: async (requestId) => {
         const { error } = await admin.rpc('mark_plan_request_emailed', { p_request: requestId });
         if (error) throw new Error(`mark_plan_request_emailed: ${error.message}`);
+      },
+      markPaymentSent: async (requestId) => {
+        const { error } = await admin.rpc('mark_plan_payment_emailed', { p_request: requestId });
+        if (error) throw new Error(`mark_plan_payment_emailed: ${error.message}`);
       },
     },
     deps
