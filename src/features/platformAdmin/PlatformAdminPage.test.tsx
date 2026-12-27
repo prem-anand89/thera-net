@@ -105,6 +105,21 @@ describe('clinics', () => {
     expect(screen.queryByRole('button', { name: /Quiet/ })).toBeNull();
   });
 
+  it('tells who pays from who was given a plan, together with the other filters', async () => {
+    clinics.push(clinic({ id: 'c4', name: 'Paid Physio', daysLeft: 200 }), clinic({ id: 'c5', name: 'Small Start', tier: 'lite' }));
+    render(<PlatformAdminPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Paying 1' }));
+    expect(screen.getByText('Paid Physio')).toBeInTheDocument();
+    expect(screen.queryByText('Apex Physio')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Paid plan, not paying 2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stuck 1' }));
+    expect(screen.getByText('Zen Rehab')).toBeInTheDocument();
+    expect(screen.queryByText('Apex Physio')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Paid plan, not paying 1' })); // off again
+    fireEvent.click(screen.getByRole('button', { name: /^All/ }));
+    expect(screen.getByText('Small Start')).toBeInTheDocument();
+  });
+
   it('lists people who never made a clinic, with a way to write to them', async () => {
     render(<PlatformAdminPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'No clinic yet (1)' }));

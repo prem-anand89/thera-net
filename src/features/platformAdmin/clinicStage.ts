@@ -57,6 +57,14 @@ export function matchesFilter(c: AdminClinic, filter: ClinicFilter, now: number)
   }
 }
 
+/** Who really pays: a payment that is still running. Being on a paid plan is not enough, as plans are also given. */
+export type PayGroup = 'paying' | 'notPaying' | 'starter';
+export const PAY_LABELS: Record<PayGroup, string> = { paying: 'Paying', notPaying: 'Paid plan, not paying', starter: 'Starter' };
+export function payGroup(c: Pick<AdminClinic, 'tier' | 'daysLeft'>): PayGroup {
+  if (c.tier === 'lite') return 'starter';
+  return c.daysLeft !== null && c.daysLeft >= 0 ? 'paying' : 'notPaying';
+}
+
 export function matchesSearch(c: Pick<AdminClinic, 'name' | 'phone' | 'contactEmail' | 'contactName'>, text: string): boolean {
   const q = text.trim().toLowerCase();
   if (!q) return true;

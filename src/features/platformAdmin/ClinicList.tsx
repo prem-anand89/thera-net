@@ -2,10 +2,11 @@ import { useState } from 'react';
 import { ChipCount, filterChip, inputCls, Pill } from '@/components/ui';
 import { PLAN_TIER_LABELS } from '@/domain/plans';
 import type { AdminClinic } from '@/services/platformAdminService';
-import { clinicStage, daysSince, FILTER_LABELS, matchesFilter, matchesSearch, nextStep, overLimits, STAGE_LABELS, STEP_LABELS, type ClinicFilter } from './clinicStage';
+import { clinicStage, daysSince, FILTER_LABELS, matchesFilter, matchesSearch, nextStep, overLimits, PAY_LABELS, payGroup, STAGE_LABELS, STEP_LABELS, type ClinicFilter, type PayGroup } from './clinicStage';
 
 const STAGE_TONE = { new: 'teal', stuck: 'amber', inUse: 'green', quiet: 'slate' } as const;
 const FILTERS = Object.keys(FILTER_LABELS) as ClinicFilter[];
+const PAY_GROUPS = Object.keys(PAY_LABELS) as PayGroup[];
 
 export const ago = (at: string | null, now: number): string => {
   const d = daysSince(at, now);
@@ -29,14 +30,26 @@ function headline(c: AdminClinic, now: number): string {
 
 export function ClinicList({ clinics, now, onOpen }: { clinics: AdminClinic[]; now: number; onOpen: (id: string) => void }) {
   const [filter, setFilter] = useState<ClinicFilter>('all');
+  const [pay, setPay] = useState<PayGroup | null>(null);
   const [text, setText] = useState('');
-  const shown = clinics.filter((c) => matchesFilter(c, filter, now) && matchesSearch(c, text));
+  // The two rows work together ("Paying" and "Quiet"), so each counts what the other leaves.
+  const inFilter = clinics.filter((c) => matchesFilter(c, filter, now));
+  const inPay = pay === null ? clinics : clinics.filter((c) => payGroup(c) === pay);
+  const shown = inFilter.filter((c) => (pay === null || payGroup(c) === pay) && matchesSearch(c, text));
   return (
     <div className="space-y-3">
       <input type="search" aria-label="Search clinics" placeholder="Name, phone or email" className={inputCls} value={text} onChange={(e) => setText(e.target.value)} />
+      <div role="group" aria-label="Paying or not" className="flex flex-wrap gap-1.5">
+        {PAY_GROUPS.map((g) => (
+          <button key={g} type="button" aria-pressed={pay === g} className={filterChip(pay === g)} onClick={() => setPay(pay === g ? null : g)}>
+            {PAY_LABELS[g]}
+            <ChipCount n={inFilter.filter((c) => payGroup(c) === g).length} />
+          </button>
+        ))}
+      </div>
       <div role="group" aria-label="Show" className="flex flex-wrap gap-1.5">
         {FILTERS.map((f) => {
-          const n = clinics.filter((c) => matchesFilter(c, f, now)).length;
+          const n = inPay.filter((c) => matchesFilter(c, f, now)).length;
           // An empty group is only noise, but the one chosen stays so it can be left.
           if (n === 0 && f !== 'all' && f !== filter) return null;
           return (

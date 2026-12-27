@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AdminClinic } from '@/services/platformAdminService';
 import { changeWarnings } from './ChangePlanDialog';
-import { clinicStage, matchesFilter, matchesSearch, nextStep, overLimits } from './clinicStage';
+import { clinicStage, matchesFilter, matchesSearch, nextStep, overLimits, payGroup } from './clinicStage';
 import { emailLink, readyMessage, whatsAppLink } from './messages';
 
 const NOW = Date.parse('2027-01-20T10:00:00Z');
@@ -51,6 +51,13 @@ describe('limits and filters', () => {
     expect(matchesFilter(clinic({ daysLeft: 8 }), 'ending', NOW)).toBe(false);
     expect(matchesFilter(clinic({ daysLeft: null }), 'ending', NOW)).toBe(false);
     expect(matchesFilter(clinic({ daysLeft: -20, mark: 'free' }), 'ending', NOW)).toBe(false);
+  });
+
+  it('paying means a payment that is still running, not only a paid plan', () => {
+    expect(payGroup({ tier: 'clinic', daysLeft: 0 })).toBe('paying');
+    expect(payGroup({ tier: 'clinic', daysLeft: -1 })).toBe('notPaying');
+    expect(payGroup({ tier: 'clinic_plus', daysLeft: null })).toBe('notPaying');
+    expect(payGroup({ tier: 'lite', daysLeft: null })).toBe('starter');
   });
 
   it('is found by name, person, email or part of the phone number, however it is typed', () => {
