@@ -1,4 +1,4 @@
--- Checks for upgrade requests (migrations 20270110100000, 20270111100000, 20270116100000, 20270117100000 and 20270118100000). Rolled back: nothing is kept. It makes its own clinics and
+-- Checks for upgrade requests (migrations 20270110100000, 20270111100000, 20270116100000, 20270117100000, 20270118100000 and 20270120100000). Rolled back: nothing is kept. It makes its own clinics and
 -- borrows existing logins. The last statement raises on purpose, so the results come back as the error text.
 begin;
 
@@ -113,42 +113,67 @@ insert into res (name, ok, got) select 'sends a new one, and the payment details
 select platform_admin.close_plan_request(request_id, 'Called') from platform_admin.open_plan_requests where clinic_id = pg_temp.clinic(1);
 insert into res (name, ok, got) select 'an answered request is not emailed', count(*) = 0, count(*)::text from public.claim_plan_request_emails();
 
--- What decides whether the price can be sent without a person (20270117100000), with a login of its own: owner of 3 and 5, therapist at 4.
+-- What a request costs (20270120100000), with a login of its own. Clinic 3 is its first, 5 its second; 4 is somebody else's.
 select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
 insert into auth.users (id, email, aud, role) values (gen_random_uuid(), 'plan-request-check@example.com', 'authenticated', 'authenticated');
 insert into u select id, 4 from auth.users where email = 'plan-request-check@example.com';
 insert into cl (n) values (3), (4), (5);
-insert into public.clinics (id, name, currency_code, timezone) select id, 'Request check ' || n, 'INR', 'Asia/Kolkata' from cl where n >= 3;
-select platform_admin.set_clinic_tier(pg_temp.clinic(4), 'clinic');
-insert into public.clinic_members (clinic_id, user_id, role) select id, (select id from u where u.n = 4), case when n = 4 then 'therapist' else 'admin' end from cl where n >= 3;
-select platform_admin.set_clinic_tier(pg_temp.clinic(3), 'lite');
-create function pg_temp.other(p_name text, p_expected boolean) returns void language plpgsql as $$
-declare v_got boolean;
+insert into public.clinics (id, name, currency_code, timezone, onboarding_completed_at)
+  select id, 'Request check ' || n, 'INR', 'Asia/Kolkata', now() - make_interval(days => 10 - n) from cl where n >= 3;
+-- A trigger records the maker from the login, and there is none here.
+update public.clinics set created_by = (select id from u where u.n = 4) where id in (pg_temp.clinic(3), pg_temp.clinic(5));
+insert into public.clinic_members (clinic_id, user_id, role) select id, (select id from u where u.n = 4), 'admin' from cl where n >= 3 on conflict do nothing;
+create function pg_temp.price(p_name text, p_clinic int, p_hold text, p_percent int, p_choices text) returns void language plpgsql as $$
+declare v jsonb; v_got text;
 begin
-  update public.plan_requests set emailed_at = null, email_tried_at = null where clinic_id = pg_temp.clinic(5);
-  select has_other_clinic into v_got from public.claim_plan_request_emails() where clinic_name = 'Request check 5';
-  insert into res (name, ok, got) values (p_name, v_got is not distinct from p_expected, coalesce(v_got::text, 'not claimed'));
+  select public.plan_request_price(id) into v from public.plan_requests where clinic_id = pg_temp.clinic(p_clinic) and handled_at is null order by created_at desc limit 1;
+  select string_agg((x ->> 'period') || ' ' || (x ->> 'amount'), ', ') into v_got from jsonb_array_elements(v -> 'choices') x;
+  insert into res (name, ok, got) values (p_name, (v ->> 'hold') is not distinct from p_hold and (v ->> 'extraClinicPercent')::int is not distinct from p_percent and coalesce(v_got, '') = p_choices, v::text);
 end $$;
 select pg_temp.be(4);
-select pg_temp.attempt('an owner of a free clinic asks for a second one', 'ok', pg_temp.ask_billing(5, 'solo', 'yearly'));
-select pg_temp.other('a free clinic, or a paid one where they only work, is not another clinic', false);
-update public.plan_requests set emailed_at = null, email_tried_at = null where clinic_id = pg_temp.clinic(5);
-insert into res (name, ok, got) select 'the clinic''s money, country and day come along', count(*) = 1 and bool_and(currency_code = 'INR' and default_country_code = '+91' and clinic_today = (now() at time zone 'Asia/Kolkata')::date), count(*)::text
-    from public.claim_plan_request_emails() where clinic_name = 'Request check 5';
-select platform_admin.set_clinic_tier(pg_temp.clinic(3), 'solo');
-select pg_temp.other('their paid clinic is', true);
-select platform_admin.set_clinic_tier(pg_temp.clinic(3), 'lite');
-select pg_temp.attempt('they ask for the first one too', 'ok', pg_temp.ask_billing(3, 'solo', 'yearly'));
-select pg_temp.other('so is one asking for a plan', true);
-update public.plan_requests set handled_at = now() where clinic_id = pg_temp.clinic(3);
-select pg_temp.other('and not once that is closed', false);
-update public.clinics set created_by = (select id from u where n = 4) where id = pg_temp.clinic(4);
-select pg_temp.other('a paid clinic they made is', true);
+select pg_temp.attempt('the first clinic asks, yearly', 'ok', pg_temp.ask_billing(3, 'solo', 'yearly'));
+select pg_temp.price('it pays the full yearly price', 3, null, null, 'year 3588');
+select pg_temp.attempt('the second asks, without saying how to pay', 'ok', pg_temp.ask(5, 'solo', 'account', null));
+select pg_temp.price('it pays half of both, rounded up to the rupee, though the first is on Starter', 5, null, 50, 'year 1794, month 200');
+update public.plan_requests set billing = 'monthly' where clinic_id = pg_temp.clinic(5);
+select pg_temp.price('or half of the monthly one', 5, null, 50, 'month 200');
+select pg_temp.attempt('a clinic with no recorded maker asks', 'ok', pg_temp.ask_billing(4, 'clinic', 'yearly'));
+select pg_temp.price('its price needs a person', 4, 'creator', null, '');
+update public.clinics set currency_code = 'AED' where id = pg_temp.clinic(3);
+select pg_temp.price('so does one that does not work in rupees', 3, 'currency', null, '');
+update public.clinics set currency_code = 'INR' where id = pg_temp.clinic(3);
+select platform_admin.set_clinic_tier(pg_temp.clinic(5), 'solo');
+select pg_temp.be(4);
+select pg_temp.attempt('one on a paid plan asks for more', 'ok', pg_temp.ask_billing(5, 'clinic', 'yearly'));
+select pg_temp.price('so does its price: unused days may come off', 5, 'paying', 50, '');
+select platform_admin.set_clinic_tier(pg_temp.clinic(5), 'lite');
+
+-- The numbers themselves.
+insert into res (name, ok, got) select 'anyone may read the price list', has_function_privilege('anon', 'public.plan_numbers()', 'execute') and public.plan_numbers() -> 'plans' -> 'clinic' ->> 'monthlyPaise' = '129900', '';
+select pg_temp.attempt('numbers that have started cannot be changed', 'cannot be changed or removed', $q$ update platform_admin.plan_versions set monthly_paise = 1 where plan_tier = 'solo' $q$);
+select pg_temp.attempt('or removed', 'cannot be changed or removed', $q$ delete from platform_admin.plan_terms $q$);
+insert into platform_admin.plan_versions (plan_tier, starts_on, monthly_paise, yearly_per_month_paise, therapists, front_desk, other_logins, visits_per_month, exercises, active_programs)
+  values ('solo', platform_admin.today() + 1, 49900, 39900, 2, 3, 2, null, null, null);
+select pg_temp.price('a price that starts tomorrow changes nothing today', 3, null, null, 'year 3588');
+insert into res (name, ok, got) select 'nor do its limits', max_therapists = 1 and max_front_desk = 2, max_therapists::text from public.plan_tier_defaults('solo');
+select pg_temp.attempt('until then it can be corrected', 'ok', $q$ update platform_admin.plan_versions set starts_on = platform_admin.today() where plan_tier = 'solo' and monthly_paise = 49900 $q$);
+select pg_temp.price('on its day it is the price', 3, null, null, 'year 4788');
+insert into res (name, ok, got) select 'and the limits for clinics that get the plan from then on', max_therapists = 2 and max_members = 2, max_therapists::text from public.plan_tier_defaults('solo');
+insert into platform_admin.plan_terms (starts_on, launch_until, extra_clinic_percent) values (platform_admin.today(), platform_admin.today() - 1, 75);
+select pg_temp.price('after the launch price has ended, yearly needs a person', 3, 'yearly_ended', null, '');
+update public.plan_requests set billing = null where clinic_id = pg_temp.clinic(3);
+select pg_temp.price('and otherwise only monthly is offered', 3, null, null, 'month 499');
+-- Its Solo request was closed when it got Solo, so it asks again.
+update public.plan_requests set handled_at = now() where clinic_id = pg_temp.clinic(5);
+select pg_temp.be(4);
+select pg_temp.attempt('back on Starter, the second asks again', 'ok', pg_temp.ask_billing(5, 'solo', 'monthly'));
+select pg_temp.price('an extra clinic pays the share that is set', 5, null, 75, 'month 375');
+update public.plan_requests set handled_at = now() where clinic_id in (pg_temp.clinic(3), pg_temp.clinic(4));
 
 -- The payment page (20270118100000).
-insert into res (name, ok, got) select 'the payment page gets the plan, the money and the same answer about other clinics',
-         count(*) = 1 and bool_and(p.clinic_name = 'Request check 5' and p.requested_tier = 'solo' and p.billing = 'yearly' and p.current_tier = 'lite' and currency_code = 'INR' and has_other_clinic and not closed), count(*)::text
-    from public.plan_requests r, public.plan_request_payment(r.id) p where r.clinic_id = pg_temp.clinic(5);
+insert into res (name, ok, got) select 'the payment page gets the plan and the same price',
+         count(*) = 1 and bool_and(p.clinic_name = 'Request check 5' and p.requested_tier = 'solo' and p.current_tier = 'lite' and p.price ->> 'extraClinicPercent' = '75' and p.price = public.plan_request_price(r.id) and not closed), count(*)::text
+    from public.plan_requests r, public.plan_request_payment(r.id) p where r.clinic_id = pg_temp.clinic(5) and r.handled_at is null;
 update public.plan_requests set handled_at = now() where clinic_id = pg_temp.clinic(5);
 insert into res (name, ok, got) select 'and knows when it is closed', bool_and(closed), '' from public.plan_requests r, public.plan_request_payment(r.id) p where r.clinic_id = pg_temp.clinic(5);
 insert into res (name, ok, got) select 'an unknown link gets nothing', count(*) = 0, count(*)::text from public.plan_request_payment(gen_random_uuid());

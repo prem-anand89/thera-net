@@ -5,6 +5,10 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
+      "source": "/plans.json",
+      "destination": "https://ajzcfbgjvnxgpebowwqc.supabase.co/functions/v1/plans"
+    },
+    {
       "source": "/((?!assets/).*)",
       "destination": "/index.html"
     }

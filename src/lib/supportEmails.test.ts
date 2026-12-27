@@ -1,16 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
-import { LAUNCH_PRICE_UNTIL, PLAN_PRICES } from '@/domain/planOffer';
 import { PLAN_TIER_LABELS } from '@/domain/plans';
 import { buildUpiPayUri } from '@/domain/upiPay';
-import { paymentEmail, paymentPage, paymentWhatsApp, PRICES, whatsappDigits, YEARLY_PRICE_UNTIL, type PaymentEmail } from '../../supabase/functions/_shared/paymentEmail';
+import { paymentEmail, paymentPage, paymentWhatsApp, whatsappDigits, type PaymentEmail } from '../../supabase/functions/_shared/paymentEmail';
 import { sendDuePlanRequests, sendSupportEmail, type MailerDeps } from '../../supabase/functions/_shared/sendSupportEmail';
-import { errorEmail, feedbackEmail, isOldPlanRequestMessage, PLAN_NAMES, planRequestEmail, type PlanRequestRow } from '../../supabase/functions/_shared/supportEmails';
+import { errorEmail, feedbackEmail, isOldPlanRequestMessage, PLAN_NAMES, planRequestEmail, type PlanRequestRow, type RequestPrice } from '../../supabase/functions/_shared/supportEmails';
 
 const APP = 'https://app.example.com';
+/** What `plan_request_price()` answers; how it gets there is checked in supabase/tests/plan_requests_checks.sql. */
+const price = (...choices: ['year' | 'month', number][]): RequestPrice => ({ hold: null, extraClinicPercent: null, choices: choices.map(([period, amount]) => ({ period, amount })) });
+const held = (hold: string): { price: RequestPrice } => ({ price: { hold, extraClinicPercent: null, choices: [] } });
+const both = { billing: null, price: price(['year', 3588], ['month', 399]) };
 const row: PlanRequestRow = {
   request_id: 'r1', clinic_name: 'Test Clinic', clinic_phone: '+91 98765 43210', admin_name: 'Asha Nair', admin_email: 'asha@example.com',
   current_tier: 'lite', requested_tier: 'solo', billing: 'yearly', source: 'signup', feature: null, visits_this_month: 0, visit_cap: 60, attempt: 1,
-  currency_code: 'INR', clinic_today: '2026-12-27', has_other_clinic: false, payment_emailed_at: null, default_country_code: '+91',
+  price: price(['year', 3588]), payment_emailed_at: null, default_country_code: '+91',
 };
 
 describe('planRequestEmail', () => {
@@ -57,14 +60,8 @@ describe('paymentEmail', () => {
     return mail as PaymentEmail;
   };
 
-  it('charges what the app shows', () => {
-    const app = Object.fromEntries(Object.entries(PLAN_PRICES).map(([tier, p]) => [tier, { monthly: p.monthlyPaise / 100, yearly: (p.yearlyPerMonthPaise * 12) / 100 }]));
-    expect(PRICES).toEqual(app);
-    expect(YEARLY_PRICE_UNTIL).toBe(LAUNCH_PRICE_UNTIL);
-  });
-
   it('tells the customer how much, to whom and what to do next', () => {
-    const mail = sent({ requested_tier: 'clinic' });
+    const mail = sent({ requested_tier: 'clinic', price: price(['year', 11988]) });
     expect(mail.to).toEqual({ email: 'asha@example.com', name: 'Asha Nair' });
     expect(mail.replyTo).toBeUndefined(); // it comes from support, so Reply already goes there
     expect(mail.subject).toBe('Your TheraNet Practice plan: payment details');
@@ -72,7 +69,7 @@ describe('paymentEmail', () => {
     expect(mail.asked).toBe('₹11,988 a year');
     expect(mail.html).toContain('href="https://app.example.com/pay/r1"');
     expect(mail.html).toContain('Pay ₹11,988</a>');
-    expect(sent({ billing: 'monthly' }).text).toContain('Amount: ₹399 for 1 month');
+    expect(sent({ billing: 'monthly', price: price(['month', 399]) }).text).toContain('Amount: ₹399 for 1 month');
   });
 
   it('has the same UPI code as the app would make', () => {
@@ -80,23 +77,26 @@ describe('paymentEmail', () => {
   });
 
   it('gives both prices when they did not say, and a code without an amount', () => {
-    const mail = sent({ billing: null, admin_name: null });
+    const mail = sent({ ...both, admin_name: null });
     expect(mail.text).toContain('Amount: ₹3,588 for 1 year, or ₹399 for 1 month');
     expect(mail.text).not.toContain('null');
     expect(mail.upiUri).not.toContain('am=');
   });
 
-  it('after the launch price, only the monthly one is offered', () => {
-    expect(sent({ billing: null, clinic_today: '2027-07-01' }).text).toContain('Amount: ₹399 for 1 month');
-    expect(sent({ clinic_today: '2027-06-30' }).text).toContain('₹3,588');
+  it('says that an extra clinic pays half, or whatever share is set', () => {
+    const extra = (extraClinicPercent: number) => sent({ price: { ...price(['year', 1794]), extraClinicPercent } });
+    expect(extra(50).text).toContain('Amount: ₹1,794 for 1 year (half price for an extra clinic)');
+    expect(extra(50).upiUri).toContain('am=1794.00');
+    expect(extra(75).asked).toBe('₹1,794 a year (75% of the price for an extra clinic)');
   });
 
   it.each([
-    ['an extra clinic', { has_other_clinic: true }, 'half price'],
-    ['a clinic that already pays', { current_tier: 'solo', requested_tier: 'clinic' }, 'already on Solo'],
-    ['another currency', { currency_code: 'AED' }, 'AED'],
+    ['a clinic nobody is recorded as having made', held('creator'), 'half price may apply'],
+    ['a clinic that already pays', held('paying'), 'unused days may come off'],
+    ['another currency', held('currency'), 'does not work in rupees'],
     ['an unconfirmed address', { admin_email: null }, 'no confirmed email'],
-    ['a yearly price that has ended', { clinic_today: '2027-07-01' }, 'has ended'],
+    ['a yearly price that has ended', held('yearly_ended'), 'has ended'],
+    ['no answer about the price', { price: null }, 'could not be worked out'],
   ])('is left to a person for %s', (_name, change, reason) => {
     expect(paymentEmail({ ...row, ...change }, payee, APP)).toEqual({ skip: expect.stringContaining(reason) });
   });
@@ -113,12 +113,12 @@ describe('paymentPage', () => {
   const facts = { ...row, closed: false };
   it('shows one price, or both when they did not say, each with its own code', () => {
     expect(paymentPage(facts, payee)).toMatchObject({ state: 'pay', clinic: 'Test Clinic', plan: 'Solo', upiId: payee.id, choices: [{ period: 'year', amount: 3588 }] });
-    const both = paymentPage({ ...facts, billing: null }, payee);
-    expect(both.state === 'pay' && both.choices.map((c) => c.upiUri.match(/am=[\d.]+/)![0])).toEqual(['am=3588.00', 'am=399.00']);
+    const two = paymentPage({ ...facts, ...both }, payee);
+    expect(two.state === 'pay' && two.choices.map((c) => c.upiUri.match(/am=[\d.]+/)![0])).toEqual(['am=3588.00', 'am=399.00']);
   });
   it('tells nothing about a person', () => expect(JSON.stringify(paymentPage(facts, payee))).not.toMatch(/Asha|asha@|98765/));
   it('asks for no money when the price needs a person, the UPI ID is missing or the request is closed', () => {
-    expect(paymentPage({ ...facts, has_other_clinic: true }, payee)).toEqual({ state: 'ask' });
+    expect(paymentPage({ ...facts, ...held('paying') }, payee)).toEqual({ state: 'ask' });
     expect(paymentPage(facts, null)).toEqual({ state: 'ask' });
     expect(paymentPage({ ...facts, closed: true }, payee)).toEqual({ state: 'closed' });
     expect(paymentPage(null, payee)).toEqual({ state: 'unknown' });
@@ -142,7 +142,7 @@ describe('paymentWhatsApp', () => {
   });
 
   it('leaves the amount open when the price needs a person', () => {
-    const { text, note } = open({ has_other_clinic: true });
+    const { text, note } = open(held('paying'));
     expect(text).toContain('*Amount:* ₹____\n');
     expect(text).not.toContain('/pay/'); // the page has no price to show either
     expect(note).toContain('fill in the amount');
@@ -168,7 +168,7 @@ describe('paymentWhatsApp', () => {
   it('is a button in the email to support, and only once there is a UPI ID', () => {
     expect(planRequestEmail(row, 'Sent', paymentWhatsApp(row, payee, APP)).html).toContain('Send price on WhatsApp</a>');
     expect(paymentWhatsApp(row, null, APP)).toBeNull();
-    expect(paymentWhatsApp({ ...row, currency_code: 'AED' }, payee, APP)).toBeNull();
+    expect(paymentWhatsApp({ ...row, ...held('currency') }, payee, APP)).toBeNull();
     expect(planRequestEmail(row, 'Not sent', null).html).not.toContain('WhatsApp');
   });
 });

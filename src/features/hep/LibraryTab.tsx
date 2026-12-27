@@ -5,7 +5,8 @@ import { useClinic } from '@/app/clinicContext';
 import { useEntitlements } from '@/app/useEntitlements';
 import { Button } from '@/components/Button';
 import { ErrorNote, LoadingRows, btnPrimary, btnSecondary } from '@/components/ui';
-import { PLAN_TIER_LABELS, TIER_LIMITS } from '@/domain/plans';
+import { PLAN_TIER_LABELS } from '@/domain/plans';
+import { tierLimits } from '@/domain/planNumbers';
 import { db } from '@/lib/db';
 import { hepService } from '@/services/hepService';
 import type { Exercise } from '@/domain/hep';
@@ -27,7 +28,7 @@ export function LibraryTab({ onStarter }: { onStarter?: () => void }) {
 
   if (!exercises) return <LoadingRows rows={4} label="Loading the Library" />;
 
-  const cap = ent.enforcementEnabled ? TIER_LIMITS[ent.tier].exercises : null;
+  const cap = ent.enforcementEnabled ? tierLimits(ent.tier)?.exercises ?? null : null;
   const count = exercises.length;
   const archivedCount = exercises.filter((e) => !e.active).length;
 

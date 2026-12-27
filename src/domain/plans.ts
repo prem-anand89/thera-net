@@ -1,3 +1,4 @@
+import { tierLimits, type TierLimits } from './planNumbers';
 import type { PlanTier } from './types';
 
 /**
@@ -14,39 +15,13 @@ export type PlanFeature = 'invoicing' | 'notePrinting' | 'fascial' | 'booking' |
  * Each plan includes everything before it. Solo adds bills, printing, online booking, Fascial Manipulation, Sports and the partner
  * hospital's share (`revenueSplit`, with its settlement in Numbers › Payouts); Practice adds therapist pay, month lock and payslips
  * (`teamPay`) and inpatient; Practice Pro adds the HR module (`hr`: manager role, leave, attendance, expenses, monthly
- * profit; the clinic also has to switch it on). How many people and visits a plan has is a number: see `TIER_LIMITS`.
+ * profit; the clinic also has to switch it on). How many people and visits a plan has, and its price, are numbers the owner sets: `planNumbers.ts`.
  */
 const TIER_FEATURES: Record<PlanTier, Record<PlanFeature, boolean>> = {
   lite: { invoicing: false, notePrinting: false, fascial: false, booking: false, sports: false, revenueSplit: false, inpatient: false, teamPay: false, hr: false },
   solo: { invoicing: true, notePrinting: true, fascial: true, booking: true, sports: true, revenueSplit: true, inpatient: false, teamPay: false, hr: false },
   clinic: { invoicing: true, notePrinting: true, fascial: true, booking: true, sports: true, revenueSplit: true, inpatient: true, teamPay: true, hr: false },
   clinic_plus: { invoicing: true, notePrinting: true, fascial: true, booking: true, sports: true, revenueSplit: true, inpatient: true, teamPay: true, hr: true },
-};
-
-/**
- * What a tier includes in numbers. These are the DEFAULTS for a tier: a clinic's own `clinic_plans` row can differ
- * (a tuned clinic), and enforcement always reads the clinic's row, never this table. The SQL function
- * `plan_tier_defaults()` (migration 20270109100000) returns the same numbers; `planLimits.parity.test.ts` keeps the
- * two equal so the wording here and the limits on the server cannot drift apart. `null` = unlimited.
- */
-export interface TierLimits {
-  /** Active therapists (people who treat patients), with or without a login. */
-  therapists: number;
-  /** Front desk logins. */
-  frontDesk: number | null;
-  /** Every other login: admin, therapist, manager. A safety limit, so a second therapist is not added as an extra admin. */
-  otherLogins: number;
-  visitsPerMonth: number | null;
-  /** HEP: library exercises the clinic can keep (not deleted). Mirrors `hep_tier_limits()` (HEP migration). */
-  exercises: number | null;
-  /** HEP: programs with status 'active' at once. Paused, ended and completed ones don't count. */
-  activePrograms: number | null;
-}
-export const TIER_LIMITS: Record<PlanTier, TierLimits> = {
-  lite: { therapists: 1, frontDesk: 0, otherLogins: 1, visitsPerMonth: 50, exercises: 10, activePrograms: 5 },
-  solo: { therapists: 1, frontDesk: 2, otherLogins: 1, visitsPerMonth: null, exercises: null, activePrograms: null },
-  clinic: { therapists: 5, frontDesk: null, otherLogins: 8, visitsPerMonth: null, exercises: null, activePrograms: null },
-  clinic_plus: { therapists: 10, frontDesk: null, otherLogins: 15, visitsPerMonth: null, exercises: null, activePrograms: null },
 };
 
 export function tierIncludes(tier: PlanTier, feature: PlanFeature): boolean {
@@ -72,10 +47,15 @@ export const tiersAbove = (tier: PlanTier): PlanTier[] => TIER_ORDER.slice(tierR
 /** `Infinity` for "unlimited", so tiers compare with plain numbers. */
 const asNumber = (n: number | null) => (n === null ? Infinity : n);
 
+/** Whether `to` includes more of `limit`. False while the numbers are not known. */
+export function hasMore(from: PlanTier, to: PlanTier, limit: keyof TierLimits): boolean {
+  const [a, b] = [tierLimits(from), tierLimits(to)];
+  return a !== null && b !== null && asNumber(b[limit]) > asNumber(a[limit]);
+}
+
 /** The lowest tier above `tier` that includes more of `limit`. Null when nothing above has more. */
 export function nextTierWithMore(tier: PlanTier, limit: keyof TierLimits): PlanTier | null {
-  const current = asNumber(TIER_LIMITS[tier][limit]);
-  return TIER_ORDER.slice(TIER_ORDER.indexOf(tier) + 1).find((t) => asNumber(TIER_LIMITS[t][limit]) > current) ?? null;
+  return tiersAbove(tier).find((t) => hasMore(tier, t, limit)) ?? null;
 }
 
 const PEOPLE_WORDS = { therapists: 'therapist', frontDesk: 'front desk login', otherLogins: 'login' } as const;
@@ -90,12 +70,14 @@ export function peopleLabel(limit: PeopleLimit, n: number | null): string {
 /** "Practice includes 5 therapists", or '' when no bigger plan has more. */
 export function moreOnNextPlan(tier: PlanTier, limit: PeopleLimit): string {
   const next = nextTierWithMore(tier, limit);
-  return next ? `${PLAN_TIER_LABELS[next]} includes ${peopleLabel(limit, TIER_LIMITS[next][limit])}` : '';
+  return next ? `${PLAN_TIER_LABELS[next]} includes ${peopleLabel(limit, tierLimits(next)![limit])}` : '';
 }
 
-/** One line for what a plan includes, from the numbers: "1 therapist · 2 front desk logins · unlimited visits". */
+/** One line for what a plan includes, from the numbers: "1 therapist · 2 front desk logins · unlimited visits". '' while they are not known. */
 export function tierLimitsSummary(tier: PlanTier): string {
-  const { therapists, frontDesk, visitsPerMonth } = TIER_LIMITS[tier];
+  const limits = tierLimits(tier);
+  if (!limits) return '';
+  const { therapists, frontDesk, visitsPerMonth } = limits;
   return [
     peopleLabel('therapists', therapists),
     ...(frontDesk === 0 ? [] : [peopleLabel('frontDesk', frontDesk)]),

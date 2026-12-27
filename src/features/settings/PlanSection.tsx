@@ -4,8 +4,10 @@ import { useClinic } from '@/app/clinicContext';
 import { useEntitlements } from '@/app/useEntitlements';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { featureOpenToClinic } from '@/domain/earlyAccess';
+import { usePlanNumbers } from '@/app/usePlanNumbers';
+import { tierLimits } from '@/domain/planNumbers';
 import { PLAN_HEADLINES, includedFeatures, planAdds } from '@/domain/planOffer';
-import { PLAN_TIER_LABELS, TIER_LIMITS, tierLimitsSummary, tierRank, tiersAbove } from '@/domain/plans';
+import { PLAN_TIER_LABELS, tierLimitsSummary, tierRank, tiersAbove } from '@/domain/plans';
 import { therapistsUsed } from '@/domain/roster';
 import { loginsUsed } from '@/domain/seatCap';
 import type { PlanTier } from '@/domain/types';
@@ -52,8 +54,8 @@ function ExerciseTiles({ clinicId, tier }: { clinicId: string; tier: PlanTier })
   }, [clinicId]);
   return (
     <>
-      <StatTile label="Exercises" value={`${exercises?.length ?? '—'} / ${TIER_LIMITS[tier].exercises}`} />
-      <StatTile label="Active home programs" value={`${programs ?? '—'} / ${TIER_LIMITS[tier].activePrograms}`} />
+      <StatTile label="Exercises" value={`${exercises?.length ?? '—'} / ${tierLimits(tier)?.exercises}`} />
+      <StatTile label="Active home programs" value={`${programs ?? '—'} / ${tierLimits(tier)?.activePrograms}`} />
     </>
   );
 }
@@ -61,6 +63,7 @@ function ExerciseTiles({ clinicId, tier }: { clinicId: string; tier: PlanTier })
 /** Read-only — nothing here is admin-editable, matching the server model
  *  (clinic_plans has no write policy at all; see Phase 0 of the tier plan). */
 export function PlanSection({ onOpenModules }: { onOpenModules: () => void }) {
+  usePlanNumbers();
   const clinic = useClinic();
   const {
     tier,
@@ -113,7 +116,7 @@ export function PlanSection({ onOpenModules }: { onOpenModules: () => void }) {
           <StatTile label="Therapists" value={used(roster && therapistsUsed(roster), maxTherapists)} />
           <StatTile label="Front desk logins" value={used(members ? loginsUsed(members, 'front_desk') : undefined, maxFrontDesk)} />
           <StatTile label="Visits this month" value={used(visitsThisMonth, visitCapPerMonth)} />
-          {enforcementEnabled && !planPending && TIER_LIMITS[tier].exercises !== null && featureOpenToClinic('exercises', clinic) && <ExerciseTiles clinicId={clinic.id} tier={tier} />}
+          {enforcementEnabled && !planPending && typeof tierLimits(tier)?.exercises === 'number' && featureOpenToClinic('exercises', clinic) && <ExerciseTiles clinicId={clinic.id} tier={tier} />}
         </div>
       </SectionCard>
       <SectionCard id="settings-card-account-included" title="What's included">

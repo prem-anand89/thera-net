@@ -80,6 +80,7 @@ export default defineConfig({
   test: {
     // Node by default; component tests opt in with `// @vitest-environment jsdom`.
     environment: 'node',
+    setupFiles: ['src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
     testTimeout: 15000,
   },

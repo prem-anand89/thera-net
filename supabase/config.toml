@@ -56,6 +56,10 @@ verify_jwt = false
 [functions.plan-payment]
 verify_jwt = false
 
+# The public price list.
+[functions.plans]
+verify_jwt = false
+
 # The owner's admin page needs a second login step (authenticator app). On in the live project's Auth settings too.
 [auth.mfa.totp]
 enroll_enabled = true

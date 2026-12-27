@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useClinic } from '@/app/clinicContext';
 import { useEntitlements } from '@/app/useEntitlements';
+import { usePlanNumbers } from '@/app/usePlanNumbers';
 import { clinicTimezone, clinicToday } from '@/domain/clinicRegion';
 import { PLAN_HEADLINES, planOffer, priceLines, type PlanAsk, type PlanOffer } from '@/domain/planOffer';
 import { PLAN_TIER_LABELS } from '@/domain/plans';
@@ -49,6 +50,7 @@ function useUpgradeRequest(offer: PlanOffer) {
 
 function OfferBody({ offer, showPlan }: { offer: PlanOffer; showPlan: boolean }) {
   const clinic = useClinic();
+  usePlanNumbers();
   const price = priceLines(offer.tier, clinic, clinicToday(clinic));
   return (
     <div className="space-y-4">

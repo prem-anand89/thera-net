@@ -31,7 +31,9 @@ create function pg_temp.all_refuse(p_name text, p_expected text) returns void la
 declare f record; v_got text; v_bad text := ''; v_n int := 0;
 begin
   for f in select p.oid::regproc::text as fn, (select string_agg('null::' || format_type(t, null), ', ') from unnest(p.proargtypes) t) as args
-             from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'admin\_%' loop
+             from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'admin\_%'
+               -- These two are for a clinic's own admin (Settings), and check that themselves.
+               and p.proname not in ('admin_wipe_clinic_data', 'admin_delete_clinic') loop
     begin execute format('select %s(%s)', f.fn, coalesce(f.args, '')); v_got := 'ok'; exception when others then v_got := sqlerrm; end;
     v_n := v_n + 1;
     if position(p_expected in v_got) = 0 then v_bad := v_bad || f.fn || ': ' || v_got || '; '; end if;

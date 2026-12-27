@@ -16,7 +16,8 @@ import {
   type StarterLibraryItem,
 } from '@/domain/hep';
 import { doseSummary } from '@/domain/hepDose';
-import { PLAN_TIER_LABELS, TIER_LIMITS } from '@/domain/plans';
+import { PLAN_TIER_LABELS } from '@/domain/plans';
+import { tierLimits } from '@/domain/planNumbers';
 import { db } from '@/lib/db';
 import { hepMediaService } from '@/services/hepMediaService';
 import { HEP_NEEDS_CONNECTION, hepService } from '@/services/hepService';
@@ -85,7 +86,7 @@ export function StarterSetSheet({ open, onClose }: { open: boolean; onClose: () 
   }, [items]);
 
   // The free plan caps the clinic's own exercises; every exercise added from the library counts. The server enforces it.
-  const limit = ent.enforcementEnabled ? TIER_LIMITS[ent.tier]?.exercises ?? null : null;
+  const limit = ent.enforcementEnabled ? tierLimits(ent.tier)?.exercises ?? null : null;
   const room = limit == null ? null : Math.max(0, limit - (exercises ?? []).length);
   const tickedFree = (cur: ReadonlySet<string>) => items.filter((s) => cur.has(s.title) && offered(s)).length;
   const toggle = (title: string) => setTicked((cur) => {

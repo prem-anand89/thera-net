@@ -3348,7 +3348,7 @@ Created by `20261113200000_hep_module.sql` (tables, RPCs, RLS), `20261113200100_
 
 **RLS model.** `is_hep_staff(clinic)` = clinic member and not front desk; every HEP policy and RPC uses it, so front desk has no access. Staff tables are select-only through RLS; all writes go through the RPCs below (security definer, authenticated only). The public patient page never reads tables: it calls the anon-callable RPCs, which check token and PIN themselves and never raise on a bad PIN. `patient_hep_access.pin_hash` is not selectable by anyone (column grants expose the link state only); `hep_device_sessions` has no grants.
 
-**Starter caps.** `hep_tier_limits(tier)` returns `(exercises, active_programs)`: Starter 10 and 5, every other plan unlimited (null). `clinic_has_unlimited_hep(clinic)` is true for an active paid plan, a current subscription payment, or when tier enforcement is off. `save_exercise` enforces the exercise cap; `create_program`, `update_program` (reactivating) and `set_program_status` enforce the program cap. Mirrors `TIER_LIMITS` in `src/domain/plans.ts` (parity test).
+**Starter caps.** `hep_tier_limits(tier)` returns `(exercises, active_programs)`: Starter 10 and 5, every other plan unlimited (null). `clinic_has_unlimited_hep(clinic)` is true for an active paid plan, a current subscription payment, or when tier enforcement is off. `save_exercise` enforces the exercise cap; `create_program`, `update_program` (reactivating) and `set_program_status` enforce the program cap. The numbers come from `platform_admin.plan_versions` (see "Prices and limits have one home").
 
 **RPCs (staff, authenticated)**
 - `save_exercise` (create, edit, archive, restore, delete; 27 parameters including `p_positions`, `p_picture_consent` and `p_hide_pictures_in_lists`; refuses a save that brings in new pictures without consent), `toggle_exercise_favorite`, `exercise_use_counts(clinic)` (program items per source exercise).
@@ -3913,9 +3913,9 @@ pure tier → feature map (`tierIncludes()`) the hook's `can()` reads, plus `cur
 | Therapist pay, month lock, payslips (`teamPay`), Inpatient (`inpatient`) | – | – | ✓ | ✓ |
 | Manager role, leave, attendance, expenses, profit (`hr`) | – | – | – | ✓ |
 
-The numbers live in `TIER_LIMITS` and the ticks in `TIER_FEATURES` (`domain/plans.ts`); the server's copies are
-`plan_tier_defaults(tier)` (migration `20270109100000`) and `tier_has_feature(tier, feature)` (`20270109110000`).
-`planLimits.parity.test.ts` fails if either pair differs. `fascial` has no SQL row: only the app checks it
+The numbers above are the starting ones; they live in the database (next paragraph). The ticks live in `TIER_FEATURES`
+(`domain/plans.ts`) with the server's copy in `tier_has_feature(tier, feature)` (`20270109110000`);
+`planLimits.parity.test.ts` fails if those differ. `fascial` has no SQL row: only the app checks it
 (`usePermissions().fmLocked`, false while the plan is unknown), because the server saves a note whatever it holds. On
 Starter there is no `+ FM` and no automatic FM switch; a note that already holds FM keeps showing it, a draft with FM can
 be finished, and a session note can still open the episode's earlier FM to read. No lock shows in the note; Settings ›
@@ -3926,6 +3926,28 @@ clinic's own numbers and moves the rest. The client and the server both stop at 
 Sports and Inpatient are still being tested with a few clinics (`domain/earlyAccess.ts`): what a plan "adds" or "includes"
 leaves them out for every other clinic.
 
+**Prices and limits have one home (`20270120100000_plan_numbers.sql`).** `platform_admin.plan_versions` has one row per plan and
+start day: monthly price, yearly price per month (paise, null for Starter), therapists, front desk, other logins, visits,
+exercises, active programs (null = unlimited). `platform_admin.plan_terms` has, by start day, the last day to join at the
+launch price (`launch_until`, null = no end) and what an extra clinic pays (`extra_clinic_percent`). The newest row that has
+started is in force, by India's date (`platform_admin.today()`) for the list and limits and by the clinic's own date for a
+request's price. A row that has started cannot be changed or removed (trigger `keep_started_numbers`): it is the history.
+**Never type a price or a limit anywhere else.** Who reads it:
+- The server's limits: `plan_tier_defaults(tier)` and `hep_tier_limits(tier)`, which are now `stable`.
+- The app: `plan_numbers()` (public) through `planNumbersService`, started in `main.tsx`. The last list is kept in
+  `localStorage` (`theranet:plan-numbers`) and refreshed at start, when back online and every 6 hours. Read it with
+  `tierLimits(tier)` / `planNumbers()` (`domain/planNumbers.ts`), and `usePlanNumbers()` in a screen that shows them. Until a
+  device has a whole list it is `null`: show no price and no number, never a guess. What a clinic may do never depends on it.
+- The payment email and page: `plan_request_price(request)`, the only place a request's price is worked out. It answers
+  `choices` in rupees, or `hold`, the reason a person must decide (`currency`, `paying`, `creator`, `yearly_ended`, `no_price`).
+- The website: the public `plans` edge function (`/plans.json` is rewritten to it in `vercel.json`; another host needs the same
+  rule, or read the function's own address). Its words come from `_shared/planWords.ts`, generated from `planCatalogue.ts`; it
+  answers 503 instead of a list with something missing.
+- Tests: `src/test/setup.ts` loads the starting numbers out of the migration.
+
+**Every clinic after a person's first is half price** (Terms), whatever plan the first is on: `is_extra_clinic(clinic)`, first =
+the earliest `onboarding_completed_at` among clinics with the same `created_by`; null when no maker is recorded.
+
 **Link with the website.** `/?signup=1&plan=<code>` opens the app on Create account. `captureSignupLink()` (called in
 `main.tsx` before the router redirects `/`) keeps a paid plan code on the device for 7 days, newest link first, and email
 sign-up also puts it in the account's `user_metadata.chosen_plan`, for an email confirmed on another device. When the
@@ -3934,9 +3956,9 @@ account's first clinic is created (`CreateClinicForm`, not the Add clinic dialog
 beside the plan, `user_metadata.chosen_billing`; the email says "Wants to pay: yearly"); a failure never stops the clinic. The clinic starts on Starter, and Workspace
 tells the admin so (`ChosenPlanNote`, until dismissed or the plan is set). All in `features/auth/chosenPlan.ts`.
 Create account, and the Google button on Sign in, link to the website's Terms and Privacy Policy; the website's address is only in `src/lib/website.ts`.
-`public/plans.json` (served at `/plans.json`) is the plan list the website reads: names, prices, limits, features and
-modules, built by `planCatalogue()`. After changing any of those, refresh it with
-`npx vitest run src/domain/planCatalogue.test.ts -u`; the test fails until you do. Plan prices are in rupees only.
+`/plans.json` is the plan list the website reads: names, prices, limits, features and modules. After changing a name, feature
+or module, refresh the words with `npx vitest run src/domain/planCatalogue.test.ts -u` (the test fails until you do) and
+deploy the `plans` function. Plan prices are in rupees only.
 
 **Server checks for features.** `clinic_has_feature(clinic, feature)` (security definer; not callable by `anon` or
 `authenticated`, so nobody can ask about another clinic) is true for everything while limits are off. Used by
@@ -3960,7 +3982,7 @@ print pages keep `LockedSectionNotice` for typed URLs).
 **Locked features and upgrade requests (2026-12-25).** One sheet stands behind every locked feature, used-up limit and plan
 name: `PlanSheet` (`src/components/PlanSheet.tsx`), opened by the pill `PlanLock`. It says what you get in three short
 lines, what else the plan has, the price, and **Request upgrade**. What it says comes from `domain/planOffer.ts`
-(`planOffer(ask, tier, clinic)`, where `ask` is a feature, a limit or a plan; `planAdds`, `includedFeatures`, `PLAN_PRICES`,
+(`planOffer(ask, tier, clinic)`, where `ask` is a feature, a limit or a plan; `planAdds`, `includedFeatures`,
 `priceLines`). Rules, all in `usePlanLock`: **admins only** (other staff see nothing), never while the plan is still
 loading or limits are off, nothing when no bigger plan has it, and nothing opens on its own. Never offered while a note is
 being written.
@@ -3976,8 +3998,8 @@ being written.
 | Settings → Account | "Practice adds" with **See Practice** / **See Practice Pro**, and "Upgrade to Practice requested on 3 Jan" |
 
 Prices are in rupees only, so a clinic with another `currency_code` sees none (§0e). The yearly price is a launch price for
-clinics joining by `LAUNCH_PRICE_UNTIL` (30 June 2027); after that only the monthly price shows. The yearly total is
-always beside its monthly figure. Changing a price: `PLAN_PRICES`, `_shared/paymentEmail.ts` (then deploy `brevo-mailer`), and the website.
+clinics joining by `launchUntil` (30 June 2027 to start with); after that only the monthly price shows. The yearly total is
+always beside its monthly figure.
 
 Requests are rows in **`plan_requests`** (`20270110100000_plan_requests.sql`): `clinic_id`, `requested_tier`, `source`
 (`signup | locked | limit | second_clinic | account`), `feature` (what was tapped), `note`, `created_by`, `created_at`,
@@ -3997,12 +4019,12 @@ list. Asking again an hour or more after the last email sends a new one.
 **The customer is emailed how to pay in the same run** (`_shared/paymentEmail.ts`, `20270117100000_plan_payment_email.sql`):
 amount, UPI ID, a QR code attached as a picture, and what to do next. Reply goes to support. The owner still checks the bank and
 switches the plan on by hand. It is sent only when the list price is certainly right; otherwise nothing goes to the customer and
-the **Payment email** row in support's email says why: already on a paid plan (unused days), another clinic of the same
-person on a paid plan or asking for one (half price; `has_other_clinic`), a currency other than INR, no confirmed address, the
+the **Payment email** row in support's email says why: already on a paid plan (unused days), no recorded maker (so nobody knows
+whether it is an extra clinic), a currency other than INR, no confirmed address, the
 yearly launch price has ended, or no UPI ID. The UPI ID and the name shown come from the function secrets **`PAYMENT_UPI_ID`** and
 **`PAYMENT_UPI_NAME`** (never in git: the repository is public); without them no customer is emailed. `payment_emailed_at`
-keeps a retry of support's email from sending the details twice. The prices are repeated in `paymentEmail.ts` because the
-function cannot import the app; a test keeps them equal to `PLAN_PRICES` and `LAUNCH_PRICE_UNTIL`. Support's email also has **Send price on
+keeps a retry of support's email from sending the details twice. The price comes with the request (`plan_request_price`);
+an extra clinic's says "half price for an extra clinic". Support's email also has **Send price on
 WhatsApp** (`paymentWhatsApp`): a wa.me link, for the owner to press, that opens the same details as a message to the clinic's
 number (or asks who to send it to when there is none). It is offered when the price needs a person too, with the amount left
 blank to fill in; not for a clinic outside rupees or before the UPI ID is set.
@@ -4329,7 +4351,7 @@ For TheraNet's owner, not for clinics: every clinic with where it is stuck, what
 ### 0e. India-only surfaces (the list a future global project starts from)
 The app is built for India and works only there today. This is what is India-only, so a later project to serve another country starts here and nothing is a surprise. None of it matters until a clinic outside India is signed; the rule for new code is in `CLAUDE.md`.
 - **Money:** every amount goes through `formatAmount` and `currencySymbol()` (section 0d), but both still print rupees. The `*_paise` columns and the `Paise` type mean "1/100 of the currency": **never rename them**. Currencies without 100 minor units (Japanese yen, Kuwaiti dinar) are out of scope by design. `clinics.currency_code` and `clinics.tax_regime` exist but nothing reads them.
-- **Plan prices:** `PLAN_PRICES` (`domain/planOffer.ts`) are rupees; `priceLines` returns nothing for a clinic whose `currency_code` is not INR. The payment email (`_shared/paymentEmail.ts`: rupees, UPI) is not sent to one either. The payment page (`/pay/…`, `planPaymentService`) asks such a clinic for nothing.
+- **Plan prices:** `platform_admin.plan_versions` holds paise of rupees, a price starts at midnight in India, and the website's list says `INR`; `priceLines` returns nothing for a clinic whose `currency_code` is not INR. The payment email (`_shared/paymentEmail.ts`: rupees, UPI) is not sent to one either. The payment page (`/pay/…`, `planPaymentService`) asks such a clinic for nothing.
 - **UPI:** about 30 files (the QR, the payment method, Settings → Payments), `UpiQrModal` and `upiPay.ts`, which are the only places allowed to name rupees directly.
 - **Payment reference hints:** `paymentReferenceField` (`domain/paymentMethods.ts`) says "UTR / transaction ID", "NEFT / IMPS reference" and "004512 · HDFC" on the payment forms.
 - **Tax wording:** GST and TDS appear in about 17 files; the partner split's TDS basis (also per place: "Tax / TDS %" and "TDS basis" in `PlaceSplitFields.tsx`); the pay plan's "net revenue after TDS" basis in `PayPlanSheet.tsx` (says "tax" outside GST-India via `isGstIndia`); the pay adjustment kinds "TDS" (reads "Tax withheld" outside GST-India) and "Professional tax" (not offered outside GST-India; the payment method "UPI" likewise, `payMethodsFor`; `adjustmentLabel` / `adjustmentKindsFor` in `domain/payAdjustments.ts`); invoice labels ("Bill cum receipt", GST number, and the 15-character GSTIN placeholder/soft warning in `BillingSections.tsx`); `amountInWords` (rupees, lakh, crore); Indian digit grouping.
