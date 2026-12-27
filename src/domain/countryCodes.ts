@@ -76,3 +76,14 @@ export function joinPhone(code: string, national: string): string {
   // A pasted "+91 …" into a field that already adds +91 must not store the code twice.
   return code ? tidyPhone(`${code} ${text.replace(/^0+(?=\d)/, '')}`) : text;
 }
+
+/**
+ * Whether a typed number cannot be a full one: 'short' (nobody can be reached on it) or 'check' (an Indian number that
+ * is not 10 digits, which may still be a local landline). Null when it looks fine.
+ */
+export function phoneProblem(value: string, defaultCode?: string): 'short' | 'check' | null {
+  const { code, national } = splitPhone(value, defaultCode);
+  const length = national.replace(/\D/g, '').length;
+  if (length < 7) return 'short';
+  return code === '+91' && length !== 10 ? 'check' : null;
+}

@@ -119,4 +119,17 @@ describe('AddToWaitlistSheet', () => {
     await waitFor(() => expect(add).toHaveBeenCalledTimes(1));
     expect(add.mock.calls[0][0]).toMatchObject({ referringSourceId: 's1' });
   });
+
+  it('refuses a number too short to reach anyone, and only points out an unusual Indian one', async () => {
+    open();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Mavi' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Phone' }), { target: { value: '23947' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add enquiry' }));
+    expect(await screen.findByText(/too short/)).toBeInTheDocument();
+    expect(add).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Phone' }), { target: { value: '24567890' } });
+    expect(screen.getByText(/usually have 10 digits/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add enquiry' }));
+    await waitFor(() => expect(add).toHaveBeenCalledTimes(1));
+  });
 });

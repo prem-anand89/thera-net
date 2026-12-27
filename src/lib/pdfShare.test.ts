@@ -88,6 +88,17 @@ describe('openPatientWhatsAppChat', () => {
     expect(fakeWindow.opener).toBeNull();
   });
 
+  it.each([
+    ['+971 501234567', '971501234567'],
+    ['+1 2025550123', '12025550123'],
+    ['+91 9876543210', '919876543210'],
+  ])('keeps the country code of %s, once', (stored, digits) => {
+    const open = vi.fn().mockReturnValue({ opener: null, closed: false });
+    vi.stubGlobal('window', { open, location: { assign: vi.fn() } });
+    openPatientWhatsAppChat('Hello', stored);
+    expect(open).toHaveBeenCalledWith(`https://wa.me/${digits}?text=Hello`, '_blank');
+  });
+
   it('shows a notice when blocked after async feedback work', () => {
     noticeStore.reset();
     const open = vi.fn().mockReturnValue(null);

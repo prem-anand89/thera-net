@@ -19,6 +19,7 @@ import {
   workOrder,
   type EnquiryTab,
 } from '@/domain/enquiry';
+import { telHref } from '@/lib/pdfShare';
 import { EnquiryStatusChip } from './EnquiryStatusChip';
 import { OnlineTag } from './RequestsInbox';
 
@@ -54,9 +55,12 @@ const OPEN_FILTERS: { value: OpenFilter; label: string; rest?: string }[] = [
   { value: 'general', label: 'General', rest: ' enquiries' },
 ];
 
-/** The columns from iPad up. The actions column has a fixed width so every row and the headings line up. */
+/** The columns from iPad up, in the style of the Appointments table: fixed Contact and Action columns, Action at the right edge. */
 const TABLE_COLS =
-  'tab:gap-x-4 tab:grid-cols-[minmax(8.5rem,1.3fr)_minmax(0,1.4fr)_5rem_minmax(0,1.2fr)_8.25rem] desktop:grid-cols-[minmax(0,1.2fr)_minmax(0,1.6fr)_6rem_minmax(0,1.4fr)_14.5rem]';
+  'tab:items-center tab:gap-x-3 tab:gap-y-0 tab:grid-cols-[minmax(7rem,1fr)_minmax(0,1.3fr)_5rem_minmax(0,1.3fr)_5.25rem_4rem] desktop:grid-cols-[minmax(8rem,1fr)_minmax(0,1.6fr)_6.5rem_minmax(0,1.5fr)_8.5rem_8rem]';
+
+/** Call and WhatsApp look the same here as in the Appointments table. */
+const contactPill = 'relative whitespace-nowrap rounded-full border border-[var(--border)] px-2.5 py-0.5 text-xs font-medium pointer-coarse:before:absolute pointer-coarse:before:-inset-x-0.5 pointer-coarse:before:-inset-y-2 pointer-coarse:before:content-[\'\']';
 
 /** The day a row was closed, in the clinic's zone (the stamp is UTC, so slicing it gives the wrong day near midnight). */
 function closedDay(closedAt: string, zone?: string): string {
@@ -65,7 +69,7 @@ function closedDay(closedAt: string, zone?: string): string {
 
 /**
  * Enquiries: everyone who asked for an appointment or asked a question. One list with Open / Booked / Closed tabs, shared
- * by the Workspace card, the full page and the Schedule panel. An open row has Update (what happened), Book and WhatsApp;
+ * by the Workspace card, the full page and the Schedule panel. An open row has Call, WhatsApp, Update (what happened) and Book;
  * the filled one is Book for an appointment request and Update for a general enquiry. Closed rows show why and can be
  * reopened (unless they were booked). `table` spreads each row into columns from iPad up; phones and the narrow Schedule
  * panel stack the same parts.
@@ -105,7 +109,7 @@ export function EnquiriesList({
   /** Opens "What happened?": a call, a reminder, booking or closing. */
   onUpdate: (request: AppointmentRequest) => void;
   onReopen: (request: AppointmentRequest) => void;
-  /** Opens the contact history (shown on a row that has been contacted, on every tab). */
+  /** Opens the contact history (Booked and Closed rows; an open row shows it inside Update). */
   onHistory?: (request: AppointmentRequest) => void;
   onSeeAll: () => void;
   /** The clinic's time zone, for the closed date. */
@@ -185,11 +189,12 @@ export function EnquiriesList({
             aria-hidden="true"
             className={`-mx-5 hidden border-t border-[var(--border)] bg-[var(--paper)] px-5 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)] tab:grid ${TABLE_COLS}`}
           >
-            <span>Who</span>
+            <span>Name</span>
             <span>Asked for</span>
             <span>Received</span>
-            <span>{tab === 'open' ? 'Last contact' : 'Outcome'}</span>
-            <span>Actions</span>
+            <span>{tab === 'open' ? 'Status' : tab === 'booked' ? 'Appointment' : 'Outcome'}</span>
+            <span>Contact</span>
+            <span className="text-right">Action</span>
           </div>
         )}
         <ul className="-mx-4 divide-y sm:-mx-5 divide-[var(--border)] border-y border-[var(--border)]" aria-label={`${TABS.find((t) => t.tab === tab)!.label} enquiries`}>
@@ -276,94 +281,77 @@ function EnquiryRow({
   const general = enquiryKind(request) === 'general';
   const open = tab === 'open';
   const contacted = enquiryStage(request) === 'contacted';
-  const status = enquiryStatus(request, today);
   const urgency = open ? rowUrgency(request, today, now) : 'normal';
   // Once there is a reminder or a contact, the status chip carries the colour and the age goes quiet.
-  const age: AgeClass = status.tone === 'new' ? urgency : 'normal';
+  const age: AgeClass = enquiryStatus(request, today).tone === 'new' ? urgency : 'normal';
   const last = contactLine(request, now);
   const topic = topicLabel(request.topic);
   const lead = primaryAction(request);
-  const history = onHistory && contacted && (
-    <button type="button" className={pillSmNeutral} aria-label={`Contact history ${request.name}`} onClick={() => onHistory(request)}>
-      History
-    </button>
-  );
-  const quiet = 'text-xs text-[var(--muted)]';
-  /** A part that takes the full width when stacked and one column in the table. */
-  const cell = (order: string) => `min-w-0 col-span-2 ${order} ${table ? 'tab:order-none tab:col-span-1' : ''}`;
+  /** Placement: `phone` is the order (and width) when stacked; in the table each part is simply the next column. */
+  const at = (phone: string) => `min-w-0 ${phone} ${table ? 'tab:order-none tab:col-span-1' : ''}`;
+  const muted = 'text-xs text-[var(--muted)]';
 
   return (
-    <li
-      className={`grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 px-4 py-3 sm:px-5 ${table ? TABLE_COLS : ''} ${AGE_STRIPE[urgency]}`}
-    >
-      <div className={`order-1 min-w-0 space-y-1 ${table ? 'tab:order-none' : ''}`}>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="font-display text-sm font-medium text-[var(--ink)]">{request.name}</span>
-          {open && <EnquiryStatusChip request={request} today={today} />}
-          <OnlineTag request={request} />
-        </div>
-        <a href={`tel:${request.phone}`} className={`${linkChip} whitespace-nowrap`}>
-          {request.phone}
-        </a>
-        {source && <div className={quiet}>Source: {source}</div>}
+    <li className={`grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 px-4 py-2.5 sm:px-5 ${table ? TABLE_COLS : ''} ${AGE_STRIPE[urgency]}`}>
+      <div className={at('order-1')}>
+        <div className="break-words font-display text-sm font-medium text-[var(--ink)]">{request.name}</div>
+        <div className={`font-num tabular-nums ${muted}`}>{request.phone}</div>
       </div>
 
-      <div className={`${cell('order-3')} space-y-0.5 pt-0.5 ${quiet}`}>
+      <div className={`${at('order-3 col-span-2')} text-sm text-[var(--ink)]`}>
         <div>
           {general ? (
-            <>
-              <span className="whitespace-nowrap rounded-full bg-[var(--paper)] px-1.5 text-[11px] font-semibold leading-4 text-[var(--muted)] ring-1 ring-[var(--border)]">
-                {KIND_LABEL.general}
-              </span>
-              {topic && <span className="ml-1.5">{topic}</span>}
-            </>
+            topic ? `Question about ${topic.toLowerCase()}` : KIND_LABEL.general
           ) : (
             <>
-              <span className={open && isPastDay(request, today) ? 'font-medium text-[var(--amber-strong)]' : undefined}>{awaitingWants(request, today)}</span>
+              <span className={open && isPastDay(request, today) ? 'font-medium text-[var(--amber-strong)]' : undefined}>{request.preferredDate || request.preferredTimeText ? awaitingWants(request, today) : `Appointment, ${awaitingWants(request, today).toLowerCase()}`}</span>
               {therapist ? `, with ${therapist}` : ''}
             </>
           )}
         </div>
-        {request.notes && <div className="break-words text-[var(--ink)]">{request.notes}</div>}
-        {open && bookedNote && <div className="font-medium text-[var(--teal-strong)]">{bookedNote}</div>}
+        {request.notes && <div className={`break-words ${muted}`}>{request.notes}</div>}
+        {open && bookedNote && <div className="text-xs font-medium text-[var(--teal-strong)]">{bookedNote}</div>}
       </div>
 
-      <div className={`order-2 pt-0.5 text-xs leading-4 ${table ? 'tab:order-none' : ''}`}>
+      <div className={`${at('order-2')} text-right text-xs ${table ? 'tab:text-left' : ''}`}>
         <span data-age={age} className={`whitespace-nowrap ${AGE_CHIP[age]}`}>
           {ageLabel(request.createdAt, now)}
         </span>
+        <div className={`break-words ${muted}`}>
+          {source ?? <OnlineTag request={request} />}
+        </div>
       </div>
 
-      {open && !last && !contacted ? (
-        // The New chip already says this when stacked; the table column should not look empty.
-        table && <div className={`hidden pt-0.5 tab:block ${quiet}`}>Not contacted yet</div>
-      ) : (
-        <div className={`${cell('order-4')} space-y-1 pt-0.5 ${quiet}`}>
-          {open && last && (
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span>
-                <span className={table ? 'tab:hidden' : undefined}>Last contact: </span>
-                {last}
-              </span>
-              {history}
-            </div>
-          )}
-          {open && request.lastContactNote && <div className="break-words text-[var(--ink)]">{request.lastContactNote}</div>}
-          {tab === 'booked' && <div className="font-medium text-[var(--ink)]">{appointmentLabel ?? 'Booked'}</div>}
-          {tab === 'closed' && (
-            <div>
-              <span className={request.closedReason === 'lapsed' ? 'font-medium text-[var(--amber-strong)]' : 'font-medium text-[var(--ink)]'}>
-                {closeReasonLabel(request.closedReason)}
-              </span>
-              {request.closedNote && <span className="text-[var(--ink)]"> · {request.closedNote}</span>}
-              {request.closedAt && ` · ${shortDay(closedDay(request.closedAt, zone))}`}
-            </div>
-          )}
-          {!(open && last) && history && <div>{history}</div>}
-        </div>
-      )}
+      <div className={`${at('order-4 col-span-2')} flex flex-wrap items-center gap-x-2 gap-y-0.5 ${table ? 'tab:flex-col tab:items-start' : ''}`}>
+        {open && (
+          <>
+            <EnquiryStatusChip request={request} today={today} />
+            <span className={`break-words ${muted}`}>{last ? [last, request.lastContactNote].filter(Boolean).join(' · ') : contacted ? '' : 'Not contacted yet'}</span>
+          </>
+        )}
+        {tab === 'booked' && <span className="text-sm text-[var(--ink)]">{appointmentLabel ?? 'Booked'}</span>}
+        {tab === 'closed' && (
+          <>
+            <span className={`text-sm ${request.closedReason === 'lapsed' ? 'text-[var(--amber-strong)]' : 'text-[var(--ink)]'}`}>{closeReasonLabel(request.closedReason)}</span>
+            <span className={`break-words ${muted}`}>
+              {[request.closedAt && shortDay(closedDay(request.closedAt, zone)), request.closedNote].filter(Boolean).join(' · ')}
+            </span>
+          </>
+        )}
+      </div>
 
-      <div className={`${cell('order-5')} flex flex-wrap items-center gap-2`}>
+      <div className={`${at('order-5')} flex flex-wrap items-center gap-1.5 self-center`}>
+        <a href={telHref(request.phone)} aria-label={`Call ${request.name}`} className={`${contactPill} text-[var(--teal)] hover:border-[var(--teal)]`}>
+          Call
+        </a>
+        {open && canMessage && (
+          <button type="button" aria-label={`WhatsApp ${request.name}`} className={`${contactPill} text-[var(--moss)] hover:border-[var(--moss)]`} onClick={() => onMessage(request)}>
+            WhatsApp
+          </button>
+        )}
+      </div>
+
+      <div className={`${at('order-6')} flex flex-wrap items-center justify-end gap-1.5 self-center`}>
         {open && (
           <>
             <button type="button" className={lead === 'update' ? pillSmPrimary : pillSmAccent} aria-label={`Update ${request.name}`} onClick={() => onUpdate(request)}>
@@ -372,15 +360,15 @@ function EnquiryRow({
             <button type="button" className={lead === 'book' ? pillSmPrimary : pillSmAccent} aria-label={`Book ${request.name}`} onClick={() => onBook(request)}>
               Book
             </button>
-            {canMessage && (
-              <button type="button" className={pillSmNeutral} aria-label={`WhatsApp ${request.name}`} onClick={() => onMessage(request)}>
-                WhatsApp
-              </button>
-            )}
           </>
         )}
+        {!open && onHistory && contacted && (
+          <button type="button" className={pillSmNeutral} aria-label={`Contact history ${request.name}`} onClick={() => onHistory(request)}>
+            History
+          </button>
+        )}
         {tab === 'closed' && !request.appointmentId && (
-          <button type="button" className={pillSmNeutral} aria-label={`Reopen ${request.name}`} onClick={() => onReopen(request)}>
+          <button type="button" className={pillSmAccent} aria-label={`Reopen ${request.name}`} onClick={() => onReopen(request)}>
             Reopen
           </button>
         )}

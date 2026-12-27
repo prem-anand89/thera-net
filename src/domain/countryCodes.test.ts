@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { joinPhone, splitPhone } from './countryCodes';
+import { phoneProblem, joinPhone, splitPhone } from './countryCodes';
 
 describe('splitPhone', () => {
   it('a bare 10-digit number belongs to the default code', () => {
@@ -65,5 +65,16 @@ describe('tidyPhone', () => {
 describe('joinPhone with a pasted code', () => {
   it('does not store the country code twice', () => {
     expect(joinPhone('+91', '+91 98765 43210')).toBe('+91 9876543210');
+  });
+});
+
+describe('phoneProblem', () => {
+  it('flags a number nobody can be reached on, and an Indian one that is not 10 digits', () => {
+    expect(phoneProblem('+91 23947')).toBe('short');
+    expect(phoneProblem('')).toBe('short');
+    expect(phoneProblem('+91 24567890')).toBe('check');
+    expect(phoneProblem('+91 9876543210')).toBeNull();
+    expect(phoneProblem('+971 501234567')).toBeNull();
+    expect(phoneProblem('501234567', '+971')).toBeNull();
   });
 });
