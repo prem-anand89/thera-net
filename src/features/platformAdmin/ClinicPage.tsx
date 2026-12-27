@@ -6,7 +6,7 @@ import type { PlanTier } from '@/domain/types';
 import { platformAdminService, type AdminClinic, type AdminClinicDetail, type BillingMark } from '@/services/platformAdminService';
 import { ChangePlanDialog } from './ChangePlanDialog';
 import { overLimits } from './clinicStage';
-import { ago, StagePill } from './ClinicList';
+import { ago, Initials, payLine, StagePill, upperFirst, UsageBar } from './ClinicList';
 import { emailLink, readyMessage, whatsAppLink } from './messages';
 
 const USED: [key: string, one: string, many: string][] = [
@@ -31,14 +31,22 @@ function historyLine(h: AdminClinicDetail['history'][number]): string {
   }
 }
 
-const Fact = ({ label, value, sub }: { label: string; value: string; sub?: string }) => (
+const Fact = ({ label, value }: { label: string; value: string }) => (
   <div className="min-w-0">
     <dt className="text-xs text-[var(--muted)]">{label}</dt>
     <dd className="text-sm font-semibold break-words text-[var(--ink)]">{value}</dd>
-    {sub && <dd className="text-xs text-[var(--muted)]">{sub}</dd>}
   </div>
 );
-const of = (used: number, max: number | null) => (max === null ? `${used}` : `${used} of ${max}`);
+const Limit = ({ label, used, max, sub, warnAt = max === null ? null : max + 1 }: { label: string; used: number; max: number | null; sub?: string; warnAt?: number | null }) => (
+  <div className="min-w-0">
+    <dt className="text-xs text-[var(--muted)]">{label}</dt>
+    <dd className="text-sm font-semibold text-[var(--ink)]">
+      {used} <span className="font-normal text-[var(--muted)]">{max === null ? 'no limit' : `of ${max}`}</span>
+      <UsageBar used={used} max={max} warn={warnAt !== null && used >= warnAt} />
+    </dd>
+    {sub && <dd className="mt-1 text-xs text-[var(--muted)]">{sub}</dd>}
+  </div>
+);
 
 export function ClinicPage({ clinic: c, now, onBack, onChanged }: { clinic: AdminClinic; now: number; onBack: () => void; onChanged: () => Promise<void> }) {
   const [detail, setDetail] = useState<AdminClinicDetail | null>(null);
@@ -85,16 +93,37 @@ export function ClinicPage({ clinic: c, now, onBack, onChanged }: { clinic: Admi
       <button type="button" className={pillSmNeutral} onClick={onBack}>
         ← All clinics
       </button>
-      <header className="space-y-1">
-        <h1 className="font-display text-xl font-semibold text-[var(--ink)]">{c.name}</h1>
-        <p className="flex flex-wrap items-center gap-2 text-sm text-[var(--muted)]">
-          <StagePill clinic={c} now={now} />
-          <span>
-            {PLAN_TIER_LABELS[c.tier]}
-            {c.mark !== 'normal' && ` · ${MARKS[c.mark]}`}
-            {c.status !== 'active' && ' · Locked'}
-          </span>
-        </p>
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <Initials name={c.name} large />
+          <div className="min-w-0 space-y-1">
+            <h1 className="font-display text-xl font-semibold break-words text-[var(--ink)] tab:text-2xl">{c.name}</h1>
+            <p className="flex flex-wrap items-center gap-2 text-sm text-[var(--muted)]">
+              <StagePill clinic={c} now={now} />
+              <span>
+                {PLAN_TIER_LABELS[c.tier]}
+                {c.mark !== 'normal' && ` · ${MARKS[c.mark]}`}
+                {c.status !== 'active' && ' · Locked'}
+              </span>
+            </p>
+          </div>
+        </div>
+        <div className="flex w-full flex-wrap gap-2 tab:w-auto">
+          {whatsapp ? (
+            <a href={whatsapp} target="_blank" rel="noopener noreferrer" className={`${btnPrimary} inline-flex flex-1 items-center justify-center tab:flex-none`}>
+              WhatsApp
+            </a>
+          ) : null}
+          {email ? (
+            <a href={email} className={`${whatsapp ? btnSecondary : btnPrimary} inline-flex flex-1 items-center justify-center tab:flex-none`}>
+              Email
+            </a>
+          ) : null}
+          <button type="button" className={`${btnSecondary} flex-1 whitespace-nowrap tab:flex-none`} disabled={busy || !detail} onClick={() => setChanging(true)}>
+            Change plan
+          </button>
+          {!whatsapp && <p className="basis-full text-xs text-[var(--muted)] tab:text-right">No phone number saved{email ? ', so email only.' : ' and no confirmed email.'}</p>}
+        </div>
       </header>
 
       {!changing && <ErrorNote message={error} />}
@@ -125,53 +154,43 @@ export function ClinicPage({ clinic: c, now, onBack, onChanged }: { clinic: Admi
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        {whatsapp ? (
-          <a href={whatsapp} target="_blank" rel="noopener noreferrer" className={`${btnPrimary} inline-flex items-center justify-center`}>
-            WhatsApp
-          </a>
-        ) : null}
-        {email ? (
-          <a href={email} className={`${whatsapp ? btnSecondary : btnPrimary} inline-flex items-center justify-center`}>
-            Email
-          </a>
-        ) : null}
-        <button type="button" className={btnSecondary} disabled={busy || !detail} onClick={() => setChanging(true)}>
-          Change plan
-        </button>
-      </div>
-      {!whatsapp && <p className="text-xs text-[var(--muted)]">No phone number saved{email ? ', so email only.' : ' and no confirmed email.'}</p>}
+      <div className="grid items-start gap-4 desktop:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <div className="space-y-4">
+          <SectionCard title="Plan and limits" subtitle={`${PLAN_TIER_LABELS[c.tier]} · ${payLine(c)}`}>
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-4 tab:grid-cols-4">
+              <Limit label="Visits this month" used={c.visitsThisMonth} max={c.visitCap} warnAt={c.visitCap} />
+              <Limit label="Therapists" used={c.therapists} max={c.maxTherapists} />
+              <Limit label="Front desk logins" used={c.frontDesk} max={c.maxFrontDesk} />
+              <Limit label="Other logins" used={c.otherLogins} max={c.maxOtherLogins} sub={c.waitingInvites ? `${c.waitingInvites} never signed in` : undefined} />
+            </dl>
+            {over.length > 0 && <p className="mt-4 rounded-xl bg-[var(--amber-light)] px-3 py-2 text-sm font-medium text-[var(--amber-strong)]">Over the limit: {over.join(', ')}</p>}
+          </SectionCard>
 
-      <SectionCard title="Clinic">
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
-          <Fact label="Joined" value={c.joinedAt ? formatDateDMY(c.joinedAt.slice(0, 10)) : 'Not known'} />
-          <Fact label="Last opened by someone" value={ago(c.lastActiveAt, now)} />
-          <Fact label="Last visit saved" value={ago(c.lastVisitSavedAt, now)} />
-          <Fact label="Patients" value={`${c.patients}`} />
-          <Fact label="Visits this month" value={of(c.visitsThisMonth, c.visitCap)} sub={`${c.visits} in all`} />
-          <Fact label="Therapists" value={of(c.therapists, c.maxTherapists)} />
-          <Fact label="Front desk logins" value={of(c.frontDesk, c.maxFrontDesk)} />
-          <Fact label="Other logins" value={of(c.otherLogins, c.maxOtherLogins)} sub={c.waitingInvites ? `${c.waitingInvites} never signed in` : undefined} />
-          <Fact label="Paid until" value={c.paidUntil ? formatDateDMY(c.paidUntil) : 'No payment recorded'} />
-        </dl>
-        {over.length > 0 && <p className="mt-3 text-sm font-medium text-[var(--amber-strong)]">Over the limit: {over.join(', ')}</p>}
-      </SectionCard>
-
-      <SectionCard title="Last 30 days" subtitle="How many were added">
-        {!detail ? (
-          <LoadingRows rows={2} />
-        ) : used.length === 0 ? (
-          <p className="text-sm text-[var(--muted)]">Nothing added.</p>
-        ) : (
-          <ul className="flex flex-wrap gap-2">
-            {used.map(([key, one, many]) => (
-              <li key={key} className="rounded-xl bg-[var(--paper)] px-3 py-2 text-sm text-[var(--muted)]">
-                <span className="font-num font-semibold text-[var(--ink)]">{detail.used[key]}</span> {detail.used[key] === 1 ? one : many}
-              </li>
-            ))}
-          </ul>
-        )}
-      </SectionCard>
+          <SectionCard title="Activity">
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-4 tab:grid-cols-3">
+              <Fact label="Joined" value={c.joinedAt ? formatDateDMY(c.joinedAt.slice(0, 10)) : 'Not known'} />
+              <Fact label="App last opened" value={upperFirst(ago(c.lastActiveAt, now))} />
+              <Fact label="Last visit saved" value={upperFirst(ago(c.lastVisitSavedAt, now))} />
+              <Fact label="Patients in all" value={c.patients.toLocaleString('en-IN')} />
+              <Fact label="Visits in all" value={c.visits.toLocaleString('en-IN')} />
+              <Fact label="Services" value={`${c.services}`} />
+            </dl>
+            <h3 className="mt-5 mb-2 text-sm font-semibold text-[var(--ink)]">Added in the last 30 days</h3>
+            {!detail ? (
+              <LoadingRows rows={2} />
+            ) : used.length === 0 ? (
+              <p className="text-sm text-[var(--muted)]">Nothing added.</p>
+            ) : (
+              <ul className="grid grid-cols-3 gap-2 tab:grid-cols-4">
+                {used.map(([key, one, many]) => (
+                  <li key={key} className="rounded-xl bg-[var(--paper)] px-3 py-2 text-xs text-[var(--muted)]">
+                    <span className="font-num block text-lg font-semibold tabular-nums text-[var(--ink)]">{detail.used[key]}</span> {detail.used[key] === 1 ? one : many}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </SectionCard>
+        </div>
 
       <SectionCard title="For you" subtitle="The clinic never sees this">
         <div className="space-y-3">
@@ -215,6 +234,7 @@ export function ClinicPage({ clinic: c, now, onBack, onChanged }: { clinic: Admi
           )}
         </div>
       </SectionCard>
+      </div>
 
       {changing && detail && (
         <ChangePlanDialog

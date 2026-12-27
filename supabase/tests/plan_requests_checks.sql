@@ -1,4 +1,4 @@
--- Checks for upgrade requests (migrations 20270110100000, 20270111100000, 20270116100000, 20270117100000, 20270118100000 and 20270120100000). Rolled back: nothing is kept. It makes its own clinics and
+-- Checks for upgrade requests (migrations 20270110100000, 20270111100000, 20270116100000, 20270117100000, 20270118100000, 20270120100000 and 20270122100000). Rolled back: nothing is kept. It makes its own clinics and
 -- borrows existing logins. The last statement raises on purpose, so the results come back as the error text.
 begin;
 
@@ -157,7 +157,15 @@ insert into platform_admin.plan_versions (plan_tier, starts_on, monthly_paise, y
 select pg_temp.price('a price that starts tomorrow changes nothing today', 3, null, null, 'year 3588');
 insert into res (name, ok, got) select 'nor do its limits', max_therapists = 1 and max_front_desk = 2, max_therapists::text from public.plan_tier_defaults('solo');
 select pg_temp.attempt('until then it can be corrected', 'ok', $q$ update platform_admin.plan_versions set starts_on = platform_admin.today() where plan_tier = 'solo' and monthly_paise = 49900 $q$);
-select pg_temp.price('on its day it is the price', 3, null, null, 'year 4788');
+update public.plan_requests set priced_on = platform_admin.today() - 1 where clinic_id = pg_temp.clinic(3); -- as if asked yesterday
+select pg_temp.price('a request from before keeps the price it was sent', 3, null, null, 'year 3588');
+select pg_temp.be(4);
+update public.plan_requests set emailed_at = now() - interval '10 minutes' where clinic_id = pg_temp.clinic(3);
+select pg_temp.attempt('asking again within the hour', 'ok', pg_temp.ask_billing(3, 'solo', 'yearly'));
+select pg_temp.price('sends no new email, so the price stays', 3, null, null, 'year 3588');
+update public.plan_requests set emailed_at = now() - interval '2 hours' where clinic_id = pg_temp.clinic(3);
+select pg_temp.attempt('asking again later', 'ok', pg_temp.ask_billing(3, 'solo', 'yearly'));
+select pg_temp.price('sends new emails, at the price of that day', 3, null, null, 'year 4788');
 insert into res (name, ok, got) select 'and the limits for clinics that get the plan from then on', max_therapists = 2 and max_members = 2, max_therapists::text from public.plan_tier_defaults('solo');
 insert into platform_admin.plan_terms (starts_on, launch_until, extra_clinic_percent) values (platform_admin.today(), platform_admin.today() - 1, 75);
 select pg_temp.price('after the launch price has ended, yearly needs a person', 3, 'yearly_ended', null, '');

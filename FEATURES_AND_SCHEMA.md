@@ -3927,11 +3927,13 @@ Sports and Inpatient are still being tested with a few clinics (`domain/earlyAcc
 leaves them out for every other clinic.
 
 **Prices and limits have one home (`20270120100000_plan_numbers.sql`).** `platform_admin.plan_versions` has one row per plan and
-start day: monthly price, yearly price per month (paise, null for Starter), therapists, front desk, other logins, visits,
+start day (a new price is a new row, added as data): monthly price, yearly price per month (paise, null for Starter), therapists, front desk, other logins, visits,
 exercises, active programs (null = unlimited). `platform_admin.plan_terms` has, by start day, the last day to join at the
 launch price (`launch_until`, null = no end) and what an extra clinic pays (`extra_clinic_percent`). The newest row that has
-started is in force, by India's date (`platform_admin.today()`) for the list and limits and by the clinic's own date for a
-request's price. A row that has started cannot be changed or removed (trigger `keep_started_numbers`): it is the history.
+started is in force, by India's date (`platform_admin.today()`). **A request keeps the prices of the day it was made**
+(`plan_requests.priced_on`, `20270122100000`): the email, QR code and WhatsApp message with that amount are already with the
+customer. Asking again an hour or more after the last email sends new ones at that day's price. The plan sheet shows no price
+while a request is open; **How to pay** does. A row that has started cannot be changed or removed (trigger `keep_started_numbers`): it is the history.
 **Never type a price or a limit anywhere else.** Who reads it:
 - The server's limits: `plan_tier_defaults(tier)` and `hep_tier_limits(tier)`, which are now `stable`.
 - The app: `plan_numbers()` (public) through `planNumbersService`, started in `main.tsx`. The last list is kept in
@@ -4344,6 +4346,7 @@ For TheraNet's owner, not for clinics: every clinic with where it is stuck, what
 - **Becoming the owner, in this order:** sign in, open `/platform-admin?setup=1`, add the authenticator app, then run `select platform_admin.make_owner('<email>')` in the SQL editor. It refuses a login without a confirmed authenticator, because until there is one, whoever knows the password could add their own. A lost authenticator is reset only in the Supabase dashboard, never in the app. `app_metadata.platform_owner` only shows the menu link.
 - **Counts only.** No patient's name, phone, note or file. Usage in the last 30 days counts rows of `audit_log` by table and date; `old_data` and `new_data` are never read. Nothing is kept on the device.
 - **Words** (`clinicStage.ts`, the one place): *Stuck* joined 3 or more days ago with no visit; *New* sooner than that; *In use* a visit saved in the last 14 days; *Quiet* had visits but none in 14 days. Test clinics appear only under Test clinics. *Paying* is a payment that is still running (`payGroup`), not merely a paid plan: plans are also given.
+- **Layout:** four tiles (Paying, Asked for a plan, Stuck, Quiet) that filter when pressed, two selects for the other groups, then a table from `tab:` up and two-line rows on a phone. What needs the owner is first and in amber (`attention`, `byAttention`): a request, over a limit, a plan ending within 7 days. A clinic opens as two columns from `desktop:` up.
 - **Change plan** (`admin_change_plan`) now or on a later day (`scheduled_plan_changes`, hourly cron `planned-plan-changes`, on the clinic's own date). A planned change is dropped when the plan changed in the meantime. Nothing is deleted by a smaller plan, and limits set by hand are kept.
 - `clinic_flags`: billing mark (`normal | free | test`) and who to write to; without a choice, `billing_contact()` takes the clinic's creator while still an admin, else the earliest admin. `actions` logs what the owner did, and their notes.
 - Shell shows the page without a clinic around it, as it does `/pay/`; `stillLeaving` keeps the page being left inside its clinic until it is gone.
