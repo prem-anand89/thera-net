@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { btnPrimary, btnSecondary, chipSelect, chipSelectChevron, ConfirmDialog, ErrorNote, inputCls, LoadingRows, pillSmAccent, pillSmNeutral, SectionCard } from '@/components/ui';
 import { formatDateDMY } from '@/domain/fiscalYear';
+import { formatAmount } from '@/domain/money';
 import { PLAN_TIER_LABELS } from '@/domain/plans';
 import type { PlanTier } from '@/domain/types';
-import { platformAdminService, type AdminClinic, type AdminClinicDetail, type BillingMark, type ClinicPerson } from '@/services/platformAdminService';
+import { platformAdminService, type AdminClinic, type AdminClinicDetail, type BillingMark, type ClinicMoney, type ClinicPerson } from '@/services/platformAdminService';
+import { ClinicPayments } from './ClinicPayments';
 import { ClinicPeople } from './ClinicPeople';
 import { DeleteClinic } from './DeleteClinic';
 import { ChangePlanDialog } from './ChangePlanDialog';
@@ -27,6 +29,9 @@ function historyLine(h: AdminClinicDetail['history'][number]): string {
     case 'plan_later_cancelled': return 'Scheduled change cancelled';
     case 'plan_later_dropped': return `Scheduled change to ${planName(d.to)} not applied: the plan had already changed`;
     case 'flags': return `Account type: ${MARKS[d.mark as BillingMark] ?? ''}`;
+    case 'payment': return `Payment recorded: ${formatAmount(Number(d.amountPaise ?? 0))}, ${planName(d.tier)}`;
+    case 'payment_undone': return `Payment undone: ${formatAmount(Number(d.amountPaise ?? 0))}`;
+    case 'price_notice': return `Price notice: ${formatAmount(Number(d.oldPaise ?? 0))} to ${formatAmount(Number(d.newPaise ?? 0))}`;
     case 'request_closed': return 'Plan request closed';
     case 'note': return 'Note';
     default: return h.action;
@@ -53,6 +58,7 @@ const Limit = ({ label, used, max, sub, warnAt = max === null ? null : max + 1 }
 export function ClinicPage({ clinic: c, now, onBack, onChanged }: { clinic: AdminClinic; now: number; onBack: () => void; onChanged: () => Promise<void> }) {
   const [deleting, setDeleting] = useState(false);
   const [detail, setDetail] = useState<AdminClinicDetail | null>(null);
+  const [money, setMoney] = useState<ClinicMoney | null>(null);
   const [people, setPeople] = useState<ClinicPerson[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -62,9 +68,10 @@ export function ClinicPage({ clinic: c, now, onBack, onChanged }: { clinic: Admi
 
   const load = useCallback(async () => {
     try {
-      const [d, p] = await Promise.all([platformAdminService.clinic(c.id), platformAdminService.clinicPeople(c.id)]);
+      const [d, p, m] = await Promise.all([platformAdminService.clinic(c.id), platformAdminService.clinicPeople(c.id), platformAdminService.clinicMoney(c.id)]);
       setDetail(d);
       setPeople(p);
+      setMoney(m);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -87,7 +94,7 @@ export function ClinicPage({ clinic: c, now, onBack, onChanged }: { clinic: Admi
     }
   }
 
-  const message = readyMessage(c, window.location.origin, now);
+  const message = readyMessage(c, window.location.origin, now, money?.renewal?.pricePaise ? Math.max(money.renewal.pricePaise - money.renewal.creditPaise, 0) : null);
   const whatsapp = whatsAppLink(c, message.text);
   const email = emailLink(c.contactEmail, message.subject, message.text);
   const over = overLimits(c);
@@ -189,6 +196,8 @@ export function ClinicPage({ clinic: c, now, onBack, onChanged }: { clinic: Admi
             {c.waitingInvites > 0 && <p className="mt-3 text-xs text-[var(--muted)]">{c.waitingInvites} {c.waitingInvites === 1 ? 'person has' : 'people have'} never signed in.</p>}
             {over.length > 0 && <p className="mt-4 rounded-xl bg-[var(--amber-light)] px-3 py-2 text-sm font-medium text-[var(--amber-strong)]">Over limit: {over.join(', ')}</p>}
           </SectionCard>
+
+          <ClinicPayments clinic={c} money={money} onChanged={async () => void (await Promise.all([load(), onChanged()]))} />
 
           <ClinicPeople people={people} now={now} />
 

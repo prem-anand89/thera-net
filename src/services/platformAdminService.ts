@@ -73,6 +73,73 @@ export interface AdminPrices {
   website: { askedAt: string; answeredAt: string | null; ok: boolean | null; message: string | null } | null;
 }
 
+export type PayPeriod = 'year' | 'month';
+export type PaidTier = Exclude<PlanTier, 'lite'>;
+export type PayMethod = 'upi' | 'bank_transfer' | 'card' | 'cash' | 'waived' | 'credit';
+/** What the next payment costs, worked out by the server (`platform_admin.quote`). */
+export interface PaymentQuote {
+  /** Null when nobody knows it: `hold` says why, and the owner types it. */
+  pricePaise: number | null;
+  hold: 'currency' | 'creator' | 'yearly_ended' | 'no_price' | null;
+  why: 'list' | 'request' | 'launch' | 'agreed' | 'notice' | 'cheaper' | 'late' | null;
+  launch: boolean;
+  creditPaise: number;
+  startsOn: string;
+  validUntil: string;
+  /** Runs on from the present paid time. */
+  renewal: boolean;
+}
+export interface ClinicPayment {
+  id: UUID;
+  paidOn: string;
+  tier: PlanTier;
+  period: PayPeriod | null;
+  amountPaise: number;
+  creditPaise: number;
+  method: PayMethod;
+  reference: string | null;
+  startsOn: string | null;
+  validUntil: string;
+  note: string | null;
+  /** What its unused part became when it ended early; null when it ran, or runs, to its end. */
+  creditedPaise: number | null;
+  /** Why it was undone; null when it was not. */
+  undone: string | null;
+  canUndo: boolean;
+}
+export interface NoticeDue {
+  tier: PaidTier;
+  period: PayPeriod;
+  oldPaise: number;
+  newPaise: number;
+  /** The first day a renewal can have the new price, when the notice goes out today. */
+  from: string;
+}
+export interface ClinicMoney {
+  today: string;
+  creditPaise: number;
+  /** What this clinic pays each time; null until its first payment. */
+  agreed: { tier: PaidTier; period: PayPeriod; pricePaise: number; launch: boolean; since: string } | null;
+  renewal: PaymentQuote | null;
+  noticeDue: NoticeDue | null;
+  notices: { at: string; emailedAt: string | null; attempts: number; oldPaise: number; newPaise: number; from: string }[];
+  payments: ClinicPayment[];
+}
+export interface NewPayment {
+  /** Made once per form, so pressing twice records one payment. */
+  id: UUID;
+  tier: PaidTier;
+  period: PayPeriod;
+  pricePaise: number;
+  amountPaise: number;
+  /** The credit that was shown. */
+  creditPaise: number;
+  method: PayMethod;
+  paidOn: string;
+  reference: string;
+  note: string;
+}
+
 export interface AdminHome {
   /** Eight times seven days, oldest first; the last one ends now. */
   weeks: { from: string; signUps: number; clinics: number; inUse: number; visits: number }[];
@@ -136,6 +203,14 @@ export const platformAdminService = {
   rebuildWebsite: () => call<void>('admin_rebuild_website'),
   clinics: () => call<AdminClinic[]>('admin_clinics'),
   clinic: (id: UUID) => call<AdminClinicDetail>('admin_clinic', { p_clinic: id }),
+  clinicMoney: (id: UUID) => call<ClinicMoney>('admin_clinic_money', { p_clinic: id }),
+  paymentQuote: (id: UUID, tier: PaidTier, period: PayPeriod, paidOn: string) => call<PaymentQuote>('admin_payment_quote', { p_clinic: id, p_tier: tier, p_period: period, p_paid_on: paidOn }),
+  recordPayment: (clinic: UUID, p: NewPayment) =>
+    call<void>('admin_record_payment', { p_id: p.id, p_clinic: clinic, p_tier: p.tier, p_period: p.period, p_price: p.pricePaise, p_amount: p.amountPaise, p_credit: p.creditPaise, p_method: p.method, p_paid_on: p.paidOn, p_reference: p.reference || null, p_note: p.note || null }),
+  undoPayment: (payment: UUID, reason: string) => call<void>('admin_undo_payment', { p_payment: payment, p_reason: reason }),
+  priceNotices: () => call<(NoticeDue & { clinicId: UUID; clinic: string; canEmail: boolean })[]>('admin_price_notices'),
+  /** By clinic, the new price that was shown: one that has changed since is refused. */
+  sendPriceNotices: (paise: Record<UUID, number>) => call<number>('admin_send_price_notices', { p_paise: paise }),
   clinicPeople: (id: UUID) => call<ClinicPerson[]>('admin_clinic_people', { p_clinic: id }),
   peopleWithoutClinic: () => call<PersonWithoutClinic[]>('admin_people_without_clinic'),
   /** `on` (YYYY-MM-DD) for a later day; null for now. */

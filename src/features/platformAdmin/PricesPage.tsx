@@ -206,9 +206,51 @@ function Website({ website, busy, onRebuild }: { website: AdminPrices['website']
   );
 }
 
+type Notice = Awaited<ReturnType<typeof platformAdminService.priceNotices>>[number];
+/** Clinics whose agreed price is below the list, and who have not been told: nothing changes for them until they are. */
+function Notices({ notices, busy, onSend }: { notices: Notice[]; busy: boolean; onSend: (list: Notice[]) => void }) {
+  const [asking, setAsking] = useState(false);
+  const can = notices.filter((n) => n.canEmail);
+  if (notices.length === 0) return null;
+  return (
+    <SectionCard
+      title="Price notices to send"
+      subtitle="These clinics keep their agreed price until 30 days after the notice"
+      action={
+        <button type="button" className={btnPrimary} disabled={busy || can.length === 0} onClick={() => setAsking(true)}>
+          Send {can.length === 1 ? 'notice' : `${can.length} notices`}
+        </button>
+      }
+    >
+      <ul className="divide-y divide-[var(--border)] text-sm">
+        {notices.map((n) => (
+          <li key={n.clinicId} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2">
+            <span className="font-medium break-words text-[var(--ink)]">{n.clinic}</span>
+            <span className="font-num tabular-nums text-[var(--muted)]">
+              {formatAmount(n.oldPaise)} <span aria-label="to">→</span> <span className="font-semibold text-[var(--ink)]">{formatAmount(n.newPaise)}</span> a {n.period}, {n.canEmail ? `renewals from ${formatDateDMY(n.from)}` : 'no confirmed email'}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <ConfirmDialog
+        open={asking}
+        title={`Email ${can.length} ${can.length === 1 ? 'clinic' : 'clinics'} about the new price?`}
+        message="Each gets its old and new price, and the first renewal it applies to. An email that was sent cannot be taken back."
+        confirmLabel={can.length === 1 ? 'Send notice' : 'Send notices'}
+        onCancel={() => setAsking(false)}
+        onConfirm={() => {
+          setAsking(false);
+          onSend(can);
+        }}
+      />
+    </SectionCard>
+  );
+}
+
 /** Prices and limits: what is in force, what is scheduled, changing them, and the history. */
 export function PricesPage() {
   const [prices, setPrices] = useState<AdminPrices | null>(null);
+  const [notices, setNotices] = useState<Notice[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -216,7 +258,9 @@ export function PricesPage() {
 
   const load = useCallback(async () => {
     try {
-      setPrices(await platformAdminService.prices());
+      const [p, n] = await Promise.all([platformAdminService.prices(), platformAdminService.priceNotices()]);
+      setPrices(p);
+      setNotices(n);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -231,7 +275,7 @@ export function PricesPage() {
     return () => clearTimeout(timer);
   }, [waiting, prices, load]);
 
-  async function act(run: () => Promise<void>) {
+  async function act(run: () => Promise<unknown>) {
     if (busy) return;
     setBusy(true);
     setError(null);
@@ -296,6 +340,7 @@ export function PricesPage() {
           <ChangeList changes={changesBetween(now, listOn(prices, next))} />
         </SectionCard>
       )}
+      <Notices notices={notices} busy={busy} onSend={(list) => void act(() => platformAdminService.sendPriceNotices(Object.fromEntries(list.map((n) => [n.clinicId, n.newPaise]))))} />
       <div className="grid grid-cols-1 items-start gap-4 desktop:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <SectionCard title="Price history">
           <ul className="divide-y divide-[var(--border)]">

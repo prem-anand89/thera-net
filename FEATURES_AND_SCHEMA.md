@@ -4201,8 +4201,7 @@ Founder operations and subscription tracking run entirely through Supabase Studi
 ### Operating Functions
 - **`platform_admin.clinic_today(p_clinic_id uuid) returns date`**: Current date in the clinic's local timezone.
 - **`platform_admin.set_clinic_tier(p_clinic_id, p_tier, p_status default null, p_preserve_custom_limits default true)`**: Updates `clinic_plans`. Custom limits (differing from tier defaults) are preserved unless `p_preserve_custom_limits` is false; standard limits adjust to the new tier defaults. If `p_status` is null, the existing status is preserved.
-- **`platform_admin.record_subscription_payment(p_clinic_id, p_tier, p_amount_paise, p_payment_method, p_payment_reference, p_duration_days default 30, p_notes default null)`**: Inserts ledger entry, extends from existing unexpired validity if currently active, and atomically sets plan to `active` via `set_clinic_tier`.
-- **`platform_admin.void_subscription_payment(p_payment_id, p_reason)`**: Voids an erroneous payment with required reason; validity falls back to previous valid payment.
+- **Recording and undoing a payment**: in the owner's panel (`admin_record_payment`, `admin_undo_payment`); the two older SQL functions were dropped in `20270127100000`.
 - **`platform_admin.lock_overdue_clinics(p_dry_run default true)`**: Previews or locks overdue clinics past the 7-day grace period to `read_only`. Deliberate manual action only — no automated cron jobs lock clinics.
 
 ### Realtime Path & Client Synchronization
@@ -4222,17 +4221,13 @@ select * from platform_admin.renewals_due;
 -- 3. Upgrade or change a clinic's tier manually
 select platform_admin.set_clinic_tier('<clinic id>', 'solo');
 
--- 4. Record a subscription payment (automatically activates and extends plan)
-select platform_admin.record_subscription_payment('<clinic id>', 'solo', 79900, 'upi', 'UTR123', 30, 'Paid via GPay');
+-- 4. Record or undo a payment: in the owner's panel, on the clinic's page
 
--- 5. Void an erroneous payment entry
-select platform_admin.void_subscription_payment('<payment id>', 'Entered twice');
-
--- 6. Lock overdue clinics (preview first, then apply)
+-- 5. Lock overdue clinics (preview first, then apply)
 select * from platform_admin.lock_overdue_clinics();       -- preview (dry run)
 select * from platform_admin.lock_overdue_clinics(false);  -- apply (locks to read_only)
 ```
-*Note on unlocking:* Recording a payment via `record_subscription_payment` automatically sets the clinic's plan status back to `active`.
+*Note on unlocking:* Recording a payment automatically sets the clinic's plan status back to `active`.
 
 ---
 
@@ -4355,7 +4350,14 @@ For TheraNet's owner, not for clinics: every clinic with where it is stuck, what
 - **Becoming the owner, in this order:** sign in, open `/platform-admin?setup=1`, add the authenticator app, then run `select platform_admin.make_owner('<email>')` in the SQL editor. It refuses a login without a confirmed authenticator, because until there is one, whoever knows the password could add their own. A lost authenticator is reset only in the Supabase dashboard, never in the app. `app_metadata.platform_owner` only shows the menu link.
 - **Counts only.** No patient's name, phone, note or file. Usage in the last 30 days counts rows of `audit_log` by table and date; `old_data` and `new_data` are never read. Nothing is kept on the device.
 - **Words** (`clinicStage.ts`, the one place; the code names are `stuck`, `new`, `inUse`, `quiet`): *Not started* joined 3 or more days ago with no visit; *New* sooner than that; *Active* a visit saved in the last 14 days; *Inactive* had visits but none in 14 days. *Paying* is a payment that is still running (`payGroup`); *Unpaid plan* is a paid plan without one, as plans are also given. Test clinics appear only under Test clinics. Keep the panel's wording short and professional.
-- **Prices** (`PricesPage.tsx`, pure model `priceChange.ts`; `20270126100000_admin_prices.sql`): what is in force, a form for every price, limit and offer, a review with old → new before anything is saved, one scheduled change at a time (removable until its day), and the history. `admin_save_prices` checks everything again and inserts rows into `plan_versions` / `plan_terms`. The half-hourly cron `start-plan-numbers` runs `platform_admin.start_numbers()`: on the day, **a higher limit reaches every clinic on the plan that has the standard number; a limit set by hand stays; a lower limit reaches only clinics that get the plan later** (exercises and home programs have no number per clinic, so they change for all at once), then the website is asked to rebuild. `applied_at` marks a row whose day is done. **Not built yet:** the agreed price per clinic, so the screen only warns about the 30 days' notice when a clinic is paying.
+- **Prices** (`PricesPage.tsx`, pure model `priceChange.ts`; `20270126100000_admin_prices.sql`): what is in force, a form for every price, limit and offer, a review with old → new before anything is saved, one scheduled change at a time (removable until its day), and the history. `admin_save_prices` checks everything again and inserts rows into `plan_versions` / `plan_terms`. The half-hourly cron `start-plan-numbers` runs `platform_admin.start_numbers()`: on the day, **a higher limit reaches every clinic on the plan that has the standard number; a limit set by hand stays; a lower limit reaches only clinics that get the plan later** (exercises and home programs have no number per clinic, so they change for all at once), then the website is asked to rebuild. `applied_at` marks a row whose day is done. A new list never changes what a clinic already pays: see the agreed price below.
+- **Agreed price and payments** (`ClinicPayments.tsx`; `20270127100000_agreed_price.sql`; checks in `agreed_price_checks.sql`). Follows the website's Terms. **`platform_admin.quote(clinic, tier, period, paid_on)` is the one place the next payment is worked out**; `admin_record_payment` works it out again and refuses when the credit has changed.
+  - `platform_admin.agreed_prices`: one row per clinic that has paid (plan, period, price, launch or not, since). `list_price()` is the list for a day, half for an extra clinic; `plan_request_price()` uses it too.
+  - **On time** = paid up to 7 days after the paid time ends; the renewal then runs on from the old end. **Launch price** (yearly, bought by `launch_until`): kept at every on-time renewal, never needs a notice; late means today's list. **Everyone else:** a higher list price counts only for renewals from `price_notices.effective_from` on, at least 30 days after the email went out, and never above the price in the notice; a cheaper list counts at once. An open plan request keeps its day's price for 30 days.
+  - **Credit:** another plan, or Starter (`set_clinic_tier` to `lite`), ends the running payments (`ended_at`, `valid_until` moved back, `bought_until` keeps the old day) and their unused part becomes `credited_paise`. Balance = credited less `credit_paise` used, with no end date. A payment is worth money + credit used, so credit is not lost by a second change. A waived payment uses and gives none.
+  - **Undo** (`admin_undo_payment`): the latest payment only; puts back the plan, limits, agreed price and the payments it ended, from `before`. Refused when the plan has changed since. It moves no money.
+  - **Notices:** `admin_send_price_notices` (Prices tab or the clinic's page) saves them; `brevo-mailer` sends them (`claim_price_notices`, `_shared/priceNotice.ts`) with the plan request emails' timer. Never sent by themselves.
+  - Not built: a payment link for a renewal, and an automatic amount on the payment page for a clinic that already pays.
 - **Website rebuild:** `ask_website_rebuild()` calls the `website-rebuild` function (hook secret), which posts to the secret **`WEBSITE_DEPLOY_HOOK`** and reports to `website_rebuilds`. Without the secret the screen says "Not connected". A failure never undoes a price; **Try again** asks once more. The address is never shown or logged.
 - **People** on a clinic's page (`admin_clinic_people`, `20270123100000`): every login with name, email, role and when it last opened the app there, then active therapists without a login. Amber: never signed in, or unused for 60 days. To look at only; no device, place or sign-in history.
 - **Home** (`admin_home`, `20270124100000`; `AdminHome.tsx`): the last 7 days against the 7 before (self sign-ups, clinics that joined, clinics that added a patient, visit, note or appointment, visits added), eight such weeks as charts, where the clinics are now, what needs the owner, and what happened in 30 days (joined, first patient, first visit, asked for a plan, plan changed). Clinic names and counts only; test clinics are left out.

@@ -106,3 +106,15 @@ describe('what needs the owner', () => {
     expect(list.sort(byAttention).map((c) => c.id)).toEqual(['asked', 'over', 'today', 'old', 'never']);
   });
 });
+
+describe('the renewal message', () => {
+  const ending = clinic({ paidUntil: '2027-01-24', daysLeft: 4 });
+  it('says when the plan ends and what the renewal costs', () => {
+    expect(readyMessage(ending, 'https://app.example.com', NOW, 42900).text).toContain('The Solo plan for Apex Physio is paid until 24/01/27. The renewal is ₹429. Shall I send you the payment details?');
+    expect(readyMessage(ending, 'https://app.example.com', NOW, 0).text).toContain('Your credit covers the renewal.');
+  });
+  it('is not sent to a free or test clinic', () => {
+    expect(readyMessage({ ...ending, mark: 'free' }, 'x', NOW).text).not.toContain('renewal');
+    expect(readyMessage({ ...ending, tier: 'lite' }, 'x', NOW).text).not.toContain('paid until');
+  });
+});
