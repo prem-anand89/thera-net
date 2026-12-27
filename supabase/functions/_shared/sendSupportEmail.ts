@@ -1,5 +1,6 @@
 import type { PlanRequestRow, SupportEmail } from './supportEmails.ts';
 import { planRequestEmail } from './supportEmails.ts';
+import { paymentEmail, paymentWhatsApp, QR_LINE, type UpiPayee } from './paymentEmail.ts';
 
 export interface MailerDeps {
   apiKey: string;
@@ -7,6 +8,10 @@ export interface MailerDeps {
   fetch: typeof fetch;
   /** Waits between tries; replaced in tests. */
   sleep?: (ms: number) => Promise<void>;
+  /** Null until its secrets are set: customers then get no payment email. */
+  payee?: UpiPayee | null;
+  /** A QR code of the text, as a base64 PNG. */
+  qrPng?: (text: string) => Promise<string>;
 }
 
 /** One try, then again after 1 and 4 seconds. */
@@ -14,18 +19,19 @@ const RETRY_AFTER_MS = [1_000, 4_000];
 const TIMEOUT_MS = 10_000;
 
 /**
- * Sends one email to the support inbox. A dropped connection, a busy or a broken Brevo is tried again; a refusal (a wrong
+ * Sends one email to the support inbox, or to the customer it names (`to`). A dropped connection, a busy or a broken Brevo is tried again; a refusal (a wrong
  * key, a bad address) is not, because it would only be refused again. Throws with the reason when it did not go out.
  */
 export async function sendSupportEmail(mail: SupportEmail, deps: MailerDeps): Promise<void> {
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
   const body = JSON.stringify({
     sender: { name: 'TheraNet', email: deps.supportEmail },
-    to: [{ email: deps.supportEmail }],
+    to: [mail.to ?? { email: deps.supportEmail }],
     ...(mail.replyTo ? { replyTo: mail.replyTo } : {}),
     subject: mail.subject,
     htmlContent: mail.html,
     textContent: mail.text,
+    ...(mail.attachment ? { attachment: mail.attachment } : {}),
   });
   for (let attempt = 0; ; attempt++) {
     let reason: string;
@@ -48,24 +54,55 @@ export async function sendSupportEmail(mail: SupportEmail, deps: MailerDeps): Pr
   }
 }
 
+interface PlanRequestStore {
+  claim: () => Promise<PlanRequestRow[]>;
+  markSent: (requestId: string) => Promise<void>;
+  markPaymentSent: (requestId: string) => Promise<void>;
+}
+const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** Sends the customer the payment details once, and returns what to tell support about it. Never throws. */
+async function sendPaymentDetails(row: PlanRequestRow, db: PlanRequestStore, deps: MailerDeps, log: (message: string) => void): Promise<string> {
+  if (row.payment_emailed_at) return 'Sent';
+  const mail = paymentEmail(row, deps.payee ?? null);
+  if ('skip' in mail) return `Not sent: ${mail.skip}. Please send the price yourself.`;
+  const { asked, upiUri, ...email } = mail;
+  try {
+    // The email says everything the code does, so it goes without one rather than not at all.
+    const qr = await deps.qrPng?.(upiUri).catch((error) => log(`plan request ${row.request_id}: no QR code: ${reasonOf(error)}`));
+    await sendSupportEmail(
+      qr
+        ? { ...email, attachment: [{ name: 'theranet-upi-qr.png', content: qr }] }
+        : { ...email, html: email.html.replace(QR_LINE, ''), text: email.text.replace(QR_LINE, '') },
+      deps
+    );
+  } catch (error) {
+    log(`plan request ${row.request_id}: payment email not sent: ${reasonOf(error)}`);
+    return 'Could not be sent. Please send the price yourself.';
+  }
+  await db.markPaymentSent(row.request_id).catch((error) => log(`plan request ${row.request_id}: payment email sent but not recorded: ${reasonOf(error)}`));
+  return `Sent, asking for ${asked}`;
+}
+
 /**
  * Emails every plan request that is due. One that fails is logged and stays unsent, so the next run of the timer tries it
- * again (`claim_plan_request_emails` spaces the tries out). One failure never holds up the others.
+ * again (`claim_plan_request_emails` spaces the tries out). One failure never holds up the others. The customer's payment
+ * details go first, so that the email to support can say whether they did.
  */
 export async function sendDuePlanRequests(
-  db: { claim: () => Promise<PlanRequestRow[]>; markSent: (requestId: string) => Promise<void> },
+  db: PlanRequestStore,
   deps: MailerDeps,
   log: (message: string) => void = console.error
 ): Promise<{ sent: number; failed: number }> {
   const summary = { sent: 0, failed: 0 };
   for (const row of await db.claim()) {
     try {
-      await sendSupportEmail(planRequestEmail(row), deps);
+      await sendSupportEmail(planRequestEmail(row, await sendPaymentDetails(row, db, deps, log), paymentWhatsApp(row, deps.payee ?? null)), deps);
       await db.markSent(row.request_id);
       summary.sent++;
     } catch (error) {
       summary.failed++;
-      log(`plan request ${row.request_id}: email not sent (try ${row.attempt}): ${error instanceof Error ? error.message : String(error)}`);
+      log(`plan request ${row.request_id}: email not sent (try ${row.attempt}): ${reasonOf(error)}`);
     }
   }
   return summary;
