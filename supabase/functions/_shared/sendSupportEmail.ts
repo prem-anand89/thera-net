@@ -16,7 +16,7 @@ export interface MailerDeps {
   qrPng?: (text: string) => Promise<string>;
 }
 
-const APP_ORIGIN = 'https://thera-net-three.vercel.app';
+export const APP_ORIGIN = 'https://thera-net-three.vercel.app';
 
 /** One try, then again after 1 and 4 seconds. */
 const RETRY_AFTER_MS = [1_000, 4_000];

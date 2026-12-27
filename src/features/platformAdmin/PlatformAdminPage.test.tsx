@@ -47,6 +47,7 @@ beforeEach(() => {
     if (fn === 'admin_people_without_clinic') return { data: [{ id: 'p1', email: 'new@example.com', name: null, signedUpAt: at(4), lastSignInAt: at(4), invited: false, confirmed: true, chosePlan: 'solo' }], error: null };
     if (fn === 'admin_clinic') return { data: { used: { visits: 12, invoices: 5 }, admins: [{ userId: 'u1', name: 'Asha', email: 'asha@example.com', contact: true }], history: [] }, error: null };
     if (fn === 'admin_prices') return { data: priceData, error: null };
+    if (fn === 'admin_reminders') return { data: { on: true, sent: 3, failing: 0 }, error: null };
     if (fn === 'admin_price_notices') return { data: notices, error: null };
     if (fn === 'admin_clinic_money') return { data: money(), error: null };
     if (fn === 'admin_home') {
@@ -302,6 +303,17 @@ describe('prices', () => {
     expect(screen.getByText(/WEBSITE_DEPLOY_HOOK/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(calls('admin_rebuild_website')).toHaveLength(1));
+  });
+
+  it('renewal reminders can be switched off', async () => {
+    await openPrices();
+    const group = within(screen.getByRole('group', { name: 'Renewal reminders' }));
+    expect(group.getByRole('button', { name: 'On' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Sent in the last 30 days: 3')).toBeInTheDocument();
+    fireEvent.click(group.getByRole('button', { name: 'On' }));
+    expect(calls('admin_set_reminders')).toEqual([]);
+    fireEvent.click(group.getByRole('button', { name: 'Off' }));
+    await waitFor(() => expect(calls('admin_set_reminders')).toEqual([{ p_on: false }]));
   });
 
   it('lists the clinics to tell about a higher price, and emails only those with an address after asking', async () => {

@@ -31,6 +31,7 @@ function historyLine(h: AdminClinicDetail['history'][number]): string {
     case 'flags': return `Account type: ${MARKS[d.mark as BillingMark] ?? ''}`;
     case 'payment': return `Payment recorded: ${formatAmount(Number(d.amountPaise ?? 0))}, ${planName(d.tier)}`;
     case 'payment_undone': return `Payment undone: ${formatAmount(Number(d.amountPaise ?? 0))}`;
+    case 'renewal_reminder': return `Renewal reminder emailed, ${d.days === 1 ? '1 day' : '7 days'} before ${formatDateDMY(String(d.until))}`;
     case 'price_notice': return `Price notice: ${formatAmount(Number(d.oldPaise ?? 0))} to ${formatAmount(Number(d.newPaise ?? 0))}`;
     case 'request_closed': return 'Plan request closed';
     case 'note': return 'Note';
