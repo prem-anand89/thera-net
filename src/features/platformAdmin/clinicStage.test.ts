@@ -69,7 +69,7 @@ describe('limits and filters', () => {
 describe('changing to a smaller plan', () => {
   it('warns about people over the new limits and what they used lately', () => {
     const c = clinic({ tier: 'clinic_plus', therapists: 4, frontDesk: 3, otherLogins: 6 });
-    expect(changeWarnings(c, 'solo', { invoices: 5, leave: 1, visits: 90 })).toEqual(['4 therapists of 1', '3 front desk logins of 2', '6 other logins of 1', '1 leave request in the last 30 days']);
+    expect(changeWarnings(c, 'solo', { invoices: 5, leave: 1, visits: 90 })).toEqual(['4 therapists of 1', '3 front desk logins of 2', '6 staff logins of 1', '1 leave request in the last 30 days']);
     expect(changeWarnings(c, 'lite', { invoices: 5 })).toContain('5 bills made in the last 30 days');
   });
   it('a bigger plan has nothing to warn about', () => expect(changeWarnings(clinic({ therapists: 9 }), 'clinic', { invoices: 5 })).toEqual([]));
@@ -95,7 +95,7 @@ describe('what needs the owner', () => {
   const ask = { requests: [{ id: 'r', tier: 'clinic' as const, billing: null, createdAt: daysAgo(1) }] };
   it('says why, a request first', () => {
     expect(attention(clinic(ask))).toBe('asked');
-    expect(attention(clinic({ therapists: 3 }))).toBe('Over the limit: 3 therapists of 1');
+    expect(attention(clinic({ therapists: 3 }))).toBe('Over limit: 3 therapists of 1');
     expect([7, 1, 0, -2].map((daysLeft) => attention(clinic({ daysLeft })))).toEqual(['Plan ends in 7 days', 'Plan ends in 1 day', 'Plan ends today', 'Plan has ended']);
   });
   it('says nothing for a clinic that is fine, free by choice with an old payment, or a test', () => {

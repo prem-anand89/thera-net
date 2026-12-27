@@ -4,9 +4,11 @@ import { BrandMark } from '@/components/BrandMark';
 import { btnSecondary, LoadingRows, pillSmNeutral, segBtn, segGroup } from '@/components/ui';
 import { PLAN_TIER_LABELS } from '@/domain/plans';
 import type { PlanTier } from '@/domain/types';
-import { AdminAccessError, platformAdminService, type AdminClinic, type PersonWithoutClinic } from '@/services/platformAdminService';
+import { AdminAccessError, platformAdminService, type AdminClinic, type AdminHome as Home, type PersonWithoutClinic } from '@/services/platformAdminService';
+import { AdminHome } from './AdminHome';
 import { ago, card, ClinicList, Initials } from './ClinicList';
 import { ClinicPage } from './ClinicPage';
+import type { ClinicGroup } from './clinicStage';
 import { emailLink } from './messages';
 import { EnterCode, SetUpAuthenticator } from './SecondStep';
 
@@ -15,7 +17,7 @@ type Load =
   | { state: 'code' }
   | { state: 'refused' }
   | { state: 'failed'; message: string }
-  | { state: 'ready'; clinics: AdminClinic[]; people: PersonWithoutClinic[]; at: number };
+  | { state: 'ready'; home: Home; clinics: AdminClinic[]; people: PersonWithoutClinic[]; at: number };
 
 /**
  * The owner's page (`/platform-admin`): every clinic, where it is stuck, and changing its plan. The server decides who may
@@ -25,7 +27,8 @@ export function PlatformAdminPage() {
   const search = useSearch({ strict: false }) as { clinic?: string; setup?: number };
   const navigate = useNavigate();
   const [load, setLoad] = useState<Load>({ state: 'loading' });
-  const [tab, setTab] = useState<'clinics' | 'people'>('clinics');
+  const [tab, setTab] = useState<'home' | 'clinics' | 'people'>('home');
+  const [group, setGroup] = useState<ClinicGroup>('all');
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -37,8 +40,8 @@ export function PlatformAdminPage() {
   const refresh = useCallback(async () => {
     let next: Load;
     try {
-      const [clinics, people] = await Promise.all([platformAdminService.clinics(), platformAdminService.peopleWithoutClinic()]);
-      next = { state: 'ready', clinics, people, at: Date.now() };
+      const [home, clinics, people] = await Promise.all([platformAdminService.home(), platformAdminService.clinics(), platformAdminService.peopleWithoutClinic()]);
+      next = { state: 'ready', home, clinics, people, at: Date.now() };
     } catch (e) {
       next = e instanceof AdminAccessError ? { state: e.need === 'code' ? 'code' : 'refused' } : { state: 'failed', message: e instanceof Error ? e.message : String(e) };
     }
@@ -57,11 +60,14 @@ export function PlatformAdminPage() {
 
   const tabs = load.state === 'ready' && (
     <div role="group" aria-label="View" className={segGroup}>
+      <button type="button" aria-pressed={tab === 'home'} className={segBtn(tab === 'home')} onClick={() => setTab('home')}>
+        Home
+      </button>
       <button type="button" aria-pressed={tab === 'clinics'} className={segBtn(tab === 'clinics')} onClick={() => setTab('clinics')}>
         Clinics
       </button>
       <button type="button" aria-pressed={tab === 'people'} className={segBtn(tab === 'people')} onClick={() => setTab('people')}>
-        No clinic yet ({load.people.length})
+        No clinic ({load.people.length})
       </button>
     </div>
   );
@@ -100,9 +106,21 @@ export function PlatformAdminPage() {
         ) : (
           <>
             {tabs}
+            {tab === 'home' && (
+              <AdminHome
+                home={load.home}
+                clinics={load.clinics}
+                now={load.at}
+                onOpen={open}
+                onGroup={(g) => {
+                  setGroup(g);
+                  setTab('clinics');
+                }}
+              />
+            )}
             {/* Kept while the other view is open, so a search or filter is still there on return. */}
             <div hidden={tab !== 'clinics'}>
-              <ClinicList clinics={load.clinics} now={load.at} onOpen={open} />
+              <ClinicList clinics={load.clinics} now={load.at} group={group} onGroup={setGroup} onOpen={open} />
             </div>
             {tab === 'people' && <People people={load.people} now={load.at} />}
           </>
@@ -116,7 +134,7 @@ function People({ people, now }: { people: PersonWithoutClinic[]; now: number })
   if (people.length === 0) return <p className="py-8 text-center text-sm text-[var(--muted)]">Everyone with a login has a clinic.</p>;
   return (
     <div className="space-y-3">
-      <p className="text-sm text-[var(--muted)]">Logins that belong to no clinic: they stopped during sign-up, or their clinic was deleted.</p>
+      <p className="text-sm text-[var(--muted)]">Logins without a clinic: sign-up was not completed, or the clinic was deleted.</p>
       <ul className={`${card} divide-y divide-[var(--border)]`}>
         {people.map((p) => {
           const mail = p.confirmed && !p.invited

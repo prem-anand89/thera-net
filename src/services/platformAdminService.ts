@@ -43,6 +43,12 @@ export interface AdminClinicDetail {
   history: { at: string; action: string; from?: PlanTier | null; to?: PlanTier | null; details?: Record<string, unknown>; note?: string | null }[];
 }
 
+export interface AdminHome {
+  /** Eight times seven days, oldest first; the last one ends now. */
+  weeks: { from: string; signUps: number; clinics: number; inUse: number; visits: number }[];
+  events: { at: string; kind: 'joined' | 'firstPatient' | 'firstVisit' | 'asked' | 'plan'; clinicId: UUID; clinic: string; tier: PlanTier | null }[];
+}
+
 /** Someone who works at a clinic. `role` null: a therapist without a login. */
 export interface ClinicPerson {
   id: UUID;
@@ -91,6 +97,7 @@ async function call<T>(fn: string, args?: Record<string, unknown>): Promise<T> {
  * kept on the device.
  */
 export const platformAdminService = {
+  home: () => call<AdminHome>('admin_home'),
   clinics: () => call<AdminClinic[]>('admin_clinics'),
   clinic: (id: UUID) => call<AdminClinicDetail>('admin_clinic', { p_clinic: id }),
   clinicPeople: (id: UUID) => call<ClinicPerson[]>('admin_clinic_people', { p_clinic: id }),
@@ -100,5 +107,7 @@ export const platformAdminService = {
   cancelPlannedChange: (id: UUID) => call<void>('admin_cancel_planned_change', { p_clinic: id }),
   setFlags: (id: UUID, mark: BillingMark, contact: UUID | null) => call<void>('admin_set_clinic_flags', { p_clinic: id, p_mark: mark, p_contact: contact }),
   addNote: (id: UUID, note: string) => call<void>('admin_add_note', { p_clinic: id, p_note: note }),
+  /** Only a clinic without records; `name` as typed by the owner. */
+  removeEmptyClinic: (id: UUID, name: string) => call<void>('admin_remove_empty_clinic', { p_clinic: id, p_name: name }),
   closeRequest: (requestId: UUID, note: string) => call<void>('admin_close_request', { p_request: requestId, p_note: note || null }),
 };
