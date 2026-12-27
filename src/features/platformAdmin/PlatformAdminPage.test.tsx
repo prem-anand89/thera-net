@@ -29,12 +29,14 @@ const clinic = (change: Partial<AdminClinic>): AdminClinic => ({
 let clinics: AdminClinic[];
 let priceData: AdminPrices;
 let notices: unknown[];
+let checks: unknown[];
 let fail: { code: string; hint?: string; message: string } | null;
 const calls = (fn: string) => rpc.mock.calls.filter((c) => c[0] === fn).map((c) => c[1]);
 
 beforeEach(() => {
   search = {};
   fail = null;
+  checks = [];
   notices = [];
   priceData = prices({ versions: prices().versions.filter((v) => v.startsOn < '2027-02-10') });
   clinics = [clinic({}), clinic({ id: 'c2', name: 'Zen Rehab', visits: 0, patients: 0, phone: null }), clinic({ id: 'c3', name: 'Try-out', mark: 'test' })];
@@ -48,6 +50,7 @@ beforeEach(() => {
     if (fn === 'admin_clinic') return { data: { used: { visits: 12, invoices: 5 }, admins: [{ userId: 'u1', name: 'Asha', email: 'asha@example.com', contact: true }], history: [] }, error: null };
     if (fn === 'admin_prices') return { data: priceData, error: null };
     if (fn === 'admin_reminders') return { data: { on: true, sent: 3, failing: 0 }, error: null };
+    if (fn === 'admin_payment_checks') return { data: checks, error: null };
     if (fn === 'admin_price_notices') return { data: notices, error: null };
     if (fn === 'admin_clinic_money') return { data: money(), error: null };
     if (fn === 'admin_home') {
@@ -324,5 +327,44 @@ describe('prices', () => {
     expect(calls('admin_send_price_notices')).toEqual([]);
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Send notice' }));
     await waitFor(() => expect(calls('admin_send_price_notices')).toEqual([{ p_paise: { c1: 49900 } }]));
+  });
+});
+
+describe('a clinic that says it has paid', () => {
+  const check = { id: 'pay1', clinicId: 'c1', clinic: 'Apex Physio', tier: 'solo', period: 'year', amountPaise: 358800, reference: '412833901175', at: at(0), renewal: false };
+  const box = async () => within(await screen.findByRole('region', { name: 'Payments to check' }));
+
+  it('is the first thing on Home, with the reference to look for', async () => {
+    checks = [check];
+    render(<PlatformAdminPage />);
+    const b = await box();
+    expect(b.getByText(/says it has paid ₹3,588 for Solo, yearly/)).toBeInTheDocument();
+    expect(b.getByText('4128 3390 1175')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['Received', true],
+    ['Not received', false],
+  ])('%s asks first, then answers', async (name, received) => {
+    checks = [check];
+    render(<PlatformAdminPage />);
+    fireEvent.click((await box()).getByRole('button', { name }));
+    expect(calls('admin_check_payment')).toEqual([]);
+    checks = [];
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Payments to check' })).toBeNull());
+    expect(calls('admin_check_payment')).toEqual([{ p_payment: 'pay1', p_received: received }]);
+  });
+
+  it('is on that clinic’s page only', async () => {
+    checks = [check];
+    search = { clinic: 'c2' };
+    render(<PlatformAdminPage />);
+    expect(await screen.findByRole('heading', { name: 'Zen Rehab' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Payments to check' })).toBeNull();
+    cleanup();
+    search = { clinic: 'c1' };
+    render(<PlatformAdminPage />);
+    expect((await box()).getByRole('button', { name: 'Received' })).toBeInTheDocument();
   });
 });

@@ -4,8 +4,9 @@ import { formatDateDMY } from '@/domain/fiscalYear';
 import { formatAmount } from '@/domain/money';
 import { PLAN_TIER_LABELS } from '@/domain/plans';
 import type { PlanTier } from '@/domain/types';
-import { platformAdminService, type AdminClinic, type AdminClinicDetail, type BillingMark, type ClinicMoney, type ClinicPerson } from '@/services/platformAdminService';
+import { platformAdminService, type AdminClinic, type AdminClinicDetail, type BillingMark, type ClinicMoney, type ClinicPerson, type PaymentCheck } from '@/services/platformAdminService';
 import { ClinicPayments } from './ClinicPayments';
+import { PaymentChecks } from './PaymentChecks';
 import { ClinicPeople } from './ClinicPeople';
 import { DeleteClinic } from './DeleteClinic';
 import { ChangePlanDialog } from './ChangePlanDialog';
@@ -30,6 +31,8 @@ function historyLine(h: AdminClinicDetail['history'][number]): string {
     case 'plan_later_dropped': return `Scheduled change to ${planName(d.to)} not applied: the plan had already changed`;
     case 'flags': return `Account type: ${MARKS[d.mark as BillingMark] ?? ''}`;
     case 'payment': return `Payment recorded: ${formatAmount(Number(d.amountPaise ?? 0))}, ${planName(d.tier)}`;
+    case 'said_paid': return `Clinic says it has paid ${formatAmount(Number(d.amountPaise ?? 0))} for ${planName(d.tier)}`;
+    case 'payment_not_received': return `Payment not received: ${formatAmount(Number(d.amountPaise ?? 0))}`;
     case 'payment_undone': return `Payment undone: ${formatAmount(Number(d.amountPaise ?? 0))}`;
     case 'renewal_reminder': return `Renewal reminder emailed, ${d.days === 1 ? '1 day' : '7 days'} before ${formatDateDMY(String(d.until))}`;
     case 'price_notice': return `Price notice: ${formatAmount(Number(d.oldPaise ?? 0))} to ${formatAmount(Number(d.newPaise ?? 0))}`;
@@ -56,7 +59,7 @@ const Limit = ({ label, used, max, sub, warnAt = max === null ? null : max + 1 }
   </div>
 );
 
-export function ClinicPage({ clinic: c, now, onBack, onChanged }: { clinic: AdminClinic; now: number; onBack: () => void; onChanged: () => Promise<void> }) {
+export function ClinicPage({ clinic: c, checks, now, onBack, onChanged }: { clinic: AdminClinic; checks: PaymentCheck[]; now: number; onBack: () => void; onChanged: () => Promise<void> }) {
   const [deleting, setDeleting] = useState(false);
   const [detail, setDetail] = useState<AdminClinicDetail | null>(null);
   const [money, setMoney] = useState<ClinicMoney | null>(null);
@@ -158,6 +161,7 @@ export function ClinicPage({ clinic: c, now, onBack, onChanged }: { clinic: Admi
       </div>
 
       {!changing && <ErrorNote message={error} />}
+      <PaymentChecks checks={checks} now={now} onAnswered={async () => void (await Promise.all([load(), onChanged()]))} />
       {c.requests.map((r) => (
         <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--amber)] bg-[var(--amber-light)] px-4 py-3 text-sm text-[var(--amber-strong)]">
           <p>

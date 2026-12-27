@@ -99,6 +99,60 @@ describe('the payment page', () => {
   });
 });
 
+describe('I have paid', () => {
+  const open = async (number: string) => {
+    fireEvent.click(await screen.findByRole('button', { name: 'I have paid' }));
+    fireEvent.change(screen.getByLabelText('12-digit number'), { target: { value: number } });
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on my plan' }));
+  };
+  beforeEach(() => {
+    window.scrollTo = vi.fn();
+    answer({ ...pay, canSayPaid: true });
+  });
+
+  it('sends the reference with the amount that was shown, and says that the plan is on', async () => {
+    render(<PlanPaymentPage />);
+    await screen.findByRole('button', { name: 'I have paid' });
+    answer({ state: 'checking', clinic: 'Asha Physio', plan: 'Solo', until: '2028-02-01' });
+    await open('4128 3390 1175');
+    expect(await screen.findByRole('heading', { name: 'TheraNet Solo is on' })).toBeInTheDocument();
+    expect(invoke).toHaveBeenLastCalledWith('plan-payment', { body: { request: 'r1', paid: { period: 'year', amount: 3588, reference: '412833901175' } } });
+    expect(screen.queryByRole('link', { name: 'Pay with a UPI app' })).toBeNull();
+  });
+
+  it('asks for all 12 digits before it sends anything', async () => {
+    render(<PlanPaymentPage />);
+    await open('41283390');
+    expect(screen.getByText(/Enter the 12 digits/)).toBeInTheDocument();
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it('when it is refused, says why and offers an email with the number', async () => {
+    render(<PlanPaymentPage />);
+    await screen.findByRole('button', { name: 'I have paid' });
+    answer({ state: 'refused', reason: 'used' });
+    await open('412833901175');
+    expect(await screen.findByText(/already on another payment/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Email us the number' }).getAttribute('href')).toContain('412833901175');
+  });
+
+  it('a lost connection keeps the number, and says not to pay again', async () => {
+    render(<PlanPaymentPage />);
+    await screen.findByRole('button', { name: 'I have paid' });
+    invoke.mockResolvedValueOnce({ data: null, error: new Error('offline') });
+    await open('412833901175');
+    expect(await screen.findByText(/no need to pay again/)).toBeInTheDocument();
+    expect(screen.getByLabelText('12-digit number')).toHaveValue('412833901175');
+  });
+
+  it('is not offered when a person has to look first', async () => {
+    answer({ ...pay, canSayPaid: false });
+    render(<PlanPaymentPage />);
+    expect(await screen.findByRole('link', { name: 'Email the reference number' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'I have paid' })).toBeNull();
+  });
+});
+
 it('payable: only a request with a certain price, and never an error', async () => {
   expect(await planPaymentService.payable('r1')).toBe('r1');
   answer({ state: 'ask' });

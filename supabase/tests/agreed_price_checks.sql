@@ -30,7 +30,7 @@ create function pg_temp.q(p_n int, p_tier text, p_period text, p_key text) retur
 create function pg_temp.pay(p_n int, p_tier text, p_period text) returns void language plpgsql as $$
 declare q jsonb := platform_admin.quote(pg_temp.c(p_n), p_tier, p_period); v_due bigint := greatest((q ->> 'pricePaise')::bigint - (q ->> 'creditPaise')::bigint, 0);
 begin
-  perform public.admin_record_payment(gen_random_uuid(), pg_temp.c(p_n), p_tier, p_period, (q ->> 'pricePaise')::bigint, v_due, (q ->> 'creditPaise')::bigint, case when v_due = 0 then 'credit' else 'upi' end, pg_temp.today());
+  perform public.admin_record_payment(gen_random_uuid(), pg_temp.c(p_n), p_tier, p_period, (q ->> 'pricePaise')::bigint, v_due, (q ->> 'creditPaise')::bigint, case when v_due = 0 then 'credit' else 'upi' end, platform_admin.clinic_today(pg_temp.c(p_n)));
   -- created_at is the transaction's time; keep the order.
   update platform_admin.subscription_payments set created_at = clock_timestamp() where clinic_id = pg_temp.c(p_n) and created_at = now();
 end $$;
@@ -242,6 +242,81 @@ select pg_temp.is('a new end day starts afresh, and a missed day is made up for'
 select pg_temp.ends_in(-1);
 select pg_temp.is('nothing after the end', platform_admin.write_renewal_reminders() || pg_temp.claimed(), '0-');
 select pg_temp.is('the panel counts what was sent', public.admin_reminders() ->> 'sent', '1');
+
+-- ---------- "I have paid" (20270130100000) ----------
+delete from platform_admin.subscription_payments; delete from platform_admin.agreed_prices; delete from public.plan_requests; delete from platform_admin.check_mails;
+select platform_admin.set_clinic_tier(id, 'lite') from cl;
+update public.clinics set timezone = 'Asia/Kolkata', currency_code = 'INR' where id in (select id from cl);
+update public.clinics set created_by = gen.id from (select id from u where n = 3) gen where clinics.id = pg_temp.c(4);
+update public.clinics set created_by = null where id = pg_temp.c(6);
+create temp table rq (n int primary key, id uuid default gen_random_uuid());
+insert into rq (n) values (1), (2), (4);
+insert into public.plan_requests (id, clinic_id, requested_tier, source, billing, created_by, emailed_at) select rq.id, pg_temp.c(rq.n), 'solo', 'signup', case rq.n when 1 then 'yearly' end, (select id from u where u.n = 2), now() from rq;
+create function pg_temp.r(p_n int) returns uuid language sql as $$ select id from rq where n = p_n $$;
+create function pg_temp.sees(p_link uuid) returns text language sql as $$ select concat_ws(' ', x ->> 'state', x ->> 'tier', x ->> 'canSayPaid') from public.payment_check_state(p_link) x $$;
+create function pg_temp.check_id(p_n int) returns uuid language sql as $$ select p.id from platform_admin.subscription_payments p where p.clinic_id = pg_temp.c(p_n) and platform_admin.is_unchecked(p) $$;
+create function pg_temp.mails() returns text language sql as $$ select coalesce(string_agg(kind || ' ' || clinic_name || ' ' || coalesce(contact_email, 'none') || ' ' || now_tier, ';' order by kind, clinic_name), '-') from public.claim_payment_check_mails() $$;
+create function pg_temp.plan(p_n int) returns text language sql as $$ select plan_tier || coalesce(pg_temp.until(p_n)::text, '') from public.clinic_plans where clinic_id = pg_temp.c(p_n) $$;
+select pg_temp.is('the page may offer it', pg_temp.sees(pg_temp.r(1)), 'true');
+select pg_temp.is('an unknown link says nothing', public.payment_check_state(gen_random_uuid()), null::jsonb);
+select pg_temp.is('not 12 digits', public.say_paid(pg_temp.r(1), 'year', 3588, '12345') || public.say_paid(pg_temp.r(1), 'year', 3588, null) || public.say_paid(pg_temp.r(1), 'year', 3588, '41283390117a'), 'referencereferencereference');
+select pg_temp.is('another amount, or a period that was not offered', public.say_paid(pg_temp.r(1), 'year', 1, '412833901175') || public.say_paid(pg_temp.r(1), 'month', 429, '412833901175'), 'priceprice');
+select pg_temp.is('an unknown link', public.say_paid(gen_random_uuid(), 'year', 3588, '412833901175'), 'closed');
+select pg_temp.is('nothing was saved', pg_temp.plan(1) || (select count(*) from platform_admin.subscription_payments), 'lite0');
+select pg_temp.is('paid, with the number as the app shows it', public.say_paid(pg_temp.r(1), 'year', 3588, ' 4128 3390 1175 '), 'ok');
+select pg_temp.is('the plan is on at once, for the year', pg_temp.plan(1), 'solo365');
+select pg_temp.is('pressed twice is one payment', public.say_paid(pg_temp.r(1), 'year', 3588, '412833901175') || (select count(*) from platform_admin.subscription_payments), 'ok1');
+select pg_temp.is('the page says it is being checked', pg_temp.sees(pg_temp.r(1)), 'checking solo');
+select pg_temp.is('no second one while it is checked', public.say_paid(pg_temp.r(1), 'year', 3588, '999999999999'), 'blocked');
+select pg_temp.is('the same number for another clinic', public.say_paid(pg_temp.r(2), 'month', 215, '412833901175'), 'used');
+select pg_temp.is('nothing about a person on the page', (select count(*)::int from public.payment_check_state(pg_temp.r(1)) x where x::text ~* 'example.com|agreed-price-|4128'), 0);
+select pg_temp.is('the panel lists it', (select x ->> 'clinic' || ' ' || (x ->> 'amountPaise') || ' ' || (x ->> 'reference') || ' ' || (x ->> 'renewal') from jsonb_array_elements(public.admin_payment_checks()) x), 'Agreed price 1 358800 412833901175 false');
+select pg_temp.is('no Undo on it', (select (x ->> 'canUndo') || (x ->> 'checking') from jsonb_array_elements(public.admin_clinic_money(pg_temp.c(1)) -> 'payments') x), 'falsetrue');
+select pg_temp.attempt('nor on the server', 'Press Received', format('select public.admin_undo_payment(%L, ''x'')', pg_temp.check_id(1)));
+select pg_temp.attempt('nor is the same money recorded by hand', 'says it has paid', format('select public.admin_record_payment(gen_random_uuid(), %L, ''solo'', ''year'', 358800, 358800, 0, ''upi'', pg_temp.today())', pg_temp.c(1)));
+select pg_temp.is('support is told, once', pg_temp.mails() || ' ' || pg_temp.mails(), 'said_paid Agreed price 1 agreed-price-2@example.com solo -');
+select pg_temp.is('no receipt before it is checked', (select count(*)::int from public.claim_payment_receipts()), 0);
+select pg_temp.is('no reminder on the same day', platform_admin.write_open_checks(), 0);
+update platform_admin.subscription_payments set said_paid_at = now() - interval '21 hours';
+select pg_temp.is('but the next morning', platform_admin.write_open_checks() || ' ' || pg_temp.mails(), '1 still_open Agreed price 1 agreed-price-2@example.com solo');
+select platform_admin.write_open_checks();
+select public.admin_check_payment(pg_temp.check_id(1), true);
+select pg_temp.is('received: the plan stays, the receipt goes, no more mail about it', pg_temp.plan(1) || ' ' || (select count(*) from public.claim_payment_receipts()) || ' ' || pg_temp.mails(), 'solo365 1 -');
+select pg_temp.is('it can be undone like any other', (select (x ->> 'canUndo') || (x ->> 'checking') from jsonb_array_elements(public.admin_clinic_money(pg_temp.c(1)) -> 'payments') x), 'truefalse');
+select pg_temp.attempt('answered once', 'answered already', format('select public.admin_check_payment(%L, false)', (select id from platform_admin.subscription_payments where clinic_id = pg_temp.c(1))));
+select pg_temp.is('its history says both', (select string_agg(action, ',' order by action) from platform_admin.actions where clinic_id = pg_temp.c(1) and action in ('said_paid', 'payment') and details ->> 'id' = (select id::text from platform_admin.subscription_payments where clinic_id = pg_temp.c(1))), 'payment,said_paid');
+-- A renewal, by the clinic's own link.
+select pg_temp.is('a renewal that is not due yet', public.say_paid(pg_temp.link(1), 'year', 3588, '500000000001'), 'closed');
+select pg_temp.pass(1, 360);
+update platform_admin.subscription_payments set checked_at = checked_at - interval '1 hour', created_at = created_at - interval '1 hour';
+select pg_temp.is('a renewal', public.say_paid(pg_temp.link(1), 'year', 3588, '500000000001') || pg_temp.plan(1), 'oksolo370');
+select public.admin_check_payment(pg_temp.check_id(1), false);
+select pg_temp.is('not received: back to what was paid for, at the same price', pg_temp.plan(1) || ' ' || (select price_paise || launch::text from platform_admin.agreed_prices where clinic_id = pg_temp.c(1)), 'solo5 358800true');
+select pg_temp.is('the clinic is told', pg_temp.mails(), 'not_received Agreed price 1 agreed-price-2@example.com solo');
+select pg_temp.is('and may not do it again', pg_temp.sees(pg_temp.link(1)) || public.say_paid(pg_temp.link(1), 'year', 3588, '500000000002'), 'falseblocked');
+select pg_temp.is('nor for the other clinic of the same person', pg_temp.sees(pg_temp.r(2)), 'false');
+update platform_admin.subscription_payments set voided_at = voided_at - interval '1 minute' where voided_at is not null;
+select pg_temp.pay(1, 'solo', 'year');
+select pg_temp.is('until the owner has recorded a payment', pg_temp.sees(pg_temp.r(2)) || pg_temp.sees(pg_temp.link(1)), 'truetrue');
+-- A first payment that never came.
+select pg_temp.is('no yearly or monthly said: both are offered', public.say_paid(pg_temp.r(4), 'month', 429, '600000000001') || pg_temp.plan(4), 'oksolo30');
+select pg_temp.mails();
+select public.admin_check_payment(pg_temp.check_id(4), false);
+select pg_temp.is('back on Starter, and its page asks again', pg_temp.plan(4) || ' ' || (select handled_at is null from public.plan_requests where id = pg_temp.r(4)) || ' ' || (select (public.plan_request_price(pg_temp.r(4)) ->> 'hold') is null), 'lite true true');
+update platform_admin.check_mails set emailed_at = now() where attempts > 0;
+select pg_temp.is('no mail to a contact without a confirmed email', pg_temp.mails() || platform_admin.has_check_mails_due(), '-false');
+select pg_temp.is('the refused number does not work elsewhere', public.say_paid(pg_temp.r(2), 'month', 215, '600000000001'), 'used');
+-- The owner moved it to Starter before answering.
+select pg_temp.is('the half price of an extra clinic', public.say_paid(pg_temp.r(2), 'month', 215, '700000000001'), 'ok');
+select public.admin_change_plan(pg_temp.c(2), 'lite');
+select pg_temp.is('credit from money that is not checked', platform_admin.credit_balance(pg_temp.c(2)), 21500::bigint);
+select public.admin_check_payment(pg_temp.check_id(2), false);
+select pg_temp.is('goes when it was not received', platform_admin.credit_balance(pg_temp.c(2))::text || pg_temp.plan(2), '0lite');
+select pg_temp.is('nobody calls it from a browser', has_function_privilege('anon', 'public.say_paid(uuid, text, int, text)', 'execute') or has_function_privilege('authenticated', 'public.say_paid(uuid, text, int, text)', 'execute')
+  or has_function_privilege('authenticated', 'public.payment_check_state(uuid)', 'execute') or has_function_privilege('authenticated', 'platform_admin.record_payment(uuid, uuid, text, text, bigint, bigint, bigint, text, date, text, text, boolean, boolean)', 'execute'), false);
+select set_config('request.jwt.claims', json_build_object('sub', (select id from u where n = 2), 'role', 'authenticated')::text, true);
+select pg_temp.attempt('only the owner answers', 'Not allowed', 'select public.admin_check_payment(gen_random_uuid(), true)');
+select pg_temp.attempt('or sees them', 'Not allowed', 'select public.admin_payment_checks()');
 
 do $$
 declare v text;

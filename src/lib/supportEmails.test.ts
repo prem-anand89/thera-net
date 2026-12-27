@@ -153,7 +153,7 @@ describe('paymentWhatsApp', () => {
     const { to, text } = open();
     expect(to).toBe('919876543210');
     expect(text).toBe(
-      'Hi Asha Nair, thanks for choosing TheraNet Solo for Test Clinic.\n\n*Amount:* ₹3,588 for 1 year\n*UPI ID:* theranet@okbank\n*Paid to:* Test Payee\n\nPay here: https://app.example.com/pay/r1\n\nOnce you have paid, please send the 12-digit UPI reference number here. We will check the payment and switch Solo on.'
+      'Hi Asha Nair, thanks for choosing TheraNet Solo for Test Clinic.\n\n*Amount:* ₹3,588 for 1 year\n*UPI ID:* theranet@okbank\n*Paid to:* Test Payee\n\nPay here: https://app.example.com/pay/r1\n\nOnce you have paid, press "I have paid" on that page and type the 12-digit UPI reference number. Solo turns on straight away.'
     );
   });
 
