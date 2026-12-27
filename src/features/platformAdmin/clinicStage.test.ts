@@ -111,6 +111,8 @@ describe('the renewal message', () => {
   const ending = clinic({ paidUntil: '2027-01-24', daysLeft: 4 });
   it('says when the plan ends and what the renewal costs', () => {
     expect(readyMessage(ending, 'https://app.example.com', NOW, 42900).text).toContain('The Solo plan for Apex Physio is paid until 24/01/27. The renewal is ₹429. Shall I send you the payment details?');
+    expect(readyMessage(ending, 'https://app.example.com', NOW, 42900, 'link1').text).toContain('The renewal is ₹429. You can pay here: https://app.example.com/pay/link1');
+    expect(readyMessage(ending, 'https://app.example.com', NOW, 0, 'link1').text).not.toContain('/pay/');
     expect(readyMessage(ending, 'https://app.example.com', NOW, 0).text).toContain('Your credit covers the renewal.');
   });
   it('is not sent to a free or test clinic', () => {

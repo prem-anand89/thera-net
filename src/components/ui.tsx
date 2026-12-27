@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { BrandMark } from './BrandMark';
+import { BrandLogo } from './BrandMark';
 import { useDialogBehavior } from './dialogBehavior';
 import { paiseToRupees, rupeesToPaise, type Paise } from '@/domain/money';
 
@@ -92,12 +92,13 @@ export const menuItem =
 export const menuItemDestructive =
   'block w-full px-3 py-1.5 text-left text-xs text-[var(--rust)] hover:bg-[var(--rust-light)]';
 
-/** Icon + wordmark header for the sign-in/sign-up/reset-password screens. */
+/** Logo header for the sign-in/sign-up/reset-password screens. */
 export function AuthBrandHeader({ subtitle }: { subtitle: string }) {
   return (
     <div className="mb-6 flex flex-col items-center gap-2">
-      <BrandMark size={48} decorative />
-      <h1 className="font-display text-xl font-semibold text-[var(--ink)]">TheraNet</h1>
+      <h1>
+        <BrandLogo height={40} />
+      </h1>
       <p className="text-sm text-[var(--muted)]">{subtitle}</p>
     </div>
   );

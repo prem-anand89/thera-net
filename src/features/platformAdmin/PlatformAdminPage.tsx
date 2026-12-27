@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { BrandMark } from '@/components/BrandMark';
+import { BrandLogo } from '@/components/BrandMark';
 import { btnSecondary, LoadingRows, pillSmNeutral, segBtn, segGroup } from '@/components/ui';
 import { PLAN_TIER_LABELS } from '@/domain/plans';
 import type { PlanTier } from '@/domain/types';
@@ -81,8 +81,8 @@ export function PlatformAdminPage() {
       <header className="sticky top-0 z-10 border-b border-[var(--border)] bg-[var(--surface)] pt-[env(safe-area-inset-top)]">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5 tab:px-6">
           <span className="flex min-w-0 items-center gap-2">
-            <BrandMark decorative />
-            <span className="truncate font-display font-semibold text-[var(--ink)]">TheraNet admin</span>
+            <BrandLogo height={26} />
+            <span className="truncate font-display font-semibold text-[var(--ink)]">Admin</span>
           </span>
           <Link to="/workspace" className={`${pillSmNeutral} shrink-0`}>
             Back to the app

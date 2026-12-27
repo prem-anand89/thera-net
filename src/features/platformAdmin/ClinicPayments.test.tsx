@@ -37,7 +37,18 @@ describe('recording a payment', () => {
     fireEvent.change(d.getByLabelText('Reference number'), { target: { value: ' 999900001111 ' } });
     fireEvent.click(d.getByRole('button', { name: 'Record payment' }));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
-    expect(calls('admin_record_payment')).toEqual([expect.objectContaining({ p_clinic: 'c1', p_tier: 'clinic', p_period: 'month', p_price: 129900, p_amount: 129900, p_credit: 0, p_method: 'upi', p_paid_on: '2027-02-10', p_reference: '999900001111' })]);
+    expect(calls('admin_record_payment')).toEqual([expect.objectContaining({ p_clinic: 'c1', p_tier: 'clinic', p_period: 'month', p_price: 129900, p_amount: 129900, p_credit: 0, p_method: 'upi', p_paid_on: '2027-02-10', p_reference: '999900001111', p_receipt: true })]);
+  });
+
+  it('sends a receipt only when it is ticked and there is an address', async () => {
+    show();
+    const d = await open();
+    fireEvent.click(d.getByRole('checkbox', { name: 'Email a receipt to asha@example.com' }));
+    fireEvent.click(d.getByRole('button', { name: 'Record payment' }));
+    await waitFor(() => expect(calls('admin_record_payment')).toEqual([expect.objectContaining({ p_receipt: false })]));
+    cleanup();
+    show({}, { contactEmail: null });
+    expect((await open()).queryByRole('checkbox')).toBeNull();
   });
 
   it('takes credit off, and says what is left of it', async () => {
@@ -99,6 +110,16 @@ describe('what a clinic pays', () => {
     expect(screen.getByText('₹3,000')).toBeInTheDocument();
     expect(screen.getByText(/Undone: Entered twice/)).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(1);
+  });
+
+  it('has the clinic’s own renewal link', async () => {
+    const writeText = vi.fn(async () => {});
+    Object.assign(navigator, { clipboard: { writeText } });
+    show({ agreed, renewal: quote({ renewal: true }), payLink: 'link1' });
+    expect(screen.getByRole('link', { name: 'Renewal page' })).toHaveAttribute('href', '/pay/link1');
+    fireEvent.click(screen.getByRole('button', { name: 'Copy renewal link' }));
+    expect(await screen.findByRole('button', { name: 'Link copied' })).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/pay/link1`);
   });
 
   it('undoing needs a reason', async () => {

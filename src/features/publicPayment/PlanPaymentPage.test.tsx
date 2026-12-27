@@ -59,6 +59,32 @@ describe('the payment page', () => {
     expect(screen.queryByRole('link', { name: 'Pay with a UPI app' })).toBeNull();
   });
 
+  it('a renewal shows the plan they have, the credit, and what is left to pay', async () => {
+    answer({ ...pay, choices: [{ period: 'year', amount: 3000, upiUri: uri(3000) }], renewal: { until: '2028-02-01', price: 3588, credit: 588 } });
+    render(<PlanPaymentPage />);
+    expect(await screen.findByRole('heading', { name: 'Renew TheraNet Solo' })).toBeInTheDocument();
+    expect(screen.getByText('Asha Physio · paid until 01/02/28')).toBeInTheDocument();
+    expect(screen.getByText('₹3,588 less your credit of ₹588')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Pay with a UPI app' })).toHaveAttribute('href', uri(3000));
+    expect(screen.getByText(/no need to pay again/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['paid', 'Paid until 01/02/28'],
+    ['covered', 'Your credit covers this renewal'],
+  ])('a renewal with nothing to pay asks for nothing: %s', async (state, title) => {
+    answer({ state, clinic: 'Asha Physio', plan: 'Solo', until: '2028-02-01' });
+    render(<PlanPaymentPage />);
+    expect(await screen.findByRole('heading', { name: title })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Pay with a UPI app' })).toBeNull();
+  });
+
+  it('a renewal without a certain price asks them to write', async () => {
+    answer({ state: 'ask', renewal: true });
+    render(<PlanPaymentPage />);
+    expect(await screen.findByText(/Please write to/)).toBeInTheDocument();
+  });
+
   it('can be tried again after a lost connection', async () => {
     invoke.mockResolvedValueOnce({ data: null, error: new Error('offline') });
     render(<PlanPaymentPage />);

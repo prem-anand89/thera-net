@@ -3,14 +3,15 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.47.0';
 import QRCode from 'npm:qrcode@1.5.4';
 import { applyCors, corsHeaders } from '../_shared/cors.ts';
 import { hookAllowed } from '../_shared/hookAuth.ts';
-import { sendDuePriceNotices, type PriceNoticeRow } from '../_shared/priceNotice.ts';
-import { sendDuePlanRequests, sendSupportEmail, type MailerDeps } from '../_shared/sendSupportEmail.ts';
+import { receiptEmail, type ReceiptRow } from '../_shared/planReceipt.ts';
+import { priceNoticeEmail, type PriceNoticeRow } from '../_shared/priceNotice.ts';
+import { sendDue, sendDuePlanRequests, sendSupportEmail, type MailerDeps } from '../_shared/sendSupportEmail.ts';
 import { errorEmail, feedbackEmail, isOldPlanRequestMessage, type PlanRequestRow } from '../_shared/supportEmails.ts';
 
 /**
  * Mail to TheraNet's support inbox, and the payment details to a customer who asks for a plan. Two callers:
- * - the database (`x-hook-secret`), when a plan request or a notice of a higher price is saved, and every 10 minutes while
- *   one is still unsent;
+ * - the database (`x-hook-secret`), when a plan request, a payment's receipt or a notice of a higher price is saved, and
+ *   every 10 minutes while one is still unsent;
  * - a signed-in person's browser: Help & feedback, and app errors.
  */
 
@@ -79,21 +80,29 @@ async function planRequests(req: Request): Promise<Response> {
     },
     deps
   );
-  const notices = await sendDuePriceNotices(
-    {
-      claim: async () => {
-        const { data, error } = await admin.rpc('claim_price_notices');
-        if (error) throw new Error(`claim_price_notices: ${error.message}`);
-        return (data ?? []) as PriceNoticeRow[];
-      },
-      markSent: async (id) => {
-        const { error } = await admin.rpc('mark_price_notice_emailed', { p_notice: id });
-        if (error) throw new Error(`mark_price_notice_emailed: ${error.message}`);
-      },
+  // Both functions in the database are named alike: claim_…s() gives the rows, mark_…_emailed(id) says one went out.
+  const store = <T>(claim: string, mark: string, param: string) => ({
+    claim: async () => {
+      const { data, error } = await admin.rpc(claim);
+      if (error) throw new Error(`${claim}: ${error.message}`);
+      return (data ?? []) as T[];
     },
+    markSent: async (id: string) => {
+      const { error } = await admin.rpc(mark, { [param]: id });
+      if (error) throw new Error(`${mark}: ${error.message}`);
+    },
+  });
+  const receipts = await sendDue(
+    { name: 'payment receipt', id: (r: ReceiptRow) => r.payment_id, mail: (r) => receiptEmail(r, deps.supportEmail) },
+    store<ReceiptRow>('claim_payment_receipts', 'mark_payment_receipt_emailed', 'p_payment'),
     deps
   );
-  return json({ ...summary, notices });
+  const notices = await sendDue(
+    { name: 'price notice', id: (r: PriceNoticeRow) => r.notice_id, mail: (r) => priceNoticeEmail(r, deps.supportEmail) },
+    store<PriceNoticeRow>('claim_price_notices', 'mark_price_notice_emailed', 'p_notice'),
+    deps
+  );
+  return json({ ...summary, receipts, notices });
 }
 
 async function fromBrowser(req: Request): Promise<Response> {

@@ -9,6 +9,12 @@ export const escapeHtml = (s: string) =>
 /** Pads the inbox preview so it stops after `preview` instead of running on into the body (which can name a patient). */
 const PREVIEW_PAD = '&#847;&zwnj;&nbsp;'.repeat(90);
 
+/**
+ * The logo at the top of every email. A PNG, because Gmail and Outlook do not show SVG, on white so that a dark mail app
+ * cannot hide the name. Where pictures are off, the name shows instead.
+ */
+const LOGO_URL = 'https://thera-net-three.vercel.app/logo-email.png';
+
 /** The card every staff email sits in. `body` and `footer` are HTML: escape what goes in them. */
 export function emailShell(input: { preview: string; title: string; body: string; button?: { label: string; url: string }; footer: string }): string {
   const button = input.button
@@ -17,7 +23,7 @@ export function emailShell(input: { preview: string; title: string; body: string
   return `<div style="display:none;max-height:0;overflow:hidden;">${escapeHtml(input.preview)}${PREVIEW_PAD}</div>
 <div style="background-color:#f5f5f4;padding:24px 12px;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
   <div style="max-width:480px;margin:0 auto;background-color:#ffffff;border:1px solid #e2e2df;border-radius:12px;padding:28px 24px;font-size:16px;line-height:1.5;color:#262626;">
-    <p style="margin:0 0 20px;font-size:18px;font-weight:700;color:#2c5f63;">TheraNet</p>
+    <p style="margin:0 0 20px;font-size:18px;font-weight:700;color:#2c5f63;"><img src="${LOGO_URL}" alt="TheraNet" width="148" height="28" style="display:block;border:0;" /></p>
     <h1 style="margin:0 0 12px;font-size:22px;line-height:1.3;color:#262626;">${escapeHtml(input.title)}</h1>
     ${input.body}
     ${button}

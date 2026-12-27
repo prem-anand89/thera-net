@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { appointmentEmail, needsPasswordLink, relinkEmail } from '../../supabase/functions/_shared/staffEmails';
 
@@ -9,6 +10,11 @@ describe('relinkEmail', () => {
       expect(body).toContain('https://app.example/workspace');
       expect(body).not.toContain('reset-password');
     }
+  });
+
+  it('shows the logo as a PNG that exists, with the name where pictures are off', () => {
+    const file = mail.html.match(/<img src="https:\/\/[^/]+\/([\w-]+\.png)" alt="TheraNet"/)?.[1];
+    expect(existsSync(`public/${file}`)).toBe(true);
   });
 
   it('escapes the clinic name in the HTML', () => {

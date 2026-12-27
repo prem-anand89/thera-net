@@ -1,51 +1,29 @@
 import type { ReactNode } from 'react';
+import logoOnLight from '@/assets/brand/logo-on-light.svg';
+import mark from '@/assets/brand/mark.svg';
 
-/**
- * The TheraNet app mark — the product, never the clinic. Clinic identity
- * (its own uploaded logo and name) lives in the header's clinic pill
- * (`ClinicSwitcher`) so the two never blur together.
+/*
+ * The TheraNet logo — the product, never the clinic. Clinic identity (its own uploaded logo and name) lives in the header's
+ * clinic pill (`ClinicSwitcher`) so the two never blur together. The files are the owner's, small enough to be built into the
+ * code, so they show offline. Every place in the app that shows them has a light background.
  */
-export function BrandMark({
-  size = 28,
-  wordmark = false,
-  wordmarkClassName = '',
-  className = '',
-  decorative = false,
-}: {
-  size?: number;
-  /** The name is already written right beside it — hide the image from screen readers. */
-  decorative?: boolean;
-  /** Show "TheraNet" beside the mark. */
-  wordmark?: boolean;
-  /** Extra classes for the wordmark, e.g. `hidden desktop:inline`. */
-  wordmarkClassName?: string;
-  className?: string;
-}) {
-  return (
-    <span className={`inline-flex shrink-0 items-center gap-2 ${className}`.trim()}>
-      <img
-        src="/apple-touch-icon.png"
-        alt={wordmark || decorative ? '' : 'TheraNet'}
-        width={size}
-        height={size}
-        className="shrink-0 object-contain"
-        style={{ width: size, height: size, borderRadius: Math.round(size * 0.24) }}
-      />
-      {wordmark && (
-        <span className={`font-display font-semibold tracking-tight text-[var(--ink)] ${wordmarkClassName}`.trim()}>
-          TheraNet
-        </span>
-      )}
-    </span>
-  );
+
+/** The T alone, for small places. */
+export function BrandMark({ size = 28, className = '' }: { /** Its height. */ size?: number; className?: string }) {
+  // Its name is always written beside it, or on the link around it.
+  return <img src={mark} alt="" width={Math.round((size * 374) / 337)} height={size} className={`shrink-0 ${className}`.trim()} />;
+}
+
+/** The T with the name. */
+export function BrandLogo({ height = 24, className = '' }: { height?: number; className?: string }) {
+  return <img src={logoOnLight} alt="TheraNet" width={Math.round((height * 591) / 112)} height={height} className={`shrink-0 ${className}`.trim()} />;
 }
 
 /** Full-screen loading state: the app mark with a quiet spinner. */
 export function AppLoading({ label = 'Loading…', children }: { label?: string; children?: ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[var(--paper)] px-4 text-center" role="status" aria-live="polite">
-      <BrandMark size={48} decorative />
-      <span className="font-display text-lg font-semibold text-[var(--ink)]">TheraNet</span>
+      <BrandLogo height={36} />
       <span className="flex items-center gap-2 text-sm text-[var(--muted)]">
         <span aria-hidden className="h-4 w-4 animate-spin rounded-full border-2 border-[var(--border)] border-t-[var(--teal)]" />
         {label}
@@ -60,7 +38,7 @@ export function PoweredBy() {
   return (
     <p className="flex items-center justify-center gap-1.5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-6 text-xs text-[var(--muted)]">
       <span>Powered by</span>
-      <BrandMark size={16} wordmark wordmarkClassName="text-xs text-[var(--muted)]" />
+      <BrandLogo height={16} />
     </p>
   );
 }

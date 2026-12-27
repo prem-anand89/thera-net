@@ -6,7 +6,7 @@ import type { AdminClinic } from '@/services/platformAdminService';
 import { clinicStage, nextStep } from './clinicStage';
 
 /** A message ready to send for where the clinic is. The owner reads and can change it in WhatsApp or their mail app before sending. */
-export function readyMessage(c: AdminClinic, origin: string, now: number, renewalPaise: number | null = null): { subject: string; text: string } {
+export function readyMessage(c: AdminClinic, origin: string, now: number, renewalPaise: number | null = null, payLink: string | null = null): { subject: string; text: string } {
   const hello = `Hi${c.contactName ? ` ${c.contactName}` : ''}, this is TheraNet.`;
   const bye = 'Reply here if you need help.';
   const say = (subject: string, line: string) => ({ subject, text: `${hello}\n\n${line}\n\n${bye}` });
@@ -14,7 +14,7 @@ export function readyMessage(c: AdminClinic, origin: string, now: number, renewa
   if (asked) return say(`Your TheraNet ${PLAN_TIER_LABELS[asked.tier]} plan`, `You asked for the ${PLAN_TIER_LABELS[asked.tier]} plan for ${c.name}. You can see how to pay here: ${origin}/pay/${asked.id}`);
   if (c.mark === 'normal' && c.tier !== 'lite' && c.paidUntil && c.daysLeft !== null && c.daysLeft <= 7) {
     const plan = PLAN_TIER_LABELS[c.tier];
-    return say(`Your TheraNet ${plan} plan`, `The ${plan} plan for ${c.name} ${c.daysLeft < 0 ? 'ended' : 'is paid until'} ${formatDateDMY(c.paidUntil)}.${renewalPaise === 0 ? ' Your credit covers the renewal. Shall I renew it?' : `${renewalPaise ? ` The renewal is ${formatAmount(renewalPaise)}.` : ''} Shall I send you the payment details?`}`);
+    return say(`Your TheraNet ${plan} plan`, `The ${plan} plan for ${c.name} ${c.daysLeft < 0 ? 'ended' : 'is paid until'} ${formatDateDMY(c.paidUntil)}.${renewalPaise === 0 ? ' Your credit covers the renewal. Shall I renew it?' : `${renewalPaise ? ` The renewal is ${formatAmount(renewalPaise)}.` : ''} ${payLink && renewalPaise ? `You can pay here: ${origin}/pay/${payLink}` : 'Shall I send you the payment details?'}`}`);
   }
   const stage = clinicStage(c, now);
   if (stage === 'new' || stage === 'stuck') {

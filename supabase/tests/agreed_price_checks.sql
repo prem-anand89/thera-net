@@ -160,6 +160,44 @@ select pg_temp.pay(2, 'clinic', 'year');
 select pg_temp.is('paying closes the request', (select count(*)::int from public.plan_requests where clinic_id = pg_temp.c(2) and handled_at is null), 0);
 select pg_temp.is('the page reads it all', (select concat_ws(' ', x -> 'agreed' ->> 'pricePaise', x -> 'renewal' ->> 'pricePaise', jsonb_array_length(x -> 'payments'), x -> 'payments' -> 0 ->> 'canUndo') from public.admin_clinic_money(pg_temp.c(2)) x), '899400 899400 1 true');
 
+-- ---------- the renewal link and the receipt (20270128100000) ----------
+create function pg_temp.link(p_n int) returns uuid language sql as $$ select id from platform_admin.renewal_links where clinic_id = pg_temp.c(p_n) $$;
+create function pg_temp.page(p_n int, p_key text) returns text language sql as $$ select public.plan_renewal_payment(pg_temp.link(p_n)) ->> p_key $$;
+select pg_temp.is('every clinic that paid has a link, in its own page too', (public.admin_clinic_money(pg_temp.c(2)) ->> 'payLink')::uuid, pg_temp.link(2));
+select pg_temp.is('no such link', public.plan_renewal_payment(gen_random_uuid()), null::jsonb);
+select pg_temp.is('no money is asked long before the end', pg_temp.page(2, 'state'), 'paid');
+select pg_temp.pass(2, 334);
+select pg_temp.is('still not 31 days before', pg_temp.page(2, 'state'), 'paid');
+select pg_temp.pass(2, 1);
+select pg_temp.is('from 30 days before: the agreed price', pg_temp.page(2, 'state') || pg_temp.page(2, 'amount'), 'pay8994');
+insert into platform_admin.plan_versions (plan_tier, starts_on, monthly_paise, yearly_per_month_paise, therapists, other_logins) values ('clinic', pg_temp.today() - 1, 299900, 249900, 5, 8);
+delete from platform_admin.plan_versions where plan_tier = 'clinic' and starts_on = pg_temp.today();
+select pg_temp.is('a dearer list does not reach a launch price', pg_temp.page(2, 'amount'), '8994');
+select pg_temp.pass(2, 38);
+select pg_temp.is('late, the page asks the list price', pg_temp.page(2, 'state') || pg_temp.page(2, 'amount'), 'pay14994');
+update public.clinics set currency_code = 'AED' where id = pg_temp.c(2);
+select pg_temp.is('no UPI for a clinic outside rupees', pg_temp.page(2, 'state'), 'ask');
+select pg_temp.is('nothing about a person', (select count(*)::int from public.plan_renewal_payment(pg_temp.link(2)) x where x::text ~* 'example.com|agreed-price-'), 0);
+select pg_temp.is('credit that covers it', pg_temp.page(6, 'state') || ' ' || pg_temp.page(6, 'credit') || ' ' || pg_temp.page(6, 'amount'), 'covered 429 0');
+update platform_admin.subscription_payments set credited_paise = 10000 where clinic_id = pg_temp.c(6) and credited_paise > 0;
+update platform_admin.subscription_payments set credit_paise = 0 where clinic_id = pg_temp.c(6);
+select pg_temp.is('credit that covers a part', (select x ->> 'state' || ' ' || ((x ->> 'credit')::int + (x ->> 'amount')::int) || ' ' || ((x ->> 'credit')::int > 0) from public.plan_renewal_payment(pg_temp.link(6)) x), 'pay 429 true');
+create temp table was as select pg_temp.link(6) as id;
+select public.admin_change_plan(pg_temp.c(6), 'lite');
+select pg_temp.is('off the plan it paid for: nothing to pay', pg_temp.page(6, 'state'), 'closed');
+select pg_temp.pay(6, 'solo', 'month');
+select pg_temp.is('the link stays the same one', pg_temp.link(6), (select id from was));
+select pg_temp.is('no receipt unless asked for', (select count(*)::int from public.claim_payment_receipts()), 0);
+create function pg_temp.receipt(p_n int, p_ref text) returns void language sql as $$
+  select public.admin_record_payment(gen_random_uuid(), pg_temp.c(p_n), 'solo', 'month', 42900, 42900, (platform_admin.quote(pg_temp.c(p_n), 'solo', 'month') ->> 'creditPaise')::bigint, 'upi', pg_temp.today(), p_ref, null, true) $$;
+select pg_temp.receipt(3, 'REC-3');
+select pg_temp.receipt(4, 'REC-4');
+select pg_temp.is('a receipt waits, but not for a contact without a confirmed email', (select string_agg(payment_reference, ',') from platform_admin.subscription_payments where receipt_wanted), 'REC-3');
+create temp table rec as select * from public.claim_payment_receipts();
+select pg_temp.is('the mailer gets it', (select clinic_name || ' ' || amount_paise || ' ' || method || ' ' || reference || ' ' || admin_email from rec), 'Agreed price 3 42900 upi REC-3 agreed-price-2@example.com');
+select public.mark_payment_receipt_emailed(payment_id) from rec;
+select pg_temp.is('once, and the page says so', (select count(*)::int from public.claim_payment_receipts())::text || (select x ->> 'receipt' from jsonb_array_elements(public.admin_clinic_money(pg_temp.c(3)) -> 'payments') x where x ->> 'reference' = 'REC-3'), '0sent');
+
 do $$
 declare v text;
 begin

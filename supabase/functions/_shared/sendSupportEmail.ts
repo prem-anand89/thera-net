@@ -58,6 +58,27 @@ export async function sendSupportEmail(mail: SupportEmail, deps: MailerDeps): Pr
   }
 }
 
+/** Sends every email of one kind that is due. One that fails stays unsent, so the next run of the timer tries it again, and it never holds up the others. */
+export async function sendDue<T extends { attempt: number }>(
+  kind: { name: string; id: (row: T) => string; mail: (row: T) => SupportEmail },
+  db: { claim: () => Promise<T[]>; markSent: (id: string) => Promise<void> },
+  deps: MailerDeps,
+  log: (message: string) => void = console.error
+): Promise<{ sent: number; failed: number }> {
+  const summary = { sent: 0, failed: 0 };
+  for (const row of await db.claim()) {
+    try {
+      await sendSupportEmail(kind.mail(row), deps);
+      await db.markSent(kind.id(row));
+      summary.sent++;
+    } catch (error) {
+      summary.failed++;
+      log(`${kind.name} ${kind.id(row)}: email not sent (try ${row.attempt}): ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  return summary;
+}
+
 interface PlanRequestStore {
   claim: () => Promise<PlanRequestRow[]>;
   markSent: (requestId: string) => Promise<void>;

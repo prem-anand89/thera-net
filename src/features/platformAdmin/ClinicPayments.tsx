@@ -27,6 +27,7 @@ function RecordPayment({ clinic, money, onClose, onSaved }: { clinic: AdminClini
   const [method, setMethod] = useState<PayMethod>('upi');
   const [reference, setReference] = useState('');
   const [note, setNote] = useState('');
+  const [receipt, setReceipt] = useState(clinic.contactEmail !== null);
   const [quote, setQuote] = useState<PaymentQuote | null>(null);
   // Null: as worked out. Typed values stay until the plan, the period or the day changes.
   const [typedPrice, setTypedPrice] = useState<string | null>(null);
@@ -72,7 +73,7 @@ function RecordPayment({ clinic, money, onClose, onSaved }: { clinic: AdminClini
     setBusy(true);
     setError(null);
     try {
-      await platformAdminService.recordPayment(clinic.id, { id: id.current, tier, period, pricePaise: price, amountPaise: amount, creditPaise: quote.creditPaise, method, paidOn, reference: free ? '' : reference.trim(), note: note.trim() });
+      await platformAdminService.recordPayment(clinic.id, { id: id.current, tier, period, pricePaise: price, amountPaise: amount, creditPaise: quote.creditPaise, method, paidOn, reference: free ? '' : reference.trim(), note: note.trim(), receipt });
       await onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -166,6 +167,14 @@ function RecordPayment({ clinic, money, onClose, onSaved }: { clinic: AdminClini
             <input type="text" className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} />
           </Field>
         </div>
+        {clinic.contactEmail ? (
+          <label className="flex min-h-11 items-center gap-3 text-sm text-[var(--ink)]">
+            <input type="checkbox" className="h-5 w-5 shrink-0 accent-[var(--teal)]" checked={receipt} onChange={(e) => setReceipt(e.target.checked)} />
+            <span className="min-w-0 break-words">Email a receipt to {clinic.contactEmail}</span>
+          </label>
+        ) : (
+          <p className="text-xs text-[var(--muted)]">No confirmed email, so no receipt can be sent.</p>
+        )}
       </div>
     </SheetDialog>
   );
@@ -182,6 +191,7 @@ export function ClinicPayments({ clinic, money, onChanged }: { clinic: AdminClin
   const [undoing, setUndoing] = useState<ClinicPayment | null>(null);
   const [noticing, setNoticing] = useState(false);
   const [reason, setReason] = useState('');
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -236,6 +246,17 @@ export function ClinicPayments({ clinic, money, onChanged }: { clinic: AdminClin
               {money.creditPaise > 0 && <dd className="text-xs text-[var(--muted)]">Comes off the next payment</dd>}
             </div>
           </dl>
+          {agreed && money.payLink && clinic.paidUntil && (
+            <div className="flex flex-wrap items-center gap-2">
+              <a href={`/pay/${money.payLink}`} target="_blank" rel="noopener noreferrer" className={pillSmNeutral}>
+                Renewal page
+              </a>
+              <button type="button" className={pillSmNeutral} onClick={() => void navigator.clipboard?.writeText(`${window.location.origin}/pay/${money.payLink}`).then(() => setCopied(true), () => {})}>
+                {copied ? 'Link copied' : 'Copy renewal link'}
+              </button>
+              <span className="text-xs text-[var(--muted)]">Asks for payment from 30 days before the end</span>
+            </div>
+          )}
           {due && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[var(--amber-light)] px-3 py-2 text-sm text-[var(--amber-strong)]">
               <p>
@@ -260,7 +281,7 @@ export function ClinicPayments({ clinic, money, onChanged }: { clinic: AdminClin
                     <p className="text-xs break-words text-[var(--muted)]">
                       {[
                         `Paid ${formatDateDMY(p.paidOn)}`, p.reference && `Ref ${p.reference}`,
-                        p.undone ? `Undone: ${p.undone}` : p.creditedPaise !== null ? `Ended early${p.creditedPaise ? `, ${formatAmount(p.creditedPaise)} became credit` : ''}` : `Until ${formatDateDMY(p.validUntil)}`, p.note,
+                        p.undone ? `Undone: ${p.undone}` : p.creditedPaise !== null ? `Ended early${p.creditedPaise ? `, ${formatAmount(p.creditedPaise)} became credit` : ''}` : `Until ${formatDateDMY(p.validUntil)}`, p.note, p.receipt === 'sent' && 'Receipt emailed', p.receipt === 'waiting' && 'Receipt not sent yet',
                       ].filter(Boolean).join(' · ')}
                     </p>
                   </div>

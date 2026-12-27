@@ -1,11 +1,11 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.47.0';
 import { applyCors, corsHeaders } from '../_shared/cors.ts';
-import { paymentPage, type PriceFacts } from '../_shared/paymentEmail.ts';
+import { paymentPage, renewalPage, type PriceFacts, type RenewalRow } from '../_shared/paymentEmail.ts';
 
 /**
- * What the payment page (`/pay/<request id>`) shows. No login: the link in the payment email is the key, and the id cannot
- * be guessed. It answers with the clinic's name, the plan, the price and where to pay, and nothing about a person. The UPI
+ * What the payment page (`/pay/<id>`) shows, for a plan request or for a clinic's renewal link. No login: the link is the
+ * key, and the id cannot be guessed. It answers with the clinic's name, the plan, the price and where to pay, and nothing about a person. The UPI
  * ID comes from here and never from the link, so nobody can make a TheraNet page that pays someone else.
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -30,7 +30,11 @@ async function handle(req: Request): Promise<Response> {
     const row = ((data ?? []) as (PriceFacts & { closed: boolean })[])[0] ?? null;
     const id = Deno.env.get('PAYMENT_UPI_ID');
     const name = Deno.env.get('PAYMENT_UPI_NAME');
-    return json(paymentPage(row, id && name ? { id, name } : null));
+    const payee = id && name ? { id, name } : null;
+    if (row) return json(paymentPage(row, payee));
+    const renewal = await admin.rpc('plan_renewal_payment', { p_link: request });
+    if (renewal.error) throw new Error(`plan_renewal_payment: ${renewal.error.message}`);
+    return json(renewalPage((renewal.data ?? null) as RenewalRow | null, payee));
   } catch (error) {
     console.error('plan-payment:', error instanceof Error ? error.message : String(error));
     return json({ error: 'Something went wrong. Please try again.' }, 500);

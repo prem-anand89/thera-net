@@ -63,8 +63,11 @@ export const paymentPageUrl = (appOrigin: string, requestId: string) => `${appOr
 
 /** What the payment page (`/pay/…`) shows. `ask`: the price needs a person. */
 export type PaymentPage =
-  | { state: 'unknown' | 'closed' | 'ask' }
-  | { state: 'pay'; clinic: string; plan: string; upiId: string; upiName: string; choices: (RequestPrice['choices'][number] & { upiUri: string })[] };
+  | { state: 'unknown' | 'closed' }
+  /** `renewal`: nobody has been told yet, so the page asks them to write. */
+  | { state: 'ask'; renewal?: true }
+  | { state: 'pay'; clinic: string; plan: string; upiId: string; upiName: string; choices: (RequestPrice['choices'][number] & { upiUri: string })[]; renewal?: { until: string; price: number; credit: number } }
+  | { state: 'paid' | 'covered'; clinic: string; plan: string; until: string };
 
 export function paymentPage(r: (PriceFacts & { closed: boolean }) | null, payee: UpiPayee | null): PaymentPage {
   if (!r) return { state: 'unknown' };
@@ -78,6 +81,37 @@ export function paymentPage(r: (PriceFacts & { closed: boolean }) | null, payee:
     upiId: payee.id.trim(),
     upiName: oneLine(payee.name),
     choices: price.choices.map((c) => ({ ...c, upiUri: upiUriFor(r, payee, c.amount) })),
+  };
+}
+
+/** What `plan_renewal_payment()` answers. Rupees; `amount` is the price less the credit. */
+export interface RenewalRow {
+  state: 'pay' | 'paid' | 'covered' | 'ask' | 'closed';
+  clinic: string;
+  tier: string;
+  period: 'year' | 'month';
+  /** YYYY-MM-DD: the end of the paid time. */
+  until: string;
+  price: number;
+  credit: number;
+  amount: number;
+}
+/** The same page for a clinic that renews. The database decides everything but the words and the UPI ID. */
+export function renewalPage(r: RenewalRow | null, payee: UpiPayee | null): PaymentPage {
+  if (!r) return { state: 'unknown' };
+  if (r.state === 'closed') return { state: 'closed' };
+  if (r.state === 'ask') return { state: 'ask', renewal: true };
+  const [clinic, plan] = [oneLine(r.clinic), PLAN_NAMES[r.tier]];
+  if (r.state !== 'pay') return { state: r.state, clinic, plan, until: r.until };
+  if (!payeeOk(payee) || !(r.amount > 0)) return { state: 'ask', renewal: true };
+  return {
+    state: 'pay',
+    clinic,
+    plan,
+    upiId: payee.id.trim(),
+    upiName: oneLine(payee.name),
+    choices: [{ period: r.period, amount: r.amount, upiUri: upiUriFor({ clinic_name: r.clinic, requested_tier: r.tier, price: null }, payee, r.amount) }],
+    renewal: { until: r.until, price: r.price, credit: r.credit },
   };
 }
 
