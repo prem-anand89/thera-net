@@ -15,6 +15,7 @@ export function isPathAllowedDuringProfileConfirm(pathname: string): boolean {
   // HEP: the patient's exercise page (no login) and the HEP area.
   if (pathname.startsWith('/p/')) return true;
   if (pathname.startsWith('/pay/')) return true;
+  if (pathname === '/platform-admin') return true;
   if (pathname === '/hep') return true;
   return false;
 }

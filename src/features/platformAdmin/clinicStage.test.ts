@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import type { AdminClinic } from '@/services/platformAdminService';
+import { changeWarnings } from './ChangePlanDialog';
+import { clinicStage, matchesFilter, matchesSearch, nextStep, overLimits } from './clinicStage';
+import { emailLink, readyMessage, whatsAppLink } from './messages';
+
+const NOW = Date.parse('2027-01-20T10:00:00Z');
+const daysAgo = (d: number) => new Date(NOW - d * 86_400_000).toISOString();
+export const clinic = (change: Partial<AdminClinic> = {}): AdminClinic => ({
+  id: 'c1', name: 'Apex Physio', phone: '98765 43210', countryCode: '+91', joinedAt: daysAgo(30), tier: 'solo', status: 'active', mark: 'normal',
+  visitsThisMonth: 4, visitCap: null, therapists: 1, maxTherapists: 1, frontDesk: 0, maxFrontDesk: 2, otherLogins: 1, maxOtherLogins: 1,
+  services: 6, patients: 8, visits: 20, lastVisitSavedAt: daysAgo(1), lastActiveAt: daysAgo(0), paidUntil: null, daysLeft: null, waitingInvites: 0,
+  contactName: 'Asha', contactEmail: 'asha@example.com', requests: [], planned: null, ...change,
+});
+
+describe('clinicStage', () => {
+  it.each([
+    ['a visit saved 13 days ago', { lastVisitSavedAt: daysAgo(13.9) }, 'inUse'],
+    ['none for 14 days', { lastVisitSavedAt: daysAgo(14) }, 'quiet'],
+    ['joined 2 days ago, no visit', { visits: 0, joinedAt: daysAgo(2.9) }, 'new'],
+    ['joined 3 days ago, no visit', { visits: 0, joinedAt: daysAgo(3) }, 'stuck'],
+    ['never finished joining', { visits: 0, joinedAt: null }, 'stuck'],
+    ['an old visit but a recent join', { joinedAt: daysAgo(1), lastVisitSavedAt: daysAgo(1) }, 'inUse'],
+  ])('%s', (_n, change, stage) => expect(clinicStage(clinic(change), NOW)).toBe(stage));
+
+  it('names the first thing missing', () => {
+    expect(nextStep({ services: 0, patients: 0, visits: 0 })).toBe('services');
+    expect(nextStep({ services: 6, patients: 0, visits: 0 })).toBe('patient');
+    expect(nextStep({ services: 6, patients: 1, visits: 0 })).toBe('visit');
+    expect(nextStep({ services: 6, patients: 1, visits: 4 })).toBe('moreVisits');
+    expect(nextStep({ services: 6, patients: 1, visits: 5 })).toBeNull();
+  });
+});
+
+describe('limits and filters', () => {
+  it('over means more than allowed; at the visit limit counts, unlimited never does', () => {
+    expect(overLimits(clinic())).toEqual([]);
+    expect(overLimits(clinic({ therapists: 2, visitCap: 50, visitsThisMonth: 50 }))).toEqual(['2 therapists of 1', '50 visits of 50 this month']);
+    expect(overLimits(clinic({ maxFrontDesk: null, frontDesk: 40 }))).toEqual([]);
+  });
+
+  it('a test clinic is only among the test clinics', () => {
+    const test = clinic({ mark: 'test', visits: 0, requests: [{ id: 'r', tier: 'clinic', billing: null, createdAt: daysAgo(1) }] });
+    expect((['all', 'asked', 'stuck', 'quiet', 'ending', 'over'] as const).some((f) => matchesFilter(test, f, NOW))).toBe(false);
+    expect(matchesFilter(test, 'test', NOW)).toBe(true);
+    expect(matchesFilter(clinic(), 'test', NOW)).toBe(false);
+  });
+
+  it('a clinic that is free by choice never has a plan ending', () => {
+    expect(matchesFilter(clinic({ daysLeft: 7 }), 'ending', NOW)).toBe(true);
+    expect(matchesFilter(clinic({ daysLeft: 8 }), 'ending', NOW)).toBe(false);
+    expect(matchesFilter(clinic({ daysLeft: null }), 'ending', NOW)).toBe(false);
+    expect(matchesFilter(clinic({ daysLeft: -20, mark: 'free' }), 'ending', NOW)).toBe(false);
+  });
+
+  it('is found by name, person, email or part of the phone number, however it is typed', () => {
+    for (const q of ['apex', 'ASHA', 'asha@', '9876543', '765-432', ' ']) expect(matchesSearch(clinic(), q), q).toBe(true);
+    for (const q of ['zen', '123', '55555']) expect(matchesSearch(clinic(), q), q).toBe(false);
+  });
+});
+
+describe('changing to a smaller plan', () => {
+  it('warns about people over the new limits and what they used lately', () => {
+    const c = clinic({ tier: 'clinic_plus', therapists: 4, frontDesk: 3, otherLogins: 6 });
+    expect(changeWarnings(c, 'solo', { invoices: 5, leave: 1, visits: 90 })).toEqual(['4 therapists of 1', '3 front desk logins of 2', '6 other logins of 1', '1 leave request in the last 30 days']);
+    expect(changeWarnings(c, 'lite', { invoices: 5 })).toContain('5 bills made in the last 30 days');
+  });
+  it('a bigger plan has nothing to warn about', () => expect(changeWarnings(clinic({ therapists: 9 }), 'clinic', { invoices: 5 })).toEqual([]));
+});
+
+describe('ready messages', () => {
+  const text = (c: AdminClinic) => readyMessage(c, 'https://app.example.com', NOW).text;
+  it('fits where the clinic is, and a plan request comes first', () => {
+    expect(text(clinic({ visits: 0, patients: 0 }))).toContain('add your first patient');
+    expect(text(clinic({ visits: 0 }))).toContain('log a visit');
+    expect(text(clinic({ lastVisitSavedAt: daysAgo(40) }))).toContain('hasn’t logged a visit');
+    expect(text(clinic({ visits: 0, requests: [{ id: 'r1', tier: 'clinic', billing: 'yearly', createdAt: daysAgo(1) }] }))).toContain('Practice plan for Apex Physio. You can see how to pay here: https://app.example.com/pay/r1');
+  });
+  it('goes to the saved number, or nowhere without one', () => {
+    expect(whatsAppLink(clinic(), 'Hi there')).toBe('https://wa.me/919876543210?text=Hi%20there');
+    expect(whatsAppLink(clinic({ phone: '+971 50 123 4567' }), 'Hi')).toContain('wa.me/971501234567');
+    expect(whatsAppLink(clinic({ phone: null }), 'Hi')).toBeNull();
+    expect(emailLink(null, 'a', 'b')).toBeNull();
+  });
+});

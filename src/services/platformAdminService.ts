@@ -1,0 +1,90 @@
+import type { PlanTier, UUID } from '@/domain/types';
+import { getSupabase } from '@/lib/supabase';
+
+/** normal, free by choice (partners, testers), or a test clinic. */
+export type BillingMark = 'normal' | 'free' | 'test';
+
+/** One clinic as `admin_clinics()` gives it: counts, never a patient's details. */
+export interface AdminClinic {
+  id: UUID;
+  name: string;
+  phone: string | null;
+  countryCode: string | null;
+  joinedAt: string | null;
+  tier: PlanTier;
+  status: string;
+  mark: BillingMark;
+  visitsThisMonth: number;
+  visitCap: number | null;
+  therapists: number;
+  maxTherapists: number | null;
+  frontDesk: number;
+  maxFrontDesk: number | null;
+  otherLogins: number;
+  maxOtherLogins: number | null;
+  services: number;
+  patients: number;
+  visits: number;
+  lastVisitSavedAt: string | null;
+  lastActiveAt: string | null;
+  paidUntil: string | null;
+  daysLeft: number | null;
+  waitingInvites: number;
+  contactName: string | null;
+  contactEmail: string | null;
+  requests: { id: UUID; tier: PlanTier; billing: 'yearly' | 'monthly' | null; createdAt: string }[];
+  planned: { tier: PlanTier; on: string } | null;
+}
+
+export interface AdminClinicDetail {
+  /** What was added in the last 30 days. */
+  used: Partial<Record<string, number>>;
+  admins: { userId: UUID; name: string | null; email: string; contact: boolean }[];
+  history: { at: string; action: string; from?: PlanTier | null; to?: PlanTier | null; details?: Record<string, unknown>; note?: string | null }[];
+}
+
+export interface PersonWithoutClinic {
+  id: UUID;
+  email: string;
+  name: string | null;
+  signedUpAt: string;
+  lastSignInAt: string | null;
+  invited: boolean;
+  confirmed: boolean;
+  chosePlan: string | null;
+}
+
+/** `code`: the authenticator code is needed (again). `refused`: this login is not the owner's. */
+export class AdminAccessError extends Error {
+  constructor(readonly need: 'code' | 'refused') {
+    super(need === 'code' ? 'Enter your code' : 'Not allowed');
+  }
+}
+
+async function call<T>(fn: string, args?: Record<string, unknown>): Promise<T> {
+  const supabase = getSupabase();
+  if (!supabase) throw new Error('Supabase is not configured');
+  if (typeof navigator !== 'undefined' && !navigator.onLine) throw new Error('You’re offline. This page needs a connection.');
+  const { data, error } = await supabase.rpc(fn, args);
+  if (error) {
+    if (error.code === '42501') throw new AdminAccessError(error.hint === 'second_step' ? 'code' : 'refused');
+    throw new Error(error.message);
+  }
+  return data as T;
+}
+
+/**
+ * The owner's page. Every call is checked on the server (owner, and a code from the last 12 hours); nothing it returns is
+ * kept on the device.
+ */
+export const platformAdminService = {
+  clinics: () => call<AdminClinic[]>('admin_clinics'),
+  clinic: (id: UUID) => call<AdminClinicDetail>('admin_clinic', { p_clinic: id }),
+  peopleWithoutClinic: () => call<PersonWithoutClinic[]>('admin_people_without_clinic'),
+  /** `on` (YYYY-MM-DD) for a later day; null for now. */
+  changePlan: (id: UUID, tier: PlanTier, on: string | null, note: string) => call<void>('admin_change_plan', { p_clinic: id, p_tier: tier, p_on: on, p_note: note || null }),
+  cancelPlannedChange: (id: UUID) => call<void>('admin_cancel_planned_change', { p_clinic: id }),
+  setFlags: (id: UUID, mark: BillingMark, contact: UUID | null) => call<void>('admin_set_clinic_flags', { p_clinic: id, p_mark: mark, p_contact: contact }),
+  addNote: (id: UUID, note: string) => call<void>('admin_add_note', { p_clinic: id, p_note: note }),
+  closeRequest: (requestId: UUID, note: string) => call<void>('admin_close_request', { p_request: requestId, p_note: note || null }),
+};
