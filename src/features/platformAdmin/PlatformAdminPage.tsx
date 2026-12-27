@@ -10,6 +10,7 @@ import { ago, card, ClinicList, Initials } from './ClinicList';
 import { ClinicPage } from './ClinicPage';
 import type { ClinicGroup } from './clinicStage';
 import { emailLink } from './messages';
+import { PricesPage } from './PricesPage';
 import { EnterCode, SetUpAuthenticator } from './SecondStep';
 
 type Load =
@@ -27,7 +28,7 @@ export function PlatformAdminPage() {
   const search = useSearch({ strict: false }) as { clinic?: string; setup?: number };
   const navigate = useNavigate();
   const [load, setLoad] = useState<Load>({ state: 'loading' });
-  const [tab, setTab] = useState<'home' | 'clinics' | 'people'>('home');
+  const [tab, setTab] = useState<'home' | 'clinics' | 'people' | 'prices'>('home');
   const [group, setGroup] = useState<ClinicGroup>('all');
   const live = useRef(true);
   useEffect(() => {
@@ -68,6 +69,9 @@ export function PlatformAdminPage() {
       </button>
       <button type="button" aria-pressed={tab === 'people'} className={segBtn(tab === 'people')} onClick={() => setTab('people')}>
         No clinic ({load.people.length})
+      </button>
+      <button type="button" aria-pressed={tab === 'prices'} className={segBtn(tab === 'prices')} onClick={() => setTab('prices')}>
+        Prices
       </button>
     </div>
   );
@@ -122,6 +126,7 @@ export function PlatformAdminPage() {
             <div hidden={tab !== 'clinics'}>
               <ClinicList clinics={load.clinics} now={load.at} group={group} onGroup={setGroup} onOpen={open} />
             </div>
+            {tab === 'prices' && <PricesPage />}
             {tab === 'people' && <People people={load.people} now={load.at} />}
           </>
         )}
