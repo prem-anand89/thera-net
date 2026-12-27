@@ -219,7 +219,7 @@ export function ClinicPayments({ clinic, money, onChanged }: { clinic: AdminClin
     <SectionCard
       title="Payments"
       action={
-        <button type="button" className={pillSmAccent} disabled={!money || busy} onClick={() => setRecording(true)}>
+        <button type="button" className={pillSmAccent} disabled={!money || busy || money.payments.some((p) => p.checking)} onClick={() => setRecording(true)}>
           Record payment
         </button>
       }
@@ -281,7 +281,7 @@ export function ClinicPayments({ clinic, money, onChanged }: { clinic: AdminClin
                     <p className="text-xs break-words text-[var(--muted)]">
                       {[
                         `Paid ${formatDateDMY(p.paidOn)}`, p.reference && `Ref ${p.reference}`,
-                        p.undone ? `Undone: ${p.undone}` : p.creditedPaise !== null ? `Ended early${p.creditedPaise ? `, ${formatAmount(p.creditedPaise)} became credit` : ''}` : `Until ${formatDateDMY(p.validUntil)}`, p.note, p.receipt === 'sent' && 'Receipt emailed', p.receipt === 'waiting' && 'Receipt not sent yet',
+                        p.undone ? `Undone: ${p.undone}` : p.creditedPaise !== null ? `Ended early${p.creditedPaise ? `, ${formatAmount(p.creditedPaise)} became credit` : ''}` : `Until ${formatDateDMY(p.validUntil)}`, p.note, p.checking && 'Not checked yet', p.receipt === 'sent' && 'Receipt emailed', p.receipt === 'waiting' && 'Receipt not sent yet',
                       ].filter(Boolean).join(' · ')}
                     </p>
                   </div>

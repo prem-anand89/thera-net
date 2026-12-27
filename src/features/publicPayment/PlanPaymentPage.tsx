@@ -2,10 +2,10 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from '@tanstack/react-router';
 import { useSession } from '@/app/useSession';
 import { BrandLogo } from '@/components/BrandMark';
-import { btnPrimary, btnSecondary } from '@/components/ui';
+import { btnPrimary, btnSecondary, ErrorNote, inputCls } from '@/components/ui';
 import { formatDateDMY } from '@/domain/fiscalYear';
 import { formatAmount } from '@/domain/money';
-import { planPaymentService, type PlanPayment, type PlanPrice } from '@/services/planPaymentService';
+import { planPaymentService, type PlanPayment, type PlanPrice, type SayPaidRefusal } from '@/services/planPaymentService';
 
 const SUPPORT = 'support@theranet.in';
 const PERIOD = { year: { name: 'Yearly', length: '1 year' }, month: { name: 'Monthly', length: '1 month' } } as const;
@@ -13,7 +13,8 @@ const PERIOD = { year: { name: 'Yearly', length: '1 year' }, month: { name: 'Mon
 /**
  * How a clinic pays TheraNet for its plan (`/pay/<id>`): opened after signing up from a plan on the website, from "How to
  * pay" in the app, from the payment email and WhatsApp message, and from a clinic's own renewal link. Works without a login. The payment happens in
- * the person's UPI app, so this page cannot know about it: TheraNet checks its bank and switches the plan on.
+ * the person's UPI app, so this page cannot know about it: they come back, press "I have paid" and type the reference. The
+ * plan is on from then, while TheraNet looks for the money in its bank.
  */
 export function PlanPaymentPage() {
   const { requestId } = useParams({ strict: false }) as { requestId: string };
@@ -38,7 +39,7 @@ export function PlanPaymentPage() {
     <main className="mx-auto min-h-screen max-w-sm space-y-5 px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]">
       <BrandLogo height={30} />
       {payment?.state === 'pay' ? (
-        <Pay payment={payment} />
+        <Pay requestId={requestId} payment={payment} onPaid={setPayment} />
       ) : failed ? (
         <Message title="Couldn’t load the payment details">
           <p>Check your connection and try again.</p>
@@ -59,6 +60,13 @@ export function PlanPaymentPage() {
       ) : payment.state === 'ask' ? (
         <Message title="We’ll confirm your price">
           <p>Your request has reached us. We’ll email you the exact amount and how to pay it. Please don’t pay before then.</p>
+        </Message>
+      ) : payment.state === 'checking' ? (
+        <Message title={`TheraNet ${payment.plan} is on`}>
+          <p>
+            Thank you. {payment.clinic} can use everything in {payment.plan} now, until {formatDateDMY(payment.until)}.
+          </p>
+          <p>We’ll check the payment and email your receipt. If we can’t find it, we’ll email you and your old plan comes back. Nothing you’ve saved is deleted.</p>
         </Message>
       ) : payment.state === 'paid' ? (
         <Message title={`Paid until ${formatDateDMY(payment.until)}`}>
@@ -86,7 +94,7 @@ export function PlanPaymentPage() {
         </Message>
       )}
       {session && (
-        <Link to="/workspace" className={`${btnSecondary} block text-center`}>
+        <Link to="/workspace" className={`${payment?.state === 'checking' ? btnPrimary : btnSecondary} flex items-center justify-center`}>
           {payment?.state === 'pay' ? 'Not now, go to Workspace' : 'Go to Workspace'}
         </Link>
       )}
@@ -109,11 +117,92 @@ function Message({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Pay({ payment }: { payment: Extract<PlanPayment, { state: 'pay' }> }) {
+const REFUSED: Record<SayPaidRefusal, string> = {
+  reference: 'Enter the 12 digits of the UPI reference number.',
+  used: 'This number is already on another payment. Check the number and try again.',
+  price: 'The price has changed since you opened this page, so we need to look at your payment. Email us the number.',
+  blocked: 'We need to look at this payment first. Email us the number.',
+  closed: 'This link is closed. Email us the number if your plan isn’t on yet.',
+};
+
+/** The second step: the reference number, and the plan is on. */
+function SayPaid({ requestId, payment, price, email, onPaid, onBack }: { requestId: string; payment: Extract<PlanPayment, { state: 'pay' }>; price: PlanPrice; email: (reference: string) => string; onPaid: (p: PlanPayment) => void; onBack: () => void }) {
+  const [text, setText] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [byEmail, setByEmail] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const digits = text.replace(/\D/g, '');
+
+  async function send() {
+    if (busy) return;
+    if (digits.length !== 12) return setError(REFUSED.reference);
+    setBusy(true);
+    setError(null);
+    try {
+      const answer = await planPaymentService.sayPaid(requestId, price, digits);
+      if (!('refused' in answer)) {
+        onPaid(answer);
+        window.scrollTo(0, 0);
+        return;
+      }
+      setError(REFUSED[answer.refused] ?? REFUSED.blocked);
+      setByEmail(answer.refused !== 'reference');
+    } catch {
+      setError('Couldn’t send it. Check your connection and try again. There’s no need to pay again.');
+    }
+    setBusy(false);
+  }
+
+  return (
+    <form
+      className="space-y-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5"
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        void send();
+      }}
+    >
+      <div>
+        <h1 className="font-display text-lg font-semibold text-[var(--ink)]">Your UPI reference number</h1>
+        <p className="text-sm text-[var(--muted)]">
+          {formatAmount(price.amountPaise)} for TheraNet {payment.plan}, {payment.clinic}
+        </p>
+      </div>
+      <div className="space-y-1.5">
+        <label htmlFor="upi-reference" className="block text-sm font-medium text-[var(--ink)]">
+          12-digit number
+        </label>
+        <input id="upi-reference" type="text" inputMode="numeric" autoComplete="off" autoFocus maxLength={20} aria-describedby="upi-reference-help" className={`${inputCls} text-lg tracking-wider`} value={text} onChange={(e) => { setText(e.target.value); setError(null); }} />
+        <p id="upi-reference-help" className="text-xs text-[var(--muted)]">
+          Find it in your UPI app: open the payment and look for “UTR” or “UPI reference”.
+        </p>
+      </div>
+      <ErrorNote message={error} />
+      <div className="space-y-2">
+        <button type="submit" className={`${btnPrimary} w-full text-base`} disabled={busy}>
+          {busy ? 'Sending…' : payment.renewal ? 'Renew my plan' : 'Turn on my plan'}
+        </button>
+        {byEmail && (
+          <a href={email(digits)} className={`${btnSecondary} flex items-center justify-center`}>
+            Email us the number
+          </a>
+        )}
+        <button type="button" className={`${btnSecondary} w-full`} disabled={busy} onClick={onBack}>
+          Back
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function Pay({ requestId, payment, onPaid }: { requestId: string; payment: Extract<PlanPayment, { state: 'pay' }>; onPaid: (p: PlanPayment) => void }) {
   const { renewal } = payment;
   const [period, setPeriod] = useState(payment.choices[0].period);
   const price = payment.choices.find((c) => c.period === period) ?? payment.choices[0];
-  const reference = `mailto:${SUPPORT}?subject=${encodeURIComponent(`${renewal ? 'Renewal of' : 'Payment for'} ${payment.plan}: ${payment.clinic}`)}&body=${encodeURIComponent('UPI reference number: ')}`;
+  const [paid, setPaid] = useState(false);
+  const email = (reference: string) =>
+    `mailto:${SUPPORT}?subject=${encodeURIComponent(`${renewal ? 'Renewal of' : 'Payment for'} ${payment.plan}: ${payment.clinic}`)}&body=${encodeURIComponent(`UPI reference number: ${reference}`)}`;
+  if (paid) return <SayPaid requestId={requestId} payment={payment} price={price} email={email} onPaid={onPaid} onBack={() => setPaid(false)} />;
   return (
     <>
       <section className="space-y-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
@@ -158,13 +247,26 @@ function Pay({ payment }: { payment: Extract<PlanPayment, { state: 'pay' }> }) {
       </section>
       <section className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 text-sm text-[var(--ink)]">
         <h2 className="font-display text-base font-semibold">After you pay</h2>
-        <p>
-          Send us the 12-digit UPI reference number.{' '}
-          {renewal ? `We check the payment and renew ${payment.plan}. If you have already paid, there’s no need to pay again.` : `We check the payment and switch ${payment.plan} on. Until then you stay on your present plan.`}
-        </p>
-        <a href={reference} className={`${btnSecondary} inline-flex items-center`}>
-          Email the reference number
-        </a>
+        {payment.canSayPaid ? (
+          <>
+            <p>
+              Come back here and tell us. {renewal ? `${payment.plan} is renewed` : `${payment.plan} turns on`} straight away. Already paid? There’s no need to pay again.
+            </p>
+            <button type="button" className={`${btnPrimary} w-full text-base`} onClick={() => { setPaid(true); window.scrollTo(0, 0); }}>
+              I have paid
+            </button>
+          </>
+        ) : (
+          <>
+            <p>
+              Send us the 12-digit UPI reference number.{' '}
+              {renewal ? `We check the payment and renew ${payment.plan}. If you have already paid, there’s no need to pay again.` : `We check the payment and switch ${payment.plan} on. Until then you stay on your present plan.`}
+            </p>
+            <a href={email('')} className={`${btnSecondary} inline-flex items-center`}>
+              Email the reference number
+            </a>
+          </>
+        )}
       </section>
     </>
   );

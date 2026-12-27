@@ -3,6 +3,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.47.0';
 import QRCode from 'npm:qrcode@1.5.4';
 import { applyCors, corsHeaders } from '../_shared/cors.ts';
 import { hookAllowed } from '../_shared/hookAuth.ts';
+import { checkMail, type CheckMailRow } from '../_shared/paymentCheck.ts';
 import { receiptEmail, type ReceiptRow } from '../_shared/planReceipt.ts';
 import { priceNoticeEmail, type PriceNoticeRow } from '../_shared/priceNotice.ts';
 import { reminderEmail, type ReminderRow } from '../_shared/renewalReminder.ts';
@@ -11,8 +12,8 @@ import { errorEmail, feedbackEmail, isOldPlanRequestMessage, type PlanRequestRow
 
 /**
  * Mail to TheraNet's support inbox, and the payment details to a customer who asks for a plan. Two callers:
- * - the database (`x-hook-secret`), when a plan request, a payment's receipt or a notice of a higher price is saved, and
- *   every 10 minutes while one of these or a renewal reminder is still unsent;
+ * - the database (`x-hook-secret`), when a plan request, a payment's receipt, a notice of a higher price or an "I have paid"
+ *   is saved, and every 10 minutes while one of these or a renewal reminder is still unsent;
  * - a signed-in person's browser: Help & feedback, and app errors.
  */
 
@@ -108,7 +109,12 @@ async function planRequests(req: Request): Promise<Response> {
     store<ReminderRow>('claim_renewal_reminders', 'mark_renewal_reminder_emailed', 'p_reminder'),
     deps
   );
-  return json({ ...summary, receipts, notices, reminders });
+  const checks = await sendDue(
+    { name: 'payment check', id: (r: CheckMailRow) => r.mail_id, mail: (r) => checkMail(r, deps.supportEmail, deps.appOrigin ?? APP_ORIGIN) },
+    store<CheckMailRow>('claim_payment_check_mails', 'mark_payment_check_mail_emailed', 'p_mail'),
+    deps
+  );
+  return json({ ...summary, receipts, notices, reminders, checks });
 }
 
 async function fromBrowser(req: Request): Promise<Response> {

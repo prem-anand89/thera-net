@@ -66,8 +66,9 @@ export type PaymentPage =
   | { state: 'unknown' | 'closed' }
   /** `renewal`: nobody has been told yet, so the page asks them to write. */
   | { state: 'ask'; renewal?: true }
-  | { state: 'pay'; clinic: string; plan: string; upiId: string; upiName: string; choices: (RequestPrice['choices'][number] & { upiUri: string })[]; renewal?: { until: string; price: number; credit: number } }
-  | { state: 'paid' | 'covered'; clinic: string; plan: string; until: string };
+  | { state: 'pay'; clinic: string; plan: string; upiId: string; upiName: string; choices: (RequestPrice['choices'][number] & { upiUri: string })[]; renewal?: { until: string; price: number; credit: number }; canSayPaid?: boolean }
+  /** `checking`: they said that they have paid, and the plan is on while TheraNet looks for the money. */
+  | { state: 'paid' | 'covered' | 'checking'; clinic: string; plan: string; until: string };
 
 export function paymentPage(r: (PriceFacts & { closed: boolean }) | null, payee: UpiPayee | null): PaymentPage {
   if (!r) return { state: 'unknown' };
@@ -115,6 +116,12 @@ export function renewalPage(r: RenewalRow | null, payee: UpiPayee | null): Payme
   };
 }
 
+/** What `payment_check_state()` answers. */
+export type CheckState = { state: 'checking'; clinic: string; tier: string; until: string } | { state?: undefined; canSayPaid: boolean };
+export const checkingPage = (c: Extract<CheckState, { state: 'checking' }>): PaymentPage => ({ state: 'checking', clinic: oneLine(c.clinic), plan: PLAN_NAMES[c.tier], until: c.until });
+export const withSayPaid = (page: PaymentPage, check: CheckState | null): PaymentPage =>
+  page.state === 'pay' ? { ...page, canSayPaid: check !== null && check.state === undefined && check.canSayPaid } : page;
+
 const greeting = (r: PlanRequestRow) => `${r.admin_name ? `Hi ${oneLine(r.admin_name)}, thanks` : 'Thanks'} for choosing TheraNet ${PLAN_NAMES[r.requested_tier] ?? r.requested_tier}`;
 
 /** Digits for a wa.me link; empty when there is no usable number, and WhatsApp then asks who to send it to. */
@@ -139,7 +146,9 @@ export function paymentWhatsApp(r: PlanRequestRow, payee: UpiPayee | null, appOr
     `${greeting(r)} for ${oneLine(r.clinic_name)}.`,
     `*Amount:* ${open ? `${rupees(0).replace('0', '')}____` : price.words}\n*UPI ID:* ${payee.id.trim()}\n*Paid to:* ${oneLine(payee.name)}`,
     ...(open ? [] : [`Pay here: ${paymentPageUrl(appOrigin, r.request_id)}`]),
-    `Once you have paid, please send the 12-digit UPI reference number here. We will check the payment and switch ${plan} on.`,
+    open
+      ? `Once you have paid, please send the 12-digit UPI reference number here. We will check the payment and switch ${plan} on.`
+      : `Once you have paid, press "I have paid" on that page and type the 12-digit UPI reference number. ${plan} turns on straight away.`,
   ].join('\n\n');
   const digits = whatsappDigits(r.clinic_phone, r.default_country_code);
   return {
@@ -169,8 +178,8 @@ export function paymentEmail(r: PlanRequestRow, payee: UpiPayee | null, appOrigi
   const intro = `${greeting(r)}.`;
   const steps = [
     `On your phone, press the button below. Or pay ${amount === null ? 'the yearly or the monthly amount' : rupees(amount)} to the UPI ID above from any UPI app.${QR_LINE}`,
-    'Reply to this email with the 12-digit UPI reference number.',
-    `We check the payment and switch ${plan} on. Until then you stay on Starter, free.`,
+    `Come back to the same page, press "I have paid" and type the 12-digit UPI reference number. ${plan} turns on straight away.`,
+    'We check the payment and email you a receipt. You can also reply to this email with the number.',
   ];
   const url = paymentPageUrl(appOrigin, r.request_id);
   return {

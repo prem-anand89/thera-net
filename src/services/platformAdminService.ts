@@ -107,6 +107,8 @@ export interface ClinicPayment {
   undone: string | null;
   /** The receipt by email; null when none was asked for. */
   receipt: 'sent' | 'waiting' | null;
+  /** The clinic says it has paid; nobody has looked in the bank yet. */
+  checking: boolean;
   canUndo: boolean;
 }
 export interface NoticeDue {
@@ -144,6 +146,19 @@ export interface NewPayment {
   note: string;
   /** Email a receipt to the clinic's main contact. */
   receipt: boolean;
+}
+
+/** A clinic pressed "I have paid": its plan is on, and the owner looks for the money. */
+export interface PaymentCheck {
+  id: UUID;
+  clinicId: UUID;
+  clinic: string;
+  tier: PaidTier;
+  period: PayPeriod;
+  amountPaise: number;
+  reference: string;
+  at: string;
+  renewal: boolean;
 }
 
 export interface AdminHome {
@@ -214,6 +229,9 @@ export const platformAdminService = {
   recordPayment: (clinic: UUID, p: NewPayment) =>
     call<void>('admin_record_payment', { p_id: p.id, p_clinic: clinic, p_tier: p.tier, p_period: p.period, p_price: p.pricePaise, p_amount: p.amountPaise, p_credit: p.creditPaise, p_method: p.method, p_paid_on: p.paidOn, p_reference: p.reference || null, p_note: p.note || null, p_receipt: p.receipt }),
   undoPayment: (payment: UUID, reason: string) => call<void>('admin_undo_payment', { p_payment: payment, p_reason: reason }),
+  paymentChecks: () => call<PaymentCheck[]>('admin_payment_checks'),
+  /** Received: the receipt goes out. Not received: the plan goes back to what it was and the clinic is told. */
+  answerCheck: (payment: UUID, received: boolean) => call<void>('admin_check_payment', { p_payment: payment, p_received: received }),
   priceNotices: () => call<(NoticeDue & { clinicId: UUID; clinic: string; canEmail: boolean })[]>('admin_price_notices'),
   /** By clinic, the new price that was shown: one that has changed since is refused. */
   sendPriceNotices: (paise: Record<UUID, number>) => call<number>('admin_send_price_notices', { p_paise: paise }),

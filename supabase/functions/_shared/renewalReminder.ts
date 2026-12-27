@@ -41,7 +41,7 @@ export function reminderEmail(r: ReminderRow, supportEmail: string, appOrigin: s
     page.state === 'covered'
       ? 'Your credit covers the renewal, so there is nothing to pay. Reply to this email and we will renew it for you.'
       : pays
-        ? `${r.launch ? 'You keep your launch price while you renew on time. ' : ''}Pay by UPI, then send us the 12-digit reference number.`
+        ? `${r.launch ? 'You keep your launch price while you renew on time. ' : ''}Pay by UPI, then give us the 12-digit reference number on the same page.`
         : 'Reply to this email and we will send you the amount and how to pay it.';
   const end = 'Already paid? Thank you, there is no need to pay again. If you do not want to renew, you do not have to do anything. Your records stay.';
   const p = (text: string, top = 0) => `<p style="margin:${top}px 0 0;">${escapeHtml(text)}</p>`;

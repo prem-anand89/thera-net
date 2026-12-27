@@ -142,3 +142,10 @@ describe('what a clinic pays', () => {
     await waitFor(() => expect(calls('admin_send_price_notices')).toEqual([{ p_paise: { c1: 49900 } }]));
   });
 });
+
+it('a payment that waits to be checked: no second one by hand, and no Undo', () => {
+  show({ payments: [payment({ checking: true, canUndo: false })] });
+  expect(screen.getByRole('button', { name: 'Record payment' })).toBeDisabled();
+  expect(screen.getByText(/Not checked yet/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+});

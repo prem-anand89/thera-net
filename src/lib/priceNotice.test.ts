@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { checkMail, type CheckMailRow } from '../../supabase/functions/_shared/paymentCheck';
 import { receiptEmail, type ReceiptRow } from '../../supabase/functions/_shared/planReceipt';
 import { priceNoticeEmail, type PriceNoticeRow } from '../../supabase/functions/_shared/priceNotice';
 import { reminderEmail, type ReminderRow } from '../../supabase/functions/_shared/renewalReminder';
@@ -73,5 +74,30 @@ describe('the renewal reminder', () => {
       expect(m.text).toContain('Reply to this email');
       expect(m.text + m.html).not.toMatch(/\/pay\/|₹/);
     }
+  });
+});
+
+describe('the emails around "I have paid"', () => {
+  const row: CheckMailRow = {
+    mail_id: 'k1', kind: 'said_paid', clinic_id: 'c1', clinic_name: 'Apex <Physio>', contact_name: 'Asha Nair', contact_email: 'asha@example.com', plan_tier: 'solo', period: 'year', amount_paise: 358800,
+    reference: '412833901175', said_paid_at: '2027-02-01T17:40:00Z', now_tier: 'solo', paid_until: '2028-02-01', attempt: 1,
+  };
+  const mail = (over: Partial<CheckMailRow> = {}) => checkMail({ ...row, ...over }, 'support@example.com', 'https://app.example.com/');
+
+  it('tells support what to look for, and opens that clinic in the panel', () => {
+    const m = mail();
+    expect(m).toMatchObject({ subject: 'Check a payment: ₹3,588 from Apex <Physio>', replyTo: { email: 'asha@example.com' } });
+    expect(m.to).toBeUndefined();
+    for (const line of ['UPI reference: 4128 3390 1175', 'Plan: Solo, 1 year', '1 February at 11:10 pm', 'https://app.example.com/platform-admin?clinic=c1']) expect(m.text).toContain(line);
+    expect(m.html).not.toContain('<Physio>');
+    expect(mail({ kind: 'still_open' }).subject).toBe('Reminder: check ₹3,588 from Apex <Physio>');
+    expect(mail({ contact_email: null }).replyTo).toBeUndefined();
+  });
+
+  it('tells the clinic when the money did not come, and not to pay twice', () => {
+    const first = mail({ kind: 'not_received', now_tier: 'lite', paid_until: null });
+    expect(first).toMatchObject({ to: { email: 'asha@example.com' }, replyTo: { email: 'support@example.com' } });
+    for (const line of ['is on Starter for now', 'Nothing you have saved is deleted', 'please do not pay again']) expect(first.text).toContain(line);
+    expect(mail({ kind: 'not_received', paid_until: '2027-02-06' }).text).toContain('It is paid until 6 February 2027');
   });
 });

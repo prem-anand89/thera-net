@@ -4,12 +4,13 @@ import { BrandLogo } from '@/components/BrandMark';
 import { btnSecondary, LoadingRows, pillSmNeutral, segBtn, segGroup } from '@/components/ui';
 import { PLAN_TIER_LABELS } from '@/domain/plans';
 import type { PlanTier } from '@/domain/types';
-import { AdminAccessError, platformAdminService, type AdminClinic, type AdminHome as Home, type PersonWithoutClinic } from '@/services/platformAdminService';
+import { AdminAccessError, platformAdminService, type AdminClinic, type AdminHome as Home, type PaymentCheck, type PersonWithoutClinic } from '@/services/platformAdminService';
 import { AdminHome } from './AdminHome';
 import { ago, card, ClinicList, Initials } from './ClinicList';
 import { ClinicPage } from './ClinicPage';
 import type { ClinicGroup } from './clinicStage';
 import { emailLink } from './messages';
+import { PaymentChecks } from './PaymentChecks';
 import { PricesPage } from './PricesPage';
 import { EnterCode, SetUpAuthenticator } from './SecondStep';
 
@@ -18,7 +19,7 @@ type Load =
   | { state: 'code' }
   | { state: 'refused' }
   | { state: 'failed'; message: string }
-  | { state: 'ready'; home: Home; clinics: AdminClinic[]; people: PersonWithoutClinic[]; at: number };
+  | { state: 'ready'; home: Home; clinics: AdminClinic[]; people: PersonWithoutClinic[]; checks: PaymentCheck[]; at: number };
 
 /**
  * The owner's page (`/platform-admin`): every clinic, where it is stuck, and changing its plan. The server decides who may
@@ -41,8 +42,8 @@ export function PlatformAdminPage() {
   const refresh = useCallback(async () => {
     let next: Load;
     try {
-      const [home, clinics, people] = await Promise.all([platformAdminService.home(), platformAdminService.clinics(), platformAdminService.peopleWithoutClinic()]);
-      next = { state: 'ready', home, clinics, people, at: Date.now() };
+      const [home, clinics, people, checks] = await Promise.all([platformAdminService.home(), platformAdminService.clinics(), platformAdminService.peopleWithoutClinic(), platformAdminService.paymentChecks()]);
+      next = { state: 'ready', home, clinics, people, checks, at: Date.now() };
     } catch (e) {
       next = e instanceof AdminAccessError ? { state: e.need === 'code' ? 'code' : 'refused' } : { state: 'failed', message: e instanceof Error ? e.message : String(e) };
     }
@@ -106,10 +107,11 @@ export function PlatformAdminPage() {
             </button>
           </div>
         ) : clinic ? (
-          <ClinicPage key={clinic.id} clinic={clinic} now={load.at} onBack={() => open()} onChanged={refresh} />
+          <ClinicPage key={clinic.id} clinic={clinic} checks={load.checks.filter((c) => c.clinicId === clinic.id)} now={load.at} onBack={() => open()} onChanged={refresh} />
         ) : (
           <>
             {tabs}
+            {(tab === 'home' || tab === 'clinics') && <PaymentChecks checks={load.checks} now={load.at} onAnswered={refresh} onOpen={open} />}
             {tab === 'home' && (
               <AdminHome
                 home={load.home}
