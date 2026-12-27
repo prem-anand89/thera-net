@@ -3977,7 +3977,7 @@ being written.
 
 Prices are in rupees only, so a clinic with another `currency_code` sees none (§0e). The yearly price is a launch price for
 clinics joining by `LAUNCH_PRICE_UNTIL` (30 June 2027); after that only the monthly price shows. The yearly total is
-always beside its monthly figure. Changing a price: `PLAN_PRICES`, and the website.
+always beside its monthly figure. Changing a price: `PLAN_PRICES`, `_shared/paymentEmail.ts` (then deploy `brevo-mailer`), and the website.
 
 Requests are rows in **`plan_requests`** (`20270110100000_plan_requests.sql`): `clinic_id`, `requested_tier`, `source`
 (`signup | locked | limit | second_clinic | account`), `feature` (what was tapped), `note`, `created_by`, `created_at`,
@@ -3992,7 +3992,19 @@ minutes, only while one is unsent) calls it again. The mailer takes what is due 
 role only; it also marks the try, so two runs never send the same one), tries Brevo three times, logs a failure, and
 records success with `mark_plan_request_emailed()`. A failed one waits 10, 20, 30 … minutes, up to 6 hours, for as long as
 the request is open. `emailed_at` empty with several `email_attempts` means the email is failing; both are in the owner's
-list. Asking again an hour or more after the last email sends a new one. The owner of TheraNet reads `platform_admin.open_plan_requests`. SQL checks (rolled back):
+list. Asking again an hour or more after the last email sends a new one.
+
+**The customer is emailed how to pay in the same run** (`_shared/paymentEmail.ts`, `20270117100000_plan_payment_email.sql`):
+amount, UPI ID, a QR code attached as a picture, and what to do next. Reply goes to support. The owner still checks the bank and
+switches the plan on by hand. It is sent only when the list price is certainly right; otherwise nothing goes to the customer and
+the **Payment email** row in support's email says why: already on a paid plan (unused days), another clinic of the same
+person on a paid plan or asking for one (half price; `has_other_clinic`), a currency other than INR, no confirmed address, the
+yearly launch price has ended, or no UPI ID. The UPI ID and the name shown come from the function secrets **`PAYMENT_UPI_ID`** and
+**`PAYMENT_UPI_NAME`** (never in git: the repository is public); without them no customer is emailed. `payment_emailed_at`
+keeps a retry of support's email from sending the details twice. The prices are repeated in `paymentEmail.ts` because the
+function cannot import the app; a test keeps them equal to `PLAN_PRICES` and `LAUNCH_PRICE_UNTIL`.
+
+The owner of TheraNet reads `platform_admin.open_plan_requests`. SQL checks (rolled back):
 `supabase/tests/plan_requests_checks.sql`.
 
 No UI reads this yet — Phase 1 only builds the read path. Enforcement
@@ -4292,7 +4304,7 @@ Amounts go through **`formatAmount(paise)`** and a symbol typed or labelled by h
 ### 0e. India-only surfaces (the list a future global project starts from)
 The app is built for India and works only there today. This is what is India-only, so a later project to serve another country starts here and nothing is a surprise. None of it matters until a clinic outside India is signed; the rule for new code is in `CLAUDE.md`.
 - **Money:** every amount goes through `formatAmount` and `currencySymbol()` (section 0d), but both still print rupees. The `*_paise` columns and the `Paise` type mean "1/100 of the currency": **never rename them**. Currencies without 100 minor units (Japanese yen, Kuwaiti dinar) are out of scope by design. `clinics.currency_code` and `clinics.tax_regime` exist but nothing reads them.
-- **Plan prices:** `PLAN_PRICES` (`domain/planOffer.ts`) are rupees; `priceLines` returns nothing for a clinic whose `currency_code` is not INR.
+- **Plan prices:** `PLAN_PRICES` (`domain/planOffer.ts`) are rupees; `priceLines` returns nothing for a clinic whose `currency_code` is not INR. The payment email (`_shared/paymentEmail.ts`: rupees, UPI) is not sent to one either.
 - **UPI:** about 30 files (the QR, the payment method, Settings → Payments), `UpiQrModal` and `upiPay.ts`, which are the only places allowed to name rupees directly.
 - **Payment reference hints:** `paymentReferenceField` (`domain/paymentMethods.ts`) says "UTR / transaction ID", "NEFT / IMPS reference" and "004512 · HDFC" on the payment forms.
 - **Tax wording:** GST and TDS appear in about 17 files; the partner split's TDS basis (also per place: "Tax / TDS %" and "TDS basis" in `PlaceSplitFields.tsx`); the pay plan's "net revenue after TDS" basis in `PayPlanSheet.tsx` (says "tax" outside GST-India via `isGstIndia`); the pay adjustment kinds "TDS" (reads "Tax withheld" outside GST-India) and "Professional tax" (not offered outside GST-India; the payment method "UPI" likewise, `payMethodsFor`; `adjustmentLabel` / `adjustmentKindsFor` in `domain/payAdjustments.ts`); invoice labels ("Bill cum receipt", GST number, and the 15-character GSTIN placeholder/soft warning in `BillingSections.tsx`); `amountInWords` (rupees, lakh, crore); Indian digit grouping.

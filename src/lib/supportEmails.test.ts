@@ -1,11 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
+import { LAUNCH_PRICE_UNTIL, PLAN_PRICES } from '@/domain/planOffer';
 import { PLAN_TIER_LABELS } from '@/domain/plans';
+import { buildUpiPayUri } from '@/domain/upiPay';
+import { paymentEmail, PRICES, YEARLY_PRICE_UNTIL, type PaymentEmail } from '../../supabase/functions/_shared/paymentEmail';
 import { sendDuePlanRequests, sendSupportEmail, type MailerDeps } from '../../supabase/functions/_shared/sendSupportEmail';
 import { errorEmail, feedbackEmail, isOldPlanRequestMessage, PLAN_NAMES, planRequestEmail, type PlanRequestRow } from '../../supabase/functions/_shared/supportEmails';
 
 const row: PlanRequestRow = {
   request_id: 'r1', clinic_name: 'Test Clinic', clinic_phone: '+91 98765 43210', admin_name: 'Asha Nair', admin_email: 'asha@example.com',
   current_tier: 'lite', requested_tier: 'solo', billing: 'yearly', source: 'signup', feature: null, visits_this_month: 0, visit_cap: 60, attempt: 1,
+  currency_code: 'INR', clinic_today: '2026-12-27', has_other_clinic: false, payment_emailed_at: null,
 };
 
 describe('planRequestEmail', () => {
@@ -42,6 +46,63 @@ describe('planRequestEmail', () => {
   });
 
   it('uses the same plan names as the app', () => expect(PLAN_NAMES).toEqual(PLAN_TIER_LABELS));
+});
+
+describe('paymentEmail', () => {
+  const payee = { id: 'theranet@okbank', name: 'Test Payee' };
+  const sent = (change: Partial<PlanRequestRow> = {}) => {
+    const mail = paymentEmail({ ...row, ...change }, payee);
+    if ('skip' in mail) throw new Error(mail.skip);
+    return mail as PaymentEmail;
+  };
+
+  it('charges what the app shows', () => {
+    const app = Object.fromEntries(Object.entries(PLAN_PRICES).map(([tier, p]) => [tier, { monthly: p.monthlyPaise / 100, yearly: (p.yearlyPerMonthPaise * 12) / 100 }]));
+    expect(PRICES).toEqual(app);
+    expect(YEARLY_PRICE_UNTIL).toBe(LAUNCH_PRICE_UNTIL);
+  });
+
+  it('tells the customer how much, to whom and what to do next', () => {
+    const mail = sent({ requested_tier: 'clinic' });
+    expect(mail.to).toEqual({ email: 'asha@example.com', name: 'Asha Nair' });
+    expect(mail.replyTo).toBeUndefined(); // it comes from support, so Reply already goes there
+    expect(mail.subject).toBe('Your TheraNet Practice plan: payment details');
+    for (const line of ['Hi Asha Nair, thanks', 'Amount: ₹11,988 for 1 year', 'UPI ID: theranet@okbank', 'Paid to: Test Payee', '12-digit UPI reference']) expect(mail.text).toContain(line);
+    expect(mail.asked).toBe('₹11,988 a year');
+    expect(sent({ billing: 'monthly' }).text).toContain('Amount: ₹399 for 1 month');
+  });
+
+  it('has the same UPI code as the app would make', () => {
+    expect(sent().upiUri).toBe(buildUpiPayUri({ vpa: payee.id, payeeName: payee.name, amountPaise: 358800, note: 'TheraNet Solo Test Clinic' }));
+  });
+
+  it('gives both prices when they did not say, and a code without an amount', () => {
+    const mail = sent({ billing: null, admin_name: null });
+    expect(mail.text).toContain('Amount: ₹3,588 for 1 year, or ₹399 for 1 month');
+    expect(mail.text).not.toContain('null');
+    expect(mail.upiUri).not.toContain('am=');
+  });
+
+  it('after the launch price, only the monthly one is offered', () => {
+    expect(sent({ billing: null, clinic_today: '2027-07-01' }).text).toContain('Amount: ₹399 for 1 month');
+    expect(sent({ clinic_today: '2027-06-30' }).text).toContain('₹3,588');
+  });
+
+  it.each([
+    ['an extra clinic', { has_other_clinic: true }, 'half price'],
+    ['a clinic that already pays', { current_tier: 'solo', requested_tier: 'clinic' }, 'already on Solo'],
+    ['another currency', { currency_code: 'AED' }, 'AED'],
+    ['an unconfirmed address', { admin_email: null }, 'no confirmed email'],
+    ['a yearly price that has ended', { clinic_today: '2027-07-01' }, 'has ended'],
+  ])('is left to a person for %s', (_name, change, reason) => {
+    expect(paymentEmail({ ...row, ...change }, payee)).toEqual({ skip: expect.stringContaining(reason) });
+  });
+
+  it('is never sent without a UPI ID that looks right', () => {
+    for (const p of [null, { id: 'not a upi id', name: 'X' }, { id: payee.id, name: ' ' }]) expect(paymentEmail(row, p)).toEqual({ skip: 'your UPI ID is not set up' });
+  });
+
+  it('keeps a clinic name from breaking the page', () => expect(sent({ clinic_name: '<b>B</b>' }).html).not.toContain('<b>B</b>'));
 });
 
 describe('feedbackEmail', () => {
@@ -109,8 +170,51 @@ describe('sending', () => {
     const markSent = vi.fn(async () => {});
     const log = vi.fn();
     const claim = async () => [{ ...row, request_id: 'r1', attempt: 4 }, { ...row, request_id: 'r2' }];
-    expect(await sendDuePlanRequests({ claim, markSent }, deps, log)).toEqual({ sent: 1, failed: 1 });
+    expect(await sendDuePlanRequests({ claim, markSent, markPaymentSent: vi.fn() }, deps, log)).toEqual({ sent: 1, failed: 1 });
     expect(markSent.mock.calls).toEqual([['r2']]);
     expect(log).toHaveBeenCalledWith(expect.stringMatching(/r1: email not sent \(try 4\): Brevo 400/));
+  });
+
+  describe('the payment details', () => {
+    const run = async (answers: (() => Response | Error)[], change: Partial<PlanRequestRow> = {}, extra: Partial<MailerDeps> = {}) => {
+      const { fetch, deps } = setup(...answers);
+      const db = { claim: async () => [{ ...row, ...change }], markSent: vi.fn(async () => {}), markPaymentSent: vi.fn(async () => {}) };
+      const summary = await sendDuePlanRequests(db, { ...deps, payee: { id: 'theranet@okbank', name: 'Test Payee' }, qrPng: async () => 'cG5n', ...extra }, vi.fn());
+      return { summary, db, mails: fetch.mock.calls.map((_, i) => body(fetch, i)) };
+    };
+
+    it('go to the customer with the QR code, and support is told the amount', async () => {
+      const { mails, db } = await run([ok]);
+      expect(mails.map((m) => m.to[0].email)).toEqual(['asha@example.com', 'support@example.com']);
+      expect(mails[0].attachment).toEqual([{ name: 'theranet-upi-qr.png', content: 'cG5n' }]);
+      expect(mails[1].textContent).toContain('Payment email: Sent, asking for ₹3,588 a year');
+      expect(db.markPaymentSent).toHaveBeenCalledWith('r1');
+    });
+
+    it('are not sent twice when only the email to support has to be tried again', async () => {
+      const { mails } = await run([ok], { payment_emailed_at: '2026-12-27T07:00:00Z' });
+      expect(mails.map((m) => m.to[0].email)).toEqual(['support@example.com']);
+      expect(mails[0].textContent).toContain('Payment email: Sent');
+    });
+
+    it('that are refused leave the job to support, which still hears of the request', async () => {
+      const { mails, db, summary } = await run([() => bad(400), ok]);
+      expect(mails[1].textContent).toContain('Payment email: Could not be sent. Please send the price yourself.');
+      expect(db.markPaymentSent).not.toHaveBeenCalled();
+      expect(summary).toEqual({ sent: 1, failed: 0 });
+    });
+
+    it('go without a QR code when it cannot be made', async () => {
+      const { mails } = await run([ok], {}, { qrPng: async () => Promise.reject(new Error('no')) });
+      expect(mails[0].to[0].email).toBe('asha@example.com');
+      expect(mails[0].attachment).toBeUndefined();
+      expect(mails[0].htmlContent + mails[0].textContent).not.toContain('QR');
+    });
+
+    it('stay unsent until the UPI ID is set, and support is told', async () => {
+      const { mails } = await run([ok], {}, { payee: null });
+      expect(mails).toHaveLength(1);
+      expect(mails[0].textContent).toContain('Payment email: Not sent: your UPI ID is not set up.');
+    });
   });
 });
