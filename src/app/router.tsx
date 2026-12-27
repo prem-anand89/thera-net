@@ -114,6 +114,9 @@ const PublicHepPage = lazy(() =>
     default: m.PublicHepPage,
   })),
 );
+const PlanPaymentPage = lazy(() =>
+  import('@/features/publicPayment/PlanPaymentPage').then((m) => ({ default: m.PlanPaymentPage }))
+);
 const BookingFormPage = lazy(() =>
   import('@/features/publicBooking/BookingFormPage').then((m) => ({
     default: m.BookingFormPage,
@@ -772,6 +775,13 @@ const publicHepRoute = createRoute({
   component: PublicHepPage,
 });
 
+// Public, unauthenticated: how a clinic pays TheraNet for its plan. See Shell.tsx's early bypass.
+const planPaymentRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/pay/$requestId',
+  component: PlanPaymentPage,
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   workspaceRoute,
@@ -819,6 +829,7 @@ const routeTree = rootRoute.addChildren([
   feedbackFormRoute,
   bookingFormRoute,
   publicHepRoute,
+  planPaymentRoute,
 ]);
 
 export const router = createRouter({

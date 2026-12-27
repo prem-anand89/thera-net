@@ -122,6 +122,9 @@ export function Shell() {
   const userId = session?.user?.id ?? null;
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  // The address changes before the page does. Opened from inside the app, the payment page must wait for its turn: the page
+  // being left still needs its clinic.
+  const stillLeaving = useRouterState({ select: (s) => (s.matches?.length ?? 0) > 0 && !s.matches[s.matches.length - 1].pathname.startsWith('/pay/') });
   const [syncKicked, setSyncKicked] = useState(false);
   const [foreignPending, setForeignPending] = useState<number | null>(null);
   const sync = useSyncExternalStore(syncStatus.subscribe, () => syncStatus.get());
@@ -327,7 +330,7 @@ export function Shell() {
   // unauthenticated (no session at all, not even a recovery one). Must
   // render before the `!session` check below would otherwise bounce an
   // anonymous patient to LoginPage.
-  if (pathname.startsWith('/f/') || pathname.startsWith('/book/') || pathname.startsWith('/p/')) {
+  if (pathname.startsWith('/f/') || pathname.startsWith('/book/') || pathname.startsWith('/p/') || (pathname.startsWith('/pay/') && !stillLeaving)) {
     return (
       <Suspense fallback={<AppLoading />}>
         <Outlet />

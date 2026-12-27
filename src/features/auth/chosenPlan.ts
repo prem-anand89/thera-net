@@ -64,10 +64,11 @@ export function chosenPlanAccountData(): { chosen_plan: PaidTier; chosen_billing
 const noteKey = (clinicId: UUID) => `chosenPlan:${clinicId}`;
 
 /**
- * Sends the chosen plan as an upgrade request for a clinic that was just created. Never throws: the clinic matters more.
+ * Sends the chosen plan as an upgrade request for a clinic that was just created, and returns the request's id. Never
+ * throws: the clinic matters more.
  * `accountData` is the signed-in account's `user_metadata`.
  */
-export async function requestChosenPlan(clinic: { id: UUID; name: string }, accountData?: { chosen_plan?: unknown; chosen_billing?: unknown } | null): Promise<void> {
+export async function requestChosenPlan(clinic: { id: UUID; name: string }, accountData?: { chosen_plan?: unknown; chosen_billing?: unknown } | null): Promise<UUID | null> {
   const kept = savedChoice();
   // Plan and billing come from the same place, so a newer link is never paired with an older answer.
   const tier = kept ? kept.plan : paidTier(accountData?.chosen_plan);
@@ -77,20 +78,22 @@ export async function requestChosenPlan(clinic: { id: UUID; name: string }, acco
   } catch {
     // Nothing was kept.
   }
-  if (!tier) return;
+  if (!tier) return null;
   try {
-    await planRequestService.send(clinic, { tier, source: 'signup', feature: null, billing });
-    await db.meta.put({ key: noteKey(clinic.id), value: billing ? `${tier}:${billing}` : tier });
+    const id = await planRequestService.send(clinic, { tier, source: 'signup', feature: null, billing });
+    await db.meta.put({ key: noteKey(clinic.id), value: `${tier}:${billing ?? ''}:${id}` });
+    return id;
   } catch (e) {
     console.error('Could not send the chosen plan:', e);
+    return null;
   }
 }
 
 /** What Workspace says about the plan chosen at sign-up: null once dismissed, or once the clinic has it. */
-export async function chosenPlanToMention(clinicId: UUID, current: PlanTier): Promise<{ tier: PaidTier; billing: PlanBilling | null } | null> {
-  // "solo:yearly", or "solo" when they did not say how to pay (and in notes kept before billing was).
-  const [plan, billing] = String((await db.meta.get(noteKey(clinicId)))?.value ?? '').split(':');
+export async function chosenPlanToMention(clinicId: UUID, current: PlanTier): Promise<{ tier: PaidTier; billing: PlanBilling | null; requestId: UUID | null } | null> {
+  // "solo:yearly:<request id>". Notes kept by older versions end after the plan or the billing.
+  const [plan, billing, requestId] = String((await db.meta.get(noteKey(clinicId)))?.value ?? '').split(':');
   const tier = paidTier(plan);
-  return tier && tierRank(tier) > tierRank(current) ? { tier, billing: billingOf(billing) } : null;
+  return tier && tierRank(tier) > tierRank(current) ? { tier, billing: billingOf(billing), requestId: requestId || null } : null;
 }
 export const dismissChosenPlan = (clinicId: UUID) => db.meta.delete(noteKey(clinicId));

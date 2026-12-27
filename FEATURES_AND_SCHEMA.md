@@ -4007,6 +4007,17 @@ WhatsApp** (`paymentWhatsApp`): a wa.me link, for the owner to press, that opens
 number (or asks who to send it to when there is none). It is offered when the price needs a person too, with the amount left
 blank to fill in; not for a clinic outside rupees or before the UPI ID is set.
 
+**The payment page, `/pay/<request id>`** (`PlanPaymentPage`, public, no login; `20270118100000_plan_payment_page.sql`): clinic,
+plan, amount (a yearly/monthly choice when they had not said), **Pay with a UPI app** (a `upi://` link, on touch screens only),
+the QR code, the UPI ID to copy, and where to send the reference number. Mail apps and WhatsApp do not open `upi://` links, so
+the messages link here. Someone who picked a paid plan on the website lands on it as soon as their first clinic is ready
+(`CreateClinicForm`, only when it can be paid now, after at most 4 seconds; otherwise Workspace), and **How to pay**
+(`HowToPay`) opens it from Workspace, the plan sheet and Settings → Account. Everything on it comes from the **`plan-payment`**
+edge function (`plan_request_payment`, service role only): never from the link, so a link cannot show another UPI ID or
+amount, and no person's name, email or phone is given out. The request id is the key. It uses the same price rules as the
+email: `ask` ("We'll confirm your price") when the price needs a person, `closed` once the request is handled. The page cannot
+know that someone paid. The links use the app's address (`APP_ORIGIN` secret, default the live app).
+
 The owner of TheraNet reads `platform_admin.open_plan_requests`. SQL checks (rolled back):
 `supabase/tests/plan_requests_checks.sql`.
 
@@ -4307,7 +4318,7 @@ Amounts go through **`formatAmount(paise)`** and a symbol typed or labelled by h
 ### 0e. India-only surfaces (the list a future global project starts from)
 The app is built for India and works only there today. This is what is India-only, so a later project to serve another country starts here and nothing is a surprise. None of it matters until a clinic outside India is signed; the rule for new code is in `CLAUDE.md`.
 - **Money:** every amount goes through `formatAmount` and `currencySymbol()` (section 0d), but both still print rupees. The `*_paise` columns and the `Paise` type mean "1/100 of the currency": **never rename them**. Currencies without 100 minor units (Japanese yen, Kuwaiti dinar) are out of scope by design. `clinics.currency_code` and `clinics.tax_regime` exist but nothing reads them.
-- **Plan prices:** `PLAN_PRICES` (`domain/planOffer.ts`) are rupees; `priceLines` returns nothing for a clinic whose `currency_code` is not INR. The payment email (`_shared/paymentEmail.ts`: rupees, UPI) is not sent to one either.
+- **Plan prices:** `PLAN_PRICES` (`domain/planOffer.ts`) are rupees; `priceLines` returns nothing for a clinic whose `currency_code` is not INR. The payment email (`_shared/paymentEmail.ts`: rupees, UPI) is not sent to one either. The payment page (`/pay/…`, `planPaymentService`) asks such a clinic for nothing.
 - **UPI:** about 30 files (the QR, the payment method, Settings → Payments), `UpiQrModal` and `upiPay.ts`, which are the only places allowed to name rupees directly.
 - **Payment reference hints:** `paymentReferenceField` (`domain/paymentMethods.ts`) says "UTR / transaction ID", "NEFT / IMPS reference" and "004512 · HDFC" on the payment forms.
 - **Tax wording:** GST and TDS appear in about 17 files; the partner split's TDS basis (also per place: "Tax / TDS %" and "TDS basis" in `PlaceSplitFields.tsx`); the pay plan's "net revenue after TDS" basis in `PayPlanSheet.tsx` (says "tax" outside GST-India via `isGstIndia`); the pay adjustment kinds "TDS" (reads "Tax withheld" outside GST-India) and "Professional tax" (not offered outside GST-India; the payment method "UPI" likewise, `payMethodsFor`; `adjustmentLabel` / `adjustmentKindsFor` in `domain/payAdjustments.ts`); invoice labels ("Bill cum receipt", GST number, and the 15-character GSTIN placeholder/soft warning in `BillingSections.tsx`); `amountInWords` (rupees, lakh, crore); Indian digit grouping.

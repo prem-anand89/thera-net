@@ -33,10 +33,10 @@ export const planRequestService = {
 
   /**
    * Saves the request. The database tells TheraNet's support inbox (`plan_requests_email`), and keeps trying until the
-   * email has gone out, so nothing here depends on this tab staying open.
+   * email has gone out, so nothing here depends on this tab staying open. Returns the request's id, for its payment page.
    */
-  async send(clinic: { id: UUID; name: string }, offer: Pick<PlanOffer, 'tier' | 'source' | 'feature'> & { billing?: PlanBilling | null }): Promise<void> {
-    const { error } = await supabaseOrThrow().rpc('request_plan', {
+  async send(clinic: { id: UUID; name: string }, offer: Pick<PlanOffer, 'tier' | 'source' | 'feature'> & { billing?: PlanBilling | null }): Promise<UUID> {
+    const { data, error } = await supabaseOrThrow().rpc('request_plan', {
       p_clinic: clinic.id,
       p_tier: offer.tier,
       p_source: offer.source,
@@ -44,5 +44,6 @@ export const planRequestService = {
       ...(offer.billing ? { p_billing: offer.billing } : {}),
     });
     if (error) throw new Error(error.message);
+    return data as UUID;
   },
 };

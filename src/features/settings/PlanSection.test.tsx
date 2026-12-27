@@ -9,6 +9,7 @@ let tier: PlanTier = 'solo';
 let limits = true;
 let earlyAccess = false;
 let requests: unknown[] = [];
+vi.mock('@tanstack/react-router', () => ({ Link: (p: { params: { requestId: string }; children: React.ReactNode }) => <a href={`/pay/${p.params.requestId}`}>{p.children}</a> }));
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1', name: 'Apex', timezone: 'Asia/Kolkata', earlyAccess }) }));
 vi.mock('@/app/usePermissions', () => ({ usePermissions: () => ({ isAdmin: true }) }));
 vi.mock('@/app/useEntitlements', () => ({

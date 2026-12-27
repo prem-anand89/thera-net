@@ -1,4 +1,4 @@
--- Checks for upgrade requests (migrations 20270110100000, 20270111100000, 20270116100000 and 20270117100000). Rolled back: nothing is kept. It makes its own clinics and
+-- Checks for upgrade requests (migrations 20270110100000, 20270111100000, 20270116100000, 20270117100000 and 20270118100000). Rolled back: nothing is kept. It makes its own clinics and
 -- borrows existing logins. The last statement raises on purpose, so the results come back as the error text.
 begin;
 
@@ -144,6 +144,17 @@ update public.plan_requests set handled_at = now() where clinic_id = pg_temp.cli
 select pg_temp.other('and not once that is closed', false);
 update public.clinics set created_by = (select id from u where n = 4) where id = pg_temp.clinic(4);
 select pg_temp.other('a paid clinic they made is', true);
+
+-- The payment page (20270118100000).
+insert into res (name, ok, got) select 'the payment page gets the plan, the money and the same answer about other clinics',
+         count(*) = 1 and bool_and(p.clinic_name = 'Request check 5' and p.requested_tier = 'solo' and p.billing = 'yearly' and p.current_tier = 'lite' and currency_code = 'INR' and has_other_clinic and not closed), count(*)::text
+    from public.plan_requests r, public.plan_request_payment(r.id) p where r.clinic_id = pg_temp.clinic(5);
+update public.plan_requests set handled_at = now() where clinic_id = pg_temp.clinic(5);
+insert into res (name, ok, got) select 'and knows when it is closed', bool_and(closed), '' from public.plan_requests r, public.plan_request_payment(r.id) p where r.clinic_id = pg_temp.clinic(5);
+insert into res (name, ok, got) select 'an unknown link gets nothing', count(*) = 0, count(*)::text from public.plan_request_payment(gen_random_uuid());
+insert into res (name, ok, got) select 'only the server can ask', not has_function_privilege('anon', 'public.plan_request_payment(uuid)', 'execute') and not has_function_privilege('authenticated', 'public.plan_request_payment(uuid)', 'execute')
+         and not has_function_privilege('anon', 'public.plan_request_has_other_clinic(uuid, uuid)', 'execute') and not has_function_privilege('authenticated', 'public.plan_request_has_other_clinic(uuid, uuid)', 'execute')
+         and has_function_privilege('service_role', 'public.plan_request_payment(uuid)', 'execute'), '';
 
 insert into res (name, ok, got)
   select 'only the server can take or mark emails',

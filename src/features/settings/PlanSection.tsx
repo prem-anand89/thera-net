@@ -1,3 +1,4 @@
+import { HowToPay } from '@/components/HowToPay';
 import { useEffect, useState } from 'react';
 import { useClinic } from '@/app/clinicContext';
 import { useEntitlements } from '@/app/useEntitlements';
@@ -137,9 +138,12 @@ export function PlanSection({ onOpenModules }: { onOpenModules: () => void }) {
             ))}
           </ul>
           {asked.map((r) => (
-            <p key={r.id} className="mt-3 rounded-xl bg-[var(--moss-light)] px-3.5 py-2.5 text-sm text-[var(--moss-strong)]">
-              Upgrade to {PLAN_TIER_LABELS[r.requestedTier]} requested on {requestedOnLabel(r.createdAt, clinic)}. We’ll contact you.
-            </p>
+            <div key={r.id} className="mt-3 flex items-center justify-between gap-3 rounded-xl bg-[var(--moss-light)] px-3.5 py-2.5 text-sm text-[var(--moss-strong)]">
+              <p>
+                Upgrade to {PLAN_TIER_LABELS[r.requestedTier]} requested on {requestedOnLabel(r.createdAt, clinic)}. We’ll contact you.
+              </p>
+              <HowToPay requestId={r.id} />
+            </div>
           ))}
           <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-3">
             <span className="mr-auto text-sm text-[var(--muted)]">Prices and how to upgrade</span>

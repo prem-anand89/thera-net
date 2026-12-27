@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useClinic } from '@/app/clinicContext';
 import { useEntitlements } from '@/app/useEntitlements';
+import { HowToPay } from '@/components/HowToPay';
 import { pillSmNeutral } from '@/components/ui';
 import { PLAN_TIER_LABELS } from '@/domain/plans';
 import { chosenPlanToMention, dismissChosenPlan } from '@/features/auth/chosenPlan';
@@ -17,9 +18,12 @@ export function ChosenPlanNote() {
         You chose {PLAN_TIER_LABELS[chosen.tier]}
         {chosen.billing && `, billed ${chosen.billing}`}. You’re on {PLAN_TIER_LABELS[tier]} until it’s set up, and we’ll contact you.
       </p>
-      <button type="button" className={`${pillSmNeutral} shrink-0`} onClick={() => void dismissChosenPlan(clinic.id)}>
-        Got it
-      </button>
+      <div className="flex shrink-0 flex-wrap justify-end gap-2">
+        {chosen.requestId && <HowToPay requestId={chosen.requestId} />}
+        <button type="button" className={pillSmNeutral} onClick={() => void dismissChosenPlan(clinic.id)}>
+          Got it
+        </button>
+      </div>
     </div>
   );
 }

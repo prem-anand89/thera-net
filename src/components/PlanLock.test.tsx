@@ -9,6 +9,7 @@ let plan: { tier: PlanTier; planPending: boolean; enforcementEnabled: boolean };
 let currencyCode = 'INR';
 const open = vi.fn();
 const send = vi.fn();
+vi.mock('@tanstack/react-router', () => ({ Link: (p: { params: { requestId: string }; children: React.ReactNode }) => <a href={`/pay/${p.params.requestId}`}>{p.children}</a> }));
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1', name: 'Apex', timezone: 'Asia/Kolkata', currencyCode }) }));
 vi.mock('@/app/usePermissions', () => ({ usePermissions: () => ({ isAdmin }) }));
 vi.mock('@/app/useEntitlements', () => ({ useEntitlements: () => ({ ...plan, visitsThisMonth: 12, visitCapPerMonth: 50 }) }));
@@ -27,7 +28,7 @@ beforeEach(() => {
   currencyCode = 'INR';
   plan = { tier: 'lite', planPending: false, enforcementEnabled: true };
   open.mockReset().mockResolvedValue([]);
-  send.mockReset().mockResolvedValue(undefined);
+  send.mockReset().mockResolvedValue('r9');
 });
 afterEach(cleanup);
 
@@ -83,6 +84,7 @@ describe('the sheet', () => {
     fireEvent.click(button);
     fireEvent.click(button);
     expect(await screen.findByText('Request sent. We’ll contact you.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'How to pay' })).toHaveAttribute('href', '/pay/r9');
     expect(send).toHaveBeenCalledTimes(1);
     expect(send.mock.calls[0][1]).toMatchObject({ tier: 'solo', source: 'locked', feature: 'booking' });
     expect(screen.queryByRole('button', { name: 'Request upgrade' })).toBeNull();

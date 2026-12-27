@@ -52,7 +52,10 @@ vi.mock('@/lib/supabase', () => ({
   }),
 }));
 
-const requestChosenPlan = vi.fn(async (..._a: unknown[]) => {});
+const requestChosenPlan = vi.fn(async (..._a: unknown[]): Promise<string | null> => null);
+/** The requests that can be paid now. */
+let payable: string[] = [];
+vi.mock('@/services/planPaymentService', () => ({ planPaymentService: { payable: async (id: string | null) => (id && payable.includes(id) ? id : null) } }));
 vi.mock('@/features/auth/chosenPlan', () => ({ requestChosenPlan: (...a: unknown[]) => requestChosenPlan(...a) }));
 
 import { CreateClinicForm } from './CreateClinicForm';
@@ -73,7 +76,8 @@ beforeEach(() => {
     error: null,
   }));
   navigate.mockClear();
-  requestChosenPlan.mockReset().mockResolvedValue(undefined);
+  requestChosenPlan.mockReset().mockResolvedValue(null);
+  payable = [];
   account = { full_name: 'Dr Priya' };
   updateUser.mockReset().mockResolvedValue({ error: null });
   updates.length = 0;
@@ -404,6 +408,47 @@ describe('the plan chosen on the website', () => {
     await waitFor(() => expect(requestChosenPlan).toHaveBeenCalledTimes(1));
     expect(requestChosenPlan).toHaveBeenCalledWith(expect.objectContaining({ id: 'c1', name: 'Apex Physio' }), { full_name: 'Dr Priya' });
   });
+
+  const skipAddress = async () => fireEvent.click(await screen.findByRole('button', { name: 'Skip for now' }));
+
+  it('opens its payment page once the clinic is ready, instead of Workspace', async () => {
+    requestChosenPlan.mockResolvedValue('r1');
+    payable = ['r1'];
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    await toServices();
+    fireEvent.click(nextAddressBtn());
+    await skipAddress();
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: '/pay/$requestId', params: { requestId: 'r1' } }));
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(setActiveClinic).toHaveBeenCalledWith('c1');
+  });
+
+  it('opens it for a clinic that does not charge patients too', async () => {
+    requestChosenPlan.mockResolvedValue('r1');
+    payable = ['r1'];
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    await toServices();
+    fireEvent.click(screen.getByLabelText('No: I don\'t bill, or the hospital bills'));
+    fireEvent.click(startBtn());
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: '/pay/$requestId', params: { requestId: 'r1' } }));
+  });
+
+  it('goes to Workspace when the price is not certain, and when the answer never comes', async () => {
+    requestChosenPlan.mockResolvedValue('r1');
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    await toServices();
+    fireEvent.click(nextAddressBtn());
+    await skipAddress();
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: '/workspace' }));
+    cleanup();
+    navigate.mockClear();
+    requestChosenPlan.mockReturnValue(new Promise(() => {}));
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    await toServices();
+    fireEvent.click(nextAddressBtn());
+    await skipAddress();
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: '/workspace' }), { timeout: 6000 });
+  }, 12_000);
 
   it('is not used for a clinic added later', async () => {
     render(<CreateClinicForm onSuccess={vi.fn()} variant="dialog" />);

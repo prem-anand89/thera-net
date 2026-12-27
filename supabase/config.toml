@@ -51,3 +51,7 @@ verify_jwt = false
 # never carries Authorization) reaches the handler, and because patients have no login at all.
 [functions.hep-media]
 verify_jwt = false
+
+# The payment page's details. Whoever opens the link has no login; the request id in it is the key.
+[functions.plan-payment]
+verify_jwt = false

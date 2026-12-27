@@ -1,7 +1,8 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { setActiveClinic } from '@/app/useActiveClinic';
 import { requestChosenPlan } from '@/features/auth/chosenPlan';
+import { planPaymentService } from '@/services/planPaymentService';
 import { signOutSafely } from '@/app/signOut';
 import { catalogService, repos } from '@/services';
 import { Field, inputCls, btnPrimary, btnSecondary, ErrorNote } from '@/components/ui';
@@ -122,9 +123,16 @@ export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFo
     }
   }
 
-  function finish() {
+  /** The plan picked on the website, once it is asked for and its price is certain. */
+  const planToPay = useRef<Promise<string | null>>(Promise.resolve(null));
+  /** Asked before the clinic is opened, because opening it takes this form away. Not worth more than a short wait. */
+  const paymentFirst = () => Promise.race([planToPay.current, new Promise<null>((done) => setTimeout(() => done(null), 4_000))]);
+
+  function finish(requestId: string | null = null) {
     onSuccess();
-    if (variant === 'page') void navigate({ to: '/workspace' });
+    if (variant !== 'page') return;
+    if (requestId) void navigate({ to: '/pay/$requestId', params: { requestId } });
+    else void navigate({ to: '/workspace' });
   }
 
   async function openPendingClinic(skipSave: boolean) {
@@ -136,6 +144,7 @@ export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFo
     const formattedAddress = skipSave ? null : formatClinicAddress(addrDraft);
     const cleanedPhone = skipSave ? null : clinicPhone.trim() || null;
     const hasDetails = Boolean(formattedAddress || cleanedPhone);
+    const payFirst = await paymentFirst();
     try {
       if (hasDetails) {
         const updated: Clinic = {
@@ -163,7 +172,7 @@ export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFo
     } finally {
       setBusy(false);
     }
-    finish();
+    finish(payFirst);
   }
 
   async function handleStart(e: FormEvent) {
@@ -241,7 +250,7 @@ export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFo
       // The plan picked on the website belongs to the first clinic only, not to one added later.
       // After the name, because the request's email goes out within seconds.
       const newClinic = clinic;
-      if (variant === 'page') void nameSaved.then(() => requestChosenPlan(newClinic, account));
+      if (variant === 'page') planToPay.current = nameSaved.then(() => requestChosenPlan(newClinic, account)).then((id) => planPaymentService.payable(id));
       const now = new Date().toISOString();
       if (iTreat) {
         await repos.therapists.put({
@@ -276,12 +285,13 @@ export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFo
         setStep('address');
         return;
       }
+      const payFirst = await paymentFirst();
       // The server already confirmed this row (and added us as admin): cache it without queuing a push of our own.
       await repos.clinics.putLocal(clinic);
       await setActiveClinic(clinic.id);
       void syncEngine.schedule(0);
       setBusy(false);
-      finish();
+      finish(payFirst);
     } catch (err) {
       console.error('Clinic creation error:', err);
       setError(err instanceof Error ? toFriendlyMessage(err) : 'Failed to create clinic');
