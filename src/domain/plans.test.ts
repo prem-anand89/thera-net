@@ -1,7 +1,8 @@
+import { startingPlanNumbers } from '@/test/planNumbers';
+import { readPlanNumbers, setPlanNumbers, tierLimits } from './planNumbers';
 import { describe, expect, it } from 'vitest';
 import {
   PLAN_TIER_LABELS,
-  TIER_LIMITS,
   currentMonthRange,
   minimumTierFor,
   moreOnNextPlan,
@@ -76,9 +77,10 @@ describe('visitCapStatus', () => {
   });
 });
 
-describe('TIER_LIMITS and its helpers', () => {
+const limits = (t: PlanTier) => tierLimits(t)!;
+describe('plan limits and their helpers', () => {
   it('has the agreed numbers', () => {
-    const row = (t: PlanTier) => [TIER_LIMITS[t].therapists, TIER_LIMITS[t].frontDesk, TIER_LIMITS[t].otherLogins, TIER_LIMITS[t].visitsPerMonth, TIER_LIMITS[t].exercises, TIER_LIMITS[t].activePrograms];
+    const row = (t: PlanTier) => [limits(t).therapists, limits(t).frontDesk, limits(t).otherLogins, limits(t).visitsPerMonth, limits(t).exercises, limits(t).activePrograms];
     expect(row('lite')).toEqual([1, 0, 1, 50, 10, 5]);
     expect(row('solo')).toEqual([1, 2, 1, null, null, null]);
     expect(row('clinic')).toEqual([5, null, 8, null, null, null]);
@@ -109,9 +111,28 @@ describe('TIER_LIMITS and its helpers', () => {
   it('never has fewer of anything on a higher tier', () => {
     const size = (n: number | null) => n ?? Infinity;
     for (let i = 1; i < TIERS.length; i++) {
-      for (const key of Object.keys(TIER_LIMITS.lite) as (keyof (typeof TIER_LIMITS)['lite'])[]) {
-        expect(size(TIER_LIMITS[TIERS[i]][key])).toBeGreaterThanOrEqual(size(TIER_LIMITS[TIERS[i - 1]][key]));
+      for (const key of ['therapists', 'frontDesk', 'otherLogins', 'visitsPerMonth', 'exercises', 'activePrograms'] as const) {
+        expect(size(limits(TIERS[i])[key])).toBeGreaterThanOrEqual(size(limits(TIERS[i - 1])[key]));
       }
+    }
+  });
+
+  it('says nothing while a device has no numbers yet, instead of guessing', () => {
+    setPlanNumbers(null);
+    try {
+      expect(tierLimitsSummary('solo')).toBe('');
+      expect(moreOnNextPlan('solo', 'therapists')).toBe('');
+      expect(nextTierWithMore('lite', 'visitsPerMonth')).toBeNull();
+    } finally {
+      setPlanNumbers(startingPlanNumbers());
+    }
+  });
+
+  it('a list with something missing or of the wrong kind is not taken', () => {
+    const good = startingPlanNumbers();
+    expect(readPlanNumbers(good)).toEqual(good);
+    for (const bad of [null, 'x', {}, { ...good, extraClinicPercent: '50' }, { ...good, plans: { ...good.plans, clinic: undefined } }, { ...good, plans: { ...good.plans, solo: { ...good.plans.solo, monthlyPaise: '39900' } } }]) {
+      expect(readPlanNumbers(bad)).toBeNull();
     }
   });
 });

@@ -3,21 +3,13 @@
  * the reason instead, and the email to support carries it: a wrong amount is worse than a late one.
  */
 import { emailShell, escapeHtml } from './staffEmails.ts';
-import { oneLine, PLAN_NAMES, rowsHtml, rowsText, type PlanRequestRow, type Row, type SupportEmail } from './supportEmails.ts';
+import { oneLine, PLAN_NAMES, rowsHtml, rowsText, type PlanRequestRow, type RequestPrice, type Row, type SupportEmail } from './supportEmails.ts';
 
 /** Where the money goes. From function secrets, never from code: the repository is public. */
 export interface UpiPayee {
   id: string;
   name: string;
 }
-
-/** Rupees. Same figures as `PLAN_PRICES` and `LAUNCH_PRICE_UNTIL` in the app (a test compares them). */
-export const PRICES: Record<string, { monthly: number; yearly: number }> = {
-  solo: { monthly: 399, yearly: 3588 },
-  clinic: { monthly: 1299, yearly: 11988 },
-  clinic_plus: { monthly: 2099, yearly: 19188 },
-};
-export const YEARLY_PRICE_UNTIL = '2027-06-30';
 
 const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 const rupees = (n: number) => inr.format(n);
@@ -35,35 +27,29 @@ export interface PaymentEmail extends SupportEmail {
 const payeeOk = (payee: UpiPayee | null): payee is UpiPayee =>
   payee !== null && payee.name.trim() !== '' && /^[a-zA-Z0-9._-]{2,256}@[a-zA-Z0-9.-]{2,64}$/.test(payee.id.trim());
 
-/** What the price depends on. */
-export type PriceFacts = Pick<PlanRequestRow, 'clinic_name' | 'requested_tier' | 'billing' | 'current_tier' | 'currency_code' | 'clinic_today' | 'has_other_clinic'>;
+export type PriceFacts = Pick<PlanRequestRow, 'clinic_name' | 'requested_tier' | 'price'>;
 
-/** Rupees. */
-interface Choice {
-  period: 'year' | 'month';
-  amount: number;
-}
 interface Price {
   /** One, or two when they did not say which. */
-  choices: Choice[];
+  choices: RequestPrice['choices'];
   words: string;
   asked: string;
 }
+/** Why the database gave no price (`plan_request_price`), in words for the owner. */
+const HOLD: Record<string, string> = {
+  currency: 'the clinic does not work in rupees',
+  paying: 'they are on a paid plan already, so unused days may come off the price',
+  creator: 'it is not known who made the clinic, so half price may apply',
+  yearly_ended: 'the yearly launch price has ended',
+  no_price: 'this plan has no price',
+};
+/** The database works the price out; this only puts it in words. */
 function priceFor(r: PriceFacts): Price | { skip: string } {
-  if ((r.currency_code ?? 'INR') !== 'INR') return { skip: `the clinic works in ${r.currency_code}` };
-  if (r.current_tier !== 'lite') return { skip: `already on ${PLAN_NAMES[r.current_tier] ?? r.current_tier}, so unused days may come off the price` };
-  if (r.has_other_clinic) return { skip: 'they have another clinic, so half price may apply' };
-  const price = PRICES[r.requested_tier];
-  if (!price) return { skip: `no price for ${r.requested_tier}` };
-  const yearlyOn = r.clinic_today <= YEARLY_PRICE_UNTIL;
-  if (r.billing === 'yearly' && !yearlyOn) return { skip: 'the yearly launch price has ended' };
-  const [year, month] = [rupees(price.yearly), rupees(price.monthly)];
-  const byYear: Choice = { period: 'year', amount: price.yearly };
-  const byMonth: Choice = { period: 'month', amount: price.monthly };
-  if (r.billing === null && yearlyOn) return { choices: [byYear, byMonth], words: `${year} for 1 year, or ${month} for 1 month`, asked: `${year} a year or ${month} a month` };
-  return r.billing === 'yearly'
-    ? { choices: [byYear], words: `${year} for 1 year`, asked: `${year} a year` }
-    : { choices: [byMonth], words: `${month} for 1 month`, asked: `${month} a month` };
+  if (!r.price || r.price.hold || r.price.choices.length === 0) return { skip: HOLD[r.price?.hold ?? ''] ?? 'the price could not be worked out' };
+  const { choices, extraClinicPercent } = r.price;
+  const join = (one: (c: (typeof choices)[number]) => string, or: string) => choices.map(one).join(or);
+  const note = extraClinicPercent === null ? '' : extraClinicPercent === 50 ? ' (half price for an extra clinic)' : ` (${extraClinicPercent}% of the price for an extra clinic)`;
+  return { choices, words: join((c) => `${rupees(c.amount)} for 1 ${c.period}`, ', or ') + note, asked: join((c) => `${rupees(c.amount)} a ${c.period}`, ' or ') + note };
 }
 
 /** `amount` is left out of the code when they can still choose. */
@@ -78,7 +64,7 @@ export const paymentPageUrl = (appOrigin: string, requestId: string) => `${appOr
 /** What the payment page (`/pay/…`) shows. `ask`: the price needs a person. */
 export type PaymentPage =
   | { state: 'unknown' | 'closed' | 'ask' }
-  | { state: 'pay'; clinic: string; plan: string; upiId: string; upiName: string; choices: (Choice & { upiUri: string })[] };
+  | { state: 'pay'; clinic: string; plan: string; upiId: string; upiName: string; choices: (RequestPrice['choices'][number] & { upiUri: string })[] };
 
 export function paymentPage(r: (PriceFacts & { closed: boolean }) | null, payee: UpiPayee | null): PaymentPage {
   if (!r) return { state: 'unknown' };
@@ -111,7 +97,7 @@ export function whatsappDigits(phone: string | null, countryCode: string | null)
  * press Send, so it is offered when the price needs a person too, with the amount left open.
  */
 export function paymentWhatsApp(r: PlanRequestRow, payee: UpiPayee | null, appOrigin: string): { url: string; note: string } | null {
-  if (!payeeOk(payee) || (r.currency_code ?? 'INR') !== 'INR') return null;
+  if (!payeeOk(payee) || r.price?.hold === 'currency') return null;
   const price = priceFor(r);
   const open = 'skip' in price;
   const plan = PLAN_NAMES[r.requested_tier] ?? r.requested_tier;

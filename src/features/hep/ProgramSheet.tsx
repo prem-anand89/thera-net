@@ -12,7 +12,8 @@ import { Button } from '@/components/Button';
 import { ConfirmDialog, Field, SheetDialog, btnPrimary, btnSecondary, inputCls, segOption, segTrack } from '@/components/ui';
 import { useIsDesktop } from '@/components/useMediaQuery';
 import { addDaysISO, type ExerciseTemplate, type SessionsPerDay } from '@/domain/hep';
-import { PLAN_TIER_LABELS, TIER_LIMITS } from '@/domain/plans';
+import { PLAN_TIER_LABELS } from '@/domain/plans';
+import { tierLimits } from '@/domain/planNumbers';
 import { repos } from '@/services';
 import { HEP_NEEDS_CONNECTION, hepService, type HepItemInput, type ProgramBundle, type ProgramCreated } from '@/services/hepService';
 import type { Patient } from '@/domain/types';
@@ -122,7 +123,7 @@ export function ProgramSheet({ open, onClose, mode, patientId, bundle, startFrom
   }, [open, online, pid]);
 
   // The plan meter, for a new program on a plan with a cap. Offline or on an error: no meter.
-  const limit = ent.enforcementEnabled ? TIER_LIMITS[ent.tier]?.activePrograms ?? null : null;
+  const limit = ent.enforcementEnabled ? tierLimits(ent.tier)?.activePrograms ?? null : null;
   useEffect(() => {
     setActiveCount(null);
     if (!open || !online || mode !== 'new' || limit == null) return;

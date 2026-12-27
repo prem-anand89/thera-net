@@ -42,7 +42,7 @@ function CodeForm({ factorId, button, onDone }: { factorId: string; button: stri
   );
 }
 
-/** Asks for the authenticator code. Shown when the server says it needs one (none yet, or older than 12 hours). */
+/** Asks for the authenticator code. Shown when the server says it needs one (once per sign-in on a device). */
 export function EnterCode({ onDone }: { onDone: () => void }) {
   const [factorId, setFactorId] = useState<string | null | undefined>(undefined);
   useEffect(() => {

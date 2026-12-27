@@ -58,6 +58,15 @@ const TAPPED: Record<string, string> = {
   activePrograms: 'Active exercise programs',
 };
 
+/** What a request costs (`plan_request_price()` in the database, the one place it is worked out). Rupees. */
+export interface RequestPrice {
+  /** Why the price needs a person; null when it is certain. */
+  hold: string | null;
+  /** What an extra clinic pays of the price; null for a first clinic. */
+  extraClinicPercent: number | null;
+  choices: { period: 'year' | 'month'; amount: number }[];
+}
+
 /** A row of `claim_plan_request_emails()`. */
 export interface PlanRequestRow {
   request_id: string;
@@ -73,11 +82,7 @@ export interface PlanRequestRow {
   visits_this_month: number;
   visit_cap: number | null;
   attempt: number;
-  currency_code: string | null;
-  /** Today where the clinic is, as YYYY-MM-DD. */
-  clinic_today: string;
-  /** The same person has another clinic on a paid plan, or asking for one: this one is half price. */
-  has_other_clinic: boolean;
+  price: RequestPrice | null;
   /** For a phone number saved without one: "+91". */
   default_country_code: string | null;
   payment_emailed_at: string | null;

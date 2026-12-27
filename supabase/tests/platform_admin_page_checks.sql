@@ -31,7 +31,9 @@ create function pg_temp.all_refuse(p_name text, p_expected text) returns void la
 declare f record; v_got text; v_bad text := ''; v_n int := 0;
 begin
   for f in select p.oid::regproc::text as fn, (select string_agg('null::' || format_type(t, null), ', ') from unnest(p.proargtypes) t) as args
-             from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'admin\_%' loop
+             from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'admin\_%'
+               -- These two are for a clinic's own admin (Settings), and check that themselves.
+               and p.proname not in ('admin_wipe_clinic_data', 'admin_delete_clinic') loop
     begin execute format('select %s(%s)', f.fn, coalesce(f.args, '')); v_got := 'ok'; exception when others then v_got := sqlerrm; end;
     v_n := v_n + 1;
     if position(p_expected in v_got) = 0 then v_bad := v_bad || f.fn || ': ' || v_got || '; '; end if;
@@ -50,7 +52,7 @@ set local role authenticated;
 select pg_temp.be(2, 0); select pg_temp.all_refuse('a clinic''s admin, even with a code, is refused everywhere', 'Not allowed');
 select pg_temp.be(3, 0); select pg_temp.all_refuse('a therapist too', 'Not allowed');
 select pg_temp.be(1); select pg_temp.all_refuse('the owner with only a password is asked for a code everywhere', 'Enter your code');
-select pg_temp.be(1, 13); select pg_temp.all_refuse('and again after 12 hours', 'Enter your code');
+select pg_temp.be(1, 2400); select pg_temp.attempt('a code given in this sign-in still counts after 100 days', 'ok', 'select public.admin_clinics()');
 select pg_temp.attempt('signed-in people cannot reach the private side', 'permission denied', 'select * from platform_admin.owners');
 select pg_temp.attempt('or make themselves the owner', 'permission denied', $q$ select platform_admin.make_owner('admin-page-check-2@example.com') $q$);
 set local role anon;

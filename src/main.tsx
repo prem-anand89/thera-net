@@ -8,6 +8,7 @@ import { registerServiceWorker } from './app/registerServiceWorker';
 import { captureSignupLink } from './features/auth/chosenPlan';
 import { NoticeHost } from './components/NoticeHost';
 import { installGlobalErrorReporting } from './lib/errorReporting';
+import { startPlanNumbers } from './services/planNumbersService';
 import './index.css';
 import { db } from './lib/db';
 import { repos } from './services';
@@ -17,6 +18,7 @@ installGlobalErrorReporting();
 captureSignupLink();
 installAppUpdateHandling(router);
 registerServiceWorker();
+startPlanNumbers();
 
 // Vercel environment configured with Supabase credentials
 // Dev/e2e handle for seeding the local store and inspecting sync state

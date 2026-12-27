@@ -1,7 +1,8 @@
 import { clinicCurrencyCode } from './clinicRegion';
 import { featureOpenToClinic, type EarlyAccessClinic } from './earlyAccess';
-import { formatAmount, type Paise } from './money';
-import { TIER_LIMITS, minimumTierFor, nextTierWithMore, peopleLabel, tierIncludes, tierRank, type PlanFeature, type TierLimits } from './plans';
+import { formatAmount } from './money';
+import { planNumbers, tierLimits, type TierLimits } from './planNumbers';
+import { hasMore, minimumTierFor, nextTierWithMore, peopleLabel, tierIncludes, tierRank, type PlanFeature } from './plans';
 import type { PlanTier } from './types';
 
 /**
@@ -45,9 +46,9 @@ export function includedFeatures(can: (feature: PlanFeature) => boolean, clinic:
 
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** One limit of a plan in words: "5 therapists", "Unlimited visits". */
+/** One limit of a plan in words: "5 therapists", "Unlimited visits". Only for a plan whose limits are known (`hasMore`). */
 function limitLine(tier: PlanTier, limit: keyof TierLimits): string {
-  const n = TIER_LIMITS[tier][limit];
+  const n = tierLimits(tier)![limit];
   switch (limit) {
     case 'therapists':
     case 'frontDesk':
@@ -61,9 +62,6 @@ function limitLine(tier: PlanTier, limit: keyof TierLimits): string {
       return n === null ? 'Unlimited exercises and home programs' : `${n} ${limit === 'exercises' ? 'exercises' : 'active home programs'}`;
   }
 }
-
-const hasMore = (from: PlanTier, to: PlanTier, limit: keyof TierLimits) =>
-  (TIER_LIMITS[to][limit] ?? Infinity) > (TIER_LIMITS[from][limit] ?? Infinity);
 
 /** What `to` has that `from` does not: numbers first, then features. Leaves out what this clinic cannot open yet. */
 export function planAdds(from: PlanTier, to: PlanTier, clinic: EarlyAccessClinic): string[] {
@@ -108,23 +106,16 @@ export function planOffer(ask: PlanAsk, current: PlanTier, clinic: EarlyAccessCl
   return { tier, featureName: null, lines: all, also: [], source: 'account', feature: null };
 }
 
-/** Plan prices in rupees (owner, 25 Dec 2026). The yearly price is paid once a year. */
-export const PLAN_PRICES: Record<PaidTier, { monthlyPaise: Paise; yearlyPerMonthPaise: Paise }> = {
-  solo: { monthlyPaise: 39900, yearlyPerMonthPaise: 29900 },
-  clinic: { monthlyPaise: 129900, yearlyPerMonthPaise: 99900 },
-  clinic_plus: { monthlyPaise: 209900, yearlyPerMonthPaise: 159900 },
-};
-/** The yearly price is a launch price for clinics that join by this day. */
-export const LAUNCH_PRICE_UNTIL = '2027-06-30';
-
-/** The price in words; null for a clinic that does not work in rupees (plan prices exist only in rupees). */
+/** The price in words; null for a clinic that does not work in rupees (plan prices exist only in rupees), and while prices are not known. */
 export function priceLines(tier: PaidTier, clinic: { currencyCode?: string | null }, today: string): { monthly: string; yearly: string | null } | null {
-  if (clinicCurrencyCode(clinic) !== 'INR') return null;
-  const { monthlyPaise, yearlyPerMonthPaise } = PLAN_PRICES[tier];
+  const numbers = planNumbers();
+  if (!numbers || clinicCurrencyCode(clinic) !== 'INR') return null;
+  const { monthlyPaise, yearlyPerMonthPaise } = numbers.plans[tier];
+  if (monthlyPaise === null) return null;
   return {
     monthly: `${formatAmount(monthlyPaise)} a month`,
     yearly:
-      today <= LAUNCH_PRICE_UNTIL
+      yearlyPerMonthPaise !== null && (numbers.launchUntil === null || today <= numbers.launchUntil)
         ? `or ${formatAmount(yearlyPerMonthPaise)} a month, paid once a year (${formatAmount(yearlyPerMonthPaise * 12)})`
         : null,
   };

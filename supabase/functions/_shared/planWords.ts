@@ -1,71 +1,25 @@
-{
-  "version": 1,
-  "currency": "INR",
-  "launchPriceUntil": "2027-06-30",
+// Generated from src/domain/planCatalogue.ts. Do not edit: see planCatalogue.test.ts.
+export const PLAN_WORDS = {
   "plans": [
     {
       "code": "lite",
       "name": "Starter",
-      "for": "Trying it out",
-      "limits": {
-        "therapists": 1,
-        "frontDeskLogins": 0,
-        "visitsPerMonth": 50,
-        "exercises": 10,
-        "activeHomePrograms": 5
-      },
-      "price": null
+      "for": "Trying it out"
     },
     {
       "code": "solo",
       "name": "Solo",
-      "for": "One therapist",
-      "limits": {
-        "therapists": 1,
-        "frontDeskLogins": 2,
-        "visitsPerMonth": null,
-        "exercises": null,
-        "activeHomePrograms": null
-      },
-      "price": {
-        "monthly": 399,
-        "yearlyPerMonth": 299,
-        "yearlyTotal": 3588
-      }
+      "for": "One therapist"
     },
     {
       "code": "clinic",
       "name": "Practice",
-      "for": "A small team",
-      "limits": {
-        "therapists": 5,
-        "frontDeskLogins": null,
-        "visitsPerMonth": null,
-        "exercises": null,
-        "activeHomePrograms": null
-      },
-      "price": {
-        "monthly": 1299,
-        "yearlyPerMonth": 999,
-        "yearlyTotal": 11988
-      }
+      "for": "A small team"
     },
     {
       "code": "clinic_plus",
       "name": "Practice Pro",
-      "for": "Run your clinic without being there",
-      "limits": {
-        "therapists": 10,
-        "frontDeskLogins": null,
-        "visitsPerMonth": null,
-        "exercises": null,
-        "activeHomePrograms": null
-      },
-      "price": {
-        "monthly": 2099,
-        "yearlyPerMonth": 1599,
-        "yearlyTotal": 19188
-      }
+      "for": "Run your clinic without being there"
     }
   ],
   "features": [
@@ -184,4 +138,4 @@
       "comingSoon": false
     }
   ]
-}
+};

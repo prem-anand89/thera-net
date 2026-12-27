@@ -74,7 +74,7 @@ async function call<T>(fn: string, args?: Record<string, unknown>): Promise<T> {
 }
 
 /**
- * The owner's page. Every call is checked on the server (owner, and a code from the last 12 hours); nothing it returns is
+ * The owner's page. Every call is checked on the server (owner, and a code given in this sign-in); nothing it returns is
  * kept on the device.
  */
 export const platformAdminService = {

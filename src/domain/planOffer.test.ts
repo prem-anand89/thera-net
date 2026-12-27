@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { PLAN_PRICES, askedTier, planAdds, planOffer, priceLines } from './planOffer';
+import { startingPlanNumbers } from '@/test/planNumbers';
+import { setPlanNumbers } from './planNumbers';
+import { askedTier, planAdds, planOffer, priceLines } from './planOffer';
 import { tierIncludes, type PlanFeature } from './plans';
 
 const early = { earlyAccess: true };
@@ -92,12 +94,16 @@ describe('planOffer: what the sheet says', () => {
 });
 
 describe('prices (agreed 25 Dec 2026)', () => {
-  it('a yearly price is twelve times its monthly figure, and lower than paying monthly', () => {
-    expect(Object.values(PLAN_PRICES).map((p) => [p.monthlyPaise, p.yearlyPerMonthPaise])).toEqual([
-      [39900, 29900],
-      [129900, 99900],
-      [209900, 159900],
-    ]);
+  it('follows the numbers the owner has set, and shows none while they are not known', () => {
+    const n = startingPlanNumbers();
+    try {
+      setPlanNumbers({ ...n, launchUntil: null, plans: { ...n.plans, solo: { ...n.plans.solo, monthlyPaise: 49900, yearlyPerMonthPaise: 39900 } } });
+      expect(priceLines('solo', { currencyCode: 'INR' }, '2030-01-01')).toEqual({ monthly: '₹499 a month', yearly: 'or ₹399 a month, paid once a year (₹4,788)' });
+      setPlanNumbers(null);
+      expect(priceLines('solo', { currencyCode: 'INR' }, '2026-12-25')).toBeNull();
+    } finally {
+      setPlanNumbers(n);
+    }
   });
 
   it('always shows the yearly total beside its monthly figure', () => {

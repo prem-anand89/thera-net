@@ -1,13 +1,13 @@
 import { featureOpenToClinic, type EarlyFeature } from './earlyAccess';
 import { CLINIC_MODULES } from './modules';
-import { LAUNCH_PRICE_UNTIL, PLAN_HEADLINES, PLAN_PRICES, featureListNames } from './planOffer';
-import { PLAN_FEATURES, PLAN_TIER_LABELS, TIER_LIMITS, minimumTierFor, tierRank } from './plans';
+import { PLAN_HEADLINES, featureListNames } from './planOffer';
+import { PLAN_FEATURES, PLAN_TIER_LABELS, minimumTierFor, tierRank } from './plans';
 import type { PlanTier } from './types';
 
 /**
- * The plan list the website reads (`public/plans.json`, served at `/plans.json`): names, prices, limits, features and
- * modules, from the same tables the app uses. `planCatalogue.test.ts` fails when the file is out of date and says how to
- * refresh it. The limit on admin and therapist logins is left out: it is a safety limit, not something to sell.
+ * What the website's plan list says in words: names, features and modules, from the same tables the app uses. Written to
+ * `supabase/functions/_shared/planWords.ts`, because the `plans` function cannot import the app; `planCatalogue.test.ts`
+ * fails when that file is out of date and says how to refresh it.
  */
 const PLAN_FOR: Record<PlanTier, string> = {
   lite: 'Trying it out',
@@ -25,28 +25,10 @@ const EARLY_FEATURES: readonly EarlyFeature[] = ['sports', 'exercises', 'inpatie
 const comingSoon = (feature: string) =>
   EARLY_FEATURES.some((f) => f === feature && !featureOpenToClinic(f, { earlyAccess: false }));
 
-export function planCatalogue() {
-  const rupees = (paise: number) => paise / 100;
+/** The words of the list. The numbers are added by the `plans` function (`_shared/planList.ts`). */
+export function planWords() {
   return {
-    version: 1,
-    currency: 'INR',
-    launchPriceUntil: LAUNCH_PRICE_UNTIL,
-    /** Smallest first; each has everything before it. `null` = unlimited. */
-    plans: (Object.keys(PLAN_TIER_LABELS) as PlanTier[]).map((code) => {
-      const { therapists, frontDesk, visitsPerMonth, exercises, activePrograms } = TIER_LIMITS[code];
-      const price = code === 'lite' ? null : PLAN_PRICES[code];
-      return {
-        code,
-        name: PLAN_TIER_LABELS[code],
-        for: PLAN_FOR[code],
-        limits: { therapists, frontDeskLogins: frontDesk, visitsPerMonth, exercises, activeHomePrograms: activePrograms },
-        price: price && {
-          monthly: rupees(price.monthlyPaise),
-          yearlyPerMonth: rupees(price.yearlyPerMonthPaise),
-          yearlyTotal: rupees(price.yearlyPerMonthPaise * 12),
-        },
-      };
-    }),
+    plans: (Object.keys(PLAN_TIER_LABELS) as PlanTier[]).map((code) => ({ code, name: PLAN_TIER_LABELS[code], for: PLAN_FOR[code] })),
     /** `startsAt`: the smallest plan that has it. */
     features: [
       ...ALWAYS.map((name) => ({ name, startsAt: 'lite' as PlanTier, comingSoon: false })),

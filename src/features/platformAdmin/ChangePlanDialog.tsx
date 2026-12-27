@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { btnPrimary, btnSecondary, Field, inputCls, SheetDialog } from '@/components/ui';
 import { featureListNames, planAdds } from '@/domain/planOffer';
-import { PLAN_FEATURES, PLAN_TIER_LABELS, TIER_LIMITS, tierIncludes, tierLimitsSummary, tierRank } from '@/domain/plans';
+import { PLAN_FEATURES, PLAN_TIER_LABELS, tierIncludes, tierLimitsSummary, tierRank } from '@/domain/plans';
+import { tierLimits } from '@/domain/planNumbers';
 import type { PlanTier } from '@/domain/types';
 import type { AdminClinic, AdminClinicDetail } from '@/services/platformAdminService';
 import { overLimits } from './clinicStage';
@@ -19,8 +20,8 @@ const FEATURE_FROM = { invoicing: 'solo', inpatient: 'clinic', hr: 'clinic_plus'
 /** What a move costs the clinic: people over the new limits, and things it used lately that would stop. */
 export function changeWarnings(c: AdminClinic, to: PlanTier, used: AdminClinicDetail['used']): string[] {
   if (tierRank(to) >= tierRank(c.tier)) return [];
-  const l = TIER_LIMITS[to];
-  const over = overLimits({ ...c, maxTherapists: l.therapists, maxFrontDesk: l.frontDesk, maxOtherLogins: l.otherLogins, visitCap: l.visitsPerMonth });
+  const l = tierLimits(to);
+  const over = !l ? [] : overLimits({ ...c, maxTherapists: l.therapists, maxFrontDesk: l.frontDesk, maxOtherLogins: l.otherLogins, visitCap: l.visitsPerMonth });
   const lost = USED_FEATURE.filter((u) => (used[u.key] ?? 0) > 0 && tierRank(FEATURE_FROM[u.feature]) > tierRank(to)).map((u) => `${u.words(used[u.key]!)} in the last 30 days`);
   return [...over, ...lost];
 }

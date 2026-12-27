@@ -2,7 +2,8 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { TIER_LIMITS, tierIncludes, type PlanFeature } from '@/domain/plans';
+import { tierLimits } from '@/domain/planNumbers';
+import { tierIncludes, type PlanFeature } from '@/domain/plans';
 import type { PlanTier } from '@/domain/types';
 
 let tier: PlanTier = 'solo';
@@ -17,9 +18,9 @@ vi.mock('@/app/useEntitlements', () => ({
     tier,
     status: 'active',
     maxMembers: 1,
-    maxTherapists: TIER_LIMITS[tier].therapists,
-    maxFrontDesk: TIER_LIMITS[tier].frontDesk,
-    visitCapPerMonth: TIER_LIMITS[tier].visitsPerMonth,
+    maxTherapists: tierLimits(tier)!.therapists,
+    maxFrontDesk: tierLimits(tier)!.frontDesk,
+    visitCapPerMonth: tierLimits(tier)!.visitsPerMonth,
     visitsThisMonth: 3,
     members: [{ role: 'admin' }],
     loading: false,
