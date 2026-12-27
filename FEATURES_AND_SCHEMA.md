@@ -4233,6 +4233,8 @@ select * from platform_admin.lock_overdue_clinics(false);  -- apply (locks to re
 
 ## Key Design Patterns
 
+**The TheraNet logo.** `BrandLogo` (with the name) and `BrandMark` (the T) in `src/components/BrandMark.tsx`, from `src/assets/brand/*.svg`, small enough to be built into the code so they show offline. The app only shows them on light backgrounds; the owner's `logo-on-dark.svg` (website repo) is for a dark one. Emails use `public/logo-email.png` by its full address, because mail apps do not show SVG; the four sign-in emails are pasted into the Supabase dashboard and carry the same picture. **When an icon in `public/` changes, raise `?v=` in `vite.config.ts` (manifest), `index.html` and `sw.ts`:** an installed copy takes a new icon only when its address changes. A clinic's own logo is separate and never replaced.
+
 ### 0. Deploys and open tabs (`src/sw.ts`, `src/app/registerServiceWorker.ts`, `src/app/updateStore.ts`, `src/app/appUpdate.ts`)
 Every route except Workspace is `React.lazy()`, and `cleanupOutdatedCaches()`
 deletes the previous precache once a new worker is *active*. A new worker used

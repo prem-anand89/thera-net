@@ -63,7 +63,7 @@ import { trackAppHeaderHeight } from '@/lib/appHeaderHeight';
 import { trackHeaderFit } from '@/lib/headerFit';
 import { MAIN_SAFE_HORIZONTAL, mainContentTopPadding } from '@/lib/safeArea';
 import { DepartmentSwitch } from '@/components/DepartmentSwitch';
-import { AppLoading, BrandMark } from '@/components/BrandMark';
+import { AppLoading, BrandLogo, BrandMark } from '@/components/BrandMark';
 import { Pill } from '@/components/ui';
 import { DeskBar } from '@/features/desk/DeskBar';
 import { SelfClockBanner } from '@/features/desk/SelfClockBanner';
@@ -466,7 +466,8 @@ export function Shell() {
             <div ref={trackHeaderFit} className="group/hdr flex w-full items-center gap-2 px-3 py-2 sm:gap-3 sm:px-4 tab:gap-4 data-[tight3]:gap-2 desktop:px-6">
               {/* The logo shows on every phone that has the room; it steps aside only below 340px. */}
               <Link to="/workspace" aria-label="TheraNet — Workspace" className="flex min-h-11 shrink-0 items-center rounded-lg max-[340px]:hidden">
-                <BrandMark size={30} wordmark wordmarkClassName="hidden text-base desktop:inline group-data-[tight2]/hdr:hidden" />
+                <BrandMark size={26} className="desktop:hidden group-data-[tight2]/hdr:block" />
+                <BrandLogo height={24} className="hidden desktop:block group-data-[tight2]/hdr:hidden" />
               </Link>
               {shouldShowDesktopNav(pathname) && (
                 <DesktopNav

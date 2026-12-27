@@ -79,7 +79,7 @@ self.addEventListener('push', (event) => {
     self.registration.showNotification(data.title ?? 'TheraNet', {
       body: data.body ?? '',
       tag: data.tag ?? 'thera-net',
-      icon: '/favicon-32.png',
+      icon: '/icon-192.png?v=2',
       data: { url: data.url ?? '/' },
       // renotify is valid on the web but missing from the worker typings.
       ...({ renotify: data.renotify ?? false } as object),

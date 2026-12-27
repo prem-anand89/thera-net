@@ -44,11 +44,13 @@ export default defineConfig({
         display: 'standalone',
         background_color: '#f5f5f4',
         theme_color: '#1e5054',
+        // Phones and computers take a new icon for an installed copy only when its address changes: raise `v` here, in
+        // index.html and in sw.ts whenever the pictures change.
         icons: [
-          { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
-          { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
-          { src: '/icon-512-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-          { src: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png', purpose: 'apple touch icon' },
+          { src: '/icon-192.png?v=2', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: '/icon-512.png?v=2', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: '/icon-512-maskable.png?v=2', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: '/apple-touch-icon.png?v=2', sizes: '180x180', type: 'image/png', purpose: 'apple touch icon' },
         ],
       },
     })

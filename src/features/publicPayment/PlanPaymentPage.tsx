@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from '@tanstack/react-router';
 import { useSession } from '@/app/useSession';
-import { BrandMark } from '@/components/BrandMark';
+import { BrandLogo } from '@/components/BrandMark';
 import { btnPrimary, btnSecondary } from '@/components/ui';
 import { formatDateDMY } from '@/domain/fiscalYear';
 import { formatAmount } from '@/domain/money';
@@ -36,7 +36,7 @@ export function PlanPaymentPage() {
 
   return (
     <main className="mx-auto min-h-screen max-w-sm space-y-5 px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]">
-      <BrandMark wordmark />
+      <BrandLogo height={30} />
       {payment?.state === 'pay' ? (
         <Pay payment={payment} />
       ) : failed ? (
