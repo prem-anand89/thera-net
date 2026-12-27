@@ -14,7 +14,8 @@ vi.mock('@tanstack/react-router', () => ({
   Link: (p: { to: string; children: React.ReactNode }) => <a href={p.to}>{p.children}</a>,
 }));
 
-import type { AdminClinic } from '@/services/platformAdminService';
+import type { AdminClinic, AdminPrices } from '@/services/platformAdminService';
+import { prices } from '@/test/adminPrices';
 import { PlatformAdminPage } from './PlatformAdminPage';
 
 const at = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
@@ -25,12 +26,14 @@ const clinic = (change: Partial<AdminClinic>): AdminClinic => ({
   contactName: 'Asha', contactEmail: 'asha@example.com', requests: [], planned: null, ...change,
 });
 let clinics: AdminClinic[];
+let priceData: AdminPrices;
 let fail: { code: string; hint?: string; message: string } | null;
 const calls = (fn: string) => rpc.mock.calls.filter((c) => c[0] === fn).map((c) => c[1]);
 
 beforeEach(() => {
   search = {};
   fail = null;
+  priceData = prices({ versions: prices().versions.filter((v) => v.startsOn < '2027-02-10') });
   clinics = [clinic({}), clinic({ id: 'c2', name: 'Zen Rehab', visits: 0, patients: 0, phone: null }), clinic({ id: 'c3', name: 'Try-out', mark: 'test' })];
   navigate.mockReset();
   for (const f of Object.values(mfa)) f.mockReset();
@@ -40,6 +43,7 @@ beforeEach(() => {
     if (fn === 'admin_clinics') return { data: clinics, error: null };
     if (fn === 'admin_people_without_clinic') return { data: [{ id: 'p1', email: 'new@example.com', name: null, signedUpAt: at(4), lastSignInAt: at(4), invited: false, confirmed: true, chosePlan: 'solo' }], error: null };
     if (fn === 'admin_clinic') return { data: { used: { visits: 12, invoices: 5 }, admins: [{ userId: 'u1', name: 'Asha', email: 'asha@example.com', contact: true }], history: [] }, error: null };
+    if (fn === 'admin_prices') return { data: priceData, error: null };
     if (fn === 'admin_home') {
       const week = (n: number) => ({ from: at(n), signUps: n === 7 ? 3 : 1, clinics: 0, inUse: 2, visits: n === 7 ? 4 : 9 });
       return { data: { weeks: [56, 49, 42, 35, 28, 21, 14, 7].map(week), events: [{ at: at(0), kind: 'firstVisit', clinicId: 'c1', clinic: 'Apex Physio', tier: null }, { at: at(2), kind: 'asked', clinicId: 'c2', clinic: 'Zen Rehab', tier: 'solo' }] }, error: null };
@@ -246,4 +250,51 @@ it('closing a request asks first', async () => {
   expect(calls('admin_close_request')).toEqual([]);
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close request' }));
   await waitFor(() => expect(calls('admin_close_request')).toEqual([{ p_request: 'r1', p_note: null }]));
+});
+
+describe('prices', () => {
+  const openPrices = async () => {
+    render(<PlatformAdminPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Prices' }));
+    await screen.findByText('Prices and limits now');
+  };
+
+  it('shows the difference and asks to confirm before anything is saved', async () => {
+    await openPrices();
+    fireEvent.click(screen.getByRole('button', { name: 'Change prices' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Nothing has changed yet.');
+    fireEvent.change(screen.getByLabelText('Solo: Monthly price'), { target: { value: '449' } });
+    fireEvent.change(screen.getByLabelText('Starts on'), { target: { value: '2027-03-01' } });
+    fireEvent.change(screen.getByLabelText('Internal note'), { target: { value: 'New year' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'New prices from 01/03/27' }));
+    expect(dialog.getByText('Monthly price').parentElement).toHaveTextContent('₹429 → ₹449');
+    expect(calls('admin_save_prices')).toEqual([]);
+    fireEvent.click(dialog.getByRole('button', { name: 'Confirm and schedule' }));
+    await waitFor(() => expect(calls('admin_save_prices')).toHaveLength(1));
+    const [saved] = calls('admin_save_prices') as [{ p_plans: Record<string, { monthlyPaise: number }>; p_starts_on: string; p_terms: unknown; p_note: string }];
+    expect(Object.keys(saved.p_plans)).toEqual(['solo']);
+    expect(saved).toMatchObject({ p_starts_on: '2027-03-01', p_terms: null, p_note: 'New year', p_plans: { solo: { monthlyPaise: 44900 } } });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('a scheduled change is shown and can be removed; until then there is no second one', async () => {
+    priceData = prices();
+    await openPrices();
+    expect(screen.queryByRole('button', { name: 'Change prices' })).toBeNull();
+    expect(screen.getByText('Scheduled for 01/03/27')).toBeInTheDocument();
+    expect(screen.getByText('Agreed in December')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove this change' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove change' }));
+    await waitFor(() => expect(calls('admin_cancel_prices')).toHaveLength(1));
+  });
+
+  it('says when the website is not connected or did not answer, and can try again', async () => {
+    priceData = prices({ website: { askedAt: at(1), answeredAt: at(1), ok: false, message: 'not_set' } });
+    await openPrices();
+    expect(screen.getByText(/WEBSITE_DEPLOY_HOOK/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(calls('admin_rebuild_website')).toHaveLength(1));
+  });
 });

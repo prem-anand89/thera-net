@@ -123,6 +123,44 @@ select pg_temp.attempt('a request can be closed', 'ok', (select format('select p
 reset role;
 insert into res (name, ok, got) select 'and it stays closed with the reason', count(*) = 1, count(*)::text from public.plan_requests where clinic_id = pg_temp.c(1) and handled_at is not null and note = 'Changed their mind';
 
+-- ---------- prices (20270126100000) ----------
+-- From the first numbers, whatever is in force now.
+alter table platform_admin.plan_versions disable trigger keep_started; delete from platform_admin.plan_versions where starts_on > '2026-01-01'; alter table platform_admin.plan_versions enable trigger keep_started;
+delete from platform_admin.website_rebuilds;
+create function pg_temp.solo(p_change jsonb) returns text language sql as $$ select (jsonb_build_object('solo', '{"monthlyPaise":39900,"yearlyPerMonthPaise":29900,"therapists":1,"frontDesk":2,"otherLogins":1,"visitsPerMonth":null,"exercises":null,"activePrograms":null}'::jsonb || p_change))::text $$;
+create function pg_temp.save(p_days int, p_change jsonb, p_terms text default 'null') returns text language sql as $$ select format('select public.admin_save_prices((now() at time zone ''Asia/Kolkata'')::date + %s, %L::jsonb, %s, ''Why'')', p_days, pg_temp.solo(p_change), p_terms) $$;
+create function pg_temp.solo_now() returns platform_admin.plan_versions language sql as $$ select platform_admin.plan_version('solo') $$;
+select platform_admin.set_clinic_tier(pg_temp.c(1), 'solo');
+select platform_admin.set_clinic_tier(pg_temp.c(2), 'solo');
+update public.clinic_plans set max_front_desk = 7 where clinic_id = pg_temp.c(2);
+set local role authenticated;
+select pg_temp.attempt('a price needs a day from today', 'today or a later day', pg_temp.save(-1, '{}'));
+select pg_temp.attempt('yearly is never dearer than monthly', 'cannot be more than', pg_temp.save(3, '{"yearlyPerMonthPaise":50000}'));
+select pg_temp.attempt('a paid plan needs a price', 'needs a monthly price', pg_temp.save(3, '{"monthlyPaise":null}'));
+select pg_temp.attempt('whole rupees only', 'whole rupees', pg_temp.save(3, '{"monthlyPaise":39950}'));
+select pg_temp.attempt('nothing to save', 'Nothing has changed', 'select public.admin_save_prices((now() at time zone ''Asia/Kolkata'')::date + 3, ''{}'')');
+select pg_temp.attempt('a change can be scheduled, with the offers', 'ok', pg_temp.save(3, '{"monthlyPaise":44900,"therapists":2,"otherLogins":4,"frontDesk":1}', '''{"launchUntil":null,"extraClinicPercent":60}''::jsonb'));
+select pg_temp.attempt('one at a time', 'already scheduled', pg_temp.save(9, '{}'));
+insert into res (name, ok, got) select 'the screen shows today''s and the scheduled one, with the note', jsonb_array_length(x -> 'versions') = 5 and x -> 'notes' ->> (((now() at time zone 'Asia/Kolkata')::date + 3)::text) = 'Why' and (x ->> 'paying')::int >= 0, (x -> 'notes')::text from public.admin_prices() x;
+reset role;
+insert into res (name, ok, got) select 'nothing happens before the day', platform_admin.start_numbers() = 0 and (pg_temp.solo_now()).monthly_paise = 39900 and (select count(*) from platform_admin.website_rebuilds) = 0, '';
+update platform_admin.plan_versions set starts_on = platform_admin.today() where starts_on > platform_admin.today();
+update platform_admin.plan_terms set starts_on = platform_admin.today() where starts_on > platform_admin.today();
+insert into res (name, ok, got) select 'on the day both start, once, and the website is asked', platform_admin.start_numbers() = 2 and platform_admin.start_numbers() = 0, '';
+insert into res (name, ok, got) select 'the new price and offers are in force', public.plan_numbers() -> 'plans' -> 'solo' ->> 'monthlyPaise' = '44900' and public.plan_numbers() ->> 'extraClinicPercent' = '60' and (select count(*) from platform_admin.website_rebuilds) = 1, public.plan_numbers()::text;
+insert into res (name, ok, got) select 'a clinic on the standard numbers gets the higher limits and keeps the one that went down', (max_therapists, max_members, max_front_desk) = (2, 4, 2), concat_ws(',', max_therapists, max_members, max_front_desk) from public.clinic_plans where clinic_id = pg_temp.c(1);
+insert into res (name, ok, got) select 'a limit set by hand stays', (max_therapists, max_front_desk) = (2, 7), concat_ws(',', max_therapists, max_front_desk) from public.clinic_plans where clinic_id = pg_temp.c(2);
+set local role authenticated;
+select pg_temp.attempt('not twice on one day', 'already changed today', pg_temp.save(0, '{"monthlyPaise":45900}'));
+select pg_temp.attempt('what has started cannot be cancelled', 'Nothing is scheduled', 'select public.admin_cancel_prices()');
+select pg_temp.attempt('the next change', 'ok', pg_temp.save(5, '{"monthlyPaise":45900}'));
+select pg_temp.attempt('can be cancelled', 'ok', 'select public.admin_cancel_prices()');
+select pg_temp.attempt('and made again', 'ok', pg_temp.save(6, '{"monthlyPaise":45900}'));
+select pg_temp.attempt('the website is not asked over and over', 'wait a minute', 'select public.admin_rebuild_website()');
+select pg_temp.attempt('nobody but the server reports on the website', 'permission denied', 'select public.mark_website_rebuild(1, true, ''x'')');
+reset role;
+select platform_admin.set_clinic_tier(pg_temp.c(1), 'clinic_plus');
+
 -- ---------- home, and deleting an unused clinic (20270124100000) ----------
 set local role authenticated;
 create temp table home as select public.admin_home() x;

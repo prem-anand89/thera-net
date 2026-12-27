@@ -60,6 +60,10 @@ verify_jwt = false
 [functions.plans]
 verify_jwt = false
 
+# Called by the database with the hook secret.
+[functions.website-rebuild]
+verify_jwt = false
+
 # The owner's admin page needs a second login step (authenticator app). On in the live project's Auth settings too.
 [auth.mfa.totp]
 enroll_enabled = true

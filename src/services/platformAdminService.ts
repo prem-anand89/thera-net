@@ -1,3 +1,4 @@
+import type { TierNumbers } from '@/domain/planNumbers';
 import type { PlanTier, UUID } from '@/domain/types';
 import { getSupabase } from '@/lib/supabase';
 
@@ -45,6 +46,31 @@ export interface AdminClinicDetail {
   used: Partial<Record<string, number>>;
   admins: { userId: UUID; name: string | null; email: string; contact: boolean }[];
   history: { at: string; action: string; from?: PlanTier | null; to?: PlanTier | null; details?: Record<string, unknown>; note?: string | null }[];
+}
+
+/** One plan's numbers from a day on. The newest that has started is in force; the ones before it are the history. */
+export interface PlanVersion extends TierNumbers {
+  tier: PlanTier;
+  startsOn: string;
+}
+export interface PlanTerms {
+  /** Last day to join at the yearly launch price; null = no end. */
+  launchUntil: string | null;
+  extraClinicPercent: number;
+}
+export interface AdminPrices {
+  /** Today in India: a price starts at midnight there. */
+  today: string;
+  versions: PlanVersion[];
+  terms: (PlanTerms & { startsOn: string })[];
+  /** The owner's note, by start day. */
+  notes: Partial<Record<string, string>>;
+  /** Clinics on each plan now. */
+  clinics: Partial<Record<PlanTier, number>>;
+  /** Clinics with a payment still running. */
+  paying: number;
+  /** The last time the website was asked to rebuild; null = never. `ok` null = no answer yet. */
+  website: { askedAt: string; answeredAt: string | null; ok: boolean | null; message: string | null } | null;
 }
 
 export interface AdminHome {
@@ -102,6 +128,12 @@ async function call<T>(fn: string, args?: Record<string, unknown>): Promise<T> {
  */
 export const platformAdminService = {
   home: () => call<AdminHome>('admin_home'),
+  prices: () => call<AdminPrices>('admin_prices'),
+  /** Only the plans that change, each with all its numbers. */
+  savePrices: (startsOn: string, plans: Partial<Record<PlanTier, TierNumbers>>, terms: PlanTerms | null, note: string) =>
+    call<void>('admin_save_prices', { p_starts_on: startsOn, p_plans: plans, p_terms: terms, p_note: note || null }),
+  cancelPrices: () => call<void>('admin_cancel_prices'),
+  rebuildWebsite: () => call<void>('admin_rebuild_website'),
   clinics: () => call<AdminClinic[]>('admin_clinics'),
   clinic: (id: UUID) => call<AdminClinicDetail>('admin_clinic', { p_clinic: id }),
   clinicPeople: (id: UUID) => call<ClinicPerson[]>('admin_clinic_people', { p_clinic: id }),
