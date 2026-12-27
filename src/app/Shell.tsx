@@ -122,9 +122,11 @@ export function Shell() {
   const userId = session?.user?.id ?? null;
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  // The address changes before the page does. Opened from inside the app, the payment page must wait for its turn: the page
-  // being left still needs its clinic.
-  const stillLeaving = useRouterState({ select: (s) => (s.matches?.length ?? 0) > 0 && !s.matches[s.matches.length - 1].pathname.startsWith('/pay/') });
+  // The address changes before the page does. Opened from inside the app, a page without a clinic around it (the payment
+  // page, the owner's page) must wait for its turn: the page being left still needs its clinic.
+  const stillLeaving = useRouterState({
+    select: (s) => (s.matches?.length ?? 0) > 0 && s.matches[s.matches.length - 1].pathname.split('/')[1] !== s.location.pathname.split('/')[1],
+  });
   const [syncKicked, setSyncKicked] = useState(false);
   const [foreignPending, setForeignPending] = useState<number | null>(null);
   const sync = useSyncExternalStore(syncStatus.subscribe, () => syncStatus.get());
@@ -340,6 +342,13 @@ export function Shell() {
 
   if (loading) return <AppLoading />;
   if (!session) return <LoginPage />;
+  if (pathname === '/platform-admin' && !stillLeaving) {
+    return (
+      <Suspense fallback={<AppLoading />}>
+        <Outlet />
+      </Suspense>
+    );
+  }
   if (foreignPending !== null) {
     return (
       <ForeignPendingScreen

@@ -1,0 +1,73 @@
+import type { AdminClinic } from '@/services/platformAdminService';
+
+const DAY = 86_400_000;
+/** Joined this long ago with no visit yet = stuck. */
+export const STUCK_AFTER_DAYS = 3;
+/** No visit saved for this long = quiet. */
+export const QUIET_AFTER_DAYS = 14;
+
+export type ClinicStage = 'new' | 'stuck' | 'inUse' | 'quiet';
+export const STAGE_LABELS: Record<ClinicStage, string> = { new: 'New', stuck: 'Stuck', inUse: 'In use', quiet: 'Quiet' };
+
+/** Whole days since; null when it never happened. */
+export const daysSince = (at: string | null, now: number): number | null => (at === null ? null : Math.floor((now - Date.parse(at)) / DAY));
+
+/** Where a clinic is, from what it has saved. The one place these words are decided. */
+export function clinicStage(c: Pick<AdminClinic, 'joinedAt' | 'visits' | 'lastVisitSavedAt'>, now: number): ClinicStage {
+  if (c.visits > 0) return (daysSince(c.lastVisitSavedAt, now) ?? Infinity) < QUIET_AFTER_DAYS ? 'inUse' : 'quiet';
+  const joined = daysSince(c.joinedAt, now);
+  return joined !== null && joined < STUCK_AFTER_DAYS ? 'new' : 'stuck';
+}
+
+/** The first thing a clinic has not done yet; null once it has five visits. */
+export function nextStep(c: Pick<AdminClinic, 'services' | 'patients' | 'visits'>): 'services' | 'patient' | 'visit' | 'moreVisits' | null {
+  if (c.services === 0) return 'services';
+  if (c.patients === 0) return 'patient';
+  if (c.visits === 0) return 'visit';
+  return c.visits < 5 ? 'moreVisits' : null;
+}
+export const STEP_LABELS = { services: 'No services yet', patient: 'No patients yet', visit: 'No visits yet', moreVisits: 'Under 5 visits' } as const;
+
+const above = (used: number, max: number | null) => max !== null && used > max;
+/** What the clinic has more of than its plan allows. At the visit limit counts too: the next visit is refused. */
+export function overLimits(c: Pick<AdminClinic, 'therapists' | 'maxTherapists' | 'frontDesk' | 'maxFrontDesk' | 'otherLogins' | 'maxOtherLogins' | 'visitsThisMonth' | 'visitCap'>): string[] {
+  return [
+    above(c.therapists, c.maxTherapists) && `${c.therapists} therapists of ${c.maxTherapists}`,
+    above(c.frontDesk, c.maxFrontDesk) && `${c.frontDesk} front desk logins of ${c.maxFrontDesk}`,
+    above(c.otherLogins, c.maxOtherLogins) && `${c.otherLogins} other logins of ${c.maxOtherLogins}`,
+    c.visitCap !== null && c.visitsThisMonth >= c.visitCap && `${c.visitsThisMonth} visits of ${c.visitCap} this month`,
+  ].filter((x): x is string => Boolean(x));
+}
+
+export type ClinicFilter = 'all' | 'asked' | 'stuck' | 'quiet' | 'ending' | 'over' | 'test';
+export const FILTER_LABELS: Record<ClinicFilter, string> = {
+  all: 'All', asked: 'Asked for a plan', stuck: 'Stuck', quiet: 'Quiet', ending: 'Plan ending', over: 'Over the limit', test: 'Test clinics',
+};
+
+/** Test clinics are only in their own filter, so they never count anywhere else. Free ones have no plan that ends. */
+export function matchesFilter(c: AdminClinic, filter: ClinicFilter, now: number): boolean {
+  if (filter === 'test' || c.mark === 'test') return filter === 'test' && c.mark === 'test';
+  switch (filter) {
+    case 'all': return true;
+    case 'asked': return c.requests.length > 0;
+    case 'stuck': return clinicStage(c, now) === 'stuck';
+    case 'quiet': return clinicStage(c, now) === 'quiet';
+    case 'ending': return c.mark === 'normal' && c.daysLeft !== null && c.daysLeft <= 7;
+    case 'over': return overLimits(c).length > 0;
+  }
+}
+
+/** Who really pays: a payment that is still running. Being on a paid plan is not enough, as plans are also given. */
+export type PayGroup = 'paying' | 'notPaying' | 'starter';
+export const PAY_LABELS: Record<PayGroup, string> = { paying: 'Paying', notPaying: 'Paid plan, not paying', starter: 'Starter' };
+export function payGroup(c: Pick<AdminClinic, 'tier' | 'daysLeft'>): PayGroup {
+  if (c.tier === 'lite') return 'starter';
+  return c.daysLeft !== null && c.daysLeft >= 0 ? 'paying' : 'notPaying';
+}
+
+export function matchesSearch(c: Pick<AdminClinic, 'name' | 'phone' | 'contactEmail' | 'contactName'>, text: string): boolean {
+  const q = text.trim().toLowerCase();
+  if (!q) return true;
+  const digits = q.replace(/\D/g, '');
+  return [c.name, c.contactEmail, c.contactName].some((v) => v?.toLowerCase().includes(q)) || (digits.length >= 4 && Boolean(c.phone?.replace(/\D/g, '').includes(digits)));
+}

@@ -22,6 +22,7 @@ import { clinicTimezone } from '@/domain/clinicRegion';
 import { formatClinicTime } from '@/features/desk/deskTime';
 import { pillSmAccent, pillSmDanger, pillSmNeutral, pillSmPrimary } from '@/components/ui';
 import { usePermissions } from './usePermissions';
+import { useSession } from './useSession';
 import { useMyLeaveLine } from '@/features/leave/useMyLeaveLine';
 import { publicTherapistPhotoUrl } from '@/lib/supabase';
 import { HelpFeedbackDialog } from '@/components/HelpFeedbackDialog';
@@ -78,6 +79,8 @@ export function AccountMenu({
   hasPasswordIdentity: boolean;
 }) {
   const clinic = useClinic();
+  // Only shows the link. The server checks who may see the page.
+  const isPlatformOwner = useSession().session?.user?.app_metadata?.platform_owner === true;
   const navigate = useNavigate();
   const setup = useSetupProgress(clinicId);
   const [open, setOpen] = useState(false);
@@ -369,6 +372,11 @@ export function AccountMenu({
                 <IconBell className="h-3.5 w-3.5" />
                 Alert settings
               </button>
+              {isPlatformOwner && (
+                <Link to="/platform-admin" role="menuitem" className={pillSmNeutral} onClick={closeMenu}>
+                  TheraNet admin
+                </Link>
+              )}
               <button type="button" role="menuitem" className={`${pillSmDanger} ml-auto`} onClick={() => void signOutSafely()}>
                 Sign out
               </button>

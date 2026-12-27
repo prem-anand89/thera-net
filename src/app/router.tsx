@@ -114,6 +114,9 @@ const PublicHepPage = lazy(() =>
     default: m.PublicHepPage,
   })),
 );
+const PlatformAdminPage = lazy(() =>
+  import('@/features/platformAdmin/PlatformAdminPage').then((m) => ({ default: m.PlatformAdminPage }))
+);
 const PlanPaymentPage = lazy(() =>
   import('@/features/publicPayment/PlanPaymentPage').then((m) => ({ default: m.PlanPaymentPage }))
 );
@@ -782,6 +785,17 @@ const planPaymentRoute = createRoute({
   component: PlanPaymentPage,
 });
 
+// TheraNet's owner only; the server refuses everyone else. Shell shows it without the clinic around it.
+const platformAdminRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/platform-admin',
+  validateSearch: (s: Record<string, unknown>): { clinic?: string; setup?: 1 } => ({
+    ...(typeof s.clinic === 'string' ? { clinic: s.clinic } : {}),
+    ...(Number(s.setup) === 1 ? { setup: 1 as const } : {}),
+  }),
+  component: PlatformAdminPage,
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   workspaceRoute,
@@ -830,6 +844,7 @@ const routeTree = rootRoute.addChildren([
   bookingFormRoute,
   publicHepRoute,
   planPaymentRoute,
+  platformAdminRoute,
 ]);
 
 export const router = createRouter({

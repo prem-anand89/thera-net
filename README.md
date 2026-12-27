@@ -290,5 +290,6 @@ All original features remain: offline-first sync, revenue split tracking, invoic
 - Rate/tax changes in Settings apply to new visits only; history keeps the rates
   it was billed under.
 - Founder operations & subscription management run through the private `platform_admin` schema via Supabase Studio (ledger, tier upgrades, renewal tracking, manual locking).
+- The owner's admin page (`/platform-admin`): clinics, where they are stuck, and plan changes, behind an authenticator code. See `FEATURES_AND_SCHEMA.md` §0f.
 - Export monthly CSVs — this app should never be the only copy of financial
   records.
