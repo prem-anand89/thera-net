@@ -6,6 +6,7 @@ import { toFriendlyMessage } from '@/lib/errors';
 import { bookingService } from '@/services';
 import type { Appointment, AppointmentRequest, EnquiryKind, EnquiryTopic, ReferringSourceItem, UUID } from '@/domain/types';
 import { KIND_LABEL, TOPICS } from '@/domain/enquiry';
+import { phoneProblem } from '@/domain/countryCodes';
 import { phoneKey } from '@/domain/phoneDigits';
 import { awaitingDuplicateNotes } from '@/domain/awaiting';
 import type { TimeOfDay } from '@/domain/waitlistMatch';
@@ -110,6 +111,7 @@ export function AddToWaitlistSheet({
   async function save() {
     if (!name.trim()) return setError('Enter their name.');
     if (!phone.trim()) return setError('A phone number is needed, so you can reach them. Without one they can’t be added.');
+    if (phoneProblem(phone, countryCode) === 'short') return setError('This phone number is too short. Check it with them.');
     if (saving.current) return;
     saving.current = true;
     setBusy(true);
@@ -212,6 +214,9 @@ export function AddToWaitlistSheet({
           <PhoneField id="waitlist-phone" value={phone} onChange={setPhone} />
         </Field>
       </div>
+      {phoneProblem(phone, countryCode) === 'check' && (
+        <p role="note" className="mt-2 text-xs text-[var(--amber-strong)]">Indian numbers usually have 10 digits. Check this one.</p>
+      )}
       {phonePatient && (
         <div role="note" className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--teal-light)] px-3 py-2 text-xs text-[var(--ink)]">
           <span>This number belongs to {phonePatient.name}, an existing patient.</span>

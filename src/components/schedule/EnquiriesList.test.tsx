@@ -85,11 +85,12 @@ describe('EnquiriesList full page', () => {
 describe('EnquiriesList', () => {
   it('shows who, how long ago, the phone, when and with whom, and the reason, with nothing truncated', () => {
     setup([req('Meera', { preferredDate: '2026-11-06', preferredTimeOfDay: 'morning', preferredTherapistId: 't1', notes: 'Right shoulder pain' })]);
+    expect(screen.getByText('9820000002')).toBeInTheDocument();
     const when = screen.getByText(/Fri, 6 Nov, morning/).parentElement!.parentElement!;
     expect(when).toHaveTextContent('with Prem Anand');
     expect(when).toHaveTextContent('Right shoulder pain');
     expect(when.className).not.toContain('truncate');
-    expect(screen.getByRole('link', { name: '9820000002' })).toHaveAttribute('href', 'tel:9820000002');
+    expect(screen.getByRole('link', { name: 'Call Meera' })).toHaveAttribute('href', 'tel:+919820000002');
   });
 
   it('tags a request from the booking page "Online", and not a staff entry', () => {
@@ -177,12 +178,12 @@ describe('EnquiriesList', () => {
         within(screen.getAllByRole('listitem').find((r) => r.textContent?.includes(row))!)
           .getAllByRole('button')
           .map((b) => b.textContent);
-      expect(buttonNames('appt')).toEqual(['Update', 'Book', 'WhatsApp']);
-      expect(buttonNames('ask')).toEqual(['Update', 'Book', 'WhatsApp']);
+      expect(buttonNames('appt')).toEqual(['WhatsApp', 'Update', 'Book']);
+      expect(buttonNames('ask')).toEqual(['WhatsApp', 'Update', 'Book']);
       expect(screen.getByRole('button', { name: 'Book appt' }).className).toContain('text-white');
       expect(screen.getByRole('button', { name: 'Update ask' }).className).toContain('text-white');
-      expect(screen.getByText('General enquiry')).toBeInTheDocument();
-      expect(screen.getByText('Fees')).toBeInTheDocument();
+      expect(screen.getByText('Question about fees')).toBeInTheDocument();
+      expect(screen.getByText('Appointment, any day')).toBeInTheDocument();
     });
 
     it('shows New until contacted, then what to do next, with the last contact and its note', () => {
@@ -196,18 +197,18 @@ describe('EnquiriesList', () => {
       expect(within(fresh).getByText('New')).toBeInTheDocument();
       expect(within(talked).getByText('Call today')).toBeInTheDocument();
       expect(screen.getByText('Call again 8 Nov')).toBeInTheDocument();
-      expect(talked).toHaveTextContent('Last contact: Spoke, 2 h ago');
+      expect(talked).toHaveTextContent('Spoke, 2 h ago · Wants Friday');
       expect(talked).toHaveTextContent('Wants Friday');
     });
 
     it('shows the Source name on a row', () => {
       renderAt([req('a', { referringSourceId: 's1' })]);
-      expect(screen.getByText('Source: Google')).toBeInTheDocument();
+      expect(screen.getByText('Google')).toBeInTheDocument();
     });
 
-    it('offers History wherever there was a contact, on every tab', () => {
+    it('offers History on Booked and Closed rows that had a contact; an open row has it inside Update', () => {
       const f = renderAt([
-        req('fresh'),
+        req('fresh', { lastContactResult: 'spoke' }),
         req('done', { status: 'confirmed', appointmentId: 'ap1', lastContactResult: 'spoke' }),
         req('gone', { status: 'declined', closedReason: 'cost', lastContactResult: 'spoke' }),
       ]);

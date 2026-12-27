@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Field, SheetDialog, btnPrimary, btnSecondary, filterChip, inputCls, linkChip } from '@/components/ui';
+import { Field, SheetDialog, btnPrimary, btnSecondary, filterChip, inputCls, linkChip, pillSmNeutral } from '@/components/ui';
 import { bookingService, repos } from '@/services';
 import { notify } from '@/lib/notify';
 import { toFriendlyMessage } from '@/lib/errors';
 import { awaitingWants } from '@/domain/awaiting';
-import { CLOSE_REASONS, CONTACT_RESULT_LABEL, KIND_LABEL, isAppointmentRequest, reopenFollowUp, shortDay, topicLabel } from '@/domain/enquiry';
+import { telHref } from '@/lib/pdfShare';
+import { CLOSE_REASONS, CONTACT_RESULT_LABEL, KIND_LABEL, contactLine, isAppointmentRequest, reopenFollowUp, shortDay, topicLabel } from '@/domain/enquiry';
 import { addDays } from '@/domain/schedule';
 import type { TimeOfDay } from '@/domain/waitlistMatch';
 import type { AppointmentRequest, EnquiryCloseReason, ReferringSourceItem, UUID } from '@/domain/types';
@@ -46,6 +47,9 @@ const SAVE_LABEL: Record<UpdateOutcome, string> = {
   not_going_ahead: 'Close enquiry',
 };
 
+/** For a question, the usual end is that it was answered, so the closing choice says that. */
+const QUESTION_CLOSE = { label: 'Nothing more needed', hint: 'Answered, or not going ahead' };
+
 /**
  * "Update": what happened with this person? One sheet for every outcome of a call. Spoke and No reply need a reminder
  * choice ("No reminder" is one), so nobody is dropped by leaving a box empty; an existing later reminder is offered
@@ -56,6 +60,7 @@ const SAVE_LABEL: Record<UpdateOutcome, string> = {
 export function UpdateEnquirySheet({
   request,
   today,
+  zone,
   onClose,
   onBook,
   onClosed,
@@ -63,6 +68,8 @@ export function UpdateEnquirySheet({
 }: {
   request: AppointmentRequest;
   today: string;
+  /** The clinic's time zone, for the times in the earlier contacts. */
+  zone?: string;
   onClose: () => void;
   /** Called after the contact is saved, for Wants to book. */
   onBook: (request: AppointmentRequest) => void;
@@ -75,7 +82,9 @@ export function UpdateEnquirySheet({
   const [outcome, setOutcome] = useState<UpdateOutcome | null>(null);
   const [pickedReminder, setPickedReminder] = useState<Reminder | null>(null);
   const [date, setDate] = useState(current ?? '');
-  const [reason, setReason] = useState<Exclude<EnquiryCloseReason, 'lapsed'> | null>(null);
+  const question = !isAppointmentRequest(request);
+  const [reason, setReason] = useState<Exclude<EnquiryCloseReason, 'lapsed'> | null>(question ? 'information_only' : null);
+  const [showHistory, setShowHistory] = useState(false);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -86,12 +95,13 @@ export function UpdateEnquirySheet({
   const asksReminder = outcome === 'spoke' || outcome === 'no_reply';
   // Until staff choose: No reply means try tomorrow; Spoke keeps the reminder already set, if there is one.
   const reminder = pickedReminder ?? (outcome === 'no_reply' ? 'tomorrow' : outcome === 'spoke' && current ? 'date' : null);
-  const wants = isAppointmentRequest(request) ? awaitingWants(request, today) : topicLabel(request.topic) ?? KIND_LABEL.general;
+  const wants = question ? topicLabel(request.topic) ?? KIND_LABEL.general : awaitingWants(request, today);
+  const last = contactLine(request);
 
   function problem(): string | null {
     if (!outcome) return 'Choose what happened.';
     if (outcome === 'not_going_ahead') {
-      if (!reason) return 'Choose why they are not going ahead.';
+      if (!reason) return 'Choose why you are closing it.';
       if (reason === 'other' && !note.trim()) return 'Add a note for Other.';
     }
     if (asksReminder) {
@@ -190,15 +200,29 @@ export function UpdateEnquirySheet({
       }
     >
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[var(--muted)]">
-        <a href={`tel:${request.phone}`} className={linkChip}>
+        <a href={telHref(request.phone)} className={linkChip}>
           {request.phone}
         </a>
         <span>{wants}</span>
       </div>
       {request.notes && <p className="mt-1 text-sm text-[var(--ink)]">{request.notes}</p>}
+      {last && (
+        <div className="mt-2 rounded-lg bg-[var(--paper)] px-3 py-2">
+          <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
+            <span>
+              Last contact: {last}
+              {request.lastContactNote ? ` · ${request.lastContactNote}` : ''}
+            </span>
+            <button type="button" className={pillSmNeutral} aria-expanded={showHistory} onClick={() => setShowHistory((v) => !v)}>
+              {showHistory ? 'Hide' : 'All contacts'}
+            </button>
+          </div>
+          {showHistory && <ContactHistoryList requestId={request.id} zone={zone} />}
+        </div>
+      )}
 
       <div className="mt-3 grid grid-cols-2 gap-2" role="group" aria-label="What happened">
-        {OUTCOMES.map(({ value, label, hint }) => (
+        {OUTCOMES.map((o) => (question && o.value === 'not_going_ahead' ? { ...o, ...QUESTION_CLOSE } : o)).map(({ value, label, hint }) => (
           <button
             key={value}
             type="button"
@@ -239,8 +263,8 @@ export function UpdateEnquirySheet({
 
       {outcome === 'not_going_ahead' && (
         <div className="mt-4">
-          <p className="text-xs font-medium text-[var(--muted)]">Why not? You can reopen it later.</p>
-          <div className="mt-1.5 flex flex-wrap gap-2" role="group" aria-label="Why not">
+          <p className="text-xs font-medium text-[var(--muted)]">Reason for closing. You can reopen it later.</p>
+          <div className="mt-1.5 flex flex-wrap gap-2" role="group" aria-label="Reason for closing">
             {CLOSE_REASONS.map(({ value, label }) => (
               <button key={value} type="button" className={`${filterChip(reason === value)} pointer-coarse:min-h-10 pointer-coarse:px-3`} aria-pressed={reason === value} onClick={() => setReason(value)}>
                 {label}
@@ -257,51 +281,54 @@ export function UpdateEnquirySheet({
           </Field>
         </div>
       )}
-      <p className="mt-3 text-xs text-[var(--muted)]">Needs a connection.</p>
     </SheetDialog>
   );
 }
 
-/** Every contact recorded for an enquiry, newest first. Online only. */
-export function ContactHistorySheet({ request, zone, onClose }: { request: AppointmentRequest; zone?: string; onClose: () => void }) {
+/** Every contact recorded for an enquiry, newest first. Read online. */
+function ContactHistoryList({ requestId, zone }: { requestId: UUID; zone?: string }) {
   const [rows, setRows] = useState<Awaited<ReturnType<typeof bookingService.listEnquiryContacts>> | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     bookingService
-      .listEnquiryContacts(request.id)
+      .listEnquiryContacts(requestId)
       .then((list) => live && setRows(list))
       .catch((e: unknown) => live && setError(toFriendlyMessage(e)));
     return () => {
       live = false;
     };
-  }, [request.id]);
+  }, [requestId]);
+  if (error) return <p className="text-sm text-[var(--rust)]">{error}</p>;
+  if (rows === null) return <p className="text-sm text-[var(--muted)]">Loading…</p>;
+  if (rows.length === 0) return <p className="text-sm text-[var(--muted)]">No contact recorded yet.</p>;
+  return (
+    <ul className="divide-y divide-[var(--border)]" aria-label="Contacts">
+      {rows.map((row) => (
+        <li key={row.id} className="py-2 text-sm">
+          <span className="font-medium text-[var(--ink)]">{CONTACT_RESULT_LABEL[row.result]}</span>
+          <span className="text-xs text-[var(--muted)]"> · {new Date(row.contactedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', ...(zone ? { timeZone: zone } : {}) })}</span>
+          {row.note && <span className="block text-xs text-[var(--ink)]">{row.note}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The contact history of a Booked or Closed enquiry. */
+export function ContactHistorySheet({ request, zone, onClose }: { request: AppointmentRequest; zone?: string; onClose: () => void }) {
   return (
     <SheetDialog
       open
-      title="Contact history"
+      title={`Contact history: ${request.name}`}
       onClose={onClose}
-      error={error}
       footer={
         <button type="button" className={btnSecondary} onClick={onClose}>
           Close
         </button>
       }
     >
-      <p className="text-sm text-[var(--muted)]">{request.name}. Needs a connection.</p>
-      {rows === null && !error && <p className="mt-3 text-sm text-[var(--muted)]">Loading…</p>}
-      {rows?.length === 0 && <p className="mt-3 text-sm text-[var(--muted)]">No contact recorded yet.</p>}
-      {rows && rows.length > 0 && (
-        <ul className="mt-3 divide-y divide-[var(--border)]" aria-label="Contacts">
-          {rows.map((row) => (
-            <li key={row.id} className="py-2 text-sm">
-              <span className="font-medium text-[var(--ink)]">{CONTACT_RESULT_LABEL[row.result]}</span>
-              <span className="text-xs text-[var(--muted)]"> · {new Date(row.contactedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', ...(zone ? { timeZone: zone } : {}) })}</span>
-              {row.note && <span className="block text-xs text-[var(--ink)]">{row.note}</span>}
-            </li>
-          ))}
-        </ul>
-      )}
+      <ContactHistoryList requestId={request.id} zone={zone} />
     </SheetDialog>
   );
 }
@@ -455,6 +482,7 @@ export function useEnquiryActions({
           key={updating.id}
           request={updating}
           today={today}
+          zone={zone}
           onClose={() => setUpdating(null)}
           onBook={bookRequest}
           onClosed={(request) => onClosed?.(request)}

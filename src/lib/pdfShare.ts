@@ -205,8 +205,9 @@ export function openPatientWhatsAppChat(
     notify.error('Patient has no phone number on file');
     return;
   }
-  const url = buildWhatsAppSendUrl(text, normalized);
-  openWhatsAppUrl(url);
+  // The stored number, not `normalized`: that has lost its "+", so reading it again would add the clinic's code to a
+  // number from another country (+971… became 91971…).
+  openWhatsAppUrl(buildWhatsAppSendUrl(text, patientPhone));
 }
 
 /**

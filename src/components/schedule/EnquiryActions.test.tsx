@@ -9,6 +9,7 @@ const svc = vi.hoisted(() => ({
   closeEnquiry: vi.fn(),
   reopenEnquiry: vi.fn(),
   setEnquiryKind: vi.fn(),
+  listEnquiryContacts: vi.fn(),
 }));
 vi.mock('@/services', () => ({ bookingService: svc, repos: { referringSourceCatalog: { list: async () => [] } } }));
 vi.mock('dexie-react-hooks', () => ({ useLiveQuery: () => undefined }));
@@ -35,7 +36,7 @@ describe('UpdateEnquirySheet', () => {
   it('names the person, shows the phone and what they asked for, and needs a choice', async () => {
     open(req({ kind: 'general', topic: 'fees', notes: 'Cost of six sessions' }));
     expect(screen.getByRole('dialog')).toHaveAccessibleName('What happened with Asha?');
-    expect(screen.getByRole('link', { name: '9820000001' })).toHaveAttribute('href', 'tel:9820000001');
+    expect(screen.getByRole('link', { name: '9820000001' })).toHaveAttribute('href', 'tel:+919820000001');
     expect(screen.getByText('Fees')).toBeInTheDocument();
     expect(screen.getByText('Cost of six sessions')).toBeInTheDocument();
     click('Save');
@@ -110,6 +111,25 @@ describe('UpdateEnquirySheet', () => {
     await waitFor(() => expect(svc.logEnquiryContact).toHaveBeenCalledWith(expect.objectContaining({ followUpOn: '2026-11-12' })));
   });
 
+  it('a question ends with Nothing more needed, ready to close as Information only', async () => {
+    svc.closeEnquiry.mockResolvedValue(undefined);
+    open(req({ kind: 'general', topic: 'fees' }));
+    expect(screen.queryByRole('button', { name: 'Not going ahead' })).toBeNull();
+    click('Nothing more needed');
+    expect(pressed('Information only')).toBe('true');
+    click('Close enquiry');
+    await waitFor(() => expect(svc.closeEnquiry).toHaveBeenCalledWith('r1', 'information_only', null));
+  });
+
+  it('shows the last contact, and all of them on request', async () => {
+    svc.listEnquiryContacts.mockResolvedValue([{ id: 'h1', result: 'no_reply', note: 'Voicemail', contactedAt: '2026-11-03T10:00:00Z' }]);
+    open(req({ lastContactResult: 'spoke', lastContactNote: 'Will check with family' }));
+    expect(screen.getByText(/Last contact: Spoke · Will check with family/)).toBeInTheDocument();
+    expect(svc.listEnquiryContacts).not.toHaveBeenCalled();
+    click('All contacts');
+    expect(await screen.findByText('Voicemail')).toBeInTheDocument();
+  });
+
   it('Wants to book saves the call for today, then opens booking', async () => {
     svc.logEnquiryContact.mockResolvedValue(undefined);
     const f = open();
@@ -124,7 +144,7 @@ describe('UpdateEnquirySheet', () => {
     const f = open();
     click('Not going ahead');
     click('Close enquiry');
-    expect(await screen.findByText('Choose why they are not going ahead.')).toBeInTheDocument();
+    expect(await screen.findByText('Choose why you are closing it.')).toBeInTheDocument();
     click('Other');
     click('Close enquiry');
     expect(await screen.findByText('Add a note for Other.')).toBeInTheDocument();
