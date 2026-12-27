@@ -198,6 +198,51 @@ select pg_temp.is('the mailer gets it', (select clinic_name || ' ' || amount_pai
 select public.mark_payment_receipt_emailed(payment_id) from rec;
 select pg_temp.is('once, and the page says so', (select count(*)::int from public.claim_payment_receipts())::text || (select x ->> 'receipt' from jsonb_array_elements(public.admin_clinic_money(pg_temp.c(3)) -> 'payments') x where x ->> 'reference' = 'REC-3'), '0sent');
 
+-- ---------- renewal reminders (20270129100000) ----------
+-- Every clinic is at 11 in the morning, whatever the time of the check: only clinic 3 matters from here.
+delete from platform_admin.subscription_payments; delete from platform_admin.agreed_prices; delete from platform_admin.renewal_reminders;
+delete from platform_admin.plan_versions where starts_on > '2020-01-01'; delete from public.plan_requests;
+create function pg_temp.at_hour(p_hour int) returns void language sql as $$
+  update public.clinics set timezone = (select name from pg_timezone_names where name like 'Etc/GMT%' and extract(hour from now() at time zone name) = p_hour limit 1) where id = pg_temp.c(3) $$;
+create function pg_temp.ends_in(p_days int) returns void language sql as $$
+  update platform_admin.subscription_payments set valid_until = platform_admin.clinic_today(pg_temp.c(3)) + p_days where clinic_id = pg_temp.c(3) and voided_at is null and ended_at is null $$;
+create function pg_temp.claimed() returns text language sql as $$ select coalesce(string_agg(days_left || ' ' || (page ->> 'state') || ' ' || (page ->> 'amount') || ' ' || admin_email, ';'), '-') from public.claim_renewal_reminders() $$;
+select pg_temp.at_hour(11);
+select pg_temp.pay(3, 'solo', 'month');
+select pg_temp.ends_in(8);
+select pg_temp.is('nothing 8 days before', platform_admin.write_renewal_reminders(), 0);
+select pg_temp.ends_in(7);
+update public.clinics set timezone = (select name from pg_timezone_names where name like 'Etc/GMT%' and extract(hour from now() at time zone name) = 3 limit 1) where id = pg_temp.c(3);
+select pg_temp.ends_in(7);
+select pg_temp.is('nor at 3 in the night', platform_admin.write_renewal_reminders(), 0);
+select pg_temp.at_hour(11); select pg_temp.ends_in(7);
+select pg_temp.is('7 days before: one', platform_admin.write_renewal_reminders(), 1);
+select pg_temp.is('once', platform_admin.write_renewal_reminders(), 0);
+create temp table rem as select * from public.claim_renewal_reminders();
+select pg_temp.is('the mailer gets the page''s own numbers and link', (select days_left || ' ' || (page ->> 'state') || ' ' || (page ->> 'amount') || ' ' || (link = pg_temp.link(3)) || ' ' || admin_email from rem), '7 pay 429 true agreed-price-2@example.com');
+select pg_temp.is('not again within the 10 minutes', pg_temp.claimed(), '-');
+select public.mark_renewal_reminder_emailed(reminder_id) from rem;
+select pg_temp.is('it is in the clinic''s history', (select count(*)::int from platform_admin.actions where clinic_id = pg_temp.c(3) and action = 'renewal_reminder'), 1);
+update platform_admin.renewal_reminders set valid_until = platform_admin.clinic_today(clinic_id) + 1; select pg_temp.ends_in(1);
+select pg_temp.is('the day before: the second', platform_admin.write_renewal_reminders(), 1);
+update public.clinic_plans set plan_tier = 'clinic' where clinic_id = pg_temp.c(3);
+select pg_temp.is('not when it has left the plan', pg_temp.claimed(), '-');
+update public.clinic_plans set plan_tier = 'solo' where clinic_id = pg_temp.c(3);
+insert into platform_admin.clinic_flags (clinic_id, billing_mark) values (pg_temp.c(3), 'free') on conflict (clinic_id) do update set billing_mark = 'free';
+select pg_temp.is('nor a clinic that is free by choice', pg_temp.claimed(), '-');
+update platform_admin.clinic_flags set billing_mark = 'normal' where clinic_id = pg_temp.c(3);
+select public.admin_set_reminders(false);
+select pg_temp.is('nor with the switch off', pg_temp.claimed() || (public.admin_reminders() ->> 'on') || platform_admin.has_reminders_due(), '-falsefalse');
+select public.admin_set_reminders(true);
+select pg_temp.is('on again, it is waiting', platform_admin.has_reminders_due(), true);
+select pg_temp.ends_in(31);
+select pg_temp.is('a clinic that has renewed gets no late reminder', pg_temp.claimed(), '-');
+select pg_temp.ends_in(4);
+select pg_temp.is('a new end day starts afresh, and a missed day is made up for', platform_admin.write_renewal_reminders() || ' ' || pg_temp.claimed(), '1 4 pay 429 agreed-price-2@example.com');
+select pg_temp.ends_in(-1);
+select pg_temp.is('nothing after the end', platform_admin.write_renewal_reminders() || pg_temp.claimed(), '0-');
+select pg_temp.is('the panel counts what was sent', public.admin_reminders() ->> 'sent', '1');
+
 do $$
 declare v text;
 begin

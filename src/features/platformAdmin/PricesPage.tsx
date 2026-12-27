@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { btnPrimary, btnSecondary, ConfirmDialog, ErrorNote, Field, inputCls, LoadingRows, pillSmNeutral, SectionCard, SheetDialog } from '@/components/ui';
+import { btnPrimary, btnSecondary, ConfirmDialog, ErrorNote, Field, inputCls, LoadingRows, pillSmNeutral, SectionCard, segBtn, segGroup, SheetDialog } from '@/components/ui';
 import { formatDateDMY } from '@/domain/fiscalYear';
 import { currencySymbol, formatAmount } from '@/domain/money';
 import { officeLogins, type TierNumbers } from '@/domain/planNumbers';
@@ -247,10 +247,29 @@ function Notices({ notices, busy, onSend }: { notices: Notice[]; busy: boolean; 
   );
 }
 
+type RemindersState = Awaited<ReturnType<typeof platformAdminService.reminders>>;
+function Reminders({ state, busy, onSet }: { state: RemindersState; busy: boolean; onSet: (on: boolean) => void }) {
+  return (
+    <SectionCard title="Renewal reminders" subtitle="By email, 7 days and 1 day before a paid plan ends">
+      <div role="group" aria-label="Renewal reminders" className={segGroup}>
+        {[true, false].map((on) => (
+          <button key={String(on)} type="button" aria-pressed={state.on === on} disabled={busy} className={segBtn(state.on === on)} onClick={() => state.on !== on && onSet(on)}>
+            {on ? 'On' : 'Off'}
+          </button>
+        ))}
+      </div>
+      <p className="mt-3 text-sm text-[var(--ink)]">{state.on ? 'Each has the clinic’s own amount and payment link. Complimentary and test clinics get none.' : 'No clinic gets a reminder. Send them yourself from each clinic’s page.'}</p>
+      <p className="mt-1 text-xs text-[var(--muted)]">Sent in the last 30 days: {state.sent}</p>
+      {state.failing > 0 && <p className="mt-1 text-sm font-medium text-[var(--amber-strong)]">Not delivered yet: {state.failing}. They are tried again.</p>}
+    </SectionCard>
+  );
+}
+
 /** Prices and limits: what is in force, what is scheduled, changing them, and the history. */
 export function PricesPage() {
   const [prices, setPrices] = useState<AdminPrices | null>(null);
   const [notices, setNotices] = useState<Notice[]>([]);
+  const [reminders, setReminders] = useState<RemindersState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -258,9 +277,10 @@ export function PricesPage() {
 
   const load = useCallback(async () => {
     try {
-      const [p, n] = await Promise.all([platformAdminService.prices(), platformAdminService.priceNotices()]);
+      const [p, n, r] = await Promise.all([platformAdminService.prices(), platformAdminService.priceNotices(), platformAdminService.reminders()]);
       setPrices(p);
       setNotices(n);
+      setReminders(r);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -355,7 +375,10 @@ export function PricesPage() {
             ))}
           </ul>
         </SectionCard>
-        <Website website={prices.website} busy={busy} onRebuild={() => void act(() => platformAdminService.rebuildWebsite())} />
+        <div className="space-y-4">
+          {reminders && <Reminders state={reminders} busy={busy} onSet={(on) => void act(() => platformAdminService.setReminders(on))} />}
+          <Website website={prices.website} busy={busy} onRebuild={() => void act(() => platformAdminService.rebuildWebsite())} />
+        </div>
       </div>
       <ConfirmDialog
         open={cancelling}

@@ -217,6 +217,9 @@ export const platformAdminService = {
   priceNotices: () => call<(NoticeDue & { clinicId: UUID; clinic: string; canEmail: boolean })[]>('admin_price_notices'),
   /** By clinic, the new price that was shown: one that has changed since is refused. */
   sendPriceNotices: (paise: Record<UUID, number>) => call<number>('admin_send_price_notices', { p_paise: paise }),
+  /** Reminders before a plan ends. `failing`: waiting after a try that did not go out. */
+  reminders: () => call<{ on: boolean; sent: number; failing: number }>('admin_reminders'),
+  setReminders: (on: boolean) => call<void>('admin_set_reminders', { p_on: on }),
   clinicPeople: (id: UUID) => call<ClinicPerson[]>('admin_clinic_people', { p_clinic: id }),
   peopleWithoutClinic: () => call<PersonWithoutClinic[]>('admin_people_without_clinic'),
   /** `on` (YYYY-MM-DD) for a later day; null for now. */

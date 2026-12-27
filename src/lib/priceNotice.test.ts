@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { receiptEmail, type ReceiptRow } from '../../supabase/functions/_shared/planReceipt';
 import { priceNoticeEmail, type PriceNoticeRow } from '../../supabase/functions/_shared/priceNotice';
+import { reminderEmail, type ReminderRow } from '../../supabase/functions/_shared/renewalReminder';
 import { sendDue } from '../../supabase/functions/_shared/sendSupportEmail';
 
 const row: PriceNoticeRow = { notice_id: 'n1', clinic_name: 'Apex <Physio>', admin_name: 'Asha Nair', admin_email: 'asha@example.com', plan_tier: 'clinic', period: 'month', old_paise: 129900, new_paise: 139900, effective_from: '2027-03-12', attempt: 1 };
@@ -42,5 +43,35 @@ describe('the payment receipt', () => {
     expect(mail.text).toContain('Credit used: ₹1,299');
     expect(mail.text).toContain('Credit left: ₹668');
     expect(mail.text).toContain('less your credit');
+  });
+});
+
+describe('the renewal reminder', () => {
+  const page = { state: 'pay', clinic: 'Apex <Physio>', tier: 'solo', period: 'year', until: '2028-02-01', price: 3588, credit: 0, amount: 3588 } as const;
+  const row: ReminderRow = { reminder_id: 'm1', admin_name: 'Asha Nair', admin_email: 'asha@example.com', days_left: 7, launch: true, link: 'link1', page, attempt: 1 };
+  const mail = (over: Partial<ReminderRow> = {}) => reminderEmail({ ...row, ...over }, 'support@example.com', 'https://app.example.com/');
+
+  it('says when it ends, what it costs, and links to the clinic’s own page', () => {
+    const m = mail();
+    expect(m).toMatchObject({ to: { email: 'asha@example.com' }, subject: 'TheraNet Solo ends in 7 days' });
+    for (const line of ['is paid until 1 February 2028', 'To renew: ₹3,588 for 1 year', 'keep your launch price while you renew on time', 'https://app.example.com/pay/link1', 'Already paid?']) expect(m.text).toContain(line);
+    expect(m.html).toContain('href="https://app.example.com/pay/link1"');
+    expect(m.html).not.toContain('<Physio>');
+    expect(m.text).not.toContain('credit');
+  });
+
+  it('counts down in words, and shows credit', () => {
+    expect(mail({ days_left: 1 }).subject).toBe('TheraNet Solo ends tomorrow');
+    expect(mail({ days_left: 0 }).subject).toBe('TheraNet Solo ends today');
+    expect(mail({ launch: false, page: { ...page, credit: 588, amount: 3000 } }).text).toContain('Price: ₹3,588, less your credit of ₹588');
+    expect(mail({ launch: false }).text).not.toContain('launch');
+  });
+
+  it('asks for no money when credit covers it, or when the price needs a person', () => {
+    for (const state of ['covered', 'ask'] as const) {
+      const m = mail({ page: { ...page, state, amount: 0 } });
+      expect(m.text).toContain('Reply to this email');
+      expect(m.text + m.html).not.toMatch(/\/pay\/|₹/);
+    }
   });
 });

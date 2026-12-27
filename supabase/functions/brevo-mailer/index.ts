@@ -5,13 +5,14 @@ import { applyCors, corsHeaders } from '../_shared/cors.ts';
 import { hookAllowed } from '../_shared/hookAuth.ts';
 import { receiptEmail, type ReceiptRow } from '../_shared/planReceipt.ts';
 import { priceNoticeEmail, type PriceNoticeRow } from '../_shared/priceNotice.ts';
-import { sendDue, sendDuePlanRequests, sendSupportEmail, type MailerDeps } from '../_shared/sendSupportEmail.ts';
+import { reminderEmail, type ReminderRow } from '../_shared/renewalReminder.ts';
+import { APP_ORIGIN, sendDue, sendDuePlanRequests, sendSupportEmail, type MailerDeps } from '../_shared/sendSupportEmail.ts';
 import { errorEmail, feedbackEmail, isOldPlanRequestMessage, type PlanRequestRow } from '../_shared/supportEmails.ts';
 
 /**
  * Mail to TheraNet's support inbox, and the payment details to a customer who asks for a plan. Two callers:
  * - the database (`x-hook-secret`), when a plan request, a payment's receipt or a notice of a higher price is saved, and
- *   every 10 minutes while one is still unsent;
+ *   every 10 minutes while one of these or a renewal reminder is still unsent;
  * - a signed-in person's browser: Help & feedback, and app errors.
  */
 
@@ -102,7 +103,12 @@ async function planRequests(req: Request): Promise<Response> {
     store<PriceNoticeRow>('claim_price_notices', 'mark_price_notice_emailed', 'p_notice'),
     deps
   );
-  return json({ ...summary, receipts, notices });
+  const reminders = await sendDue(
+    { name: 'renewal reminder', id: (r: ReminderRow) => r.reminder_id, mail: (r) => reminderEmail(r, deps.supportEmail, deps.appOrigin ?? APP_ORIGIN) },
+    store<ReminderRow>('claim_renewal_reminders', 'mark_renewal_reminder_emailed', 'p_reminder'),
+    deps
+  );
+  return json({ ...summary, receipts, notices, reminders });
 }
 
 async function fromBrowser(req: Request): Promise<Response> {
