@@ -78,11 +78,13 @@ export interface PlanRequestRow {
   clinic_today: string;
   /** The same person has another clinic on a paid plan, or asking for one: this one is half price. */
   has_other_clinic: boolean;
+  /** For a phone number saved without one: "+91". */
+  default_country_code: string | null;
   payment_emailed_at: string | null;
 }
 
-/** `payment` says what became of the customer's payment email. */
-export function planRequestEmail(r: PlanRequestRow, payment?: string): SupportEmail {
+/** `payment` says what became of the customer's payment email; `whatsapp` opens the same details as a message to them. */
+export function planRequestEmail(r: PlanRequestRow, payment?: string, whatsapp?: { url: string; note: string } | null): SupportEmail {
   const clinic = oneLine(r.clinic_name);
   const wants = PLAN_NAMES[r.requested_tier] ?? r.requested_tier;
   const signup = r.source === 'signup';
@@ -108,9 +110,10 @@ export function planRequestEmail(r: PlanRequestRow, payment?: string): SupportEm
       preview: `${signup ? 'New clinic' : `On ${PLAN_NAMES[r.current_tier] ?? r.current_tier}`}${r.clinic_phone ? ` · ${r.clinic_phone}` : ''}`,
       title,
       body: `${rowsHtml(rows)}${small(`Request ${escapeHtml(r.request_id)}`)}`,
-      footer: answer(replyTo, who),
+      button: whatsapp ? { label: 'Send price on WhatsApp', url: whatsapp.url } : undefined,
+      footer: `${whatsapp ? `${escapeHtml(whatsapp.note)}<br />` : ''}${answer(replyTo, who)}`,
     }),
-    text: `${title}\n\n${rowsText(rows)}\n\nRequest ${r.request_id}`,
+    text: `${title}\n\n${rowsText(rows)}${whatsapp ? `\n\nSend price on WhatsApp: ${whatsapp.url}\n${whatsapp.note}` : ''}\n\nRequest ${r.request_id}`,
     replyTo,
   };
 }

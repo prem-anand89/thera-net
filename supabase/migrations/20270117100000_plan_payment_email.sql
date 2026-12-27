@@ -41,7 +41,7 @@ drop function public.claim_plan_request_emails();
 create function public.claim_plan_request_emails() returns table (
   request_id uuid, clinic_name text, clinic_phone text, admin_name text, admin_email text, current_tier text, requested_tier text,
   billing text, source text, feature text, visits_this_month bigint, visit_cap int, attempt int,
-  currency_code text, clinic_today date, has_other_clinic boolean, payment_emailed_at timestamptz)
+  currency_code text, clinic_today date, has_other_clinic boolean, payment_emailed_at timestamptz, default_country_code text)
 language sql security definer set search_path = '' as $$
   with due as (
     select r.id from public.plan_requests r
@@ -67,7 +67,7 @@ language sql security definer set search_path = '' as $$
                    or exists (select 1 from public.clinic_members m where m.clinic_id = k2.id and m.user_id = c.created_by and m.role = 'admin'))
               and (exists (select 1 from public.clinic_plans p where p.clinic_id = k2.id and p.plan_tier <> 'lite')
                    or exists (select 1 from public.plan_requests r2 where r2.clinic_id = k2.id and r2.handled_at is null))),
-         c.payment_emailed_at
+         c.payment_emailed_at, k.default_country_code
     from claimed c
     join platform_admin.clinics_overview o on o.clinic_id = c.clinic_id
     join public.clinics k on k.id = c.clinic_id

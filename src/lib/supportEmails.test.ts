@@ -2,14 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { LAUNCH_PRICE_UNTIL, PLAN_PRICES } from '@/domain/planOffer';
 import { PLAN_TIER_LABELS } from '@/domain/plans';
 import { buildUpiPayUri } from '@/domain/upiPay';
-import { paymentEmail, PRICES, YEARLY_PRICE_UNTIL, type PaymentEmail } from '../../supabase/functions/_shared/paymentEmail';
+import { paymentEmail, paymentWhatsApp, PRICES, whatsappDigits, YEARLY_PRICE_UNTIL, type PaymentEmail } from '../../supabase/functions/_shared/paymentEmail';
 import { sendDuePlanRequests, sendSupportEmail, type MailerDeps } from '../../supabase/functions/_shared/sendSupportEmail';
 import { errorEmail, feedbackEmail, isOldPlanRequestMessage, PLAN_NAMES, planRequestEmail, type PlanRequestRow } from '../../supabase/functions/_shared/supportEmails';
 
 const row: PlanRequestRow = {
   request_id: 'r1', clinic_name: 'Test Clinic', clinic_phone: '+91 98765 43210', admin_name: 'Asha Nair', admin_email: 'asha@example.com',
   current_tier: 'lite', requested_tier: 'solo', billing: 'yearly', source: 'signup', feature: null, visits_this_month: 0, visit_cap: 60, attempt: 1,
-  currency_code: 'INR', clinic_today: '2026-12-27', has_other_clinic: false, payment_emailed_at: null,
+  currency_code: 'INR', clinic_today: '2026-12-27', has_other_clinic: false, payment_emailed_at: null, default_country_code: '+91',
 };
 
 describe('planRequestEmail', () => {
@@ -105,6 +105,53 @@ describe('paymentEmail', () => {
   it('keeps a clinic name from breaking the page', () => expect(sent({ clinic_name: '<b>B</b>' }).html).not.toContain('<b>B</b>'));
 });
 
+describe('paymentWhatsApp', () => {
+  const payee = { id: 'theranet@okbank', name: 'Test Payee' };
+  const open = (change: Partial<PlanRequestRow> = {}) => {
+    const link = paymentWhatsApp({ ...row, ...change }, payee)!;
+    const url = new URL(link.url);
+    return { to: url.pathname.slice(1), text: url.searchParams.get('text')!, note: link.note };
+  };
+
+  it('opens a chat with the clinic, with the price filled in', () => {
+    const { to, text } = open();
+    expect(to).toBe('919876543210');
+    expect(text).toBe(
+      'Hi Asha Nair, thanks for choosing TheraNet Solo for Test Clinic.\n\n*Amount:* ₹3,588 for 1 year\n*UPI ID:* theranet@okbank\n*Paid to:* Test Payee\n\nOnce you have paid, please send the 12-digit UPI reference number here. We will check the payment and switch Solo on.'
+    );
+  });
+
+  it('leaves the amount open when the price needs a person', () => {
+    const { text, note } = open({ has_other_clinic: true });
+    expect(text).toContain('*Amount:* ₹____\n');
+    expect(note).toContain('fill in the amount');
+  });
+
+  it('without a number, WhatsApp asks who to send it to', () => {
+    const { to, note } = open({ clinic_phone: null });
+    expect(to).toBe('');
+    expect(note).toContain('will ask who');
+  });
+
+  it.each([
+    ['9876543210', '+91', '919876543210'],
+    ['09876543210', '+91', '919876543210'],
+    ['919876543210', '+91', '919876543210'],
+    ['+91 98765 43210', '+91', '919876543210'],
+    ['+971 50 123 4567', '+91', '971501234567'],
+    ['501234567', '+971', '971501234567'],
+    ['+91 987654', '+91', ''],
+    [null, null, ''],
+  ])('reads %s', (phone, code, digits) => expect(whatsappDigits(phone, code)).toBe(digits));
+
+  it('is a button in the email to support, and only once there is a UPI ID', () => {
+    expect(planRequestEmail(row, 'Sent', paymentWhatsApp(row, payee)).html).toContain('Send price on WhatsApp</a>');
+    expect(paymentWhatsApp(row, null)).toBeNull();
+    expect(paymentWhatsApp({ ...row, currency_code: 'AED' }, payee)).toBeNull();
+    expect(planRequestEmail(row, 'Not sent', null).html).not.toContain('WhatsApp');
+  });
+});
+
 describe('feedbackEmail', () => {
   const base = { category: 'support' as const, message: 'Topic: Billing\n\nMessage:\nHow do I <pay>?', userId: 'u1', userName: 'Asha Nair', userEmail: 'asha@example.com', clinicId: 'c1', clinicName: 'Test Clinic' };
   it('names the person and clinic, and Reply reaches them', () => {
@@ -195,6 +242,7 @@ describe('sending', () => {
       const { mails } = await run([ok], { payment_emailed_at: '2026-12-27T07:00:00Z' });
       expect(mails.map((m) => m.to[0].email)).toEqual(['support@example.com']);
       expect(mails[0].textContent).toContain('Payment email: Sent');
+      expect(mails[0].textContent).toContain('https://wa.me/919876543210?text=');
     });
 
     it('that are refused leave the job to support, which still hears of the request', async () => {

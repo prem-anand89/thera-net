@@ -1,6 +1,6 @@
 import type { PlanRequestRow, SupportEmail } from './supportEmails.ts';
 import { planRequestEmail } from './supportEmails.ts';
-import { paymentEmail, QR_LINE, type UpiPayee } from './paymentEmail.ts';
+import { paymentEmail, paymentWhatsApp, QR_LINE, type UpiPayee } from './paymentEmail.ts';
 
 export interface MailerDeps {
   apiKey: string;
@@ -97,7 +97,7 @@ export async function sendDuePlanRequests(
   const summary = { sent: 0, failed: 0 };
   for (const row of await db.claim()) {
     try {
-      await sendSupportEmail(planRequestEmail(row, await sendPaymentDetails(row, db, deps, log)), deps);
+      await sendSupportEmail(planRequestEmail(row, await sendPaymentDetails(row, db, deps, log), paymentWhatsApp(row, deps.payee ?? null)), deps);
       await db.markSent(row.request_id);
       summary.sent++;
     } catch (error) {

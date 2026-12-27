@@ -133,7 +133,7 @@ select pg_temp.be(4);
 select pg_temp.attempt('an owner of a free clinic asks for a second one', 'ok', pg_temp.ask_billing(5, 'solo', 'yearly'));
 select pg_temp.other('a free clinic, or a paid one where they only work, is not another clinic', false);
 update public.plan_requests set emailed_at = null, email_tried_at = null where clinic_id = pg_temp.clinic(5);
-insert into res (name, ok, got) select 'the clinic''s money and day come along', count(*) = 1 and bool_and(currency_code = 'INR' and clinic_today = (now() at time zone 'Asia/Kolkata')::date), count(*)::text
+insert into res (name, ok, got) select 'the clinic''s money, country and day come along', count(*) = 1 and bool_and(currency_code = 'INR' and default_country_code = '+91' and clinic_today = (now() at time zone 'Asia/Kolkata')::date), count(*)::text
     from public.claim_plan_request_emails() where clinic_name = 'Request check 5';
 select platform_admin.set_clinic_tier(pg_temp.clinic(3), 'solo');
 select pg_temp.other('their paid clinic is', true);

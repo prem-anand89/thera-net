@@ -4002,7 +4002,10 @@ person on a paid plan or asking for one (half price; `has_other_clinic`), a curr
 yearly launch price has ended, or no UPI ID. The UPI ID and the name shown come from the function secrets **`PAYMENT_UPI_ID`** and
 **`PAYMENT_UPI_NAME`** (never in git: the repository is public); without them no customer is emailed. `payment_emailed_at`
 keeps a retry of support's email from sending the details twice. The prices are repeated in `paymentEmail.ts` because the
-function cannot import the app; a test keeps them equal to `PLAN_PRICES` and `LAUNCH_PRICE_UNTIL`.
+function cannot import the app; a test keeps them equal to `PLAN_PRICES` and `LAUNCH_PRICE_UNTIL`. Support's email also has **Send price on
+WhatsApp** (`paymentWhatsApp`): a wa.me link, for the owner to press, that opens the same details as a message to the clinic's
+number (or asks who to send it to when there is none). It is offered when the price needs a person too, with the amount left
+blank to fill in; not for a clinic outside rupees or before the UPI ID is set.
 
 The owner of TheraNet reads `platform_admin.open_plan_requests`. SQL checks (rolled back):
 `supabase/tests/plan_requests_checks.sql`.
