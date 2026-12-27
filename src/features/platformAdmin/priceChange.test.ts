@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { first, prices } from '@/test/adminPrices';
 import type { AdminPrices } from '@/services/platformAdminService';
-import { changedPlans, changeDays, changeNotes, changesBetween, listOn, readForm, TIERS, toForm, type PriceForm, type PriceList } from './priceChange';
+import { changedPlans, changeDays, changeNotes, changesBetween, listOn, readForm, toForm, type PriceForm, type PriceList } from './priceChange';
 
 const now = () => listOn(prices(), '2027-02-10');
 const typed = (change: (f: PriceForm) => void): PriceForm => {
