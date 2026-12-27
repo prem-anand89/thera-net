@@ -52,7 +52,7 @@ set local role authenticated;
 select pg_temp.be(2, 0); select pg_temp.all_refuse('a clinic''s admin, even with a code, is refused everywhere', 'Not allowed');
 select pg_temp.be(3, 0); select pg_temp.all_refuse('a therapist too', 'Not allowed');
 select pg_temp.be(1); select pg_temp.all_refuse('the owner with only a password is asked for a code everywhere', 'Enter your code');
-select pg_temp.be(1, 13); select pg_temp.all_refuse('and again after 12 hours', 'Enter your code');
+select pg_temp.be(1, 2400); select pg_temp.attempt('a code given in this sign-in still counts after 100 days', 'ok', 'select public.admin_clinics()');
 select pg_temp.attempt('signed-in people cannot reach the private side', 'permission denied', 'select * from platform_admin.owners');
 select pg_temp.attempt('or make themselves the owner', 'permission denied', $q$ select platform_admin.make_owner('admin-page-check-2@example.com') $q$);
 set local role anon;
