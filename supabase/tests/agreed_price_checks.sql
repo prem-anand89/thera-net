@@ -178,6 +178,8 @@ select pg_temp.is('late, the page asks the list price', pg_temp.page(2, 'state')
 update public.clinics set currency_code = 'AED' where id = pg_temp.c(2);
 select pg_temp.is('no UPI for a clinic outside rupees', pg_temp.page(2, 'state'), 'ask');
 select pg_temp.is('nothing about a person', (select count(*)::int from public.plan_renewal_payment(pg_temp.link(2)) x where x::text ~* 'example.com|agreed-price-'), 0);
+-- A monthly plan: the page asks in its last 7 days only.
+select pg_temp.pass(6, pg_temp.until(6) - 5);
 select pg_temp.is('credit that covers it', pg_temp.page(6, 'state') || ' ' || pg_temp.page(6, 'credit') || ' ' || pg_temp.page(6, 'amount'), 'covered 429 0');
 update platform_admin.subscription_payments set credited_paise = 10000 where clinic_id = pg_temp.c(6) and credited_paise > 0;
 update platform_admin.subscription_payments set credit_paise = 0 where clinic_id = pg_temp.c(6);
@@ -187,6 +189,13 @@ select public.admin_change_plan(pg_temp.c(6), 'lite');
 select pg_temp.is('off the plan it paid for: nothing to pay', pg_temp.page(6, 'state'), 'closed');
 select pg_temp.pay(6, 'solo', 'month');
 select pg_temp.is('the link stays the same one', pg_temp.link(6), (select id from was));
+-- A monthly plan is asked for in its last 7 days only (20270131100000).
+create temp table left6 as select pg_temp.until(6) as d;
+select pg_temp.pass(6, (select d from left6) - 8);
+select pg_temp.is('monthly: nothing to pay 8 days before', pg_temp.page(6, 'state'), 'paid');
+select pg_temp.pass(6, 1);
+select pg_temp.is('monthly: asked from 7 days before', pg_temp.page(6, 'state') in ('pay', 'covered'), true);
+select pg_temp.pass(6, 7 - (select d from left6));
 select pg_temp.is('no receipt unless asked for', (select count(*)::int from public.claim_payment_receipts()), 0);
 create function pg_temp.receipt(p_n int, p_ref text) returns void language sql as $$
   select public.admin_record_payment(gen_random_uuid(), pg_temp.c(p_n), 'solo', 'month', 42900, 42900, (platform_admin.quote(pg_temp.c(p_n), 'solo', 'month') ->> 'creditPaise')::bigint, 'upi', pg_temp.today(), p_ref, null, true) $$;

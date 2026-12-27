@@ -254,7 +254,7 @@ export function ClinicPayments({ clinic, money, onChanged }: { clinic: AdminClin
               <button type="button" className={pillSmNeutral} onClick={() => void navigator.clipboard?.writeText(`${window.location.origin}/pay/${money.payLink}`).then(() => setCopied(true), () => {})}>
                 {copied ? 'Link copied' : 'Copy renewal link'}
               </button>
-              <span className="text-xs text-[var(--muted)]">Asks for payment from 30 days before the end</span>
+              <span className="text-xs text-[var(--muted)]">Asks for payment from {agreed.period === 'month' ? 7 : 30} days before the end</span>
             </div>
           )}
           {due && (

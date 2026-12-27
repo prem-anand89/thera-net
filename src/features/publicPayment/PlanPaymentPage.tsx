@@ -71,7 +71,7 @@ export function PlanPaymentPage() {
       ) : payment.state === 'paid' ? (
         <Message title={`Paid until ${formatDateDMY(payment.until)}`}>
           <p>
-            TheraNet {payment.plan} is on for {payment.clinic}. There’s nothing to pay now. This link will show your renewal from 30 days before that date.
+            TheraNet {payment.plan} is on for {payment.clinic}. There’s nothing to pay now. This link will show your renewal closer to that date.
           </p>
         </Message>
       ) : payment.state === 'covered' ? (
