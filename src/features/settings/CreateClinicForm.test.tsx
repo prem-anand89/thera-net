@@ -33,9 +33,21 @@ vi.mock('@/services', () => ({
   },
   catalogService: { addServices: (i: unknown) => addServices(i) },
 }));
+let account: Record<string, unknown> = { full_name: 'Dr Priya' };
+const updateUser = vi.fn(async (_u: unknown): Promise<unknown> => ({ error: null }));
+/** Rows written straight to a server table: [table, values, filters]. */
+const updates: unknown[][] = [];
 vi.mock('@/lib/supabase', () => ({
   getSupabase: () => ({
-    auth: { getUser: async () => ({ data: { user: { id: 'u1', user_metadata: { full_name: 'Dr Priya' } } } }) },
+    auth: { getUser: async () => ({ data: { user: { id: 'u1', user_metadata: account } } }), updateUser: (u: unknown) => updateUser(u) },
+    from: (table: string) => ({
+      update: (values: unknown) => {
+        const where: Record<string, unknown> = {};
+        updates.push([table, values, where]);
+        const query = { eq: (k: string, v: unknown) => ((where[k] = v), query), then: (done: (r: unknown) => void) => done({ error: null }) };
+        return query;
+      },
+    }),
     rpc: (...a: unknown[]) => rpc(...a),
   }),
 }));
@@ -61,7 +73,10 @@ beforeEach(() => {
     error: null,
   }));
   navigate.mockClear();
-  requestChosenPlan.mockClear();
+  requestChosenPlan.mockReset().mockResolvedValue(undefined);
+  account = { full_name: 'Dr Priya' };
+  updateUser.mockReset().mockResolvedValue({ error: null });
+  updates.length = 0;
   putLocal.mockClear();
   clinicPut.mockReset().mockResolvedValue(undefined);
   therapistPut.mockClear();
@@ -396,5 +411,48 @@ describe('the plan chosen on the website', () => {
     fireEvent.click(nextAddressBtn());
     await waitFor(() => expect(rpc).toHaveBeenCalled());
     expect(requestChosenPlan).not.toHaveBeenCalled();
+  });
+});
+
+describe("the owner's name", () => {
+  const create = async (props: Partial<Parameters<typeof CreateClinicForm>[0]> = {}, before = () => {}) => {
+    render(<CreateClinicForm onSuccess={vi.fn()} {...props} />);
+    before();
+    await toServices();
+    fireEvent.click(nextAddressBtn());
+    await waitFor(() => expect(addServices).toHaveBeenCalled());
+  };
+
+  it('is on the account before the plan request goes out, because its email names them', async () => {
+    let saved = () => {};
+    updateUser.mockReturnValue(new Promise((done) => (saved = () => done({ error: null }))));
+    await create();
+    expect(updateUser).toHaveBeenCalledWith({ data: { display_name: 'Dr Priya' } });
+    expect(requestChosenPlan).not.toHaveBeenCalled();
+    saved();
+    await waitFor(() => expect(requestChosenPlan).toHaveBeenCalledTimes(1));
+  });
+
+  it('that cannot be saved holds up neither the clinic nor the plan request', async () => {
+    updateUser.mockRejectedValue(new Error('offline'));
+    await create();
+    await waitFor(() => expect(requestChosenPlan).toHaveBeenCalledTimes(1));
+  });
+
+  it('goes on their login when they do not treat patients, and only then', async () => {
+    await create({}, () => fireEvent.click(screen.getByLabelText('I treat patients myself')));
+    expect(therapistPut).not.toHaveBeenCalled();
+    expect(updates).toEqual([['clinic_members', { display_name: 'Dr Priya' }, { clinic_id: 'c1', user_id: 'u1' }]]);
+    cleanup();
+    updates.length = 0;
+    addServices.mockClear();
+    await create();
+    expect(updates).toEqual([]);
+  });
+
+  it('a clinic added later does not rename an account that has a name', async () => {
+    account = { full_name: 'Dr Priya', display_name: 'Priya S' };
+    await create({ variant: 'dialog' });
+    expect(updateUser).not.toHaveBeenCalled();
   });
 });
