@@ -44,7 +44,7 @@ export interface Entitlements {
   /** Front desk logins; null = unlimited or unknown, for the same reason as `maxTherapists`. */
   maxFrontDesk: number | null;
   /** Everyone with a login, by role. null while unknown (offline, or not yet fetched). */
-  members: readonly { role: string }[] | null;
+  members: readonly { role: string; userId: string }[] | null;
   /** How many logins the clinic has, of any role. null while unknown. */
   seatsUsed: number | null;
   /** Non-deleted visits logged this calendar month, from local Dexie — available offline. */
@@ -112,7 +112,7 @@ export function useEntitlements(clinicId: string): Entitlements {
   const cachedPlatformConfig = useLiveQuery(() => db.meta.get(PLATFORM_CONFIG_CACHE_KEY), []);
   const [fetched, setFetched] = useState<ClinicPlan | null>(null);
   const [fetchedEnforcementEnabled, setFetchedEnforcementEnabled] = useState<boolean | null>(null);
-  const [members, setMembers] = useState<readonly { role: string }[] | null>(null);
+  const [members, setMembers] = useState<readonly { role: string; userId: string }[] | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -130,7 +130,7 @@ export function useEntitlements(clinicId: string): Entitlements {
     void (async () => {
       const [{ data: planRow }, { data: memberRows }, { data: platformConfigRow }] = await Promise.all([
         supabase.from('clinic_plans').select('*').eq('clinic_id', clinicId).maybeSingle(),
-        supabase.from('clinic_members').select('role').eq('clinic_id', clinicId),
+        supabase.from('clinic_members').select('role, user_id').eq('clinic_id', clinicId),
         supabase.from('platform_config').select('tier_enforcement_enabled').maybeSingle(),
       ]);
       if (cancelled) return;
@@ -146,7 +146,7 @@ export function useEntitlements(clinicId: string): Entitlements {
           value: JSON.stringify(platformConfigRow.tier_enforcement_enabled),
         });
       }
-      setMembers((memberRows as { role: string }[] | null) ?? null);
+      setMembers((memberRows as { role: string; user_id: string }[] | null)?.map((m) => ({ role: m.role, userId: m.user_id })) ?? null);
       setLoading(false);
     })().catch(() => {
       if (!cancelled) setLoading(false);

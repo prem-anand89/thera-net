@@ -1,5 +1,5 @@
 import { startingPlanNumbers } from '@/test/planNumbers';
-import { readPlanNumbers, setPlanNumbers, tierLimits } from './planNumbers';
+import { officeLogins, readPlanNumbers, setPlanNumbers, tierLimits } from './planNumbers';
 import { describe, expect, it } from 'vitest';
 import {
   PLAN_TIER_LABELS,
@@ -81,16 +81,23 @@ const limits = (t: PlanTier) => tierLimits(t)!;
 describe('plan limits and their helpers', () => {
   it('has the agreed numbers', () => {
     const row = (t: PlanTier) => [limits(t).therapists, limits(t).frontDesk, limits(t).otherLogins, limits(t).visitsPerMonth, limits(t).exercises, limits(t).activePrograms];
-    expect(row('lite')).toEqual([1, 0, 1, 50, 10, 5]);
-    expect(row('solo')).toEqual([1, 2, 1, null, null, null]);
+    expect(row('lite')).toEqual([1, 0, 2, 50, 10, 5]);
+    expect(row('solo')).toEqual([1, 1, 2, null, null, null]);
     expect(row('clinic')).toEqual([5, null, 8, null, null, null]);
     expect(row('clinic_plus')).toEqual([10, null, 15, null, null, null]);
   });
 
+  it('counts everyone once: the office logins are the logins left after the therapists', () => {
+    expect(TIERS.map((t) => officeLogins(limits(t)))).toEqual([1, 1, 3, 5]);
+    expect(officeLogins({ therapists: 10, otherLogins: 100 })).toBe(90); // set by hand for one clinic
+    expect(officeLogins({ therapists: null, otherLogins: 4 })).toBeNull();
+    expect(nextTierWithMore('lite', 'otherLogins')).toBe('clinic');
+  });
+
   it('summarises a tier from the numbers', () => {
-    expect(tierLimitsSummary('lite')).toBe('1 therapist · 50 visits a month');
-    expect(tierLimitsSummary('solo')).toBe('1 therapist · 2 front desk logins · unlimited visits');
-    expect(tierLimitsSummary('clinic')).toBe('5 therapists · unlimited front desk logins · unlimited visits');
+    expect(tierLimitsSummary('lite')).toBe('1 therapist · 1 office login · 50 visits a month');
+    expect(tierLimitsSummary('solo')).toBe('1 therapist · 1 office login · 1 front desk login · unlimited visits');
+    expect(tierLimitsSummary('clinic')).toBe('5 therapists · 3 office logins · unlimited front desk logins · unlimited visits');
   });
 
   it('finds the next tier that includes more of something', () => {
@@ -102,7 +109,7 @@ describe('plan limits and their helpers', () => {
   });
 
   it('words what the next plan adds', () => {
-    expect(moreOnNextPlan('lite', 'frontDesk')).toBe('Solo includes 2 front desk logins');
+    expect(moreOnNextPlan('lite', 'frontDesk')).toBe('Solo includes 1 front desk login');
     expect(moreOnNextPlan('solo', 'frontDesk')).toBe('Practice includes unlimited front desk logins');
     expect(moreOnNextPlan('solo', 'therapists')).toBe('Practice includes 5 therapists');
     expect(moreOnNextPlan('clinic_plus', 'otherLogins')).toBe('');

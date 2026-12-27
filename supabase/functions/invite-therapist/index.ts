@@ -393,8 +393,32 @@ export default async function handler(req: Request): Promise<Response> {
       }
 
       if (planData) {
-        // Front desk logins are counted on their own; everyone else together. null = unlimited.
+        // Everyone counts once: a therapist (login included, below), an office login (an admin or manager who does not
+        // treat patients), or a front desk login. null = unlimited.
         const isDesk = role === 'front_desk';
+        const willTreat = !isDesk && (role === 'therapist' || bookable === true);
+        const therapistLimit: number | null = planData.max_therapists;
+
+        // Only here is it known that a new admin or manager will not treat patients, so only here can this be exact.
+        if (therapistLimit !== null && !isDesk && !willTreat && planData.max_members !== null) {
+          const officeLimit = Math.max(0, planData.max_members - therapistLimit);
+          const [{ data: memberRows }, { data: treating }] = await Promise.all([
+            serviceClient.from('clinic_members').select('user_id').eq('clinic_id', clinicId).neq('role', 'front_desk'),
+            serviceClient.from('therapists').select('user_id').eq('clinic_id', clinicId).eq('active', true).not('user_id', 'is', null),
+          ]);
+          const treats = new Set(((treating ?? []) as { user_id: string }[]).map((t) => t.user_id));
+          const officeUsed = ((memberRows ?? []) as { user_id: string }[]).filter((m) => !treats.has(m.user_id)).length;
+          if (officeUsed >= officeLimit) {
+            return json(
+              {
+                error: `Your plan includes ${officeLimit} office login${officeLimit === 1 ? '' : 's'}, for an admin or manager who does not treat patients, and ${officeLimit === 1 ? 'it is' : 'they are all'} in use. Upgrade to add more.`,
+              },
+              403
+            );
+          }
+        }
+
+        // The totals, which the trigger holds too.
         const loginLimit: number | null = isDesk ? planData.max_front_desk : planData.max_members;
         if (loginLimit !== null) {
           const members = serviceClient
@@ -409,7 +433,7 @@ export default async function handler(req: Request): Promise<Response> {
                 error:
                   loginLimit === 0
                     ? 'Your plan does not include front desk logins. Upgrade to add one.'
-                    : `Your plan includes ${loginLimit} ${kind}, and all are in use. Upgrade to add more.`,
+                    : `Your plan includes ${loginLimit} ${kind}, and ${loginLimit === 1 ? 'it is' : 'they are all'} in use. Upgrade to add more.`,
               },
               403
             );
@@ -418,8 +442,7 @@ export default async function handler(req: Request): Promise<Response> {
 
         // Someone who will treat patients also takes a therapist place, unless they already hold one: an active row
         // without a login under the same name is linked, not added (see linkTherapistRosterRow).
-        const therapistLimit: number | null = planData.max_therapists;
-        if (therapistLimit !== null && !isDesk && (role === 'therapist' || bookable === true)) {
+        if (therapistLimit !== null && willTreat) {
           const { data: activeRows } = await serviceClient
             .from('therapists')
             .select('user_id, name')

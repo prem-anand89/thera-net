@@ -86,8 +86,8 @@ export function useSetupProgress(clinicId: string): SetupState | undefined {
     !entitlements.loading;
 
   const today = clinic ? clinicToday(clinic) : clinicToday({});
-  const seatLimited = entitlements.enforcementEnabled && entitlements.maxMembers <= 1;
-  // One login, or every login in use: colleagues without a login stay that way, so only the owner's own row has to be linked.
+  const seatLimited = entitlements.enforcementEnabled && entitlements.maxTherapists !== null && entitlements.maxTherapists <= 1;
+  // One therapist, or every login in use: colleagues without a login stay that way, so only the owner's own row has to be linked.
   const loginsFull = loginCapReached(entitlements, entitlements.members, 'therapist');
   const safeTherapists = therapists ?? [];
   const safeCatalog = catalog ?? [];

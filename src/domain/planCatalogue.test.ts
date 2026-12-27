@@ -24,6 +24,10 @@ describe('the plan list for the website', () => {
     expect(changed.plans[1]).toMatchObject({ price: { monthly: 499, yearlyPerMonth: null, yearlyTotal: null }, limits: { therapists: 2 } });
   });
 
+  it('gives the three numbers of people, each person counted once', () => {
+    expect(list().plans.map((p) => [p.limits.therapists, p.limits.officeLogins, p.limits.frontDeskLogins])).toEqual([[1, 1, 0], [1, 1, 1], [5, 3, null], [10, 5, null]]);
+  });
+
   it('is never made with a plan missing', () => {
     expect(() => list((n) => ({ ...n, plans: { ...n.plans, clinic: undefined as never } }))).toThrow('No numbers for clinic');
   });

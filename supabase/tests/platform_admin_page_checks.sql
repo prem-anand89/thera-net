@@ -69,6 +69,7 @@ select pg_temp.be(1, 1);
 create temp table seen as select x from jsonb_array_elements(public.admin_clinics()) x where x ->> 'name' like 'Admin page check%';
 insert into res (name, ok, got) select 'the owner sees clinics with their counts and who to write to',
   count(*) = 2 and bool_and(x ->> 'contactEmail' = 'admin-page-check-2@example.com' and x ->> 'tier' = 'lite' and x ->> 'mark' = 'normal') and max((x ->> 'patients')::int) = 1, coalesce(string_agg(x ->> 'contactEmail', ','), 'none') from seen;
+insert into res (name, ok, got) select 'each login counts once: an admin and a therapist without an active therapist entry are office logins', (x ->> 'officeLogins')::int = 2 and (x ->> 'maxOfficeLogins')::int = 1 and (x ->> 'therapistsWithoutLogin')::int = 0, x::text from seen where x ->> 'id' = pg_temp.c(1)::text;
 insert into res (name, ok, got) select 'no patient''s name in any answer',
   position('Secret Patient' in public.admin_clinics()::text || public.admin_clinic(pg_temp.c(1))::text || public.admin_people_without_clinic()::text || public.admin_clinic_people(pg_temp.c(1))::text) = 0, '';
 insert into res (name, ok, got) select 'a clinic''s people: its logins by role, admins first, and nobody from elsewhere',

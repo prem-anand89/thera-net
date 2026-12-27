@@ -1,6 +1,10 @@
 -- Checks for upgrade requests (migrations 20270110100000, 20270111100000, 20270116100000, 20270117100000, 20270118100000, 20270120100000 and 20270122100000). Rolled back: nothing is kept. It makes its own clinics and
 -- borrows existing logins. The last statement raises on purpose, so the results come back as the error text.
 begin;
+-- Prices are data the owner changes: check against the first ones, whatever is in force now.
+alter table platform_admin.plan_versions disable trigger keep_started; delete from platform_admin.plan_versions where starts_on > '2026-01-01'; alter table platform_admin.plan_versions enable trigger keep_started;
+alter table platform_admin.plan_terms disable trigger keep_started; delete from platform_admin.plan_terms where starts_on > '2026-01-01'; alter table platform_admin.plan_terms enable trigger keep_started;
+
 
 create temp table u as select id, row_number() over (order by id) as n from auth.users order by id limit 3;
 create temp table cl (n int primary key, id uuid default gen_random_uuid());

@@ -3902,8 +3902,8 @@ pure tier → feature map (`tierIncludes()`) the hook's `can()` reads, plus `cur
 | | Starter (`lite`) | Solo (`solo`) | Practice (`clinic`) | Practice Pro (`clinic_plus`) |
 |---|---|---|---|---|
 | Active therapists, with or without a login | 1 | 1 | 5 | 10 |
-| Front desk logins | 0 | 2 | unlimited | unlimited |
-| Other logins (admin, therapist, manager) | 1 | 1 | 8 | 15 |
+| Office logins (admins and managers who do not treat patients) | 1 | 1 | 3 | 5 |
+| Front desk logins | 0 | 1 | unlimited | unlimited |
 | Visits a month | 50 | unlimited | unlimited | unlimited |
 | Exercises / active programs | 10 / 5 | unlimited | unlimited | unlimited |
 | Bills (`invoicing`), note printing (`notePrinting`) | – | ✓ | ✓ | ✓ |
@@ -3925,6 +3925,15 @@ clinic's own numbers and moves the rest. The client and the server both stop at 
 `v_buffer` by the parity test).
 Sports and Inpatient are still being tested with a few clinics (`domain/earlyAccess.ts`): what a plan "adds" or "includes"
 leaves them out for every other clinic.
+
+**Everyone in a clinic counts once (`20270125100000_office_logins.sql`):** a *therapist* (active, treats patients; their login is
+included, whatever their role), an *office login* (an admin or manager who does not treat), or a *front desk login*. Stored is
+still the total of logins that are not front desk (`plan_versions.other_logins`, `clinic_plans.max_members`: 2 / 2 / 8 / 15);
+the office logins are that total minus the therapists (`officeLogins()` in `planNumbers.ts`). `enforce_member_seat_cap` holds
+the total. **The exact office limit is in the `invite-therapist` function**, which every new login passes through: the login is
+saved before its therapist entry, so only the invite knows whether an admin will treat (`bookable`). The app says it first
+(`officeCapReached`, `loginLimitMessage` in `domain/seatCap.ts`). Someone who stops treating patients becomes an office login;
+nobody is locked out by it. There is no separate limit on admins. Never show the total to anyone.
 
 **Prices and limits have one home (`20270120100000_plan_numbers.sql`).** `platform_admin.plan_versions` has one row per plan and
 start day (a new price is a new row, added as data): monthly price, yearly price per month (paise, null for Starter), therapists, front desk, other logins, visits,
@@ -3976,7 +3985,7 @@ Start treating patients, the Access card's Treats patients box). Logins: `domain
 members, role)`) and `enforce_member_seat_cap` count front desk logins apart from all others; the trigger also runs when a
 login changes role. Both triggers let through a row that is already counted, because the sync saves with an upsert, so
 in a clinic over its limit every edit still works. Nothing is switched off automatically and visits are never blocked.
-Team → Staff shows one line, "Your plan: 3 of 5 therapists · front desk logins are free" (`teamLimitsLine`). The client
+Team → Staff shows one line, "Your plan: 3 of 5 therapists · 1 of 3 office logins · front desk logins are free" (`teamLimitsLine`). The client
 reads `maxTherapists` / `maxFrontDesk` as null (no limit) for a plan cached before the columns existed. SQL checks (rolled
 back): `supabase/tests/plan_limits_checks.sql`. Starter hides "Print" and the session-log / insurer-packet links (the
 print pages keep `LockedSectionNotice` for typed URLs).
@@ -4350,7 +4359,7 @@ For TheraNet's owner, not for clinics: every clinic with where it is stuck, what
 - **Home** (`admin_home`, `20270124100000`; `AdminHome.tsx`): the last 7 days against the 7 before (self sign-ups, clinics that joined, clinics that added a patient, visit, note or appointment, visits added), eight such weeks as charts, where the clinics are now, what needs the owner, and what happened in 30 days (joined, first patient, first visit, asked for a plan, plan changed). Clinic names and counts only; test clinics are left out.
 - **Clinics:** one table with a search, one list of groups (`GROUPS`) and an order (`SORTS`). What needs the owner is first and in amber (`attention`, `byAttention`): a request, over a limit, a plan ending within 7 days.
 - **Delete clinic** (`admin_remove_empty_clinic`): only a clinic with no records of any kind (patients, also deleted ones, visits, bills, payments, notes, appointments, booking requests, inpatient stays, home programs, expenses, pay, attendance, leave, TheraNet payments), and only with its name typed. Its people keep their logins; `actions` keeps the name. A new table with clinic records belongs in that list. A clinic with records is deleted only by its own admin (`admin_delete_clinic`, Settings).
-- **"Staff logins"** in the panel = `other_logins`: every login that is not front desk (admin, manager, therapist). A therapist with a login counts there and under Therapists.
+- **People in the panel** use the same three words as the app: therapists (and how many have no login), office logins, front desk logins.
 - **The plan changer never changes size** when a plan is picked: equal cards, and what changes in a scrolling box of its own.
 - **Change plan** (`admin_change_plan`) now or on a later day (`scheduled_plan_changes`, hourly cron `planned-plan-changes`, on the clinic's own date). A planned change is dropped when the plan changed in the meantime. Nothing is deleted by a smaller plan, and limits set by hand are kept.
 - `clinic_flags`: billing mark (`normal | free | test`) and who to write to; without a choice, `billing_contact()` takes the clinic's creator while still an admin, else the earliest admin. `actions` logs what the owner did, and their notes.

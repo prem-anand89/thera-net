@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate } from '@tanstack/react-router';
 import { createPortal } from 'react-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { loginCapReached, loginLimitMessage, loginsUsed } from '@/domain/seatCap';
+import { loginCapReached, loginLimitMessage, loginsUsed, officeCapReached, officeLoginsUsed } from '@/domain/seatCap';
+import { officeLogins } from '@/domain/planNumbers';
 import { clinicStaffService, repos, therapistService } from '@/services';
 import { adminCountNote, countAdmins } from '@/domain/adminCount';
 import { saveSharedDesk, unlinkRosterLogin } from '@/features/team/people/personSave';
@@ -60,6 +61,8 @@ export function AddTeamMemberForm({
   onAdded,
   loginsLocked = false,
   loginsMessage = '',
+  officeLocked = false,
+  officeMessage = '',
   therapistsLocked = false,
   therapistsMessage = '',
   canAddManager = false,
@@ -81,6 +84,10 @@ export function AddTeamMemberForm({
   loginsLocked?: boolean;
   /** Plain message shown when `loginsLocked`: the limit, and the plan with more. */
   loginsMessage?: string;
+  /** The plan has no office login left: an admin or manager can only be added if they treat patients. */
+  officeLocked?: boolean;
+  /** Plain message shown when `officeLocked`. */
+  officeMessage?: string;
   /** The plan's therapists are all in use: nobody else who treats patients can be added, with or without a login. */
   therapistsLocked?: boolean;
   /** Plain message shown when `therapistsLocked`. */
@@ -115,8 +122,9 @@ export function AddTeamMemberForm({
   // Admins and Managers choose whether they also treat patients; therapists always treat; someone added without a login treats.
   const effectiveBookable =
     kind === 'desk' ? false : role === 'front_desk' ? false : (role === 'admin' || role === 'manager') && needsLogin ? bookable && !therapistsLocked : true;
-  // What the plan does not allow. The server checks the same two limits before it creates a login.
-  const planRefusal = effectiveBookable && therapistsLocked ? therapistsMessage : needsLogin && loginsLocked ? loginsMessage : null;
+  // What the plan does not allow. The server checks the same limits before it creates a login.
+  const isOffice = needsLogin && !effectiveBookable && (role === 'admin' || role === 'manager');
+  const planRefusal = effectiveBookable && therapistsLocked ? therapistsMessage : isOffice && officeLocked ? officeMessage : needsLogin && loginsLocked ? loginsMessage : null;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -326,19 +334,22 @@ export function AddTeamMemberForm({
 }
 
 /**
- * "3 of 5 therapists · front desk logins are free": where the clinic stands against its plan's people, in one line.
+ * "3 of 5 therapists · 1 of 3 office logins · front desk logins are free": where the clinic stands against its plan's people, in one line.
  * Null when limits are off, still loading, or unknown.
  */
 export function teamLimitsLine(
-  e: { enforcementEnabled: boolean; loading: boolean; maxTherapists: number | null; maxFrontDesk: number | null },
+  e: { enforcementEnabled: boolean; loading: boolean; maxMembers: number; maxTherapists: number | null; maxFrontDesk: number | null },
   therapistCount: number,
+  officeCount: number,
   deskCount: number
 ): string | null {
   if (!e.enforcementEnabled || e.loading || e.maxTherapists === null) return null;
   const therapists = `${therapistCount} of ${e.maxTherapists} therapist${e.maxTherapists === 1 ? '' : 's'}`;
-  if (e.maxFrontDesk === 0) return `Your plan: ${therapists}`;
+  const officeMax = officeLogins({ therapists: e.maxTherapists, otherLogins: e.maxMembers });
+  const office = `${officeCount} of ${officeMax} office login${officeMax === 1 ? '' : 's'}`;
+  if (e.maxFrontDesk === 0) return `Your plan: ${therapists} · ${office}`;
   const desk = e.maxFrontDesk === null ? 'front desk logins are free' : `${deskCount} of ${e.maxFrontDesk} front desk login${e.maxFrontDesk === 1 ? '' : 's'}`;
-  return `Your plan: ${therapists} · ${desk}`;
+  return `Your plan: ${therapists} · ${office} · ${desk}`;
 }
 
 /** The "Add another therapist" row once the plan's therapists are all in use: which plan has more, and the way to ask. */
@@ -520,17 +531,18 @@ export function Therapists({
   const membersLoaded = members !== null;
 
   // The plan's limits (server triggers `enforce_member_seat_cap` and `enforce_roster_cap`), checked here first so the
-  // app says why before anything is refused. Front desk logins are counted apart from the others.
+  // app says why before anything is refused. Everyone counts once: `domain/seatCap.ts`.
   const loginsFull = loginCapReached(entitlements, members, 'therapist');
   const deskFull = loginCapReached(entitlements, members, 'front_desk');
+  const officeFull = officeCapReached(entitlements, members, rawTherapists);
   const therapistLimit = entitlements.enforcementEnabled && !entitlements.loading ? entitlements.maxTherapists : null;
   const therapistsFull = therapistAddBlocked(rawTherapists ?? [], therapistLimit);
   const therapistsOver = therapistsOverLimit(rawTherapists ?? [], therapistLimit);
   const therapistsMessage = therapistLimit === null ? '' : therapistLimitMessage(therapistLimit, entitlements.tier);
-  const loginsHint = moreOnNextPlan(entitlements.tier, 'otherLogins');
+  const loginsHint = moreOnNextPlan(entitlements.tier, 'therapists');
   const planLine =
     canAdmin && members !== null && rawTherapists !== undefined
-      ? teamLimitsLine(entitlements, therapistsUsed(rawTherapists), loginsUsed(members, 'front_desk'))
+      ? teamLimitsLine(entitlements, therapistsUsed(rawTherapists), officeLoginsUsed(members, rawTherapists), loginsUsed(members, 'front_desk'))
       : null;
 
   const colourClashes = useMemo(() => findColourClashes(rawTherapists ?? []), [rawTherapists]);
@@ -829,7 +841,9 @@ export function Therapists({
                 adminCount={countAdmins(members)}
                 clinicId={clinic.id}
                 loginsLocked={addKind === 'desk' ? deskFull : loginsFull}
-                loginsMessage={loginLimitMessage(entitlements, addKind === 'desk' ? 'front_desk' : 'therapist')}
+                loginsMessage={addKind === 'desk' ? loginLimitMessage(entitlements, 'front_desk') : `Your plan's logins are all in use.${loginsHint ? ` ${loginsHint}.` : ''}`}
+                officeLocked={officeFull}
+                officeMessage={loginLimitMessage(entitlements, 'office')}
                 therapistsLocked={therapistsFull}
                 therapistsMessage={therapistsMessage}
                 canAddManager={entitlements.can('hr')}

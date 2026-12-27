@@ -182,10 +182,11 @@ export function ClinicPage({ clinic: c, now, onBack, onChanged }: { clinic: Admi
           <SectionCard title="Plan and limits" subtitle={`${PLAN_TIER_LABELS[c.tier]} · ${payLine(c)}`}>
             <dl className="grid grid-cols-2 gap-x-6 gap-y-4 tab:grid-cols-4">
               <Limit label="Visits this month" used={c.visitsThisMonth} max={c.visitCap} warnAt={c.visitCap} />
-              <Limit label="Therapists" used={c.therapists} max={c.maxTherapists} />
+              <Limit label="Therapists" used={c.therapists} max={c.maxTherapists} sub={c.therapistsWithoutLogin ? `${c.therapistsWithoutLogin} without a login` : 'All with a login'} />
+              <Limit label="Office logins" used={c.officeLogins} max={c.maxOfficeLogins} sub="Admins and managers who don’t treat" />
               <Limit label="Front desk logins" used={c.frontDesk} max={c.maxFrontDesk} />
-              <Limit label="Staff logins" used={c.otherLogins} max={c.maxOtherLogins} sub={c.waitingInvites ? `${c.waitingInvites} never signed in` : 'Admins, managers and therapists'} />
             </dl>
+            {c.waitingInvites > 0 && <p className="mt-3 text-xs text-[var(--muted)]">{c.waitingInvites} {c.waitingInvites === 1 ? 'person has' : 'people have'} never signed in.</p>}
             {over.length > 0 && <p className="mt-4 rounded-xl bg-[var(--amber-light)] px-3 py-2 text-sm font-medium text-[var(--amber-strong)]">Over limit: {over.join(', ')}</p>}
           </SectionCard>
 

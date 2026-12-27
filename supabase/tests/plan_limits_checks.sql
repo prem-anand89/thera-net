@@ -28,7 +28,7 @@ create function pg_temp.therapist(p_tier text, p_name text, p_active boolean def
 insert into res (name, ok, got)
   select 'a new clinic starts on Starter''s numbers; a tier change moves every number', bool_and(ok), string_agg(got, ' | ')
     from (select (max_members, visit_cap_per_month, max_therapists, max_front_desk) is not distinct from
-                 (case plan_tier when 'lite' then row(1, 50, 1, 0) when 'solo' then row(1, null::int, 1, 2)
+                 (case plan_tier when 'lite' then row(2, 50, 1, 0) when 'solo' then row(2, null::int, 1, 1)
                                  when 'clinic' then row(8, null::int, 5, null::int) else row(15, null::int, 10, null::int) end) as ok,
                  concat_ws(',', plan_tier, max_members, visit_cap_per_month, max_therapists, max_front_desk) as got
             from public.clinic_plans where clinic_id in (select id from cl)) x;
@@ -36,17 +36,18 @@ insert into res (name, ok, got)
 -- Logins ----------------------------------------------------------------------------------------------------------
 select pg_temp.attempt('Starter: the first admin', 'ok', pg_temp.login('lite', 1, 'admin'));
 select pg_temp.attempt('Starter: no front desk login', 'does not include front desk logins', pg_temp.login('lite', 2, 'front_desk'));
-select pg_temp.attempt('Starter: no second login', 'includes 1 login, and all', pg_temp.login('lite', 2, 'therapist'));
+select pg_temp.attempt('Starter: a login for the therapist of an owner who does not treat', 'ok', pg_temp.login('lite', 2, 'therapist'));
+select pg_temp.attempt('Starter: no third login', 'includes 2 logins, and all', pg_temp.login('lite', 3, 'therapist'));
 select pg_temp.attempt('Solo: the first admin', 'ok', pg_temp.login('solo', 1, 'admin'));
 select pg_temp.attempt('Solo: first front desk login', 'ok', pg_temp.login('solo', 2, 'front_desk'));
-select pg_temp.attempt('Solo: second front desk login', 'ok', pg_temp.login('solo', 3, 'front_desk'));
-select pg_temp.attempt('Solo: no third front desk login', 'includes 2 front desk logins', pg_temp.login('solo', 4, 'front_desk'));
-select pg_temp.attempt('Solo: no second admin', 'includes 1 login, and all', pg_temp.login('solo', 4, 'admin'));
-select pg_temp.attempt('Solo: a front desk login cannot be turned into a therapist', 'includes 1 login, and all',
+select pg_temp.attempt('Solo: no second front desk login', 'includes 1 front desk login, and all', pg_temp.login('solo', 4, 'front_desk'));
+select pg_temp.attempt('Solo: a second login that is not front desk', 'ok', pg_temp.login('solo', 3, 'admin'));
+select pg_temp.attempt('Solo: no third', 'includes 2 logins, and all', pg_temp.login('solo', 4, 'admin'));
+select pg_temp.attempt('Solo: a front desk login cannot be turned into a therapist', 'includes 2 logins, and all',
   format('update public.clinic_members set role = ''therapist'' where clinic_id = %L and user_id = %L', pg_temp.clinic('solo'), pg_temp.usr(2)));
 select pg_temp.attempt('Solo, full: changing something else about a login still works', 'ok',
   format('update public.clinic_members set display_name = ''Desk'', role = role where clinic_id = %L and user_id = %L', pg_temp.clinic('solo'), pg_temp.usr(2)));
-select pg_temp.attempt('Solo, full: re-linking an existing login passes', 'ok', pg_temp.login('solo', 3, 'front_desk') || ' on conflict do nothing');
+select pg_temp.attempt('Solo, full: re-linking an existing login passes', 'ok', pg_temp.login('solo', 3, 'admin') || ' on conflict do nothing');
 select pg_temp.attempt('Practice: front desk logins are unlimited and leave the other logins alone', 'ok',
   format('insert into public.clinic_members (clinic_id, user_id, role) select %L, id, case when n = 1 then ''admin'' else ''front_desk'' end from u where n <= 11', pg_temp.clinic('clinic')));
 select pg_temp.attempt('Practice: a therapist login still fits after ten front desk logins', 'ok', pg_temp.login('clinic', 12, 'therapist'));

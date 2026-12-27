@@ -22,6 +22,10 @@ export interface AdminClinic {
   maxFrontDesk: number | null;
   otherLogins: number;
   maxOtherLogins: number | null;
+  /** Logins of admins and managers who do not treat patients. */
+  officeLogins: number;
+  maxOfficeLogins: number | null;
+  therapistsWithoutLogin: number;
   services: number;
   patients: number;
   visits: number;
