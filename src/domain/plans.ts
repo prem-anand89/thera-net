@@ -1,4 +1,4 @@
-import { tierLimits, type TierLimits } from './planNumbers';
+import { officeLogins, tierLimits, type TierLimits } from './planNumbers';
 import type { PlanTier } from './types';
 
 /**
@@ -47,10 +47,13 @@ export const tiersAbove = (tier: PlanTier): PlanTier[] => TIER_ORDER.slice(tierR
 /** `Infinity` for "unlimited", so tiers compare with plain numbers. */
 const asNumber = (n: number | null) => (n === null ? Infinity : n);
 
+/** A limit as people see it: `otherLogins` is the office logins. */
+export const limitOf = (l: TierLimits, limit: keyof TierLimits): number | null => (limit === 'otherLogins' ? officeLogins(l) : l[limit]);
+
 /** Whether `to` includes more of `limit`. False while the numbers are not known. */
 export function hasMore(from: PlanTier, to: PlanTier, limit: keyof TierLimits): boolean {
   const [a, b] = [tierLimits(from), tierLimits(to)];
-  return a !== null && b !== null && asNumber(b[limit]) > asNumber(a[limit]);
+  return a !== null && b !== null && asNumber(limitOf(b, limit)) > asNumber(limitOf(a, limit));
 }
 
 /** The lowest tier above `tier` that includes more of `limit`. Null when nothing above has more. */
@@ -58,7 +61,7 @@ export function nextTierWithMore(tier: PlanTier, limit: keyof TierLimits): PlanT
   return tiersAbove(tier).find((t) => hasMore(tier, t, limit)) ?? null;
 }
 
-const PEOPLE_WORDS = { therapists: 'therapist', frontDesk: 'front desk login', otherLogins: 'login' } as const;
+const PEOPLE_WORDS = { therapists: 'therapist', frontDesk: 'front desk login', otherLogins: 'office login' } as const;
 export type PeopleLimit = keyof typeof PEOPLE_WORDS;
 
 /** "1 therapist", "2 front desk logins", "unlimited front desk logins" */
@@ -70,16 +73,17 @@ export function peopleLabel(limit: PeopleLimit, n: number | null): string {
 /** "Practice includes 5 therapists", or '' when no bigger plan has more. */
 export function moreOnNextPlan(tier: PlanTier, limit: PeopleLimit): string {
   const next = nextTierWithMore(tier, limit);
-  return next ? `${PLAN_TIER_LABELS[next]} includes ${peopleLabel(limit, tierLimits(next)![limit])}` : '';
+  return next ? `${PLAN_TIER_LABELS[next]} includes ${peopleLabel(limit, limitOf(tierLimits(next)!, limit))}` : '';
 }
 
-/** One line for what a plan includes, from the numbers: "1 therapist · 2 front desk logins · unlimited visits". '' while they are not known. */
+/** One line for what a plan includes, from the numbers: "1 therapist · 1 office login · 1 front desk login · unlimited visits". '' while they are not known. */
 export function tierLimitsSummary(tier: PlanTier): string {
   const limits = tierLimits(tier);
   if (!limits) return '';
   const { therapists, frontDesk, visitsPerMonth } = limits;
   return [
     peopleLabel('therapists', therapists),
+    peopleLabel('otherLogins', officeLogins(limits)),
     ...(frontDesk === 0 ? [] : [peopleLabel('frontDesk', frontDesk)]),
     visitsPerMonth === null ? 'unlimited visits' : `${visitsPerMonth} visits a month`,
   ].join(' · ');

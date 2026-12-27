@@ -20,7 +20,7 @@ import { PlatformAdminPage } from './PlatformAdminPage';
 const at = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
 const clinic = (change: Partial<AdminClinic>): AdminClinic => ({
   id: 'c1', name: 'Apex Physio', phone: '9876543210', countryCode: '+91', joinedAt: at(30), tier: 'clinic', status: 'active', mark: 'normal',
-  visitsThisMonth: 4, visitCap: null, therapists: 3, maxTherapists: 5, frontDesk: 0, maxFrontDesk: null, otherLogins: 1, maxOtherLogins: 8,
+  visitsThisMonth: 4, visitCap: null, therapists: 3, maxTherapists: 5, frontDesk: 0, maxFrontDesk: null, otherLogins: 1, maxOtherLogins: 8, officeLogins: 0, maxOfficeLogins: 3, therapistsWithoutLogin: 0,
   services: 6, patients: 8, visits: 20, lastVisitSavedAt: at(1), lastActiveAt: at(0), paidUntil: null, daysLeft: null, waitingInvites: 0,
   contactName: 'Asha', contactEmail: 'asha@example.com', requests: [], planned: null, ...change,
 });

@@ -5,11 +5,11 @@ import { useEntitlements } from '@/app/useEntitlements';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { featureOpenToClinic } from '@/domain/earlyAccess';
 import { usePlanNumbers } from '@/app/usePlanNumbers';
-import { tierLimits } from '@/domain/planNumbers';
+import { officeLogins, tierLimits } from '@/domain/planNumbers';
 import { PLAN_HEADLINES, includedFeatures, planAdds } from '@/domain/planOffer';
 import { PLAN_TIER_LABELS, tierLimitsSummary, tierRank, tiersAbove } from '@/domain/plans';
 import { therapistsUsed } from '@/domain/roster';
-import { loginsUsed } from '@/domain/seatCap';
+import { loginsUsed, officeLoginsUsed } from '@/domain/seatCap';
 import type { PlanTier } from '@/domain/types';
 import { useExercises } from '@/features/hep/useHepData';
 import { repos } from '@/services';
@@ -71,6 +71,7 @@ export function PlanSection({ onOpenModules }: { onOpenModules: () => void }) {
     visitCapPerMonth,
     maxTherapists,
     maxFrontDesk,
+    maxMembers,
     members,
     visitsThisMonth,
     loading,
@@ -112,12 +113,14 @@ export function PlanSection({ onOpenModules }: { onOpenModules: () => void }) {
           <VisitCapNotice />
         </div>
         {!loading && <p className="mt-1 text-xs text-[var(--muted)]">{tierLimitsSummary(tier)}</p>}
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:w-fit sm:grid-cols-3">
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:w-fit sm:grid-cols-4">
           <StatTile label="Therapists" value={used(roster && therapistsUsed(roster), maxTherapists)} />
-          <StatTile label="Front desk logins" value={used(members ? loginsUsed(members, 'front_desk') : undefined, maxFrontDesk)} />
+          <StatTile label="Office logins" value={used(members && roster ? officeLoginsUsed(members, roster) : undefined, officeLogins({ therapists: maxTherapists, otherLogins: maxMembers }))} />
+          {maxFrontDesk !== 0 && <StatTile label="Front desk logins" value={used(members ? loginsUsed(members, 'front_desk') : undefined, maxFrontDesk)} />}
           <StatTile label="Visits this month" value={used(visitsThisMonth, visitCapPerMonth)} />
           {enforcementEnabled && !planPending && typeof tierLimits(tier)?.exercises === 'number' && featureOpenToClinic('exercises', clinic) && <ExerciseTiles clinicId={clinic.id} tier={tier} />}
         </div>
+        <p className="mt-2 text-xs text-[var(--muted)]">A therapist’s login is included. An office login is for an admin or manager who does not treat patients.</p>
       </SectionCard>
       <SectionCard id="settings-card-account-included" title="What's included">
         <ul className="grid gap-x-6 gap-y-2 text-sm text-[var(--ink)] sm:grid-cols-2">

@@ -7,6 +7,7 @@ interface TierNumbers {
   yearlyPerMonthPaise: number | null;
   therapists: number | null;
   frontDesk: number | null;
+  otherLogins: number;
   visitsPerMonth: number | null;
   exercises: number | null;
   activePrograms: number | null;
@@ -22,7 +23,7 @@ interface Words {
   modules: unknown[];
 }
 
-/** Throws when a plan has no numbers: no list is better than half of one. The limit on admin and therapist logins is left out: it is a safety limit, not something to sell. */
+/** Throws when a plan has no numbers: no list is better than half of one. `officeLogins`: admins and managers who do not treat patients; a therapist's login is included. */
 export function planList(words: Words, numbers: ListNumbers) {
   const rupees = (paise: number) => paise / 100;
   return {
@@ -37,7 +38,7 @@ export function planList(words: Words, numbers: ListNumbers) {
       if (!n) throw new Error(`No numbers for ${plan.code}`);
       return {
         ...plan,
-        limits: { therapists: n.therapists, frontDeskLogins: n.frontDesk, visitsPerMonth: n.visitsPerMonth, exercises: n.exercises, activeHomePrograms: n.activePrograms },
+        limits: { therapists: n.therapists, officeLogins: n.therapists === null ? null : Math.max(0, n.otherLogins - n.therapists), frontDeskLogins: n.frontDesk, visitsPerMonth: n.visitsPerMonth, exercises: n.exercises, activeHomePrograms: n.activePrograms },
         price:
           n.monthlyPaise === null
             ? null

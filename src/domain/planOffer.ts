@@ -2,7 +2,7 @@ import { clinicCurrencyCode } from './clinicRegion';
 import { featureOpenToClinic, type EarlyAccessClinic } from './earlyAccess';
 import { formatAmount } from './money';
 import { planNumbers, tierLimits, type TierLimits } from './planNumbers';
-import { hasMore, minimumTierFor, nextTierWithMore, peopleLabel, tierIncludes, tierRank, type PlanFeature } from './plans';
+import { hasMore, limitOf, minimumTierFor, nextTierWithMore, peopleLabel, tierIncludes, tierRank, type PlanFeature } from './plans';
 import type { PlanTier } from './types';
 
 /**
@@ -48,13 +48,12 @@ const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** One limit of a plan in words: "5 therapists", "Unlimited visits". Only for a plan whose limits are known (`hasMore`). */
 function limitLine(tier: PlanTier, limit: keyof TierLimits): string {
-  const n = tierLimits(tier)![limit];
+  const n = limitOf(tierLimits(tier)!, limit);
   switch (limit) {
     case 'therapists':
     case 'frontDesk':
-      return sentence(peopleLabel(limit, n));
     case 'otherLogins':
-      return `${n} admin and therapist logins`;
+      return sentence(peopleLabel(limit, n));
     case 'visitsPerMonth':
       return n === null ? 'Unlimited visits' : `${n} visits a month`;
     case 'exercises':
@@ -65,7 +64,7 @@ function limitLine(tier: PlanTier, limit: keyof TierLimits): string {
 
 /** What `to` has that `from` does not: numbers first, then features. Leaves out what this clinic cannot open yet. */
 export function planAdds(from: PlanTier, to: PlanTier, clinic: EarlyAccessClinic): string[] {
-  const limits = (['therapists', 'frontDesk', 'visitsPerMonth', 'exercises'] as const).filter(
+  const limits = (['therapists', 'otherLogins', 'frontDesk', 'visitsPerMonth', 'exercises'] as const).filter(
     (l) => hasMore(from, to, l) && (l !== 'exercises' || featureOpenToClinic('exercises', clinic))
   );
   const features = (Object.keys(FEATURES) as PlanFeature[]).filter((f) => !tierIncludes(from, f) && tierIncludes(to, f) && openToClinic(f, clinic));

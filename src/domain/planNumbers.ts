@@ -12,7 +12,7 @@ export interface TierLimits {
   therapists: number | null;
   /** Front desk logins. */
   frontDesk: number | null;
-  /** Every other login: admin, therapist, manager. A safety limit, so a second therapist is not added as an extra admin. */
+  /** Every other login together: therapists' own and the office logins. Shown to nobody: see `officeLogins`. */
   otherLogins: number;
   visitsPerMonth: number | null;
   /** HEP: library exercises the clinic can keep (not deleted). */
@@ -49,6 +49,12 @@ export const onFreshenPlanNumbers = (answer: () => void): void => void (freshen 
 export const freshenPlanNumbers = (): void => freshen();
 /** A plan's limits, or null while the device has none. */
 export const tierLimits = (tier: PlanTier): TierLimits | null => current?.plans[tier] ?? null;
+
+/**
+ * Everyone counts once: a therapist (their login is included), an office login (an admin or manager who does not treat
+ * patients), or a front desk login. The office logins are what is left of the logins after the therapists.
+ */
+export const officeLogins = (l: Pick<TierLimits, 'therapists' | 'otherLogins'>): number | null => (l.therapists === null ? null : Math.max(0, l.otherLogins - l.therapists));
 
 const numberOrNull = (v: unknown) => v === null || typeof v === 'number';
 /** The answer when it has every plan and every number, else null: a half list must never replace a good one. */

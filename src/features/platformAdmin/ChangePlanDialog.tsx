@@ -3,7 +3,7 @@ import { btnPrimary, btnSecondary, Field, inputCls, segBtn, segGroup, SheetDialo
 import { formatAmount } from '@/domain/money';
 import { featureListNames, planAdds } from '@/domain/planOffer';
 import { PLAN_FEATURES, PLAN_TIER_LABELS, tierIncludes, tierRank } from '@/domain/plans';
-import { planNumbers, tierLimits } from '@/domain/planNumbers';
+import { officeLogins, planNumbers, tierLimits } from '@/domain/planNumbers';
 import type { PlanTier } from '@/domain/types';
 import type { AdminClinic, AdminClinicDetail } from '@/services/platformAdminService';
 import { overLimits } from './clinicStage';
@@ -24,7 +24,7 @@ const FEATURE_FROM = { invoicing: 'solo', inpatient: 'clinic', hr: 'clinic_plus'
 export function changeWarnings(c: AdminClinic, to: PlanTier, used: AdminClinicDetail['used']): string[] {
   if (tierRank(to) >= tierRank(c.tier)) return [];
   const l = tierLimits(to);
-  const over = !l ? [] : overLimits({ ...c, maxTherapists: l.therapists, maxFrontDesk: l.frontDesk, maxOtherLogins: l.otherLogins, visitCap: l.visitsPerMonth });
+  const over = !l ? [] : overLimits({ ...c, maxTherapists: l.therapists, maxFrontDesk: l.frontDesk, maxOfficeLogins: officeLogins(l), visitCap: l.visitsPerMonth });
   const lost = USED_FEATURE.filter((u) => (used[u.key] ?? 0) > 0 && tierRank(FEATURE_FROM[u.feature]) > tierRank(to)).map((u) => `${u.words(used[u.key]!)} in the last 30 days`);
   return [...over, ...lost];
 }
@@ -46,7 +46,7 @@ function PlanCard({ tier, current, picked, onPick }: { tier: PlanTier; current: 
       <span className="text-xs text-[var(--muted)]">{current ? 'Current plan' : !n ? '' : n.monthlyPaise === null ? 'Free' : `${formatAmount(n.yearlyPerMonthPaise ?? n.monthlyPaise)} a month${n.yearlyPerMonthPaise === null ? '' : ', yearly'}`}</span>
       {n && (
         <span className="mt-2 block w-full space-y-0.5 text-xs text-[var(--muted)]">
-          {([['Therapists', n.therapists], ['Staff logins', n.otherLogins], ['Front desk', n.frontDesk], ['Visits a month', n.visitsPerMonth]] as const).map(([label, v]) => (
+          {([['Therapists', n.therapists], ['Office logins', officeLogins(n)], ['Front desk', n.frontDesk], ['Visits a month', n.visitsPerMonth]] as const).map(([label, v]) => (
             <span key={label} className="flex justify-between gap-2">
               <span>{label}</span>
               <span className="font-medium text-[var(--ink)]">{count(v)}</span>

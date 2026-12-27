@@ -30,11 +30,11 @@ export const STEP_LABELS = { services: 'No services yet', patient: 'No patients 
 
 const above = (used: number, max: number | null) => max !== null && used > max;
 /** What the clinic has more of than its plan allows. At the visit limit counts too: the next visit is refused. */
-export function overLimits(c: Pick<AdminClinic, 'therapists' | 'maxTherapists' | 'frontDesk' | 'maxFrontDesk' | 'otherLogins' | 'maxOtherLogins' | 'visitsThisMonth' | 'visitCap'>): string[] {
+export function overLimits(c: Pick<AdminClinic, 'therapists' | 'maxTherapists' | 'frontDesk' | 'maxFrontDesk' | 'officeLogins' | 'maxOfficeLogins' | 'visitsThisMonth' | 'visitCap'>): string[] {
   return [
     above(c.therapists, c.maxTherapists) && `${c.therapists} therapists of ${c.maxTherapists}`,
     above(c.frontDesk, c.maxFrontDesk) && `${c.frontDesk} front desk logins of ${c.maxFrontDesk}`,
-    above(c.otherLogins, c.maxOtherLogins) && `${c.otherLogins} staff logins of ${c.maxOtherLogins}`,
+    above(c.officeLogins, c.maxOfficeLogins) && `${c.officeLogins} office logins of ${c.maxOfficeLogins}`,
     c.visitCap !== null && c.visitsThisMonth >= c.visitCap && `${c.visitsThisMonth} visits of ${c.visitCap} this month`,
   ].filter((x): x is string => Boolean(x));
 }

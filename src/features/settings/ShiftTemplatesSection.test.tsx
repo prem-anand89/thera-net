@@ -12,7 +12,7 @@ let therapists: Therapist[];
 
 vi.mock('dexie-react-hooks', () => ({ useLiveQuery: (query: () => unknown) => query() }));
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1' }) }));
-const plan = { maxMembers: 5, enforcementEnabled: true, loading: false };
+const plan = { maxTherapists: 5, enforcementEnabled: true, loading: false };
 vi.mock('@/app/useEntitlements', () => ({ useEntitlements: () => plan }));
 const createShiftTemplate = vi.fn();
 const updateShiftTemplate = vi.fn();
@@ -281,14 +281,14 @@ describe('ShiftTemplatesSection dual-mode editor', () => {
     expect(screen.queryByRole('button', { name: 'Add suggested shifts' })).toBeNull();
   });
 
-  it('does not offer them on a one-login plan', () => {
-    plan.maxMembers = 1;
+  it('does not offer them on a one-therapist plan', () => {
+    plan.maxTherapists = 1;
     try {
       templates = [];
       render(<ShiftTemplatesSection />);
       expect(screen.queryByRole('button', { name: 'Add suggested shifts' })).toBeNull();
     } finally {
-      plan.maxMembers = 5;
+      plan.maxTherapists = 5;
     }
   });
 });

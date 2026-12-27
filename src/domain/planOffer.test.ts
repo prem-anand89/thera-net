@@ -35,12 +35,14 @@ describe('planAdds: what a bigger plan has that this one does not', () => {
   it('lists numbers first, then features, from the same tables the limits use', () => {
     expect(planAdds('solo', 'clinic', early)).toEqual([
       '5 therapists',
+      '3 office logins',
       'Unlimited front desk logins',
       'Therapist pay and payslips',
       'Inpatient',
     ]);
     expect(planAdds('clinic', 'clinic_plus', early)).toEqual([
       '10 therapists',
+      '5 office logins',
       'A manager login for daily running',
       'Leave and attendance, with unpaid leave carried into payslips',
       'Clinic expenses and monthly profit',
@@ -75,7 +77,7 @@ describe('planOffer: what the sheet says', () => {
 
   it('does not repeat a feature that is listed line by line', () => {
     const offer = planOffer({ feature: 'hr' }, 'clinic', other)!;
-    expect(offer.also).toEqual(['10 therapists']);
+    expect(offer.also).toEqual(['10 therapists', '5 office logins']);
   });
 
   it('for a limit, the limit itself comes first', () => {

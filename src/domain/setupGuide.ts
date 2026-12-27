@@ -358,7 +358,7 @@ export function finishCardMode(opts: {
 }
 
 /**
- * The therapist-related signals. On a plan with one login (`seatLimited`) colleagues are team members without a
+ * The therapist-related signals. On a plan with one therapist (`seatLimited`) colleagues are team members without a
  * login by design, so only the owner's own row has to be linked and unlinked colleagues are never a reason to nudge.
  * Elsewhere every roster row should be linked to a login.
  */

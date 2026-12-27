@@ -84,8 +84,8 @@ export function ShiftTemplatesSection({ folding }: { folding?: boolean } = {}) {
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const [starterBusy, setStarterBusy] = useState(false);
   const [starterError, setStarterError] = useState<string | null>(null);
-  // Shifts only help a clinic with a team to roster; a one-login plan is not offered the starter set.
-  const oneLogin = entitlements.enforcementEnabled && !entitlements.loading && entitlements.maxMembers <= 1;
+  // Shifts only help a clinic with a team to roster; a one-therapist plan is not offered the starter set.
+  const oneLogin = entitlements.enforcementEnabled && !entitlements.loading && entitlements.maxTherapists !== null && entitlements.maxTherapists <= 1;
 
   async function addStarterShifts() {
     setStarterBusy(true);
