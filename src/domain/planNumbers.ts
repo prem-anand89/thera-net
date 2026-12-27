@@ -43,6 +43,10 @@ export function onPlanNumbers(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
+/** A screen that shows prices asks for today's; `planNumbersService` answers. Does nothing before it has started. */
+let freshen: () => void = () => {};
+export const onFreshenPlanNumbers = (answer: () => void): void => void (freshen = answer);
+export const freshenPlanNumbers = (): void => freshen();
 /** A plan's limits, or null while the device has none. */
 export const tierLimits = (tier: PlanTier): TierLimits | null => current?.plans[tier] ?? null;
 

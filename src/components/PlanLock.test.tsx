@@ -96,6 +96,7 @@ describe('the sheet', () => {
     fireEvent.click(lock()!);
     expect(await screen.findByText('Upgrade to Solo requested on 3 Jan. We’ll contact you.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Request upgrade' })).toBeNull();
+    expect(screen.queryByText(/a month/)).toBeNull(); // it keeps its own day's price, which How to pay shows
   });
 
   it('a request that fails says why and can be tried again', async () => {

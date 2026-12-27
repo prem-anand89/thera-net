@@ -3927,11 +3927,13 @@ Sports and Inpatient are still being tested with a few clinics (`domain/earlyAcc
 leaves them out for every other clinic.
 
 **Prices and limits have one home (`20270120100000_plan_numbers.sql`).** `platform_admin.plan_versions` has one row per plan and
-start day: monthly price, yearly price per month (paise, null for Starter), therapists, front desk, other logins, visits,
+start day (a new price is a new row, added as data): monthly price, yearly price per month (paise, null for Starter), therapists, front desk, other logins, visits,
 exercises, active programs (null = unlimited). `platform_admin.plan_terms` has, by start day, the last day to join at the
 launch price (`launch_until`, null = no end) and what an extra clinic pays (`extra_clinic_percent`). The newest row that has
-started is in force, by India's date (`platform_admin.today()`) for the list and limits and by the clinic's own date for a
-request's price. A row that has started cannot be changed or removed (trigger `keep_started_numbers`): it is the history.
+started is in force, by India's date (`platform_admin.today()`). **A request keeps the prices of the day it was made**
+(`plan_requests.priced_on`, `20270122100000`): the email, QR code and WhatsApp message with that amount are already with the
+customer. Asking again an hour or more after the last email sends new ones at that day's price. The plan sheet shows no price
+while a request is open; **How to pay** does. A row that has started cannot be changed or removed (trigger `keep_started_numbers`): it is the history.
 **Never type a price or a limit anywhere else.** Who reads it:
 - The server's limits: `plan_tier_defaults(tier)` and `hep_tier_limits(tier)`, which are now `stable`.
 - The app: `plan_numbers()` (public) through `planNumbersService`, started in `main.tsx`. The last list is kept in

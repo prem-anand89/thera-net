@@ -48,10 +48,11 @@ function useUpgradeRequest(offer: PlanOffer) {
   return { busy, error, done, requestId: sent ?? earlier?.id ?? null, checking: requests === null, send };
 }
 
-function OfferBody({ offer, showPlan }: { offer: PlanOffer; showPlan: boolean }) {
+/** `asked`: a request is open. It keeps the price of its day, which How to pay shows, so today's price is left out here. */
+function OfferBody({ offer, showPlan, asked }: { offer: PlanOffer; showPlan: boolean; asked: boolean }) {
   const clinic = useClinic();
   usePlanNumbers();
-  const price = priceLines(offer.tier, clinic, clinicToday(clinic));
+  const price = asked ? null : priceLines(offer.tier, clinic, clinicToday(clinic));
   return (
     <div className="space-y-4">
       {showPlan && (
@@ -124,7 +125,7 @@ function OfferSheet({ offer, onClose }: { offer: PlanOffer; onClose: () => void 
       }
     >
       <div className="space-y-4">
-        <OfferBody offer={offer} showPlan />
+        <OfferBody offer={offer} showPlan asked={request.requestId !== null} />
         {request.done && <Done text={request.done} requestId={request.requestId} />}
       </div>
     </SheetDialog>
@@ -155,7 +156,7 @@ function OfferPanel({ offer }: { offer: PlanOffer }) {
   return (
     <section className="mx-auto w-full max-w-md space-y-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
       <h2 className="font-display text-base font-semibold text-[var(--ink)]">{offer.featureName ?? PLAN_TIER_LABELS[offer.tier]}</h2>
-      <OfferBody offer={offer} showPlan />
+      <OfferBody offer={offer} showPlan asked={request.requestId !== null} />
       <ErrorNote message={request.error} />
       {request.done ? <Done text={request.done} requestId={request.requestId} /> : <RequestButton request={request} />}
     </section>
