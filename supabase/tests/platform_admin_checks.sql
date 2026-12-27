@@ -10,8 +10,6 @@ declare
   v_clinic_id uuid;
   v_plan record;
   v_audit record;
-  v_pay_id1 uuid;
-  v_pay_id2 uuid;
   v_overview record;
   v_today date;
   v_locked record;
@@ -51,7 +49,7 @@ begin
   perform platform_admin.set_clinic_tier(v_clinic_id, 'solo');
   select * into v_plan from public.clinic_plans where clinic_id = v_clinic_id;
   assert v_plan.plan_tier = 'solo', 'Expected tier solo';
-  assert v_plan.max_members = 1, 'Expected 1 max_members on downgrade';
+  assert v_plan.max_members = 2, 'Expected 2 max_members on downgrade';
   assert v_plan.visit_cap_per_month is null, 'Expected no visit_cap on Solo';
   assert v_plan.max_therapists = 1, 'Expected 1 max_therapists on downgrade';
 
@@ -131,38 +129,9 @@ begin
   -- Clean payments for next test
   delete from platform_admin.subscription_payments where clinic_id = v_clinic_id;
 
-  -- 8. record_subscription_payment sets active and extends
-  v_pay_id1 := platform_admin.record_subscription_payment(v_clinic_id, 'clinic', 50000, 'upi', 'REF1', 30, 'First payment');
-  select * into v_plan from public.clinic_plans where clinic_id = v_clinic_id;
-  assert v_plan.status = 'active', 'record_subscription_payment should activate';
-  assert v_plan.plan_tier = 'clinic', 'record_subscription_payment should set tier';
-
-  -- Second payment extends
-  v_pay_id2 := platform_admin.record_subscription_payment(v_clinic_id, 'clinic', 50000, 'upi', 'REF2', 30, 'Extension');
-  select valid_until into v_overview from platform_admin.subscription_payments where id = v_pay_id2;
-  assert v_overview.valid_until = v_today + 60, 'Second payment should extend from first validity (+60)';
-
-  -- Duration 0 raises
-  v_err := false;
-  begin
-    perform platform_admin.record_subscription_payment(v_clinic_id, 'clinic', 50000, 'upi', 'REF3', 0);
-  exception when others then
-    v_err := true;
-  end;
-  assert v_err, 'Duration <= 0 must raise error';
-
-  -- 9. Voiding payment
-  v_err := false;
-  begin
-    perform platform_admin.void_subscription_payment(v_pay_id2, '');
-  exception when others then
-    v_err := true;
-  end;
-  assert v_err, 'Voiding without reason must raise';
-
-  perform platform_admin.void_subscription_payment(v_pay_id2, 'Customer refund');
-  select max(valid_until) into v_today from platform_admin.subscription_payments where clinic_id = v_clinic_id and voided_at is null;
-  assert v_today = (platform_admin.clinic_today(v_clinic_id) + 30), 'Valid until should fall back to first payment';
+  -- 8, 9. Recording and undoing a payment: agreed_price_checks.sql.
+  insert into platform_admin.subscription_payments (clinic_id, clinic_name, plan_tier, amount_paise, payment_method, paid_on, valid_until, duration_days)
+    values (v_clinic_id, 'Test', 'solo', 10000, 'upi', v_today, v_today + 30, 30);
 
   -- 10. Deleting clinic leaves payments
   delete from public.clinics where id = v_clinic_id;

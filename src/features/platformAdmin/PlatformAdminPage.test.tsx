@@ -16,6 +16,7 @@ vi.mock('@tanstack/react-router', () => ({
 
 import type { AdminClinic, AdminPrices } from '@/services/platformAdminService';
 import { prices } from '@/test/adminPrices';
+import { money } from '@/test/clinicMoney';
 import { PlatformAdminPage } from './PlatformAdminPage';
 
 const at = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
@@ -27,12 +28,14 @@ const clinic = (change: Partial<AdminClinic>): AdminClinic => ({
 });
 let clinics: AdminClinic[];
 let priceData: AdminPrices;
+let notices: unknown[];
 let fail: { code: string; hint?: string; message: string } | null;
 const calls = (fn: string) => rpc.mock.calls.filter((c) => c[0] === fn).map((c) => c[1]);
 
 beforeEach(() => {
   search = {};
   fail = null;
+  notices = [];
   priceData = prices({ versions: prices().versions.filter((v) => v.startsOn < '2027-02-10') });
   clinics = [clinic({}), clinic({ id: 'c2', name: 'Zen Rehab', visits: 0, patients: 0, phone: null }), clinic({ id: 'c3', name: 'Try-out', mark: 'test' })];
   navigate.mockReset();
@@ -44,6 +47,8 @@ beforeEach(() => {
     if (fn === 'admin_people_without_clinic') return { data: [{ id: 'p1', email: 'new@example.com', name: null, signedUpAt: at(4), lastSignInAt: at(4), invited: false, confirmed: true, chosePlan: 'solo' }], error: null };
     if (fn === 'admin_clinic') return { data: { used: { visits: 12, invoices: 5 }, admins: [{ userId: 'u1', name: 'Asha', email: 'asha@example.com', contact: true }], history: [] }, error: null };
     if (fn === 'admin_prices') return { data: priceData, error: null };
+    if (fn === 'admin_price_notices') return { data: notices, error: null };
+    if (fn === 'admin_clinic_money') return { data: money(), error: null };
     if (fn === 'admin_home') {
       const week = (n: number) => ({ from: at(n), signUps: n === 7 ? 3 : 1, clinics: 0, inUse: 2, visits: n === 7 ? 4 : 9 });
       return { data: { weeks: [56, 49, 42, 35, 28, 21, 14, 7].map(week), events: [{ at: at(0), kind: 'firstVisit', clinicId: 'c1', clinic: 'Apex Physio', tier: null }, { at: at(2), kind: 'asked', clinicId: 'c2', clinic: 'Zen Rehab', tier: 'solo' }] }, error: null };
@@ -66,6 +71,7 @@ describe('getting in', () => {
     fail = { code: '42501', hint: 'second_step', message: 'Enter your code' };
     mfa.challengeAndVerify.mockImplementation(async () => {
       fail = null;
+  notices = [];
       return { error: null };
     });
     render(<PlatformAdminPage />);
@@ -296,5 +302,15 @@ describe('prices', () => {
     expect(screen.getByText(/WEBSITE_DEPLOY_HOOK/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(calls('admin_rebuild_website')).toHaveLength(1));
+  });
+
+  it('lists the clinics to tell about a higher price, and emails only those with an address after asking', async () => {
+    notices = [{ clinicId: 'c1', clinic: 'Apex Physio', tier: 'solo', period: 'month', oldPaise: 42900, newPaise: 49900, from: '2027-03-12', canEmail: true }, { clinicId: 'c2', clinic: 'Zen Rehab', tier: 'solo', period: 'month', oldPaise: 42900, newPaise: 49900, from: '2027-03-12', canEmail: false }];
+    await openPrices();
+    expect(screen.getByText(/no confirmed email/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Send notice' }));
+    expect(calls('admin_send_price_notices')).toEqual([]);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Send notice' }));
+    await waitFor(() => expect(calls('admin_send_price_notices')).toEqual([{ p_paise: { c1: 49900 } }]));
   });
 });

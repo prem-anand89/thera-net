@@ -140,7 +140,7 @@ export function changeNotes(changes: Change[], p: Pick<AdminPrices, 'clinics' | 
   return [
     startsOn === p.today ? 'This starts right away and cannot be undone. To go back, set new prices from tomorrow.' : 'You can remove this change until the day it starts.',
     changes.some((c) => c.kind !== 'limit') && 'Plan requests made before that day keep the price they were given.',
-    p.paying > 0 && changes.some((c) => c.kind === 'price' && c.up) && `${clinics(p.paying)} ${p.paying === 1 ? 'has' : 'have'} paid. Your Terms promise 30 days’ notice before a higher price, and clinics on the launch price keep it while they renew on time.`,
+    p.paying > 0 && changes.some((c) => c.kind === 'price' && c.up) && `${clinics(p.paying)} ${p.paying === 1 ? 'has' : 'have'} paid and ${p.paying === 1 ? 'keeps its' : 'keep their'} agreed price. Clinics on the launch price keep it while they renew on time. For the others, send 30 days’ notice from this page after you confirm.`,
     more.length > 0 && onPlans(more) > 0 && `Higher limits also apply to clinics already on ${new Set(more.map((c) => c.tier)).size === 1 ? 'that plan' : 'those plans'} (${onPlans(more)}), except where you set a limit by hand.`,
     fewer.length > 0 && 'Lower limits apply to clinics that choose the plan from then on. Clinics on it now keep what they have.',
     hep && 'Lower exercise and home program limits are the exception: they apply to every clinic on the plan at once.',

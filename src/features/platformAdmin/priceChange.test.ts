@@ -55,7 +55,7 @@ describe('what to know before confirming', () => {
   it('warns about 30 days only for a higher price when someone pays', () => {
     const up = (f: PriceForm) => void (f.plans.solo.monthly = '499');
     expect(notes(up)).not.toContain('30 days');
-    expect(notes(up, { paying: 2 })).toContain('2 clinics have paid. Your Terms promise 30 days’ notice');
+    expect(notes(up, { paying: 2 })).toContain('2 clinics have paid and keep their agreed price.');
     expect(notes((f) => void (f.plans.solo.monthly = '400'), { paying: 2 })).not.toContain('30 days');
   });
   it('says who gets a limit, and that today cannot be undone', () => {

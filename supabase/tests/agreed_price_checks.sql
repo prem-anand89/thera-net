@@ -1,0 +1,168 @@
+-- Checks for the agreed price and recording payments (migration 20270127100000). Rolled back: nothing is kept. The last
+-- statement raises on purpose, so the results come back as the error text.
+begin;
+create temp table u (n int primary key, id uuid default gen_random_uuid());
+insert into u (n) values (1), (2), (3);  -- 1 TheraNet's owner, 2 a clinic's admin, 3 one whose email is not confirmed
+insert into auth.users (id, email, aud, role, created_at, email_confirmed_at) select id, 'agreed-price-' || n || '@example.com', 'authenticated', 'authenticated', now(), case when n < 3 then now() end from u;
+insert into platform_admin.owners (user_id) select id from u where n = 1;
+create temp table cl (n int primary key, id uuid default gen_random_uuid());
+insert into cl (n) select generate_series(1, 6);
+-- Each has its own creator but 2, which is that person's second; 5 has none recorded.
+insert into public.clinics (id, name, timezone, onboarding_completed_at) select id, 'Agreed price ' || n, 'Asia/Kolkata', now() + n * interval '1 minute' from cl;
+-- The app stamps the creator from the login, so it is set here.
+update public.clinics k set created_by = x.by from (select id, case n when 1 then (select id from u where u.n = 2) when 2 then (select id from u where u.n = 2) when 3 then (select id from u where u.n = 1) when 4 then (select id from u where u.n = 3) end as by from cl) x where x.id = k.id;
+insert into public.clinic_members (clinic_id, user_id, role) select cl.id, (select id from u where u.n = case when cl.n = 4 then 3 else 2 end), 'admin' from cl;
+create temp table res (n serial, name text, ok boolean, got text);
+create function pg_temp.c(p_n int) returns uuid language sql as $$ select id from cl where n = p_n $$;
+create function pg_temp.today() returns date language sql as $$ select platform_admin.today() $$;
+select set_config('request.jwt.claims', json_build_object('sub', (select id from u where n = 1), 'role', 'authenticated', 'aal', 'aal2',
+  'amr', json_build_array(json_build_object('method', 'totp', 'timestamp', extract(epoch from now())::bigint)))::text, true);
+create function pg_temp.attempt(p_name text, p_expected text, p_sql text) returns void language plpgsql as $$
+declare v_got text;
+begin
+  begin execute p_sql; v_got := 'ok'; exception when others then v_got := sqlerrm; end;
+  insert into res (name, ok, got) values (p_name, case when p_expected = 'ok' then v_got = 'ok' else position(p_expected in v_got) > 0 end, v_got);
+end $$;
+create function pg_temp.is(p_name text, p_got anyelement, p_want anyelement) returns void language sql as $$
+  insert into res (name, ok, got) values (p_name, p_got is not distinct from p_want, coalesce(p_got::text, 'null') || ' <> ' || coalesce(p_want::text, 'null')) $$;
+create function pg_temp.q(p_n int, p_tier text, p_period text, p_key text) returns text language sql as $$ select platform_admin.quote(pg_temp.c(p_n), p_tier, p_period) ->> p_key $$;
+-- Pays what the panel would ask.
+create function pg_temp.pay(p_n int, p_tier text, p_period text) returns void language plpgsql as $$
+declare q jsonb := platform_admin.quote(pg_temp.c(p_n), p_tier, p_period); v_due bigint := greatest((q ->> 'pricePaise')::bigint - (q ->> 'creditPaise')::bigint, 0);
+begin
+  perform public.admin_record_payment(gen_random_uuid(), pg_temp.c(p_n), p_tier, p_period, (q ->> 'pricePaise')::bigint, v_due, (q ->> 'creditPaise')::bigint, case when v_due = 0 then 'credit' else 'upi' end, pg_temp.today());
+  -- created_at is the transaction's time; keep the order.
+  update platform_admin.subscription_payments set created_at = clock_timestamp() where clinic_id = pg_temp.c(p_n) and created_at = now();
+end $$;
+-- Moves a clinic's payments back in time.
+create function pg_temp.pass(p_n int, p_days int) returns void language sql as $$
+  update platform_admin.subscription_payments set paid_on = paid_on - p_days, starts_on = starts_on - p_days, valid_until = valid_until - p_days, bought_until = bought_until - p_days, created_at = created_at - p_days * interval '1 day' where clinic_id = pg_temp.c(p_n);
+  update platform_admin.agreed_prices set since = since - p_days where clinic_id = pg_temp.c(p_n);
+  update platform_admin.price_notices set created_at = created_at - p_days * interval '1 day', effective_from = effective_from - p_days where clinic_id = pg_temp.c(p_n); $$;
+create function pg_temp.until(p_n int) returns int language sql as $$ select max(valid_until) - pg_temp.today() from platform_admin.subscription_payments where clinic_id = pg_temp.c(p_n) and voided_at is null and ended_at is null $$;
+-- One price list from yesterday, whatever is in force. Later lists are added as data.
+alter table platform_admin.plan_versions disable trigger keep_started; alter table platform_admin.plan_terms disable trigger keep_started;
+delete from platform_admin.plan_versions; delete from platform_admin.plan_terms;
+insert into platform_admin.plan_versions (plan_tier, starts_on, monthly_paise, yearly_per_month_paise, therapists, front_desk, other_logins, visits_per_month, exercises, active_programs, applied_at) values
+  ('lite', '2020-01-01', null, null, 1, 0, 2, 50, 10, 5, now()), ('solo', '2020-01-01', 42900, 29900, 1, 1, 2, null, null, null, now()),
+  ('clinic', '2020-01-01', 129900, 89900, 5, null, 8, null, null, null, now()), ('clinic_plus', '2020-01-01', 209900, 149900, 10, null, 15, null, null, null, now());
+insert into platform_admin.plan_terms (starts_on, launch_until, extra_clinic_percent, applied_at) values ('2020-01-01', pg_temp.today() + 100, 50, now());
+create function pg_temp.raise_solo(p_in int, p_month int, p_year int) returns void language sql as $$
+  insert into platform_admin.plan_versions (plan_tier, starts_on, monthly_paise, yearly_per_month_paise, therapists, front_desk, other_logins) values ('solo', pg_temp.today() + p_in, p_month, p_year, 1, 1, 2)
+  on conflict (plan_tier, starts_on) do update set monthly_paise = excluded.monthly_paise, yearly_per_month_paise = excluded.yearly_per_month_paise $$;
+
+-- ---------- first payment ----------
+select pg_temp.is('a first clinic: the list price', pg_temp.q(1, 'solo', 'year', 'pricePaise'), '358800');
+select pg_temp.is('an extra clinic: half, rounded up to the rupee', pg_temp.q(2, 'solo', 'month', 'pricePaise'), '21500');
+select pg_temp.is('nobody recorded as creator: the owner decides', pg_temp.q(5, 'solo', 'month', 'hold') || coalesce(pg_temp.q(5, 'solo', 'month', 'pricePaise'), ''), 'creator');
+select pg_temp.attempt('a price is needed', 'above 0', format('select public.admin_record_payment(gen_random_uuid(), %L, ''solo'', ''year'', 0, 0, 0, ''waived'', pg_temp.today())', pg_temp.c(1)));
+select pg_temp.attempt('no money: say so', 'Waived', format('select public.admin_record_payment(gen_random_uuid(), %L, ''solo'', ''year'', 358800, 0, 0, ''upi'', pg_temp.today())', pg_temp.c(1)));
+select pg_temp.attempt('not in the future', 'last 60 days', format('select public.admin_record_payment(gen_random_uuid(), %L, ''solo'', ''year'', 358800, 358800, 0, ''upi'', pg_temp.today() + 1)', pg_temp.c(1)));
+select pg_temp.attempt('Starter is not bought', 'Choose a plan', format('select public.admin_record_payment(gen_random_uuid(), %L, ''lite'', ''year'', 358800, 358800, 0, ''upi'', pg_temp.today())', pg_temp.c(1)));
+select pg_temp.attempt('credit that is not there', 'credit has changed', format('select public.admin_record_payment(gen_random_uuid(), %L, ''solo'', ''year'', 358800, 0, 358800, ''credit'', pg_temp.today())', pg_temp.c(1)));
+select pg_temp.attempt('paid', 'ok', format('select public.admin_record_payment(%L, %L, ''solo'', ''year'', 358800, 358800, 0, ''upi'', pg_temp.today(), ''111122223333'')', '00000000-0000-4000-8000-000000000001', pg_temp.c(1)));
+select pg_temp.attempt('pressed twice', 'ok', format('select public.admin_record_payment(%L, %L, ''solo'', ''year'', 358800, 358800, 0, ''upi'', pg_temp.today(), ''111122223333'')', '00000000-0000-4000-8000-000000000001', pg_temp.c(1)));
+select pg_temp.is('is one payment', (select count(*)::int from platform_admin.subscription_payments where clinic_id = pg_temp.c(1)), 1);
+select pg_temp.attempt('one reference, one payment', 'already on a payment from Agreed price 1', format('select public.admin_record_payment(gen_random_uuid(), %L, ''solo'', ''month'', 21500, 21500, 0, ''upi'', pg_temp.today(), '' 111122223333'')', pg_temp.c(2)));
+select pg_temp.is('the plan is on, for a year', (select plan_tier || status || pg_temp.until(1) from public.clinic_plans where clinic_id = pg_temp.c(1)), 'soloactive365');
+select pg_temp.is('the price is agreed, as a launch price', (select price_paise || period || launch from platform_admin.agreed_prices where clinic_id = pg_temp.c(1)), '358800yeartrue');
+
+-- ---------- launch price ----------
+select pg_temp.pass(1, 360);
+select pg_temp.raise_solo(-1, 59900, 49900);
+update platform_admin.plan_terms set launch_until = pg_temp.today() - 50;
+select pg_temp.is('the launch price stays after it has ended and the list went up', pg_temp.q(1, 'solo', 'year', 'pricePaise') || pg_temp.q(1, 'solo', 'year', 'why'), '358800launch');
+select pg_temp.is('no notice is ever due for it', platform_admin.notice_due(pg_temp.c(1)), null::jsonb);
+select pg_temp.pass(1, 12);
+select pg_temp.is('7 days after the end is on time', pg_temp.q(1, 'solo', 'year', 'pricePaise') || pg_temp.q(1, 'solo', 'year', 'why'), '358800launch');
+select pg_temp.pass(1, 1);
+select pg_temp.is('8 days is late: the launch price is gone', pg_temp.q(1, 'solo', 'year', 'hold') || coalesce(pg_temp.q(1, 'solo', 'year', 'pricePaise'), ''), 'yearly_ended');
+select pg_temp.is('unless the money came on time and is recorded late', platform_admin.quote(pg_temp.c(1), 'solo', 'year', pg_temp.today() - 1) ->> 'pricePaise', '358800');
+select pg_temp.pass(1, -3);
+select pg_temp.pay(1, 'solo', 'year');
+select pg_temp.is('a renewal in the 7 days runs on from the old end, and stays a launch price', pg_temp.until(1) || (select launch::text from platform_admin.agreed_prices where clinic_id = pg_temp.c(1)), '360true');
+delete from platform_admin.plan_versions where starts_on > '2020-01-01';
+
+-- ---------- 30 days' notice ----------
+select pg_temp.pay(3, 'solo', 'month');
+select pg_temp.is('monthly is not a launch price', (select launch from platform_admin.agreed_prices where clinic_id = pg_temp.c(3)), false);
+select pg_temp.is('nothing to tell while the list stays', platform_admin.notice_due(pg_temp.c(3)), null::jsonb);
+select pg_temp.raise_solo(10, 49900, 34900);
+select pg_temp.is('a scheduled rise needs a notice, for renewals 30 days on', platform_admin.notice_due(pg_temp.c(3)) ->> 'newPaise' || ' ' || ((platform_admin.notice_due(pg_temp.c(3)) ->> 'from')::date - pg_temp.today()), '49900 30');
+select pg_temp.is('and is in the list of notices', (select count(*)::int from jsonb_array_elements(public.admin_price_notices()) x where x ->> 'clinicId' = pg_temp.c(3)::text and (x ->> 'canEmail')::boolean), 1);
+select pg_temp.raise_solo(-1, 49900, 34900);
+select pg_temp.is('without a notice the renewal keeps its price', pg_temp.q(3, 'solo', 'month', 'pricePaise'), '42900');
+select pg_temp.attempt('a price that changed since is refused', 'prices have changed', format('select public.admin_send_price_notices(jsonb_build_object(%L::text, 48900))', pg_temp.c(3)));
+select pg_temp.attempt('the notice goes out', 'ok', format('select public.admin_send_price_notices(jsonb_build_object(%L::text, 49900))', pg_temp.c(3)));
+select pg_temp.is('once', platform_admin.notice_due(pg_temp.c(3)), null::jsonb);
+select pg_temp.pass(3, 31);
+select pg_temp.is('a notice that was never emailed does not count', pg_temp.q(3, 'solo', 'month', 'pricePaise'), '42900');
+create temp table mail as select * from public.claim_price_notices();
+select pg_temp.is('the mailer gets it, with a new day at least 30 days ahead', (select plan_tier || old_paise || '>' || new_paise || ' ' || (effective_from - pg_temp.today()) from mail where clinic_name = 'Agreed price 3'), 'solo42900>49900 30');
+select public.mark_price_notice_emailed(notice_id) from mail;
+select pg_temp.is('it is not sent again', (select count(*)::int from public.claim_price_notices()), 0);
+select pg_temp.is('a renewal before that day keeps the old price', pg_temp.q(3, 'solo', 'month', 'pricePaise') || pg_temp.q(3, 'solo', 'month', 'why'), '42900agreed');
+select pg_temp.pay(3, 'solo', 'month');
+select pg_temp.is('the renewal is 30 days more', pg_temp.until(3), 29);
+select pg_temp.pass(3, 29);
+select pg_temp.is('one day short of 30: still the old price', pg_temp.q(3, 'solo', 'month', 'pricePaise'), '42900');
+update platform_admin.price_notices set effective_from = pg_temp.today() where clinic_id = pg_temp.c(3);
+select pg_temp.is('from that day on: the new price', pg_temp.q(3, 'solo', 'month', 'pricePaise') || pg_temp.q(3, 'solo', 'month', 'why'), '49900notice');
+select pg_temp.raise_solo(0, 69900, 34900);
+select pg_temp.is('never more than the notice said', pg_temp.q(3, 'solo', 'month', 'pricePaise'), '49900');
+select pg_temp.raise_solo(0, 39900, 24900);
+select pg_temp.is('a cheaper list counts at once', pg_temp.q(3, 'solo', 'month', 'pricePaise') || pg_temp.q(3, 'solo', 'month', 'why'), '39900cheaper');
+delete from platform_admin.plan_versions where starts_on > pg_temp.today();
+select pg_temp.pay(4, 'solo', 'month');
+select pg_temp.raise_solo(0, 69900, 34900);
+select pg_temp.attempt('no confirmed email, no notice', 'no confirmed email', format('select public.admin_send_price_notices(jsonb_build_object(%L::text, 69900))', pg_temp.c(4)));
+delete from platform_admin.plan_versions where starts_on > '2020-01-01';
+
+-- ---------- credit, and undo ----------
+update platform_admin.plan_terms set launch_until = pg_temp.today() + 100;
+update public.clinic_plans set max_front_desk = 7 where clinic_id = pg_temp.c(6);
+update public.clinics set created_by = (select id from u where n = 3) where id = pg_temp.c(6);
+update public.clinics set created_by = null where id = pg_temp.c(4);
+select pg_temp.pay(6, 'solo', 'year');
+select pg_temp.pass(6, 165);
+select pg_temp.is('unused days come off another plan: 200 of 365', pg_temp.q(6, 'clinic', 'month', 'creditPaise'), '196700');
+select pg_temp.is('but not off a renewal, which runs on', pg_temp.q(6, 'solo', 'year', 'creditPaise') || ' ' || (pg_temp.q(6, 'solo', 'year', 'startsOn')::date - pg_temp.today()), '0 200');
+select pg_temp.pay(6, 'clinic', 'month');
+select pg_temp.is('a month of Practice paid by credit alone, the rest is kept', pg_temp.until(6) || ' ' || platform_admin.credit_balance(pg_temp.c(6)), '30 66800');
+select pg_temp.is('the overview reads the new end day', (select days_remaining from platform_admin.clinics_overview where clinic_id = pg_temp.c(6)), 30);
+select pg_temp.pass(6, 15);
+select pg_temp.is('credit is worth its value again: half of 1,299 and the 668 left', pg_temp.q(6, 'clinic_plus', 'month', 'creditPaise'), '131800');
+select pg_temp.is('the balance also comes off a renewal', pg_temp.q(6, 'clinic', 'month', 'creditPaise'), '66800');
+select pg_temp.pay(6, 'clinic_plus', 'month');
+select pg_temp.is('credit first, money for the rest', (select amount_paise || '+' || credit_paise from platform_admin.subscription_payments where clinic_id = pg_temp.c(6) and plan_tier = 'clinic_plus'), '78100+131800');
+create temp table ids as select id, plan_tier from platform_admin.subscription_payments where clinic_id = pg_temp.c(6);
+select pg_temp.attempt('only the latest can be undone', 'later payment first', format('select public.admin_undo_payment(%L, ''x'')', (select id from ids where plan_tier = 'clinic')));
+select pg_temp.attempt('with a reason', 'Write why', format('select public.admin_undo_payment(%L, '' '')', (select id from ids where plan_tier = 'clinic_plus')));
+select pg_temp.attempt('undone', 'ok', format('select public.admin_undo_payment(%L, ''Bounced'')', (select id from ids where plan_tier = 'clinic_plus')));
+select pg_temp.is('the plan, its time, credit, price and hand-set limit are back', (select p.plan_tier || pg_temp.until(6) || ' ' || platform_admin.credit_balance(p.clinic_id) || ' ' || g.price_paise || ' ' || p.max_front_desk from public.clinic_plans p join platform_admin.agreed_prices g using (clinic_id) where clinic_id = pg_temp.c(6)), 'clinic15 66800 129900 7');
+select pg_temp.attempt('not twice', 'already undone', format('select public.admin_undo_payment(%L, ''x'')', (select id from ids where plan_tier = 'clinic_plus')));
+select public.admin_change_plan(pg_temp.c(6), 'lite');
+select pg_temp.is('going to Starter keeps the unused part as credit', platform_admin.credit_balance(pg_temp.c(6)), 131800::bigint);
+select pg_temp.is('and Starter has no end day', (select renewal_status from platform_admin.clinics_overview where clinic_id = pg_temp.c(6)), 'exempt_unpaid');
+select pg_temp.attempt('a payment from before the plan changed is not undone', 'plan has changed', format('select public.admin_undo_payment(%L, ''x'')', (select id from ids where plan_tier = 'clinic')));
+select pg_temp.attempt('a gift leaves the credit alone', 'ok', format('select public.admin_record_payment(gen_random_uuid(), %L, ''solo'', ''month'', 42900, 0, 131800, ''waived'', pg_temp.today())', pg_temp.c(6)));
+select pg_temp.is('it does', platform_admin.credit_balance(pg_temp.c(6)), 131800::bigint);
+
+-- ---------- a request keeps its price ----------
+insert into public.plan_requests (clinic_id, requested_tier, billing, source, created_by) values (pg_temp.c(2), 'clinic', 'yearly', 'signup', (select id from u where n = 2));
+insert into platform_admin.plan_versions (plan_tier, starts_on, monthly_paise, yearly_per_month_paise, therapists, other_logins) values ('clinic', pg_temp.today(), 199900, 149900, 5, 8);
+update public.plan_requests set priced_on = pg_temp.today() - 10 where clinic_id = pg_temp.c(2);
+select pg_temp.is('for 30 days', pg_temp.q(2, 'clinic', 'year', 'pricePaise') || pg_temp.q(2, 'clinic', 'year', 'why'), '539400request');
+select pg_temp.is('the payment page says the same', (select public.plan_request_price(id) -> 'choices' -> 0 ->> 'amount' from public.plan_requests where clinic_id = pg_temp.c(2)), '5394');
+update public.plan_requests set priced_on = pg_temp.today() - 30 where clinic_id = pg_temp.c(2);
+select pg_temp.is('then the price of today', pg_temp.q(2, 'clinic', 'year', 'pricePaise'), '899400');
+select pg_temp.pay(2, 'clinic', 'year');
+select pg_temp.is('paying closes the request', (select count(*)::int from public.plan_requests where clinic_id = pg_temp.c(2) and handled_at is null), 0);
+select pg_temp.is('the page reads it all', (select concat_ws(' ', x -> 'agreed' ->> 'pricePaise', x -> 'renewal' ->> 'pricePaise', jsonb_array_length(x -> 'payments'), x -> 'payments' -> 0 ->> 'canUndo') from public.admin_clinic_money(pg_temp.c(2)) x), '899400 899400 1 true');
+
+do $$
+declare v text;
+begin
+  select format('RESULTS %s of %s ok. Failed: %s', count(*) filter (where ok), count(*), coalesce(json_agg(json_build_object('name', name, 'got', got)) filter (where not ok), '[]')) into v from res;
+  raise exception '%', v;
+end $$;

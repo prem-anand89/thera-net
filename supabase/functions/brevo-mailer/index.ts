@@ -3,12 +3,14 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.47.0';
 import QRCode from 'npm:qrcode@1.5.4';
 import { applyCors, corsHeaders } from '../_shared/cors.ts';
 import { hookAllowed } from '../_shared/hookAuth.ts';
+import { sendDuePriceNotices, type PriceNoticeRow } from '../_shared/priceNotice.ts';
 import { sendDuePlanRequests, sendSupportEmail, type MailerDeps } from '../_shared/sendSupportEmail.ts';
 import { errorEmail, feedbackEmail, isOldPlanRequestMessage, type PlanRequestRow } from '../_shared/supportEmails.ts';
 
 /**
  * Mail to TheraNet's support inbox, and the payment details to a customer who asks for a plan. Two callers:
- * - the database (`x-hook-secret`), when a plan request is saved and every 10 minutes while one is still unsent;
+ * - the database (`x-hook-secret`), when a plan request or a notice of a higher price is saved, and every 10 minutes while
+ *   one is still unsent;
  * - a signed-in person's browser: Help & feedback, and app errors.
  */
 
@@ -77,7 +79,21 @@ async function planRequests(req: Request): Promise<Response> {
     },
     deps
   );
-  return json(summary);
+  const notices = await sendDuePriceNotices(
+    {
+      claim: async () => {
+        const { data, error } = await admin.rpc('claim_price_notices');
+        if (error) throw new Error(`claim_price_notices: ${error.message}`);
+        return (data ?? []) as PriceNoticeRow[];
+      },
+      markSent: async (id) => {
+        const { error } = await admin.rpc('mark_price_notice_emailed', { p_notice: id });
+        if (error) throw new Error(`mark_price_notice_emailed: ${error.message}`);
+      },
+    },
+    deps
+  );
+  return json({ ...summary, notices });
 }
 
 async function fromBrowser(req: Request): Promise<Response> {

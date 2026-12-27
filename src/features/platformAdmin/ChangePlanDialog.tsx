@@ -119,6 +119,11 @@ export function ChangePlanDialog({ clinic, used, busy, error, onClose, onChange 
             <div className="grid grid-cols-1 items-start gap-3 tab:grid-cols-2">
               <List warn title="Check before changing" lines={changeWarnings(clinic, tier, used)} />
               <List title={smaller ? 'Features removed' : 'Features added'} lines={smaller ? lost : planAdds(clinic.tier, tier, { earlyAccess: false })} />
+              {(clinic.daysLeft ?? -1) > 0 && (
+                <p className="text-xs text-[var(--muted)] tab:col-span-2">
+                  {tier === 'lite' ? 'The unused part of what they paid becomes credit for a later plan.' : 'They have paid time left. To turn it into credit, use Record payment for the new plan instead.'}
+                </p>
+              )}
               {smaller && <p className="text-xs text-[var(--muted)] tab:col-span-2">Nothing is deleted, and nobody loses their login. Limits set by hand for this clinic stay.</p>}
             </div>
           )}
