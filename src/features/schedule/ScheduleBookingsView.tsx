@@ -331,7 +331,7 @@ export function ScheduleBookingsView({
     () =>
       [...boardTherapists]
         .sort((a, b) => a.name.localeCompare(b.name))
-        .map((therapist) => ({ id: therapist.id, name: therapist.name, active: therapist.active, phone: therapist.phone ?? null, workingHours: therapist.workingHours ?? null, color: therapistColor(therapist.id, therapist.color) })),
+        .map((therapist) => ({ id: therapist.id, name: therapist.name, active: therapist.active, phone: therapist.phone ?? null, workingHours: therapist.workingHours ?? null, color: therapistColor(therapist.id, therapist.color), photoPath: therapist.photoPath ?? null })),
     [boardTherapists]
   );
   const rosterById = useMemo(() => new Map(roster.map((t) => [t.id, t])), [roster]);
@@ -570,6 +570,7 @@ export function ScheduleBookingsView({
       id: t.id,
       name: t.name,
       color: t.color,
+      photoPath: t.photoPath,
       onPickColor: canEditColorOf(t.id) ? () => setColorEditId(t.id) : undefined,
     }));
     const orphaned = !selectedIds.length && dayAppointments.some((a) => !a.therapistId || !rosterById.has(a.therapistId));
@@ -578,7 +579,7 @@ export function ScheduleBookingsView({
   }, [visibleRoster, selectedIds.length, dayAppointments, rosterById, canEditColorOf]);
 
   const weekGridTherapists: GridTherapist[] = useMemo(
-    () => visibleRoster.map((t) => ({ id: t.id, name: t.name, color: t.color })),
+    () => visibleRoster.map((t) => ({ id: t.id, name: t.name, color: t.color, photoPath: t.photoPath })),
     [visibleRoster]
   );
 

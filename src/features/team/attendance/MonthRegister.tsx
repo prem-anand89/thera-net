@@ -379,7 +379,7 @@ export function MonthRegister({
                     <th scope="row" className="sticky left-0 z-10 border-t border-[var(--border)] bg-[var(--surface)] p-0 text-left font-normal">
                       <button type="button" aria-label={`${r.name}, all times in ${monthLabel(ym)}`} className="flex min-h-14 w-full items-center gap-2 py-1.5 pl-3 pr-2 text-left hover:bg-[var(--paper)] tab:pl-4" onClick={() => setMonthOf(r.key)}>
                         <span className="hidden tab:block">
-                          <PersonAvatar name={r.name} color={color} size="sm" />
+                          <PersonAvatar name={r.name} color={color} photoPath={person?.photoPath} size="sm" />
                         </span>
                         <span className="min-w-0">
                           <span className="block truncate text-sm font-medium text-[var(--ink)]" title={r.name}>

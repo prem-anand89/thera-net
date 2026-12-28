@@ -26,6 +26,7 @@ export function LeaveHistoryCard({
   india,
   nameOf,
   colorOf,
+  photoOf,
   picked,
   onPick,
   onExport,
@@ -37,6 +38,7 @@ export function LeaveHistoryCard({
   india: boolean;
   nameOf: (r: LeaveRequest) => string;
   colorOf: (r: LeaveRequest) => string | undefined;
+  photoOf?: (r: LeaveRequest) => string | null | undefined;
   /** The person (`LeavePerson.key`) shown, or null for everyone. */
   picked: string | null;
   onPick: (key: string | null) => void;
@@ -102,7 +104,7 @@ export function LeaveHistoryCard({
               {inMonth.map((r) => (
                 <li key={r.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-2 tab:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1.5fr)]">
                   <span className="flex min-w-0 items-center gap-2.5">
-                    <PersonAvatar name={nameOf(r)} color={colorOf(r)} size="sm" />
+                    <PersonAvatar name={nameOf(r)} color={colorOf(r)} photoPath={photoOf?.(r)} size="sm" />
                     <span className="min-w-0 truncate text-sm font-medium text-[var(--ink)]">
                       <PersonLink therapistId={r.therapistId} staffId={r.staffId}>{nameOf(r)}</PersonLink>
                     </span>

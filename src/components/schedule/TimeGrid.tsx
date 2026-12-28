@@ -1,5 +1,6 @@
 import { appHeaderHeight } from '@/lib/appHeaderHeight';
 import { shortName } from './therapistNames';
+import { publicTherapistPhotoUrl } from '@/lib/supabase';
 import { Panel } from '../ui';
 import { loadDots } from './loadDots';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -264,7 +265,39 @@ export function GridFrame({
   );
 }
 
+/** A column's mark: the colour dot, or the therapist's photo. Pressing it changes the colour where that is allowed. */
+function ColumnMark({ therapist, photo }: { therapist: GridTherapist; photo: boolean }) {
+  const [broken, setBroken] = useState(false);
+  const url = photo && therapist.photoPath && !broken ? publicTherapistPhotoUrl(therapist.photoPath) : null;
+  const look = url ? 'h-6 w-6' : 'h-2.5 w-2.5';
+  const inside = url ? <img src={url} alt="" className="h-full w-full rounded-full border-2 object-cover" style={{ borderColor: therapist.color }} onError={() => setBroken(true)} /> : null;
+  const fill = url ? undefined : { background: therapist.color };
+  if (!therapist.onPickColor) {
+    return (
+      <span className={`${look} shrink-0 rounded-full`} style={fill} aria-hidden>
+        {inside}
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      aria-label={`Change ${therapist.name}'s color`}
+      title="Change color"
+      className={`relative ${look} shrink-0 rounded-full before:absolute before:-inset-2.5 before:content-[''] hover:ring-2 hover:ring-[var(--ink)]/30`}
+      style={fill}
+      onClick={(event) => {
+        event.stopPropagation();
+        therapist.onPickColor?.();
+      }}
+    >
+      {inside}
+    </button>
+  );
+}
+
 export type GridTherapist = {
+  photoPath?: string | null;
   id: UUID | '';
   name: string;
   color: string;
@@ -354,21 +387,8 @@ export function ResourceDayGrid({
       header: (
         <div className="min-w-0">
           <p className="flex items-center gap-1.5 truncate text-sm font-medium text-[var(--ink)]" title={therapist.name}>
-            {therapist.onPickColor ? (
-              <button
-                type="button"
-                aria-label={`Change ${therapist.name}'s color`}
-                title="Change color"
-                className="relative h-2.5 w-2.5 shrink-0 rounded-full before:absolute before:-inset-2.5 before:content-[''] hover:ring-2 hover:ring-[var(--ink)]/30"
-                style={{ background: therapist.color }}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  therapist.onPickColor?.();
-                }}
-              />
-            ) : (
-              <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: therapist.color }} aria-hidden />
-            )}
+            {/* The photo stands in for the colour dot, ringed in that colour. Narrow phone columns keep the dot. */}
+            <ColumnMark therapist={therapist} photo={!(phone && therapists.length > 2)} />
             {/* Three or more phone columns are narrow: the first name is what tells them apart ("Dr" would cost the space). */}
             {phone && therapists.length > 2 ? shortName(therapist.name) : therapist.name}
             {isColleague && !phone && (

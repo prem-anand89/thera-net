@@ -8,6 +8,7 @@ export const ASK_AN_ADMIN = 'Ask an admin';
 export interface ApprovalPerson {
   name: string;
   color?: string;
+  photoPath?: string | null;
   therapistId?: string | null;
   staffId?: string | null;
 }
@@ -31,7 +32,7 @@ export function ApprovalRow({
 }) {
   return (
     <li className="flex gap-3 py-3">
-      <PersonAvatar name={person.name} color={person.color} size="sm" />
+      <PersonAvatar name={person.name} color={person.color} photoPath={person.photoPath} size="sm" />
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-2">
           <span className="min-w-0 text-sm font-medium text-[var(--ink)]">
