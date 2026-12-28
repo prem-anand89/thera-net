@@ -241,6 +241,16 @@ export interface BuildLineItemsResult {
 }
 
 /**
+ * A unit's price before discounts. A service line saves the service's full price as `catalogPricePaise` and what this
+ * visit was charged for as `pricePaise`. On a package line these differ: every session keeps the whole package's price for
+ * reference but only the first charges it, so adding up the reference would count the package once per session.
+ */
+function listPricePaise(u: BillingUnit): Paise {
+  if (!u.item) return u.visit.catalogPricePaise;
+  return u.item.isPackageLine ? u.item.pricePaise : u.item.catalogPricePaise;
+}
+
+/**
  * Builds v2 line items from pre-grouped visits. Takes plain data only (a
  * `serviceNameById` lookup, not a repo) so it's directly unit-testable with
  * no Supabase/network mocking — `invoiceService.ts` resolves the catalog
@@ -279,12 +289,9 @@ export function buildLineItems(
     // Sum of every unit's own snapshot, not one's — the fix that keeps
     // `catalogPricePaise + adjustmentPaise = totalPaise` holding by construction for a merged
     // non-package group too. A service line's adjustment is its net less its catalog price.
-    const catalogPricePaise = ordered.reduce(
-      (sum, u) => sum + (u.item ? u.item.catalogPricePaise : u.visit.catalogPricePaise),
-      0
-    );
+    const catalogPricePaise = ordered.reduce((sum, u) => sum + listPricePaise(u), 0);
     const adjustmentPaise = ordered.reduce(
-      (sum, u) => sum + (u.item ? u.netPaise - u.item.catalogPricePaise : u.visit.adjustmentPaise),
+      (sum, u) => sum + (u.item ? u.netPaise - listPricePaise(u) : u.visit.adjustmentPaise),
       0
     );
     const adjustmentReasons = Array.from(

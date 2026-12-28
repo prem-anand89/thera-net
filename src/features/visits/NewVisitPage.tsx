@@ -878,15 +878,18 @@ export function NewVisitPage() {
   // Once per repeated visit: a later openPackages update must not re-insert a package row the user removed.
   const repeatPackageAppliedRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!repeatVisit?.packageGroupId || openPackages === undefined) return;
+    // Wait for the visit's own patient: before one is chosen the list is empty, which would read as "package closed"
+    // and leave a new package on the form.
+    if (!repeatVisit?.packageGroupId || patient?.id !== repeatVisit.patientId || openPackages === undefined) return;
     if (repeatPackageAppliedRef.current === repeatVisit.id) return;
-    repeatPackageAppliedRef.current = repeatVisit.id;
     const match = openPackages.find((op) => op.packageGroupId === repeatVisit.packageGroupId);
     // If the package this visit belonged to has since closed (every session
     // logged), the plain repeat of the same service from the effect above
     // stays as it is. Otherwise its next session replaces that row.
-    if (match) setRows((prev) => [continuationLine(match, prev[0]?.assistingTherapistId ?? null), ...prev.slice(1)]);
-  }, [repeatVisit, openPackages]);
+    if (!match) return;
+    repeatPackageAppliedRef.current = repeatVisit.id;
+    setRows((prev) => [continuationLine(match, prev[0]?.assistingTherapistId ?? null), ...prev.slice(1)]);
+  }, [repeatVisit, patient?.id, openPackages]);
 
   // The rows belong to one patient, and this effect keeps them in step:
   // - Choosing a different patient (or clearing it) resets the rows and the
