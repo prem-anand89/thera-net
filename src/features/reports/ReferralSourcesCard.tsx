@@ -17,9 +17,9 @@ const compactCells =
   '[&_td]:!px-1.5 [&_td]:!py-2 [&_th]:!px-1.5 sm:[&_td]:!px-3 sm:[&_th]:!px-3 [&_td:first-child]:!pl-0 [&_th:first-child]:!pl-0 [&_td:last-child]:!pr-0 [&_th:last-child]:!pr-0';
 
 /** Checked together for colour-blind readers; a sixth source and beyond share the last, quiet one. */
-const SOURCE_COLORS = ['#00949b', '#e3a94a', '#5f97cf', '#dd8670', '#8d7cc3'];
-const OTHER_COLOR = '#7b8a8c';
-const NOT_RECORDED_COLOR = '#a9afb2';
+const SOURCE_COLORS = [1, 2, 3, 4, 5].map((n) => `var(--source-${n})`);
+const OTHER_COLOR = 'var(--source-other)';
+const NOT_RECORDED_COLOR = 'var(--source-none)';
 
 export interface TrendMonth extends DateRange {
   label: string;
@@ -365,7 +365,7 @@ function MonthTable({ months, rows, totals, selected }: { months: TrendMonth[]; 
                 className="font-num grid h-7 place-items-center rounded"
                 style={{
                   background: n === 0 ? 'var(--paper)' : `color-mix(in srgb, var(--teal) ${Math.round(10 + (n / max) * 90)}%, var(--surface))`,
-                  color: n === 0 ? 'var(--muted)' : n / max > 0.7 ? '#fff' : 'var(--ink)',
+                  color: n === 0 ? 'var(--muted)' : n / max > 0.7 ? 'var(--surface)' : 'var(--ink)',
                 }}
               >
                 {n}

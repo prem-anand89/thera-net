@@ -69,6 +69,14 @@
 :root {
   --paper: #f5f5f4;
   --surface: #ffffff;
+  /* Referral sources on Numbers: five sources told apart (checked together for colour-blind readers), the rest, and none recorded. */
+  --source-1: #00949b;
+  --source-2: #e3a94a;
+  --source-3: #5f97cf;
+  --source-4: #dd8670;
+  --source-5: #8d7cc3;
+  --source-other: #7b8a8c;
+  --source-none: #a9afb2;
   --ink: #262626;
   --muted: #3f4549;
   --border: #e2e2e1;
