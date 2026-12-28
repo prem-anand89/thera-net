@@ -621,7 +621,8 @@ export function NewVisitPage() {
     const sessionLines = await repos.visitItems.listByVisitIds(visits.filter((v) => v.packageGroupId).map((v) => v.id));
     const open: OpenPackage[] = [];
     for (const [gid, group] of groups) {
-      const total = group[0].packageTotal ?? 1;
+      // Any session's row may lack the size, so take it from whichever carries it (as draftVisit does).
+      const total = Math.max(...group.map((v) => v.packageTotal ?? 0));
       if (group.length >= total) continue;
       const sorted = [...group].sort((a, b) => a.visitDate.localeCompare(b.visitDate));
       if (departmentOf(sorted[0]) !== visitDept) continue;

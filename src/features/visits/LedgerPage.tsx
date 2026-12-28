@@ -1,8 +1,9 @@
 import { confirmAndDeleteVisit } from '@/features/visits/confirmDeleteVisit';
+import { feedbackRowActions } from '@/features/visits/feedbackRowActions';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { repos, dashboardService, feedbackService } from '@/services';
+import { repos, dashboardService } from '@/services';
 import type { OutstandingInvoiceRow } from '@/services/dashboardService';
 import { toLocalDateStr } from '@/domain/schedule';
 import { db } from '@/lib/db';
@@ -1277,41 +1278,7 @@ export function LedgerPage() {
                     : undefined
                 }
                 onDelete={(row) => void confirmAndDeleteVisit(row.visitId)}
-                onAskForFeedback={(row) => {
-                  setError(null);
-                  void feedbackService
-                    .askForFeedback(
-                      row.visitId,
-                      row.patientName,
-                      row.patientPhone ?? null,
-                      clinic.name
-                    )
-                    .catch((e) => {
-                      console.error("Feedback error:", e);
-                      setError(e instanceof Error ? e.message : String(e));
-                    });
-                }}
-                onResendFeedback={(row) => {
-                  const request = feedbackRequestByVisitId.get(row.visitId);
-                  if (!request?.token) return;
-                  setError(null);
-                  void feedbackService
-                    .resend(request, row.patientName, row.patientPhone ?? null, clinic.name)
-                    .catch((e) => setError(e instanceof Error ? e.message : String(e)));
-                }}
-                onAskForGoogleReview={(row) => {
-                  if (!row.googleReviewUrl) return;
-                  setError(null);
-                  void feedbackService
-                    .askForGoogleReview(
-                      clinic.id,
-                      row.patientName,
-                      row.patientPhone ?? null,
-                      clinic.name,
-                      row.googleReviewUrl
-                    )
-                    .catch((e) => setError(e instanceof Error ? e.message : String(e)));
-                }}
+                {...feedbackRowActions(clinic, feedbackRequestByVisitId)}
                 canInvoice={canBill}
                 canCollect={canCollectPayment}
                 backTo="/ledger"

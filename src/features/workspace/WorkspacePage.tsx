@@ -1,4 +1,5 @@
 import { confirmAndDeleteVisit } from '@/features/visits/confirmDeleteVisit';
+import { feedbackRowActions } from '@/features/visits/feedbackRowActions';
 import { hasDue } from '@/domain/paymentState';
 import { notify } from '@/lib/notify';
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
@@ -1573,30 +1574,7 @@ export function WorkspacePage() {
                   : undefined
               }
               onDelete={(row) => void confirmAndDeleteVisit(row.visitId)}
-              onAskForFeedback={(row) => {
-                void feedbackService
-                  .askForFeedback(row.visitId, row.patientName, row.patientPhone ?? null, clinic.name)
-                  .catch((e) => notify.error(toFriendlyMessage(e)));
-              }}
-              onResendFeedback={(row) => {
-                const request = feedbackRequestByVisitId.get(row.visitId);
-                if (!request?.token) return;
-                void feedbackService
-                  .resend(request, row.patientName, row.patientPhone ?? null, clinic.name)
-                  .catch((e) => notify.error(toFriendlyMessage(e)));
-              }}
-              onAskForGoogleReview={(row) => {
-                if (!row.googleReviewUrl) return;
-                void feedbackService
-                  .askForGoogleReview(
-                    clinic.id,
-                    row.patientName,
-                    row.patientPhone ?? null,
-                    clinic.name,
-                    row.googleReviewUrl
-                  )
-                  .catch((e) => notify.error(toFriendlyMessage(e)));
-              }}
+              {...feedbackRowActions(clinic, feedbackRequestByVisitId)}
               canInvoice={canBill}
               canCollect={canCollectPayment}
               backTo="/workspace"
