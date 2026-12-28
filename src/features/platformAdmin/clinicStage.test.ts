@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AdminClinic } from '@/services/platformAdminService';
 import { changeWarnings } from './ChangePlanDialog';
 import { attention, byAttention, clinicStage, matchesFilter, matchesSearch, nextStep, overLimits, payGroup, GROUPS, inGroup } from './clinicStage';
-import { emailLink, readyMessage, whatsAppLink } from './messages';
+import { greet, readyMessage, whatsAppLink } from './messages';
 
 const NOW = Date.parse('2027-01-20T10:00:00Z');
 const daysAgo = (d: number) => new Date(NOW - d * 86_400_000).toISOString();
@@ -83,11 +83,13 @@ describe('ready messages', () => {
     expect(text(clinic({ lastVisitSavedAt: daysAgo(40) }))).toContain('hasn’t logged a visit');
     expect(text(clinic({ visits: 0, requests: [{ id: 'r1', tier: 'clinic', billing: 'yearly', createdAt: daysAgo(1) }] }))).toContain('Practice plan for Apex Physio. You can see how to pay here: https://app.example.com/pay/r1');
   });
+  it('greets by name, but not by a job title', () => {
+    expect([greet('Asha'), greet('Therapist'), greet('admin '), greet(null)]).toEqual(['Hi Asha', 'Hi', 'Hi', 'Hi']);
+  });
   it('goes to the saved number, or nowhere without one', () => {
     expect(whatsAppLink(clinic(), 'Hi there')).toBe('https://wa.me/919876543210?text=Hi%20there');
     expect(whatsAppLink(clinic({ phone: '+971 50 123 4567' }), 'Hi')).toContain('wa.me/971501234567');
     expect(whatsAppLink(clinic({ phone: null }), 'Hi')).toBeNull();
-    expect(emailLink(null, 'a', 'b')).toBeNull();
   });
 });
 

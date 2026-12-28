@@ -251,6 +251,9 @@ export const platformAdminService = {
   quiet: () => call<ClinicQuiet[]>('admin_quiet'),
   warnEmpty: (id: UUID) => call<void>('admin_warn_empty_clinic', { p_clinic: id }),
   setArchived: (id: UUID, on: boolean) => call<void>('admin_set_archived', { p_clinic: id, p_on: on }),
+  /** Sent by the server as TheraNet, to a clinic's main contact or to a login without a clinic. */
+  sendMessage: (m: { id: UUID; subject: string; body: string; clinicId: UUID | null; userId: UUID | null }) =>
+    call<void>('admin_send_message', { p_id: m.id, p_subject: m.subject, p_body: m.body, p_clinic: m.clinicId, p_user: m.userId }),
   priceNotices: () => call<(NoticeDue & { clinicId: UUID; clinic: string; canEmail: boolean })[]>('admin_price_notices'),
   /** By clinic, the new price that was shown: one that has changed since is refused. */
   sendPriceNotices: (paise: Record<UUID, number>) => call<number>('admin_send_price_notices', { p_paise: paise }),

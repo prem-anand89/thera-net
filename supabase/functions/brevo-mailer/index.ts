@@ -4,6 +4,7 @@ import QRCode from 'npm:qrcode@1.5.4';
 import { applyCors, corsHeaders } from '../_shared/cors.ts';
 import { emptyWarningEmail, type EmptyWarningRow } from '../_shared/emptyWarning.ts';
 import { hookAllowed } from '../_shared/hookAuth.ts';
+import { ownerMessageEmail, type OwnerMessageRow } from '../_shared/ownerMessage.ts';
 import { checkMail, type CheckMailRow } from '../_shared/paymentCheck.ts';
 import { receiptEmail, type ReceiptRow } from '../_shared/planReceipt.ts';
 import { priceNoticeEmail, type PriceNoticeRow } from '../_shared/priceNotice.ts';
@@ -13,8 +14,8 @@ import { errorEmail, feedbackEmail, isOldPlanRequestMessage, type PlanRequestRow
 
 /**
  * Mail to TheraNet's support inbox, and the payment details to a customer who asks for a plan. Two callers:
- * - the database (`x-hook-secret`), when a plan request, a payment's receipt, a notice of a higher price or an "I have paid"
- *   is saved, and every 10 minutes while one of these or a renewal reminder is still unsent;
+ * - the database (`x-hook-secret`), when a plan request, a payment's receipt, a notice of a higher price, an "I have paid" or an
+ *   email the owner wrote is saved, and every 10 minutes while one of these or a renewal reminder is still unsent;
  * - a signed-in person's browser: Help & feedback, and app errors.
  */
 
@@ -120,7 +121,12 @@ async function planRequests(req: Request): Promise<Response> {
     store<EmptyWarningRow>('claim_empty_warnings', 'mark_empty_warning_emailed', 'p_clinic'),
     deps
   );
-  return json({ ...summary, receipts, notices, reminders, checks, warnings });
+  const messages = await sendDue(
+    { name: 'owner message', id: (r: OwnerMessageRow) => r.message_id, mail: (r) => ownerMessageEmail(r, deps.supportEmail) },
+    store<OwnerMessageRow>('claim_owner_messages', 'mark_owner_message_emailed', 'p_message'),
+    deps
+  );
+  return json({ ...summary, receipts, notices, reminders, checks, warnings, messages });
 }
 
 async function fromBrowser(req: Request): Promise<Response> {

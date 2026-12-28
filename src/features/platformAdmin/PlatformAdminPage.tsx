@@ -9,7 +9,8 @@ import { AdminHome } from './AdminHome';
 import { ago, card, ClinicList, Initials } from './ClinicList';
 import { ClinicPage } from './ClinicPage';
 import type { ClinicGroup } from './clinicStage';
-import { emailLink } from './messages';
+import { greet } from './messages';
+import { SendEmail } from './SendEmail';
 import { PaymentChecks } from './PaymentChecks';
 import { PricesPage } from './PricesPage';
 import { EnterCode, SetUpAuthenticator } from './SecondStep';
@@ -139,15 +140,29 @@ export function PlatformAdminPage() {
 }
 
 function People({ people, now }: { people: PersonWithoutClinic[]; now: number }) {
+  const [writing, setWriting] = useState<PersonWithoutClinic | null>(null);
+  const [sent, setSent] = useState<string | null>(null);
   if (people.length === 0) return <p className="py-8 text-center text-sm text-[var(--muted)]">Everyone with a login has a clinic.</p>;
   return (
     <div className="space-y-3">
       <p className="text-sm text-[var(--muted)]">Logins without a clinic: sign-up was not completed, or the clinic was deleted.</p>
+      {sent && <p role="status" className="text-sm text-[var(--ink)]">Your email to {sent} is on its way.</p>}
+      {writing && (
+        <SendEmail
+          to={writing.email}
+          subject="Can we help you start with TheraNet?"
+          text={`${greet(writing.name)}, this is TheraNet.\n\nYou signed up but haven’t set up your clinic yet. It takes about two minutes: ${window.location.origin}\n\nReply here if something stopped you.`}
+          userId={writing.id}
+          onClose={() => setWriting(null)}
+          onSent={() => {
+            setSent(writing.email);
+            setWriting(null);
+          }}
+        />
+      )}
       <ul className={`${card} divide-y divide-[var(--border)]`}>
         {people.map((p) => {
-          const mail = p.confirmed && !p.invited
-            ? emailLink(p.email, 'Can we help you start with TheraNet?', `Hi${p.name ? ` ${p.name}` : ''}, this is TheraNet.\n\nYou signed up but haven’t set up your clinic yet. It takes about two minutes: ${window.location.origin}\n\nReply here if something stopped you.`)
-            : null;
+          const mail = p.confirmed && !p.invited;
           const plan = p.chosePlan ? PLAN_TIER_LABELS[p.chosePlan as PlanTier] : undefined;
           return (
             <li key={p.id} className="flex items-center justify-between gap-3 px-4 py-3">
@@ -163,9 +178,9 @@ function People({ people, now }: { people: PersonWithoutClinic[]; now: number })
                 </div>
               </div>
               {mail && (
-                <a href={mail} className={`${pillSmNeutral} shrink-0`}>
+                <button type="button" className={`${pillSmNeutral} shrink-0`} onClick={() => { setSent(null); setWriting(p); }}>
                   Email
-                </a>
+                </button>
               )}
             </li>
           );
