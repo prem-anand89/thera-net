@@ -48,6 +48,17 @@ describe('Referral sources on Numbers', () => {
     expect(within(months).getByRole('rowheader', { name: 'Total' })).toBeInTheDocument();
   });
 
+  it('starts the monthly chart and table at the first month with a new patient', () => {
+    const kept = { monthly: stats.monthly, totals: stats.monthlyTotals };
+    stats.monthly = [{ label: 'Walk-in', counts: [0, 2] }];
+    stats.monthlyTotals = [0, 2];
+    render(card());
+    const table = screen.getByRole('table', { name: /each month/ });
+    expect(within(table).queryByRole('columnheader', { name: 'Nov' })).toBeNull();
+    expect(screen.getByText('since Dec')).toBeInTheDocument();
+    Object.assign(stats, { monthly: kept.monthly, monthlyTotals: kept.totals });
+  });
+
   it('opens the patients of a source, and of those with none', () => {
     render(card());
     expect(screen.queryByText('Sample One')).toBeNull();

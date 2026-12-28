@@ -4,7 +4,8 @@ import {
   isPatientReferralSource,
   normalizeReferrerName,
   patientsReferredBy,
-  referralDetailSuggestions,
+  closeNames,
+  referralNamesUsed,
   referrerLabel,
   referrerState,
   searchReferrers,
@@ -78,7 +79,7 @@ describe('normalizeReferrerName', () => {
   });
 });
 
-describe('referralDetailSuggestions', () => {
+describe('referralNamesUsed', () => {
   it('suggests names saved for the same source only, merging spellings and skipping archived patients', () => {
     const d = (id: string, source: string, detail: string | null, extra: Partial<Patient> = {}) =>
       mk({ id, name: id, referringSourceId: source, referringSourceDetail: detail, ...extra });
@@ -92,8 +93,20 @@ describe('referralDetailSuggestions', () => {
       d('g', 'doc', '  '),
       d('h', 'doc', null),
     ];
-    expect(referralDetailSuggestions(list, 'doc')).toEqual(['Dr Mehta', 'Dr. Rao']);
-    expect(referralDetailSuggestions(list, 'hosp')).toEqual(['City Hospital']);
-    expect(referralDetailSuggestions(list, 'none')).toEqual([]);
+    expect(referralNamesUsed(list, 'doc')).toEqual([{ name: 'Dr Mehta', uses: 3 }, { name: 'Dr. Rao', uses: 1 }]);
+    expect(referralNamesUsed(list, 'hosp').map((x) => x.name)).toEqual(['City Hospital']);
+    expect(referralNamesUsed(list, 'none')).toEqual([]);
+  });
+});
+
+describe('closeNames', () => {
+  const names = ['Dr A. Mehta', 'Dr S. Rao', 'Sample Person'];
+  it('finds a misspelt name', () => {
+    expect(closeNames('Metha', names)).toEqual(['Dr A. Mehta']);
+    expect(closeNames('dr smaple', names)).toEqual(['Sample Person']);
+  });
+  it('says nothing for short or unrelated text', () => {
+    expect(closeNames('Ra', names)).toEqual([]);
+    expect(closeNames('Kumar', names)).toEqual([]);
   });
 });

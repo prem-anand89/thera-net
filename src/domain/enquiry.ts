@@ -190,6 +190,20 @@ export function enquiriesForTab<T extends Pick<AppointmentRequest, 'status' | 'c
   return rows.sort((a, b) => when(b).localeCompare(when(a)));
 }
 
+/** The Referral source on the newest enquiry from this phone number, to carry over to the new patient record. */
+export function enquirySourceFor(
+  requests: readonly Pick<AppointmentRequest, 'phone' | 'createdAt' | 'referringSourceId' | 'closedReason'>[],
+  phone: string | null | undefined,
+  countryCode?: string
+): string | null {
+  const key = phoneKey(phone, countryCode);
+  if (key.length < 7) return null;
+  const newest = requests
+    .filter((r) => r.referringSourceId && r.closedReason !== 'duplicate' && phoneKey(r.phone, countryCode) === key)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  return newest?.referringSourceId ?? null;
+}
+
 /**
  * The open appointment request this phone number already has, if any: when staff book from the calendar for someone who
  * asked online, that enquiry should be marked booked rather than left open. The oldest wins. Short numbers never match.

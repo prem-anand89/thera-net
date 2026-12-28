@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Patient } from '@/domain/types';
 
-const data = vi.hoisted(() => ({ patients: [] as unknown[] }));
+const data = vi.hoisted(() => ({ patients: [] as unknown[], sources: [] as unknown[], requests: [] as unknown[] }));
 const create = vi.hoisted(() => vi.fn());
 const askConfirm = vi.hoisted(() => vi.fn());
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1', name: 'Clinic' }) }));
@@ -13,7 +13,11 @@ vi.mock('@/components/usePatientDirectory', () => ({ usePatientDirectory: () => 
 vi.mock('@/lib/unsavedWork', () => ({ useUnsavedWorkProbe: () => {} }));
 vi.mock('@/lib/notify', () => ({ askConfirm: (...a: unknown[]) => askConfirm(...a), notify: { error: vi.fn(), info: vi.fn() } }));
 vi.mock('@/services', () => ({
-  repos: { referringSourceCatalog: { list: () => [] }, patients: { list: () => data.patients } },
+  repos: {
+    referringSourceCatalog: { list: () => data.sources },
+    patients: { list: () => data.patients },
+    appointmentRequests: { listByClinic: () => data.requests },
+  },
   patientService: { create: (...a: unknown[]) => create(...a) },
 }));
 
@@ -31,6 +35,8 @@ const typeName = (v: string) => fireEvent.change(screen.getByPlaceholderText('Pa
 
 beforeEach(() => {
   data.patients = [];
+  data.sources = [];
+  data.requests = [];
   create.mockReset().mockResolvedValue(made);
   askConfirm.mockReset().mockResolvedValue(true);
 });
@@ -45,6 +51,19 @@ describe('AddPatientSheet', () => {
   it('opens with the name and phone it was given (an appointment for someone not on file)', () => {
     setup({ initialName: 'Meera', initialPhone: '+91 9820000002' });
     expect(screen.getByPlaceholderText('Patient name')).toHaveValue('Meera');
+  });
+
+  it("carries the enquiry's referral source over, until staff choose another", async () => {
+    data.sources = [{ id: 's1', name: 'Walk-in' }, { id: 's2', name: 'Online' }];
+    data.requests = [{ phone: '9820000002', createdAt: '2026-12-01T00:00:00Z', referringSourceId: 's2' }];
+    setup({ initialName: 'Meera', initialPhone: '+91 9820000002' });
+    expect(screen.getByLabelText('Referral source')).toHaveValue('s2');
+    expect(screen.getByText(/taken from their enquiry/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Referral source'), { target: { value: '' } });
+    expect(screen.getByLabelText('Referral source')).toHaveValue('');
+    fireEvent.click(screen.getByRole('button', { name: 'Add patient' }));
+    await waitFor(() => expect(create).toHaveBeenCalled());
+    expect(create.mock.calls[0][0]).toMatchObject({ referringSourceId: null });
   });
 
   it('asks for a name, and saves nothing without one', async () => {

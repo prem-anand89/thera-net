@@ -104,6 +104,9 @@ describe('AddToWaitlistSheet', () => {
     expect(screen.queryByLabelText('Preferred therapist')).toBeNull();
     fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Asha' } });
     fireEvent.change(screen.getByLabelText('Phone'), { target: { value: '9820000009' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add enquiry' }));
+    expect(await screen.findByText('Choose what they asked about.')).toBeInTheDocument();
+    expect(add).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Fees' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add enquiry' }));
     await waitFor(() => expect(add).toHaveBeenCalledTimes(1));

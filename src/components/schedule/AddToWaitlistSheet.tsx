@@ -112,6 +112,7 @@ export function AddToWaitlistSheet({
     if (!name.trim()) return setError('Enter their name.');
     if (!phone.trim()) return setError('A phone number is needed, so you can reach them. Without one they can’t be added.');
     if (phoneProblem(phone, countryCode) === 'short') return setError('This phone number is too short. Check it with them.');
+    if (kind === 'general' && !topic) return setError('Choose what they asked about.');
     if (saving.current) return;
     saving.current = true;
     setBusy(true);
@@ -258,7 +259,7 @@ export function AddToWaitlistSheet({
       )}
       {kind === 'general' && (
         <div className="mt-3">
-          <p className="mb-1.5 text-xs font-medium text-[var(--ink)]">Topic</p>
+          <p className="mb-1.5 text-xs font-medium text-[var(--ink)]">Topic *</p>
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Topic">
             {TOPICS.map((t) => (
               <button key={t.value} type="button" className={`${filterChip(topic === t.value)} pointer-coarse:min-h-10 pointer-coarse:px-3`} aria-pressed={topic === t.value} onClick={() => setTopic(topic === t.value ? null : t.value)}>

@@ -87,15 +87,14 @@ export function normalizeReferrerName(raw: string | null | undefined): string {
 }
 
 /**
- * Names already typed for this source in the clinic (a doctor, a hospital, an online channel), for a native datalist.
+ * Names already typed for this source in the clinic (a doctor, a hospital, an online channel), most used first.
  * Scoped to one source so doctor names, hospital names and channels never mix; spellings that normalise alike are one
  * suggestion, shown as the most common spelling.
  */
-export function referralDetailSuggestions(
+export function referralNamesUsed(
   patients: readonly Patient[],
-  referringSourceId: string,
-  limit = 30
-): string[] {
+  referringSourceId: string
+): { name: string; uses: number }[] {
   const groups = new Map<string, Map<string, number>>();
   for (const p of patients) {
     if (p.deletedAt || p.referringSourceId !== referringSourceId) continue;
@@ -111,7 +110,36 @@ export function referralDetailSuggestions(
       name: [...sp.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0],
       uses: [...sp.values()].reduce((x, y) => x + y, 0),
     }))
-    .sort((a, b) => b.uses - a.uses || a.name.localeCompare(b.name))
-    .slice(0, limit)
-    .map((x) => x.name);
+    .sort((a, b) => b.uses - a.uses || a.name.localeCompare(b.name));
+}
+
+/** How many single-letter changes turn one word into the other. */
+function editDistance(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) {
+      next[j] = Math.min(next[j - 1] + 1, row[j] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    row = next;
+  }
+  return row[b.length];
+}
+
+/**
+ * Names that look like a misspelling of what was typed ("Metha" for "Dr A. Mehta"): some word of four or more letters
+ * is within two changes. Only a hint to pick from; nothing is ever merged or corrected by itself.
+ */
+export function closeNames(query: string, names: readonly string[], limit = 3): string[] {
+  const typed = normalizeReferrerName(query)
+    .split(' ')
+    .filter((w) => w.length >= 4);
+  if (typed.length === 0) return [];
+  return names
+    .filter((name) =>
+      normalizeReferrerName(name)
+        .split(' ')
+        .some((w) => w.length >= 4 && typed.some((q) => editDistance(q, w) <= (Math.min(q.length, w.length) > 4 ? 2 : 1)))
+    )
+    .slice(0, limit);
 }

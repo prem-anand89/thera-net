@@ -80,6 +80,11 @@ export function ReferralSourcesCard({
   const listed =
     selected === NOT_RECORDED ? stats.notRecorded : (stats.sources.find((s) => s.label === selected)?.patients ?? []);
   const missing = stats.notRecorded.length;
+  // The months before the first new patient are left off the chart and table: a new clinic's year starts when it did.
+  const from = Math.max(0, stats.monthlyTotals.findIndex((n) => n > 0));
+  const shown = months.slice(from);
+  const rows = stats.monthly.map((m) => ({ label: m.label, counts: m.counts.slice(from) }));
+  const totals = stats.monthlyTotals.slice(from);
 
   return (
     <SectionCard
@@ -222,7 +227,8 @@ export function ReferralSourcesCard({
           <div className="border-t border-[var(--border)] pt-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-[var(--ink)]">
-                New patients each month <span className="font-normal text-[var(--muted)]">{windowLabel}</span>
+                New patients each month{' '}
+                <span className="font-normal text-[var(--muted)]">{from > 0 ? `since ${shown[0].label}` : windowLabel}</span>
               </h3>
               <div className={`${segTrack} desktop:hidden`} role="group" aria-label="Show new patients as">
                 <button type="button" className={segOption(view === 'chart')} aria-pressed={view === 'chart'} onClick={() => setView('chart')}>
@@ -242,13 +248,13 @@ export function ReferralSourcesCard({
                   ))}
                 </div>
                 <MonthBars
-                  months={months}
-                  counts={stats.monthly.find((m) => m.label === selected)?.counts ?? stats.monthlyTotals}
+                  months={shown}
+                  counts={rows.find((m) => m.label === selected)?.counts ?? totals}
                   color={selected && stats.monthly.some((m) => m.label === selected) ? colorOf(selected) : 'var(--teal)'}
                 />
               </div>
               <div className={view === 'table' ? '' : 'hidden desktop:block'}>
-                <MonthTable months={months} rows={stats.monthly} totals={stats.monthlyTotals} selected={selected} />
+                <MonthTable months={shown} rows={rows} totals={totals} selected={selected} />
               </div>
             </div>
           </div>

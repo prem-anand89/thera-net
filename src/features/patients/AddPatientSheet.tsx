@@ -5,6 +5,7 @@ import { clinicCountryCode } from '@/domain/clinicRegion';
 import { repos, patientService } from '@/services';
 import type { Patient } from '@/domain/types';
 import { findSimilarPatients } from '@/domain/similarPatients';
+import { enquirySourceFor } from '@/domain/enquiry';
 import { homeCareOn } from '@/domain/careLocations';
 import { SimilarPatients } from '@/components/SimilarPatients';
 import { usePatientDirectory } from '@/components/usePatientDirectory';
@@ -71,6 +72,18 @@ function AddPatientForm({ onClose, initialName = '', initialPhone = '', onCreate
   const [differentKey, setDifferentKey] = useState<string | null>(null);
   const differentConfirmed = similar.length > 0 && differentKey === similarKey;
 
+  // Someone who enquired first already told us how they heard of the clinic: offer it until the field is changed.
+  const requests = useLiveQuery(() => repos.appointmentRequests.listByClinic(clinic.id), [clinic.id]);
+  const [sourceChosen, setSourceChosen] = useState(false);
+  const fromEnquiry = enquirySourceFor(requests ?? [], newPatient.phone, clinicCountryCode(clinic));
+  const carried = !sourceChosen && referringSources.some((s) => s.id === fromEnquiry) ? fromEnquiry : null;
+  const form: PatientFormValue = carried ? { ...newPatient, referringSourceId: carried } : newPatient;
+  function change(next: PatientFormValue) {
+    const chose = sourceChosen || next.referringSourceId !== form.referringSourceId;
+    setSourceChosen(chose);
+    setNewPatient(chose ? next : { ...next, referringSourceId: '' });
+  }
+
   // Anything entered in any field beyond what the sheet opened with.
   const dirty = Object.entries(newPatient).some(
     ([key, value]) => value !== (key === 'name' ? initialName : key === 'phone' ? initialPhone : '')
@@ -120,7 +133,7 @@ function AddPatientForm({ onClose, initialName = '', initialPhone = '', onCreate
         altPhone: newPatient.altPhone || null,
         ...(homeCareOn(clinic) ? { address: newPatient.address || null } : {}),
         primaryCondition: newPatient.primaryCondition || null,
-        referringSourceId: newPatient.referringSourceId || null,
+        referringSourceId: form.referringSourceId || null,
         referringSourceDetail: newPatient.referringSourceDetail || null,
         referredByPatientId: newPatient.referredByPatientId || null,
       });
@@ -147,8 +160,8 @@ function AddPatientForm({ onClose, initialName = '', initialPhone = '', onCreate
     <SheetDialog open title="Add patient" onClose={() => void requestClose()} footer={footer} error={error} busy={busy}>
       <div className="space-y-3">
         <PatientFormFields
-          value={newPatient}
-          onChange={setNewPatient}
+          value={form}
+          onChange={change}
           disabled={busy}
           clinic={clinic}
           referringSources={referringSources}
@@ -170,6 +183,9 @@ function AddPatientForm({ onClose, initialName = '', initialPhone = '', onCreate
             </>
           }
         />
+        {carried && (
+          <p className="text-xs text-[var(--muted)]">Referral source is taken from their enquiry. Change it if needed.</p>
+        )}
         <p className="text-xs text-[var(--muted)]">
           You can complete the rest of these later from the profile.
         </p>
