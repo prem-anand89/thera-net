@@ -20,6 +20,7 @@ import { InfoTip, SectionCard, th, td, tdNum, thNum, segOption, segTrack, filter
 import { ShowMoreFooter, useShowMore } from '@/components/ShowMore';
 import { BarChart } from '@/components/BarChart';
 import { RevenueTrendPanel } from '@/components/RevenueTrendPanel';
+import { trendsRevenueLabel, trendsRevenuePaise } from '@/domain/trendsRevenue';
 import { PieChart } from '@/components/PieChart';
 import { TherapistComparisonCard } from '@/components/TherapistComparisonCard';
 import { useShowTherapistComparison } from '@/components/useShowTherapistComparison';
@@ -175,12 +176,7 @@ export function ReportsOverviewPage() {
   const hasDepartmentFilter = clinicDepartments(clinic).length > 1;
   const labels = clinicShareLabels(clinic);
   const { partnerSplit } = clinicBillingConfig(clinic);
-  // A 0% TDS rate leaves the revenue split itself in place, but with
-  // nothing actually withheld "Post-Tax" no longer describes the figure —
-  // it's just the clinic's share, same wording as a non-split clinic.
-  // For trend views spanning multiple months, check actual TDS in the data
-  // when available; for consistency with single-month report pages.
-  const revenueLabel = partnerSplit ? `Post-Tax ${labels.own}` : 'Revenue';
+  const revenueLabel = trendsRevenueLabel({ clinicWide: scope.isClinicWideView, partnerSplit, ownLabel: labels.own });
 
   // Clinic-timezone current calendar month — anchors the trend window and
   // determines whether the focused KPI month is still in progress (allowing
@@ -406,14 +402,10 @@ export function ReportsOverviewPage() {
 
   const trendRevenuePaise = useMemo(
     () =>
-      (trend ?? []).map((r) => {
-        if (scope.isClinicWideView) {
-          return partnerSplit ? r.total.postTaxPaise : r.total.billPaise;
-        }
-        const row = r.rows.find((t) => t.therapistId === scope.myTherapistId);
-        return row?.netPostTaxPaise ?? 0;
-      }),
-    [trend, scope.isClinicWideView, scope.myTherapistId, partnerSplit]
+      (trend ?? []).map((r) =>
+        trendsRevenuePaise(r, { clinicWide: scope.isClinicWideView, therapistId: scope.myTherapistId })
+      ),
+    [trend, scope.isClinicWideView, scope.myTherapistId]
   );
 
   const trendVisitCounts = useMemo(
@@ -449,23 +441,10 @@ export function ReportsOverviewPage() {
   const priorLabel = isCurrentMonth ? 'Last month' : prevMonthShort;
   const standardVsLabel = isCurrentMonth ? 'vs last month' : `vs ${prevMonthShort}`;
 
-  // Clinic-wide (admin) keeps the actual post-tax/billed figure — the
-  // financial number the clinic runs on, unaffected by attribution since a
-  // total is invariant to how it's split across therapists. A single
-  // therapist's own figure instead uses netPostTaxPaise: without package
-  // attribution folded in, "my revenue" credits 100% of a package to
-  // whoever logged its first (billed) session and 0% to a colleague who
-  // ran the rest of it. netPostTaxPaise is genuinely post-tax in
-  // partner_split mode, and equals the plain net bill in simple mode
-  // (postTaxPaise === actualBillPaise there) — so revenueLabel's
-  // "Post-Tax {own}" / "Revenue" split above already describes it
-  // accurately in both modes.
-  const revenueRow = (report: Pick<MonthlyReport, 'rows' | 'total'> | undefined) => {
-    if (!report) return null;
-    if (scope.isClinicWideView)
-      return partnerSplit ? report.total.postTaxPaise : report.total.billPaise;
-    return myMonthRow(report.rows).netPostTaxPaise;
-  };
+  const revenueRow = (report: Pick<MonthlyReport, 'rows' | 'total'> | undefined) =>
+    report
+      ? trendsRevenuePaise(report, { clinicWide: scope.isClinicWideView, therapistId: scope.myTherapistId })
+      : null;
   const revenueFocus = revenueRow(focusReport);
   const revenuePrev = revenueRow(prevFocusReport);
   const revenuePacing = revenueRow(pacingReport);
@@ -874,9 +853,7 @@ export function ReportsOverviewPage() {
             <SectionCard
               title={
                 scope.isClinicWideView
-                  ? revenueLabel === 'Revenue'
-                    ? 'Revenue trend'
-                    : `Revenue trend (${revenueLabel})`
+                  ? 'Revenue trend'
                   : `My revenue trend (${revenueLabel})`
               }
               action={<span className="text-xs font-medium text-[var(--muted)]">{trendPeriodCaption}</span>}

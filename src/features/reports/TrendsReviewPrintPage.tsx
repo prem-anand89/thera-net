@@ -12,6 +12,7 @@ import { clinicBillingConfig, clinicShareLabels } from '@/domain/types';
 import { btnPrimary, btnSecondary, StatTile } from '@/components/ui';
 import { PRINT_BACK_TOUCH, PRINT_TOOLBAR_SAFE } from '@/lib/safeArea';
 import { RevenueTrendPanel } from '@/components/RevenueTrendPanel';
+import { trendsRevenueLabel, trendsRevenuePaise } from '@/domain/trendsRevenue';
 import { SERIES_COLORS } from '@/components/chartColors';
 import { VisitsRevenueTrendChart } from '@/components/VisitsRevenueTrendChart';
 import {
@@ -72,7 +73,7 @@ export function TrendsReviewPrintPage() {
 
   const labels = clinicShareLabels(clinic);
   const { partnerSplit } = clinicBillingConfig(clinic);
-  const revenueLabel = partnerSplit ? `Post-Tax ${labels.own}` : 'Revenue';
+  const revenueLabel = trendsRevenueLabel({ clinicWide: true, partnerSplit, ownLabel: labels.own });
   const fy = fiscalYearOf(new Date(period.year, period.month - 1, 1), clinic.fyStartMonth);
 
   const report = useLiveQuery(
@@ -137,8 +138,8 @@ export function TrendsReviewPrintPage() {
 
   const trendRevenuePaise = useMemo(
     () =>
-      (trend ?? []).map((r) => (partnerSplit ? r.total.postTaxPaise : r.total.billPaise)),
-    [trend, partnerSplit]
+      (trend ?? []).map((r) => trendsRevenuePaise(r, { clinicWide: true })),
+    [trend]
   );
   const trendVisitCounts = useMemo(() => (trend ?? []).map((r) => r.total.visitCount), [trend]);
 
@@ -201,10 +202,10 @@ export function TrendsReviewPrintPage() {
   }, [report, therapistEngagement]);
 
   const revenueDeltaPct =
-    report && prevReport && prevReport.total.netPostTaxPaise > 0
+    report && prevReport && prevReport.total.billPaise > 0
       ? Math.round(
-        ((report.total.netPostTaxPaise - prevReport.total.netPostTaxPaise) /
-          prevReport.total.netPostTaxPaise) *
+        ((report.total.billPaise - prevReport.total.billPaise) /
+          prevReport.total.billPaise) *
         100
       )
       : null;
@@ -248,7 +249,7 @@ export function TrendsReviewPrintPage() {
               label={revenueLabel}
               value={
                 <>
-                  {formatAmount(report?.total.netPostTaxPaise ?? 0)}
+                  {formatAmount(report?.total.billPaise ?? 0)}
                   <DeltaCaption value={revenueDeltaPct} suffix="%" />
                 </>
               }
