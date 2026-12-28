@@ -122,7 +122,7 @@ async function planRequests(req: Request): Promise<Response> {
     deps
   );
   const messages = await sendDue(
-    { name: 'owner message', id: (r: OwnerMessageRow) => r.message_id, mail: (r) => ownerMessageEmail(r, deps.supportEmail) },
+    { name: 'owner message', id: (r: OwnerMessageRow) => r.message_id, mail: (r) => ownerMessageEmail(r, deps.supportEmail, deps.appOrigin ?? APP_ORIGIN) },
     store<OwnerMessageRow>('claim_owner_messages', 'mark_owner_message_emailed', 'p_message'),
     deps
   );

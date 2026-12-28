@@ -12,6 +12,7 @@ import type { ClinicGroup } from './clinicStage';
 import { greet } from './messages';
 import { SendEmail } from './SendEmail';
 import { PaymentChecks } from './PaymentChecks';
+import { MessagesPage } from './MessagesPage';
 import { PricesPage } from './PricesPage';
 import { EnterCode, SetUpAuthenticator } from './SecondStep';
 
@@ -30,7 +31,7 @@ export function PlatformAdminPage() {
   const search = useSearch({ strict: false }) as { clinic?: string; setup?: number };
   const navigate = useNavigate();
   const [load, setLoad] = useState<Load>({ state: 'loading' });
-  const [tab, setTab] = useState<'home' | 'clinics' | 'people' | 'prices'>('home');
+  const [tab, setTab] = useState<'home' | 'clinics' | 'people' | 'messages' | 'prices'>('home');
   const [group, setGroup] = useState<ClinicGroup>('all');
   const live = useRef(true);
   useEffect(() => {
@@ -73,6 +74,9 @@ export function PlatformAdminPage() {
       <button type="button" aria-pressed={tab === 'people'} className={segBtn(tab === 'people')} onClick={() => setTab('people')}>
         No clinic ({load.people.length})
       </button>
+      <button type="button" aria-pressed={tab === 'messages'} className={segBtn(tab === 'messages')} onClick={() => setTab('messages')}>
+        Messages
+      </button>
       <button type="button" aria-pressed={tab === 'prices'} className={segBtn(tab === 'prices')} onClick={() => setTab('prices')}>
         Prices
       </button>
@@ -112,7 +116,8 @@ export function PlatformAdminPage() {
           <ClinicPage key={clinic.id} clinic={clinic} checks={load.checks.filter((c) => c.clinicId === clinic.id)} now={load.at} onBack={() => open()} onChanged={refresh} />
         ) : (
           <>
-            {tabs}
+            {/* Five views do not fit a narrow phone side by side. */}
+            <div className="max-w-full overflow-x-auto whitespace-nowrap">{tabs}</div>
             {(tab === 'home' || tab === 'clinics') && <PaymentChecks checks={load.checks} now={load.at} onAnswered={refresh} onOpen={open} />}
             {tab === 'home' && (
               <AdminHome
@@ -131,6 +136,7 @@ export function PlatformAdminPage() {
               <ClinicList clinics={load.clinics} now={load.at} group={group} onGroup={setGroup} onOpen={open} />
             </div>
             {tab === 'prices' && <PricesPage />}
+            {tab === 'messages' && <MessagesPage clinics={load.clinics} now={load.at} />}
             {tab === 'people' && <People people={load.people} now={load.at} />}
           </>
         )}
