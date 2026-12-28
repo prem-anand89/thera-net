@@ -7,7 +7,7 @@ import { useEntitlements } from '@/app/useEntitlements';
 import { repos } from '@/services';
 import { getSupabase, publicLogoUrl, publicTherapistPhotoUrl } from '@/lib/supabase';
 import { clearTherapistSignature, uploadTherapistSignature } from '@/services/therapistSignatureService';
-import { resizeImageToBlob } from '@/lib/resizeImage';
+import { PhotoCropDialog } from '@/components/PhotoCropDialog';
 import { toFriendlyMessage } from '@/lib/errors';
 import { initialsFor } from '@/app/accountInitials';
 import type { Therapist } from '@/domain/types';
@@ -47,6 +47,7 @@ export function MyAccountSheet({
   const [sigBusy, setSigBusy] = useState(false);
   const [sigError, setSigError] = useState<string | null>(null);
   const [confirmOthers, setConfirmOthers] = useState(false);
+  const [cropping, setCropping] = useState<File | null>(null);
   const [othersMessage, setOthersMessage] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const sigFileRef = useRef<HTMLInputElement>(null);
@@ -121,7 +122,7 @@ export function MyAccountSheet({
     }
   }
 
-  async function uploadPhoto(file: File) {
+  async function uploadPhoto(photo: Blob) {
     if (!therapist) return;
     setError(null);
     const supabase = getSupabase();
@@ -130,11 +131,10 @@ export function MyAccountSheet({
       return;
     }
     try {
-      const resized = await resizeImageToBlob(file, 256);
       const path = `${clinicId}/therapist-${therapist.id}-${Date.now()}.jpg`;
       const { error: uploadError } = await supabase.storage
         .from('clinic-assets')
-        .upload(path, resized, { contentType: 'image/jpeg' });
+        .upload(path, photo, { contentType: 'image/jpeg' });
       if (uploadError) {
         setError(`Upload failed: ${toFriendlyMessage(uploadError)}`);
         return;
@@ -185,7 +185,7 @@ export function MyAccountSheet({
                   className="sr-only"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
-                    if (file) void uploadPhoto(file);
+                    if (file) setCropping(file);
                     e.target.value = '';
                   }}
                 />
@@ -339,6 +339,16 @@ export function MyAccountSheet({
           {othersMessage && <p className="text-sm text-[var(--muted)]">{othersMessage}</p>}
         </section>
       </div>
+      {cropping && (
+        <PhotoCropDialog
+          file={cropping}
+          onCancel={() => setCropping(null)}
+          onDone={(photo) => {
+            setCropping(null);
+            void uploadPhoto(photo);
+          }}
+        />
+      )}
       <ConfirmDialog
         open={confirmOthers}
         title="Sign out of other devices?"
