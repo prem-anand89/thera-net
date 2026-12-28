@@ -7,7 +7,9 @@ import { useDepartment } from '@/app/DepartmentContext';
 import { useShowTherapistComparison } from '@/components/useShowTherapistComparison';
 import { publicLogoUrl } from '@/lib/supabase';
 import { formatAmount } from '@/domain/money';
-import { fiscalYearOf, monthName, formatDateDM } from '@/domain/fiscalYear';
+import { fiscalYearOf, monthName, formatDateDM, monthDateRange } from '@/domain/fiscalYear';
+import { clinicTimezone, clinicToday } from '@/domain/clinicRegion';
+import { useWorkspaceScope } from '@/app/useWorkspaceScope';
 import { clinicBillingConfig, clinicShareLabels } from '@/domain/types';
 import { btnPrimary, btnSecondary, StatTile } from '@/components/ui';
 import { PRINT_BACK_TOUCH, PRINT_TOOLBAR_SAFE } from '@/lib/safeArea';
@@ -95,6 +97,22 @@ export function TrendsReviewPrintPage() {
   );
   const openPackages = useLiveQuery(() => dashboardService.openPackages(clinic.id), [clinic.id]);
   const stalePackages = useMemo(() => (openPackages ?? []).filter((p) => p.stale), [openPackages]);
+
+  // The same counts as the Enquiries card on screen, for the printed month.
+  const scope = useWorkspaceScope();
+  const showEnquiries = scope.isAdmin || scope.isManager;
+  const today = clinicToday(clinic);
+  const enquiries = useLiveQuery(
+    () =>
+      showEnquiries
+        ? dashboardService.enquiryJourney(clinic.id, monthDateRange(period), null, {
+            now: Date.now(),
+            today,
+            timeZone: clinicTimezone(clinic),
+          })
+        : undefined,
+    [clinic.id, period.year, period.month, today, showEnquiries]
+  )?.now;
 
   const showPostTax = useMemo(
     () => partnerSplit && (report?.total.tdsPaise ?? 0) > 0,
@@ -310,6 +328,31 @@ export function TrendsReviewPrintPage() {
                 layout="table"
               />
             </div>
+          </section>
+        )}
+
+        {enquiries && enquiries.asked + enquiries.questions.total > 0 && (
+          <section className="break-inside-avoid">
+            <h2 className="mb-2 text-sm font-bold text-[var(--ink)]">
+              Enquiries — {monthName(period.month)} {period.year}
+            </h2>
+            <div className="flex flex-wrap gap-2">
+              <StatTile label="Booked an appointment" value={`${enquiries.booked} of ${enquiries.asked}`} />
+              <StatTile label="Came to appointment" value={`${enquiries.came} of ${enquiries.dueSoFar}`} />
+              <StatTile label="Came back again" value={`${enquiries.cameBack} of ${enquiries.backEligible}`} />
+              <StatTile label="Billed from enquiries" value={formatAmount(enquiries.billedPaise)} />
+            </div>
+            {enquiries.whyNot.length > 0 && (
+              <p className="mt-2 text-xs text-[var(--muted)]">
+                Why they did not book: {enquiries.whyNot.map((r) => `${r.label.toLowerCase()} ${r.count}`).join(', ')}.
+              </p>
+            )}
+            {enquiries.questions.total > 0 && (
+              <p className="mt-1 text-xs text-[var(--muted)]">
+                {enquiries.questions.total} first asked a question; {enquiries.questions.becameRequest} went on to ask
+                for an appointment.
+              </p>
+            )}
           </section>
         )}
 
