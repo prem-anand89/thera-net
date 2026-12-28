@@ -1,11 +1,10 @@
 import type { Appointment, AppointmentRequest, Visit } from './types';
 import { CLOSE_REASONS, TOPICS, closeReasonLabel, enquiryKind, enquiryStage } from './enquiry';
+import { cameBackState } from './cameBack';
 import { dateInZone } from './assessment/clinicalPicture';
 import type { Paise } from './money';
 
 const DAY_MS = 86_400_000;
-/** A first visit newer than this is too recent to say whether the person came back. */
-const COME_BACK_DAYS = 14;
 
 export interface DateRange {
   from: string;
@@ -26,7 +25,7 @@ export interface EnquiryJourney {
   /** Booked less those still to come: the number `came` is out of. */
   dueSoFar: number;
   came: number;
-  /** Came, and either has a second visit or first came at least 14 days ago. */
+  /** Came, and can be judged: see `cameBackState`. */
   backEligible: number;
   cameBack: number;
   /** Came too recently to be counted in `backEligible`. */
@@ -66,7 +65,6 @@ export function enquiryJourney(
   for (const v of visits) {
     if (!v.deleted) visitsByPatient.set(v.patientId, [...(visitsByPatient.get(v.patientId) ?? []), v]);
   }
-  const recent = dateInZone(new Date(ctx.now - COME_BACK_DAYS * DAY_MS), ctx.timeZone);
 
   const out: EnquiryJourney = {
     asked: 0,
@@ -134,11 +132,10 @@ export function enquiryJourney(
         ? (visitsByPatient.get(arrived.patientId) ?? []).filter((v) => v.visitDate >= firstDay)
         : [];
       for (const v of since) billedVisits.set(v.id, v.actualBillPaise);
-      if (since.length >= 2) {
-        out.backEligible += 1;
-        out.cameBack += 1;
-      } else if (firstDay <= recent) out.backEligible += 1;
-      else out.tooSoon += 1;
+      const state = cameBackState(since, firstDay, ctx.today);
+      if (state === 'too_soon') out.tooSoon += 1;
+      else out.backEligible += 1;
+      if (state === 'back') out.cameBack += 1;
     }
   }
 

@@ -17,12 +17,11 @@ import {
 import { clinicBillingConfig, clinicShareLabels, type NoReturnReasonItem } from '@/domain/types';
 import type { MonthlyReport, TherapistMonthRow } from '@/services/reportService';
 import { EnquiriesStatsCard } from './EnquiriesStatsCard';
-import { InfoTip, SectionCard, th, td, tdNum, thNum, segOption, segTrack, filterChip } from '@/components/ui';
-import { ShowMoreFooter, useShowMore } from '@/components/ShowMore';
+import { ReferralSourcesCard } from './ReferralSourcesCard';
+import { SectionCard, segOption, segTrack, filterChip } from '@/components/ui';
 import { BarChart } from '@/components/BarChart';
 import { RevenueTrendPanel } from '@/components/RevenueTrendPanel';
 import { trendsRevenueLabel, trendsRevenuePaise } from '@/domain/trendsRevenue';
-import { PieChart } from '@/components/PieChart';
 import { TherapistComparisonCard } from '@/components/TherapistComparisonCard';
 import { useShowTherapistComparison } from '@/components/useShowTherapistComparison';
 import { ClinicUtilisationCard } from '@/components/ClinicUtilisationCard';
@@ -58,11 +57,11 @@ const TREND_WINDOWS: { key: Exclude<InsightsTrendPeriodMode, 'mom'>; label: stri
  *  filtered per-render rather than being a fixed list. */
 const DASHBOARD_SECTIONS: { key: string; label: string }[] = [
   { key: 'revenue', label: 'Revenue trend' },
-  { key: 'therapistComparison', label: 'Team performance' },
-  { key: 'utilisation', label: 'Clinic capacity' },
-  { key: 'singleVisit', label: 'Single-visit patients' },
   { key: 'enquiries', label: 'Enquiries' },
   { key: 'referralSources', label: 'Referral sources' },
+  { key: 'singleVisit', label: 'Single-visit patients' },
+  { key: 'therapistComparison', label: 'Team performance' },
+  { key: 'utilisation', label: 'Clinic capacity' },
   { key: 'modalityUsage', label: 'Treatment modalities' },
 ];
 
@@ -296,10 +295,6 @@ export function ReportsOverviewPage() {
   const singleVisitPatients = useLiveQuery(
     () => dashboardService.singleVisitPatients(clinic.id, undefined, department),
     [clinic.id, department]
-  );
-  const referralSources = useLiveQuery(
-    () => dashboardService.referralSourceStats(clinic.id, hasDepartmentFilter ? department : undefined),
-    [clinic.id, hasDepartmentFilter, department]
   );
   const modalityUsage = useLiveQuery(
     () => (clinic.clinicalDocsEnabled ? dashboardService.modalityUsage(clinic.id) : undefined),
@@ -556,46 +551,6 @@ export function ReportsOverviewPage() {
       (s.key !== 'modalityUsage' || showModalities) &&
       (s.key !== 'enquiries' || showEnquiries)
   );
-
-  // Referral sources — a slice is always "active" (defaults to the top
-  // source) so the detail panel never goes blank; clicking re-picks which
-  // one, but never toggles off to nothing (that's what PieChart's own
-  // deselect-to-null would otherwise do on a second click of the same slice).
-  const [referralSelectedSource, setReferralSelectedSource] = useState<string | null>(null);
-  const referralActive =
-    (referralSelectedSource
-      ? referralSources?.find((r) => r.source === referralSelectedSource)
-      : undefined) ?? referralSources?.[0];
-  const referralPieSources = useMemo(
-    () => (referralSources ?? []).filter((r) => r.count > 0),
-    [referralSources]
-  );
-  const referralPieSelectedIdx = referralActive
-    ? referralPieSources.findIndex((r) => r.source === referralActive.source)
-    : -1;
-  const referralUnvisitedSources = useMemo(
-    () => (referralSources ?? []).filter((r) => r.count === 0 && r.registered > 0),
-    [referralSources]
-  );
-  const referralNeedsDetail = referralActive?.detailLabel != null;
-  // Doctor / hospital / referring-patient names already merged by the service (spellings that normalise alike are one).
-  const referralDetailGroups = useMemo(
-    () =>
-      !referralActive || !referralNeedsDetail
-        ? []
-        : referralActive.groups.map(
-            (g) =>
-              [g.name, { patients: g.patients, visits: g.visits, revenuePaise: g.revenuePaise }] as [
-                string,
-                { patients: number; visits: number; revenuePaise: number },
-              ]
-          ),
-    [referralActive, referralNeedsDetail]
-  );
-  // Long lists (every patient under one source) collapse to a first page.
-  const referralResetKey = referralActive?.source ?? '';
-  const referralPatientsList = useShowMore(referralActive?.patients ?? [], referralResetKey, 5);
-  const referralGroupsList = useShowMore(referralDetailGroups, referralResetKey, 5);
 
   // The clinic's own "why didn't they come back" list
   const noReturnReasons = useLiveQuery(
@@ -892,6 +847,89 @@ export function ReportsOverviewPage() {
           </div>
         )}
 
+       <div className="flex flex-wrap items-center justify-between gap-2">
+         <h2 className="text-base font-semibold text-[var(--ink)]">Where patients come from</h2>
+         <div className={segTrack} role="group" aria-label="Period for enquiries and referrals">
+           <button type="button" className={segOption(sourcesSpan === 'month')} aria-pressed={sourcesSpan === 'month'} onClick={() => setSourcesSpan('month')}>
+             {monthLabel}
+           </button>
+           <button type="button" className={segOption(sourcesSpan === 'window')} aria-pressed={sourcesSpan === 'window'} onClick={() => setSourcesSpan('window')}>
+             {windowLabel}
+           </button>
+         </div>
+       </div>
+
+        {showEnquiries && (
+          <div
+            ref={(el) => {
+              if (el) sectionRefs.current.set('enquiries', el);
+              else sectionRefs.current.delete('enquiries');
+            }}
+            className="scroll-mt-[calc(var(--app-header-h,3.5rem)+3.5rem)]"
+          >
+            <EnquiriesStatsCard
+              clinicId={clinic.id}
+              today={todayIso}
+              timeZone={clinicTimezone(clinic)}
+              range={sourcesSpan === 'month' ? monthDateRange(focusMonth) : windowRange}
+              previous={sourcesSpan === 'month' ? monthDateRange(prevFocusMonth) : null}
+              periodLabel={sourcesSpan === 'month' ? monthLabel : windowLabel}
+              showBilled={showRevenue}
+              allDepartments={hasDepartmentFilter}
+            />
+          </div>
+        )}
+
+        <div
+          ref={(el) => {
+            if (el) sectionRefs.current.set('referralSources', el);
+            else sectionRefs.current.delete('referralSources');
+          }}
+          className="scroll-mt-[calc(var(--app-header-h,3.5rem)+3.5rem)]"
+        >
+          <ReferralSourcesCard
+            clinicId={clinic.id}
+            today={todayIso}
+            department={hasDepartmentFilter ? department : undefined}
+            range={sourcesSpan === 'month' ? monthDateRange(focusMonth) : windowRange}
+            previous={sourcesSpan === 'month' ? monthDateRange(prevFocusMonth) : null}
+            periodLabel={sourcesSpan === 'month' ? monthLabel : windowLabel}
+            windowLabel={windowLabel}
+            months={monthsInRange.map((m) => ({
+              ...monthDateRange(m),
+              label: monthName(m.month).slice(0, 3),
+              inProgress: m.year === currentYear && m.month === currentMonthNum,
+            }))}
+            showBilled={showRevenue && (scope.isAdmin || scope.isManager)}
+          />
+        </div>
+
+        <SingleVisitPatientsCard
+          patients={singleVisitPatients}
+          noReturnReasons={noReturnReasons}
+          onSetPatientReason={setPatientReason}
+          onToggleReasonActive={toggleReasonActive}
+          onAddReason={async (name, isClosed) => {
+            await repos.noReturnReasonCatalog.put({
+              id: crypto.randomUUID(),
+              clinicId: clinic.id,
+              name,
+              isClosed,
+              active: true,
+              updatedAt: new Date().toISOString(),
+            });
+          }}
+          clinicId={clinic.id}
+          clinicName={clinic.name}
+          expanded={singleVisitExpanded}
+          onExpandedChange={setSingleVisitExpanded}
+          defaultExpanded={false}
+          sectionRefCallback={(el) => {
+            if (el) sectionRefs.current.set('singleVisit', el);
+            else sectionRefs.current.delete('singleVisit');
+          }}
+        />
+
         {showRevenue && showTherapistComparison && (
           <div
             ref={(el) => {
@@ -928,32 +966,6 @@ export function ReportsOverviewPage() {
           </div>
         )}
 
-        <SingleVisitPatientsCard
-          patients={singleVisitPatients}
-          noReturnReasons={noReturnReasons}
-          onSetPatientReason={setPatientReason}
-          onToggleReasonActive={toggleReasonActive}
-          onAddReason={async (name, isClosed) => {
-            await repos.noReturnReasonCatalog.put({
-              id: crypto.randomUUID(),
-              clinicId: clinic.id,
-              name,
-              isClosed,
-              active: true,
-              updatedAt: new Date().toISOString(),
-            });
-          }}
-          clinicId={clinic.id}
-          clinicName={clinic.name}
-          expanded={singleVisitExpanded}
-          onExpandedChange={setSingleVisitExpanded}
-          defaultExpanded={false}
-          sectionRefCallback={(el) => {
-            if (el) sectionRefs.current.set('singleVisit', el);
-            else sectionRefs.current.delete('singleVisit');
-          }}
-        />
-
         {showModalities && (
           <div
             ref={(el) => {
@@ -982,247 +994,6 @@ export function ReportsOverviewPage() {
             </SectionCard>
           </div>
         )}
-
-        {showEnquiries && (
-          <div
-            ref={(el) => {
-              if (el) sectionRefs.current.set('enquiries', el);
-              else sectionRefs.current.delete('enquiries');
-            }}
-            className="scroll-mt-[calc(var(--app-header-h,3.5rem)+3.5rem)]"
-          >
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-semibold text-[var(--ink)]">Where patients come from</h2>
-              <div className={segTrack} role="group" aria-label="Period for enquiries">
-                <button type="button" className={segOption(sourcesSpan === 'month')} aria-pressed={sourcesSpan === 'month'} onClick={() => setSourcesSpan('month')}>
-                  {monthLabel}
-                </button>
-                <button type="button" className={segOption(sourcesSpan === 'window')} aria-pressed={sourcesSpan === 'window'} onClick={() => setSourcesSpan('window')}>
-                  {windowLabel}
-                </button>
-              </div>
-            </div>
-            <EnquiriesStatsCard
-              clinicId={clinic.id}
-              today={todayIso}
-              timeZone={clinicTimezone(clinic)}
-              range={sourcesSpan === 'month' ? monthDateRange(focusMonth) : windowRange}
-              previous={sourcesSpan === 'month' ? monthDateRange(prevFocusMonth) : null}
-              periodLabel={sourcesSpan === 'month' ? monthLabel : windowLabel}
-              showBilled={showRevenue}
-              allDepartments={hasDepartmentFilter}
-            />
-          </div>
-        )}
-
-        <div
-          ref={(el) => {
-            if (el) sectionRefs.current.set('referralSources', el);
-            else sectionRefs.current.delete('referralSources');
-          }}
-          className="scroll-mt-[calc(var(--app-header-h,3.5rem)+3.5rem)]"
-        >
-          <SectionCard
-            title="Referral sources"
-            badge={
-              <InfoTip
-                align="left"
-                text="Tap a slice to inspect its patients. Doctor and hospital referrals break down by partner name."
-              />
-            }
-          >
-            {referralSources && referralSources.length > 0 && referralActive ? (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="space-y-3">
-                  {referralPieSources.length > 0 && (
-                    <PieChart
-                      data={referralPieSources.map((r) => ({ label: r.source, value: r.count }))}
-                      showPercent
-                      selectedIndex={referralPieSelectedIdx >= 0 ? referralPieSelectedIdx : null}
-                      onSelect={(i) => {
-                        if (i != null && referralPieSources[i]) {
-                          setReferralSelectedSource(referralPieSources[i].source);
-                        }
-                      }}
-                    />
-                  )}
-                  {referralUnvisitedSources.length > 0 && (
-                    <div className="space-y-1.5" data-testid="referral-unvisited-sources">
-                      <p className="text-xs font-medium text-[var(--muted)]">
-                        Registered, no visits yet
-                      </p>
-                      <div className="flex flex-wrap gap-1.5">
-                        {referralUnvisitedSources.map((r) => {
-                          const selected = referralActive.source === r.source;
-                          return (
-                            <button
-                              key={r.source}
-                              type="button"
-                              aria-pressed={selected}
-                              onClick={() => setReferralSelectedSource(r.source)}
-                              className={`min-h-8 rounded-full border px-2.5 text-xs font-medium transition-colors ${
-                                selected
-                                  ? 'border-[var(--teal)] bg-[var(--teal-mist)] text-[var(--teal-strong)]'
-                                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
-                              }`}
-                            >
-                              {r.source} · {r.registered} registered
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-                <div>
-                  <div className="mb-2 flex items-baseline justify-between gap-2">
-                    <h3 className="text-sm font-medium text-[var(--ink)]">
-                      {referralActive.source}
-                    </h3>
-                    <span data-testid="referral-active-count" className="text-xs text-[var(--muted)]">
-                      {referralActive.patients.length === 0 && referralActive.registered > 0
-                        ? `${referralActive.registered} registered`
-                        : `${referralActive.patients.length} patient${referralActive.patients.length === 1 ? '' : 's'}`}
-                    </span>
-                  </div>
-                  {!hasDepartmentFilter && referralActive.registered > 0 && (
-                    <p data-testid="referral-conversion" className="mb-2 text-xs text-[var(--muted)]">
-                      {referralActive.registered} registered · {referralActive.visited} visited (
-                      {Math.round((referralActive.visited / referralActive.registered) * 100)}%) ·{' '}
-                      {referralActive.returned} returned
-                    </p>
-                  )}
-                  {referralActive.patients.length === 0 && referralActive.registered > 0 ? (
-                    <p className="rounded-lg border border-[var(--border)] bg-[var(--paper)]/50 px-3 py-2.5 text-xs text-[var(--muted)]">
-                      No visits recorded yet.
-                    </p>
-                  ) : (
-                    <>
-                  {/* Below tab: — boxed rows instead of a 3-4 column
-                        table too tight on a phone. */}
-                  <div className="tab:hidden space-y-1.5">
-                    {referralNeedsDetail
-                      ? referralGroupsList.visible.map(([name, g]) => (
-                        <div
-                          key={name}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-                        >
-                          <span className="min-w-0 truncate">{name}</span>
-                          <span className="font-num shrink-0 text-xs text-[var(--muted)]">
-                            {g.patients} patient{g.patients === 1 ? '' : 's'} · {g.visits} visit
-                            {g.visits === 1 ? '' : 's'} · {formatAmount(g.revenuePaise)}
-                          </span>
-                        </div>
-                      ))
-                      : referralPatientsList.visible.map((p) => (
-                        <div
-                          key={p.patientId}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-                        >
-                          <span className="min-w-0">
-                            <span className="block truncate">{p.patientName}</span>
-                            <span className="block text-xs text-[var(--muted)]">{p.mrno}</span>
-                          </span>
-                          <span className="font-num shrink-0 text-xs text-[var(--muted)]">
-                            {p.visitCount} visit{p.visitCount === 1 ? '' : 's'} ·{' '}
-                            {formatAmount(p.revenuePaise)}
-                          </span>
-                        </div>
-                      ))}
-                  </div>
-
-                  <div className="hidden tab:block overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-xs">
-                    <div className="overflow-x-auto overscroll-x-contain">
-                      <table className="min-w-full divide-y divide-[var(--border)]">
-                        {referralNeedsDetail ? (
-                          <>
-                            <thead className="bg-[var(--paper)]">
-                              <tr>
-                                <th className={th}>{referralActive.detailLabel ?? 'Name'}</th>
-                                <th className={thNum}>Patients</th>
-                                <th className={thNum}>Visits</th>
-                                <th className={thNum}>Revenue</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-[var(--border)] bg-[var(--surface)]">
-                              {referralGroupsList.visible.map(([name, g]) => (
-                                <tr key={name} className="hover:bg-[var(--paper)]/50 transition-colors">
-                                  <td className={`${td} font-medium`}>{name}</td>
-                                  <td className={tdNum}>{g.patients}</td>
-                                  <td className={tdNum}>{g.visits}</td>
-                                  <td className={tdNum}>{formatAmount(g.revenuePaise)}</td>
-                                </tr>
-                              ))}
-                            </tbody>
-                            <tfoot className="border-t-2 border-[var(--border)] bg-[var(--paper)] font-semibold text-sm">
-                              <tr>
-                                <td className={`${td} font-bold text-[var(--ink)]`}>
-                                  {referralGroupsList.hasMore ? `Total (all ${referralGroupsList.total})` : 'Total'}
-                                </td>
-                                <td className={`${tdNum} font-bold text-[var(--ink)]`}>
-                                  {referralDetailGroups.reduce((s, [, g]) => s + g.patients, 0)}
-                                </td>
-                                <td className={`${tdNum} font-bold text-[var(--ink)]`}>
-                                  {referralDetailGroups.reduce((s, [, g]) => s + g.visits, 0)}
-                                </td>
-                                <td className={`${tdNum} font-bold text-[var(--ink)]`}>
-                                  {formatAmount(referralDetailGroups.reduce((s, [, g]) => s + g.revenuePaise, 0))}
-                                </td>
-                              </tr>
-                            </tfoot>
-                          </>
-                        ) : (
-                          <>
-                            <thead className="bg-[var(--paper)]">
-                              <tr>
-                                <th className={th}>Patient</th>
-                                <th className={thNum}>Visits</th>
-                                <th className={thNum}>Revenue</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-[var(--border)] bg-[var(--surface)]">
-                              {referralPatientsList.visible.map((p) => (
-                                <tr key={p.patientId} className="hover:bg-[var(--paper)]/50 transition-colors">
-                                  <td className={td}>
-                                    <span className="font-medium">{p.patientName}</span>{' '}
-                                    <span className="text-[var(--muted)]">{p.mrno}</span>
-                                  </td>
-                                  <td className={tdNum}>{p.visitCount}</td>
-                                  <td className={tdNum}>{formatAmount(p.revenuePaise)}</td>
-                                </tr>
-                              ))}
-                            </tbody>
-                            <tfoot className="border-t-2 border-[var(--border)] bg-[var(--paper)] font-semibold text-sm">
-                              <tr>
-                                <td className={`${td} font-bold text-[var(--ink)]`}>
-                                  {referralPatientsList.hasMore ? `Total (all ${referralPatientsList.total})` : 'Total'}
-                                </td>
-                                <td className={`${tdNum} font-bold text-[var(--ink)]`}>
-                                  {referralActive.patients.reduce((s, p) => s + p.visitCount, 0)}
-                                </td>
-                                <td className={`${tdNum} font-bold text-[var(--ink)]`}>
-                                  {formatAmount(referralActive.patients.reduce((s, p) => s + p.revenuePaise, 0))}
-                                </td>
-                              </tr>
-                            </tfoot>
-                          </>
-                        )}
-                      </table>
-                    </div>
-                  </div>
-                  <ShowMoreFooter
-                    list={referralNeedsDetail ? referralGroupsList : referralPatientsList}
-                    noun={referralNeedsDetail ? 'entries' : 'patients'}
-                  />
-                    </>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <p className="py-8 text-center text-sm text-[var(--muted)]">No referral data yet.</p>
-            )}
-          </SectionCard>
-        </div>
       </div>
     </div>
   );

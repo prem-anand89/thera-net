@@ -1,15 +1,11 @@
 import type { SettlementVisit } from '@/domain/partnerSettlement';
 import { toLocalDateStr } from '@/domain/schedule';
 import {
-  REFERRING_SOURCE_LABELS,
-  referringSourceDetailLabel,
-  type Patient,
   type UUID,
   type Visit,
   type VisitItem,
   type AppointmentStatus,
 } from '@/domain/types';
-import { normalizeReferrerName } from '@/domain/patientReferral';
 import type { Paise } from '@/domain/money';
 import { lineNets } from '@/domain/visitLines';
 import { currentWeekRange, monthDateRange, type FyMonth } from '@/domain/fiscalYear';
@@ -31,6 +27,7 @@ import {
 } from '@/domain/paymentState';
 import type { Repos } from '@/repositories/types';
 import { enquiryJourney, openEnquiries, type DateRange } from '@/domain/enquiryStats';
+import { referralStats, type ReferralStats } from '@/domain/referralStats';
 import { inDepartment, invoiceDepartment, type Department } from '@/domain/departments';
 import { createReportService, type MonthlyReport } from './reportService';
 import { isCashInHand, isFullyPartnerCollected, partnerPaymentsByVisit } from '@/domain/paymentMethods';
@@ -171,66 +168,6 @@ export interface ConditionUsageRow {
  *  without inventing a taxonomy that doesn't exist. One slot short of
  *  SERIES_COLORS' 8 so "Other" itself gets its own stable color. */
 export const CONDITION_TOP_N = 7;
-
-/** Merges patients by the normalised referring name ("Dr. Mehta" = "Dr Mehta"), showing the most common spelling. */
-export function groupReferralDetails(rows: readonly ReferralSourcePatientRow[]): ReferralDetailGroup[] {
-  const groups = new Map<string, { spellings: Map<string, number>; patients: number; visits: number; revenue: number }>();
-  for (const r of rows) {
-    const raw = r.detail?.trim() ?? '';
-    const key = normalizeReferrerName(raw) || '\u0000unspecified';
-    const g = groups.get(key) ?? { spellings: new Map(), patients: 0, visits: 0, revenue: 0 };
-    if (raw) g.spellings.set(raw, (g.spellings.get(raw) ?? 0) + 1);
-    g.patients += 1;
-    g.visits += r.visitCount;
-    g.revenue += r.revenuePaise;
-    groups.set(key, g);
-  }
-  return [...groups.values()]
-    .map((g) => ({
-      name: [...g.spellings.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? 'Unspecified',
-      patients: g.patients,
-      visits: g.visits,
-      revenuePaise: g.revenue as Paise,
-    }))
-    .sort((a, b) => b.revenuePaise - a.revenuePaise);
-}
-
-export interface ReferralSourcePatientRow {
-  patientId: UUID;
-  patientName: string;
-  mrno: string;
-  /** patient.referringSourceDetail — the doctor/hospital name for those two sources, free text otherwise. */
-  detail: string | null;
-  visitCount: number;
-  revenuePaise: Paise;
-}
-
-/** One referring doctor / hospital / patient under a source, with spellings that normalise alike merged (R2). */
-export interface ReferralDetailGroup {
-  /** The most common spelling in the group ("Unspecified" when no name was recorded). */
-  name: string;
-  patients: number;
-  visits: number;
-  revenuePaise: Paise;
-}
-
-export interface ReferralSourceStat {
-  source: string;
-  count: number;
-  /** Conversion (R2): non-deleted patients tagged with this source (including those with no visit yet). */
-  registered: number;
-  /** Of those, how many have at least one visit in the department scope. */
-  visited: number;
-  /** Of those, how many have two or more visits in scope. */
-  returned: number;
-  /** Per referring name (merged by `normalizeReferrerName`); empty for a source with no detail field. */
-  groups: ReferralDetailGroup[];
-  revenuePaise: Paise;
-  avgRevenuePaise: Paise;
-  /** Detail-field label for this source (e.g. "Referring doctor"), or null if it needs none. */
-  detailLabel: string | null;
-  patients: ReferralSourcePatientRow[];
-}
 
 export interface RecentVisitRow {
   visitId: UUID;
@@ -855,7 +792,7 @@ export function createDashboardService(repos: Repos) {
      * Laser/Shockwave — the same preset list NoteEditorPage's Treatment
      * section already offers as a multi-select, see coreAssessment.ts) was
      * picked, across every consultation note on record — all-time, not
-     * month-scoped, matching referralSourceStats' own convention rather
+     * month-scoped, matching referralStats' own convention rather
      * than adding a note→visit date join just for this. Only meaningful
      * for a clinic with clinicalDocsEnabled; callers should gate on that
      * rather than this returning an empty list either way.
@@ -1408,7 +1345,6 @@ export function createDashboardService(repos: Repos) {
       return { newPackages, newPatients };
     },
 
-    /** Numbers → Enquiries card: counts from the requests and appointments already saved on the device. */
     /** What became of the enquiries in `range` (and in `previous`, to compare), plus what is open right now. */
     async enquiryJourney(
       clinicId: UUID,
@@ -1428,128 +1364,19 @@ export function createDashboardService(repos: Repos) {
       };
     },
 
-    /**
-     * Per-source visit/revenue totals, plus each source's contributing
-     * patients (with their referringSourceDetail free text) so the
-     * dashboard can drill down: Doctor/Hospital referral break down by
-     * the referring doctor/hospital name, every other source lists its
-     * patients directly. Referral source lives on Patient (one current
-     * value, not per-visit), so "revenue from a source" sums every visit
-     * by patients currently tagged with it.
-     */
-    async referralSourceStats(clinicId: UUID, department?: Department): Promise<ReferralSourceStat[]> {
-      const allVisits = await repos.visits.list({ clinicId });
+    /** Where new patients came from: see `domain/referralStats.ts`. Counts only the active department's visits. */
+    async referralStats(
+      clinicId: UUID,
+      period: { range: DateRange; previous: DateRange | null; months: readonly DateRange[]; today: string },
+      department?: Department
+    ): Promise<ReferralStats> {
+      const [allVisits, patients, sources] = await Promise.all([
+        repos.visits.list({ clinicId }),
+        repos.patients.list(clinicId),
+        repos.referringSourceCatalog.list(clinicId, true),
+      ]);
       const visits = department ? allVisits.filter((v) => inDepartment(department, v)) : allVisits;
-      const patients = await repos.patients.list(clinicId);
-      const patientById = new Map(patients.map((p) => [p.id, p]));
-      const sources = await repos.referringSourceCatalog.list(clinicId, true);
-      const sourceById = new Map(sources.map((s) => [s.id, s]));
-
-      const bySource = new Map<
-        string,
-        {
-          count: number;
-          revenuePaise: number;
-          detailLabel: string | null;
-          patients: Map<UUID, ReferralSourcePatientRow>;
-          registered: number;
-          visited: number;
-          returned: number;
-        }
-      >();
-      // The name a patient was referred by: the linked registered patient's name (R1), else the typed detail.
-      const detailOf = (p: Patient | undefined): string | null => {
-        if (!p) return null;
-        const referrer = p.referredByPatientId ? patientById.get(p.referredByPatientId) : undefined;
-        return referrer ? referrer.name : (p.referringSourceDetail ?? null);
-      };
-      const sourceOf = (p: Patient | undefined) => {
-        // referringSourceId is the source of truth for patients created after the
-        // catalog existed; older patients fall back to the legacy fixed-enum label.
-        const catalogSource = p?.referringSourceId ? sourceById.get(p.referringSourceId) : undefined;
-        const label = catalogSource
-          ? catalogSource.name
-          : p?.referringSource
-            ? REFERRING_SOURCE_LABELS[p.referringSource]
-            : 'Unknown';
-        const detailLabel = catalogSource
-          ? catalogSource.detailLabel
-          : p?.referringSource
-            ? referringSourceDetailLabel(p.referringSource)
-            : null;
-        return { label, detailLabel };
-      };
-      const entryFor = (label: string, detailLabel: string | null) => {
-        const entry = bySource.get(label) ?? {
-          count: 0,
-          revenuePaise: 0,
-          detailLabel,
-          patients: new Map(),
-          registered: 0,
-          visited: 0,
-          returned: 0,
-        };
-        bySource.set(label, entry);
-        return entry;
-      };
-      for (const v of visits) {
-        const patient = patientById.get(v.patientId);
-        const { label: sourceLabel, detailLabel } = sourceOf(patient);
-        const entry = entryFor(sourceLabel, detailLabel);
-        entry.count += 1;
-        entry.revenuePaise += v.actualBillPaise;
-        const patientRow = entry.patients.get(v.patientId) ?? {
-          patientId: v.patientId,
-          patientName: patient?.name ?? 'Unknown',
-          mrno: patient?.mrno ?? '—',
-          detail: detailOf(patient),
-          visitCount: 0,
-          revenuePaise: 0 as Paise,
-        };
-        patientRow.visitCount += 1;
-        patientRow.revenuePaise = (patientRow.revenuePaise + v.actualBillPaise) as Paise;
-        entry.patients.set(v.patientId, patientRow);
-      }
-
-      // Conversion (R2, Option A): every non-deleted patient tagged with the source counts as registered, visited needs
-      // one visit in scope, and returned needs two visits or a package (RF3).
-      const visitCountByPatient = new Map<UUID, number>();
-      const hasPackageByPatient = new Set<UUID>();
-      for (const v of visits) {
-        visitCountByPatient.set(v.patientId, (visitCountByPatient.get(v.patientId) ?? 0) + 1);
-        if (v.packageGroupId || (v.packageTotal ?? 0) > 1) {
-          hasPackageByPatient.add(v.patientId);
-        }
-      }
-      for (const patient of patients) {
-        if (patient.deletedAt) continue;
-        const { label, detailLabel } = sourceOf(patient);
-        const n = visitCountByPatient.get(patient.id) ?? 0;
-        // A source nobody has visited yet still shows (with 0 visits) in the clinic-wide view, so it is not hidden.
-        if (!bySource.has(label) && (department || label === 'Unknown')) continue;
-        const entry = entryFor(label, detailLabel);
-        entry.registered += 1;
-        if (n >= 1) entry.visited += 1;
-        if (n >= 2 || hasPackageByPatient.has(patient.id)) entry.returned += 1;
-      }
-
-      return Array.from(bySource.entries())
-        .map(([source, { count, revenuePaise, detailLabel, patients: patientRows, registered, visited, returned }]) => {
-          const rows = [...patientRows.values()].sort((a, b) => b.revenuePaise - a.revenuePaise);
-          return {
-            source,
-            count,
-            registered,
-            visited,
-            returned,
-            revenuePaise: revenuePaise as Paise,
-            avgRevenuePaise: (count ? Math.round(revenuePaise / count) : 0) as Paise,
-            detailLabel,
-            groups: detailLabel != null ? groupReferralDetails(rows) : [],
-            patients: rows,
-          };
-        })
-        .sort((a, b) => b.count - a.count);
+      return referralStats({ visits, patients, sources, ...period });
     },
   };
 }

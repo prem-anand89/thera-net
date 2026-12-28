@@ -1,11 +1,11 @@
 import { Link } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
-import type { ReactNode } from 'react';
 import { dashboardService } from '@/services';
 import { SectionCard, StatTile, InfoTip, pillSmAccent } from '@/components/ui';
 import type { DateRange, LabelCount } from '@/domain/enquiryStats';
 import { formatAmount } from '@/domain/money';
 import type { UUID } from '@/domain/types';
+import { Change } from './Change';
 
 /** Numbers › Trends → Enquiries: what became of the people who asked. Admin, manager and front desk (the caller gates). */
 export function EnquiriesStatsCard({
@@ -44,7 +44,7 @@ export function EnquiriesStatsCard({
       badge={
         <InfoTip
           align="left"
-          text="Appointment requests received in this period, followed to today. Duplicates are left out. Came back again means a second visit; people who first came under 14 days ago are not counted yet."
+          text="Appointment requests received in this period, followed to today. Duplicates are left out. Came back again means a second visit or a package; people who first came under 14 days ago are not counted yet."
         />
       }
       subtitle={`${periodLabel}${allDepartments ? ', all departments' : ''}`}
@@ -88,14 +88,14 @@ export function EnquiriesStatsCard({
               detail={bookedPct != null ? `${s.booked} of ${s.asked} requests` : 'requests'}
             />
             <StatTile
-              label="Came for the appointment"
+              label="Came to appointment"
               value={`${s.came} of ${s.dueSoFar}`}
               detail={s.toCome > 0 ? `${s.toCome} more still to come` : 'None still to come'}
             />
             <StatTile
               label="Came back again"
               value={`${s.cameBack} of ${s.backEligible}`}
-              detail={s.tooSoon > 0 ? `${s.tooSoon} came under 14 days ago` : 'Had a second visit'}
+              detail={s.tooSoon > 0 ? `${s.tooSoon} came under 14 days ago` : 'Second visit or a package'}
             />
             {showBilled ? (
               <StatTile
@@ -148,17 +148,6 @@ export function EnquiriesStatsCard({
         </div>
       )}
     </SectionCard>
-  );
-}
-
-function Change({ now, before, suffix }: { now: number; before: number | null; suffix: string }): ReactNode {
-  if (before == null || now === before) return null;
-  const up = now > before;
-  return (
-    <span className="ml-1.5 text-xs font-semibold" style={{ color: up ? 'var(--moss)' : 'var(--rust)' }}>
-      {up ? '▲' : '▼'} {Math.abs(now - before)}
-      {suffix}
-    </span>
   );
 }
 
