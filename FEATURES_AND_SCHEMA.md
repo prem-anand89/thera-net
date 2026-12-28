@@ -2801,6 +2801,8 @@ INDEXES: visit_id; (clinic_id, updated_at, id)
   gets one primary share = the bill) through `repos.visits.putWithChildren(visit, items, credits)` — ONE
   Dexie transaction, outbox entries queued visit, then lines, then shares. `visits.service_catalog_id` =
   first line; package columns come from the package line (a continuation, or a multi-session service).
+  **On a bill**, a package line counts what each session was charged (`price_paise`: the package once, then ₹0), never
+  `catalog_price_paise`, which every session of a package keeps in full (`listPricePaise`, `domain/invoiceLine.ts`).
   Both `create` and `updateLines` set `visits.service_lines_count` to the number of live lines written.
   A package continuation (on a line, or the old input's `packageGroupId`) must belong to the same patient
   ("That package belongs to another patient.").

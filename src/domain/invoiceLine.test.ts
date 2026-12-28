@@ -780,6 +780,27 @@ describe('invoice lines per service', () => {
     expect(lineReconciles(lineItems[0])).toBe(true);
   });
 
+  it('counts a package once, though every session keeps its full price', () => {
+    // As saved: each session's package line holds the whole package price, and only the first one charges it.
+    const dates = ['01', '02', '03', '05', '07', '10', '12'];
+    const visits = dates.map((day, i) =>
+      makeVisit({
+        id: `s${i}`, packageGroupId: 'pkg-7', sessionIndex: i + 1, packageTotal: 7, visitDate: `2026-10-${day}`,
+        catalogPricePaise: i === 0 ? rs(10500) : 0, actualBillPaise: i === 0 ? rs(8400) : 0, adjustmentPaise: i === 0 ? -rs(2100) : 0,
+      })
+    );
+    const items = dates.map((_, i) =>
+      makeItem({ id: `p${i}`, visitId: `s${i}`, isPackageLine: true, catalogPricePaise: rs(10500), pricePaise: i === 0 ? rs(10500) : 0 })
+    );
+    const { lineItems, totalPaise } = build(visits, items);
+    expect(lineItems).toHaveLength(1);
+    expect(lineItems[0]).toMatchObject({
+      catalogPricePaise: rs(10500), adjustmentPaise: -rs(2100), totalPaise: rs(8400), ratePerSessionPaise: rs(1500), billedSessionCount: 7,
+    });
+    expect(lineReconciles(lineItems[0])).toBe(true);
+    expect(totalPaise).toBe(rs(8400));
+  });
+
   it('a ₹0 package continuation plus a discounted add-on', () => {
     const pkg = 'pkg-2';
     const v = makeVisit({
