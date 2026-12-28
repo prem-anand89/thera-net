@@ -10,6 +10,15 @@ export interface Audience {
   people: { email: string; name: string | null; clinic: string }[];
   stopped: number;
 }
+export type AutoEmailKind = 'welcome' | 'start' | 'quiet' | 'upgrade';
+export interface AutoEmail {
+  kind: AutoEmailKind;
+  on: boolean;
+  subject: string;
+  body: string;
+  /** In the last 30 days. */
+  sent: number;
+}
 export interface Broadcast {
   id: UUID;
   kind: BroadcastKind;
@@ -275,6 +284,8 @@ export const platformAdminService = {
     call<number>('admin_send_broadcast', { p_id: m.id, p_subject: m.subject, p_body: m.body, p_kind: m.kind, p_clinics: m.clinics }),
   sendTest: (m: { id: UUID; subject: string; body: string; kind: BroadcastKind }) => call<void>('admin_send_test', { p_id: m.id, p_subject: m.subject, p_body: m.body, p_kind: m.kind }),
   broadcasts: () => call<Broadcast[]>('admin_broadcasts'),
+  autoEmails: () => call<AutoEmail[]>('admin_auto_emails'),
+  saveAutoEmail: (e: Pick<AutoEmail, 'kind' | 'on' | 'subject' | 'body'>) => call<void>('admin_save_auto_email', { p_kind: e.kind, p_on: e.on, p_subject: e.subject, p_body: e.body }),
   priceNotices: () => call<(NoticeDue & { clinicId: UUID; clinic: string; canEmail: boolean })[]>('admin_price_notices'),
   /** By clinic, the new price that was shown: one that has changed since is refused. */
   sendPriceNotices: (paise: Record<UUID, number>) => call<number>('admin_send_price_notices', { p_paise: paise }),

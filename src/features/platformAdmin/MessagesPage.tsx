@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { btnPrimary, btnSecondary, ConfirmDialog, Field, inputCls } from '@/components/ui';
+import { btnPrimary, btnSecondary, ConfirmDialog, Field, inputCls, pillSmNeutral, segBtn, segGroup } from '@/components/ui';
 import { formatDateDMY } from '@/domain/fiscalYear';
 import { PLAN_TIER_LABELS } from '@/domain/plans';
 import type { PlanTier, UUID } from '@/domain/types';
 import { platformAdminService, type AdminClinic, type Audience, type Broadcast, type BroadcastKind } from '@/services/platformAdminService';
+import { AutoEmails } from './AutoEmails';
 import { card } from './ClinicList';
+import { EmailPreview } from './EmailPreview';
 import { clinicStage, type ClinicStage } from './clinicStage';
 import { messageTemplates, type MessageTemplate } from './messageTemplates';
 
@@ -13,11 +15,34 @@ const TIERS: PlanTier[] = ['lite', 'solo', 'clinic', 'clinic_plus'];
 const many = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** One email to many clinics, sent by the server as TheraNet. Test and archived clinics never get one. */
-export function MessagesPage({ clinics, now }: { clinics: AdminClinic[]; now: number }) {
+/** Emails to clinics, sent by the server as TheraNet: one the owner writes now, or those that go by themselves. */
+export function MessagesPage(props: { clinics: AdminClinic[]; now: number }) {
+  const [view, setView] = useState<'write' | 'auto'>('write');
+  return (
+    <div className="space-y-4">
+      <div role="group" aria-label="Kind of email" className={segGroup}>
+        <button type="button" aria-pressed={view === 'write'} className={segBtn(view === 'write')} onClick={() => setView('write')}>
+          Write one
+        </button>
+        <button type="button" aria-pressed={view === 'auto'} className={segBtn(view === 'auto')} onClick={() => setView('auto')}>
+          Automatic
+        </button>
+      </div>
+      {/* Kept while the other view is open, so what is typed is still there on return. */}
+      <div hidden={view !== 'write'}>
+        <WriteMessage {...props} />
+      </div>
+      {view === 'auto' && <AutoEmails />}
+    </div>
+  );
+}
+
+/** One email to many clinics. Test and archived clinics never get one. */
+function WriteMessage({ clinics, now }: { clinics: AdminClinic[]; now: number }) {
   const real = useMemo(() => clinics.filter((c) => c.mark !== 'test' && !c.quiet?.archived).sort((a, b) => a.name.localeCompare(b.name)), [clinics]);
   const [who, setWho] = useState('all');
   const [picked, setPicked] = useState<UUID[]>([]);
+  const [find, setFind] = useState('');
   const [kind, setKind] = useState<BroadcastKind>('notice');
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
@@ -60,6 +85,7 @@ export function MessagesPage({ clinics, now }: { clinics: AdminClinic[]; now: nu
   const people = audience?.people.length ?? 0;
   const written = subject.trim() !== '' && body.trim() !== '';
   const first = audience?.people[0];
+  const found = real.filter((c) => c.name.toLowerCase().includes(find.trim().toLowerCase()));
   const unfilled = /\[[^\]]+\]/.test(`${subject}\n${body}`);
   const preview = (text: string) => text.replaceAll('{name}', first?.name ?? 'there').replaceAll('{clinic}', first?.clinic ?? 'your clinic');
 
@@ -139,16 +165,31 @@ export function MessagesPage({ clinics, now }: { clinics: AdminClinic[]; now: nu
           </select>
         </Field>
         {who === 'pick' && (
-          <ul aria-label="Clinics" className="max-h-56 overflow-y-auto rounded-xl border border-[var(--border)] px-3 py-1">
-            {real.map((c) => (
-              <li key={c.id}>
-                <label className="flex min-h-11 items-center gap-2.5 text-sm text-[var(--ink)]">
-                  <input type="checkbox" checked={picked.includes(c.id)} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, c.id] : p.filter((x) => x !== c.id)))} />
-                  <span className="min-w-0 break-words">{c.name}</span>
-                </label>
-              </li>
-            ))}
-          </ul>
+          <div className="rounded-xl border border-[var(--border)] p-2">
+            <input type="search" className={inputCls} aria-label="Find a clinic" placeholder="Find a clinic" value={find} onChange={(e) => setFind(e.target.value)} />
+            <div className="flex items-center justify-between gap-2 px-1 py-2 text-xs text-[var(--muted)]">
+              <span>{picked.length} chosen</span>
+              <span className="flex gap-2">
+                <button type="button" className={pillSmNeutral} onClick={() => setPicked((p) => [...new Set([...p, ...found.map((c) => c.id)])])}>
+                  Choose all
+                </button>
+                <button type="button" className={pillSmNeutral} onClick={() => setPicked([])}>
+                  Clear
+                </button>
+              </span>
+            </div>
+            <ul aria-label="Clinics" className="max-h-56 overflow-y-auto px-1">
+              {found.map((c) => (
+                <li key={c.id}>
+                  <label className="flex min-h-11 items-center gap-2.5 text-sm text-[var(--ink)]">
+                    <input type="checkbox" checked={picked.includes(c.id)} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, c.id] : p.filter((x) => x !== c.id)))} />
+                    <span className="min-w-0 break-words">{c.name}</span>
+                  </label>
+                </li>
+              ))}
+              {found.length === 0 && <li className="py-3 text-sm text-[var(--muted)]">No clinic by that name.</li>}
+            </ul>
+          </div>
         )}
         <fieldset className="space-y-1">
           <legend className="mb-1 text-sm font-medium text-[var(--ink)]">Type</legend>
@@ -175,53 +216,72 @@ export function MessagesPage({ clinics, now }: { clinics: AdminClinic[]; now: nu
         </Field>
         <p className="text-xs text-[var(--muted)]">{'{name}'} and {'{clinic}'} are filled in for each person.</p>
         {unfilled && <p className="text-sm font-medium text-[var(--ink)]">Replace the parts in [square brackets] before sending.</p>}
-        {written && (
-          <div aria-label="Preview" role="group" className="rounded-xl border border-[var(--border)] bg-[var(--paper)] px-3.5 py-3 text-sm text-[var(--ink)]">
-            <p className="text-xs text-[var(--muted)]">As {first ? (first.name ?? first.email) : 'the first person'} will see it</p>
-            <p className="mt-1 font-semibold break-words">{preview(subject)}</p>
-            <p className="mt-1 whitespace-pre-wrap break-words">{preview(body)}</p>
+      </section>
+      <div className="space-y-4">
+        <section aria-label="Check and send" className={`${card} space-y-3 p-4 tab:p-5`}>
+          <h2 className="font-display text-lg font-semibold text-[var(--ink)]">Preview</h2>
+          {written ? (
+            <div aria-label="Preview" role="group" className="space-y-1">
+              <p className="text-xs text-[var(--muted)]">As {first ? (first.name ?? first.email) : 'the first person'} will see it</p>
+              <EmailPreview subject={preview(subject)} body={preview(body)} footer={kind === 'news' ? 'With a link to stop product news.' : 'Sent to each clinic’s admins.'} />
+            </div>
+          ) : (
+            <p className="text-sm text-[var(--muted)]">Write a subject and message, or start from a template.</p>
+          )}
+          <p role="status" className="text-sm font-medium text-[var(--ink)]">
+            {audience === null
+              ? 'Counting…'
+              : `Goes to ${people === 1 ? '1 person' : `${people} people`}${audience.stopped > 0 ? `; ${audience.stopped} stopped product news` : ''}.`}
+          </p>
+          {people > 0 && (
+            <details className="text-sm text-[var(--muted)]">
+              <summary className="flex min-h-11 cursor-pointer items-center">See who</summary>
+              <ul className="max-h-48 space-y-1 overflow-y-auto">
+                {audience!.people.map((a) => (
+                  <li key={a.email} className="break-words">
+                    {a.name ?? a.email} · {a.clinic}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+          {unfilled && <p className="text-sm font-medium text-[var(--ink)]">Replace the parts in [square brackets] before sending.</p>}
+          {error && (
+            <p role="alert" className="text-sm text-[var(--error)]">
+              {error}
+            </p>
+          )}
+          {notice && (
+            <p role="status" className="rounded-xl bg-[var(--moss-light)] px-3.5 py-2.5 text-sm font-medium text-[var(--moss-strong)]">
+              {notice}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={btnPrimary} disabled={busy || !written || unfilled || people === 0} onClick={() => setConfirm(true)}>
+              Send
+            </button>
+            <button type="button" className={btnSecondary} disabled={busy || !written} onClick={() => void sendTest()}>
+              Send me a test
+            </button>
           </div>
-        )}
-        <p role="status" className="text-sm text-[var(--muted)]">
-          {audience === null
-            ? 'Counting…'
-            : `Goes to ${people === 1 ? '1 person' : `${people} people`}${audience.stopped > 0 ? `; ${audience.stopped} stopped product news` : ''}.`}
-        </p>
-        {error && (
-          <p role="alert" className="text-sm text-[var(--error)]">
-            {error}
-          </p>
-        )}
-        {notice && (
-          <p role="status" className="rounded-xl bg-[var(--moss-light)] px-3.5 py-2.5 text-sm font-medium text-[var(--moss-strong)]">
-            {notice}
-          </p>
-        )}
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className={btnPrimary} disabled={busy || !written || unfilled || people === 0} onClick={() => setConfirm(true)}>
-            Send
-          </button>
-          <button type="button" className={btnSecondary} disabled={busy || !written} onClick={() => void sendTest()}>
-            Send me a test
-          </button>
-        </div>
-      </section>
-      <section aria-label="Sent" className={`${card} space-y-2 p-4 tab:p-5`}>
-        <h2 className="font-display text-lg font-semibold text-[var(--ink)]">Sent</h2>
-        {sent?.length === 0 && <p className="text-sm text-[var(--muted)]">Nothing sent yet.</p>}
-        <ul className="divide-y divide-[var(--border)]">
-          {sent?.map((b) => (
-            <li key={b.id} className="py-2.5 text-sm">
-              <p className="font-medium break-words text-[var(--ink)]">{b.subject}</p>
-              <p className="text-xs text-[var(--muted)]">
-                {formatDateDMY(b.at.slice(0, 10))} · {b.kind === 'news' ? 'Product news' : 'Important notice'} · {b.sent} of {b.total} sent
-                {b.failing > 0 ? ` · ${b.failing} being tried again` : ''}
-              </p>
-            </li>
-          ))}
-        </ul>
-        <p className="text-xs text-[var(--muted)]">Up to 200 a day go out; the rest follow the next day.</p>
-      </section>
+        </section>
+        <section aria-label="Sent" className={`${card} space-y-2 p-4 tab:p-5`}>
+          <h2 className="font-display text-lg font-semibold text-[var(--ink)]">Sent</h2>
+          {sent?.length === 0 && <p className="text-sm text-[var(--muted)]">Nothing sent yet.</p>}
+          <ul className="divide-y divide-[var(--border)]">
+            {sent?.map((b) => (
+              <li key={b.id} className="py-2.5 text-sm">
+                <p className="font-medium break-words text-[var(--ink)]">{b.subject}</p>
+                <p className="text-xs text-[var(--muted)]">
+                  {formatDateDMY(b.at.slice(0, 10))} · {b.kind === 'news' ? 'Product news' : 'Important notice'} · {b.sent} of {b.total} sent
+                  {b.failing > 0 ? ` · ${b.failing} being tried again` : ''}
+                </p>
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-[var(--muted)]">Up to 200 a day go out; the rest follow the next day.</p>
+        </section>
+      </div>
       <ConfirmDialog
         open={replacing !== null}
         title="Replace what you wrote?"

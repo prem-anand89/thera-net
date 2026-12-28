@@ -80,3 +80,42 @@ describe('messaging clinics', () => {
     expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toContain('everything has synced');
   });
 });
+
+describe('automatic emails', () => {
+  const email = { kind: 'welcome', on: false, subject: 'Welcome, {clinic}', body: 'Hi {name}', sent: 0 };
+  beforeEach(() => {
+    rpc.mockImplementation(async (fn: string) => {
+      if (fn === 'admin_auto_emails') return { data: [email, { ...email, kind: 'upgrade', on: true, subject: 'Pay', body: '{paylink}', sent: 2 }], error: null };
+      if (fn === 'admin_audience') return { data: { people: [], stopped: 0 }, error: null };
+      return { data: [], error: null };
+    });
+  });
+  const openTab = async () => {
+    render(<MessagesPage clinics={clinics} now={now} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Automatic' }));
+    return screen.findByRole('switch', { name: 'Welcome' });
+  };
+
+  it('asks before turning one on, and turns one off at once', async () => {
+    const welcome = await openTab();
+    fireEvent.click(welcome);
+    expect(calls('admin_save_auto_email')).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
+    await waitFor(() => expect(calls('admin_save_auto_email')[0]).toMatchObject({ p_kind: 'welcome', p_on: true }));
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Finish your upgrade' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('switch', { name: 'Finish your upgrade' }));
+    await waitFor(() => expect(calls('admin_save_auto_email')[1]).toMatchObject({ p_kind: 'upgrade', p_on: false }));
+  });
+
+  it('edits the wording without changing the switch, and sends a filled-in test', async () => {
+    await openTab();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Welcome' }));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.click(dialog.getByRole('button', { name: 'Send me a test' }));
+    expect(await dialog.findByText('On its way to your email.')).toBeInTheDocument();
+    expect(calls('admin_send_test')[0]).toMatchObject({ p_subject: 'Welcome, Apex Physio', p_body: 'Hi Asha', p_kind: 'notice' });
+    fireEvent.change(dialog.getByLabelText('Subject'), { target: { value: 'New words' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls('admin_save_auto_email')[0]).toMatchObject({ p_kind: 'welcome', p_on: false, p_subject: 'New words' }));
+  });
+});
