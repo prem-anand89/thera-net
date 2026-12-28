@@ -11,9 +11,10 @@ const PREVIEW_PAD = '&#847;&zwnj;&nbsp;'.repeat(90);
 
 /**
  * The logo at the top of every email. A PNG, because Gmail and Outlook do not show SVG, on white so that a dark mail app
- * cannot hide the name. Where pictures are off, the name shows instead.
+ * cannot hide the name. Where pictures are off, the name shows instead. Mail apps keep a copy by address: a changed
+ * picture needs a new file name.
  */
-const LOGO_URL = 'https://thera-net-three.vercel.app/logo-email.png';
+const LOGO_URL = 'https://thera-net-three.vercel.app/logo-email-card.png';
 
 /** The card every staff email sits in. `body` and `footer` are HTML: escape what goes in them. */
 export function emailShell(input: { preview: string; title: string; body: string; button?: { label: string; url: string }; footer: string }): string {
