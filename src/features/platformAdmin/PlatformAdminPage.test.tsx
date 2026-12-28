@@ -18,6 +18,7 @@ import type { AdminClinic, AdminPrices } from '@/services/platformAdminService';
 import { prices } from '@/test/adminPrices';
 import { money } from '@/test/clinicMoney';
 import { PlatformAdminPage } from './PlatformAdminPage';
+import { planEnds } from './ClinicList';
 
 const at = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
 const clinic = (change: Partial<AdminClinic>): AdminClinic => ({
@@ -436,3 +437,16 @@ describe('writing to a clinic', () => {
     expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Send' })).toBeDisabled();
   });
 });
+
+describe('when a plan ends', () => {
+  it.each<[Partial<AdminClinic>, string]>([
+    [{}, 'No end date, not yet paid'],
+    [{ tier: 'lite' }, 'No end date, free plan'],
+    [{ mark: 'free' }, 'No end date, complimentary'],
+    [{ paidUntil: '2027-01-12', daysLeft: 15 }, '12/01/27'],
+    [{ paidUntil: '2026-01-12', daysLeft: -3 }, '12/01/26 (ended)'],
+  ])('%o reads “%s”', (change, text) => {
+    expect(planEnds(clinic(change))).toBe(text);
+  });
+});
+
