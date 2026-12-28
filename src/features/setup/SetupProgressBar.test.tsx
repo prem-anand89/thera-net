@@ -22,10 +22,10 @@ vi.mock('./useSetupProgress', () => ({
       servicesPriced: false,
       hasTherapist: true,
       teamInvited: false,
-      therapistsLinked: true,
+      loginsMatched: true,
       visitLogged: false,
       backedUp: false,
-      unlinkedTherapistCount: 0,
+      unmatchedLoginCount: 0,
       catalogEmpty: false,
     };
     return {

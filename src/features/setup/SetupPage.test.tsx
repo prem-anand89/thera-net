@@ -17,10 +17,10 @@ const signals: SetupSignals = {
   servicesPriced: true,
   hasTherapist: true,
   teamInvited: true,
-  therapistsLinked: true,
+  loginsMatched: true,
   visitLogged: false,
   backedUp: false,
-  unlinkedTherapistCount: 0,
+  unmatchedLoginCount: 0,
   catalogEmpty: false,
 };
 vi.mock('./useSetupProgress', () => ({

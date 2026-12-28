@@ -64,10 +64,10 @@ describe('Hours & closures with no Edit button', () => {
       servicesPriced: true,
       hasTherapist: true,
       teamInvited: true,
-      therapistsLinked: true,
+      loginsMatched: true,
       visitLogged: true,
       backedUp: true,
-      unlinkedTherapistCount: 0,
+      unmatchedLoginCount: 0,
       catalogEmpty: false,
       clinicHoursSet: Boolean(saved.hoursConfirmedAt),
     };
