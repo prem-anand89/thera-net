@@ -76,7 +76,7 @@ export function LeaveBalancesCard({
                   className={`block h-full w-full rounded-2xl bg-[var(--surface)] px-4 py-3 text-left hover:bg-[var(--teal-mist)] ${on ? 'ring-2 ring-[var(--teal)]' : ''}`}
                 >
                   <span className="flex min-h-9 items-center gap-2.5">
-                    <PersonAvatar name={p.label} color={p.color} />
+                    <PersonAvatar name={p.label} color={p.color} photoPath={p.photoPath} />
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-medium text-[var(--ink)]">{p.label}</span>
                       <ToApprove mine={mine} india={india} />

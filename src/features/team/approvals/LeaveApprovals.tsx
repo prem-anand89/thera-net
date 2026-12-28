@@ -119,7 +119,7 @@ export function LeaveApprovals({ clinic, people, onCount }: { clinic: Clinic; pe
           return (
             <ApprovalRow
               key={r.id}
-              person={{ name: nameOf(r), color: p?.color, therapistId: r.therapistId, staffId: r.staffId }}
+              person={{ name: nameOf(r), color: p?.color, photoPath: p?.photoPath, therapistId: r.therapistId, staffId: r.staffId }}
               when={leaveRangeLabel(r.startDate, r.endDate)}
               warning={
                 short || away.length > 0 || booked > 0 ? (

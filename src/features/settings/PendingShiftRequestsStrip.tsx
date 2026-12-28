@@ -112,7 +112,7 @@ export function PendingShiftRequestsStrip({
             return (
               <ApprovalRow
                 key={req.id}
-                person={{ name, color: therapist ? therapistColor(therapist.id, therapist.color) : undefined, therapistId: therapist?.id }}
+                person={{ name, color: therapist ? therapistColor(therapist.id, therapist.color) : undefined, photoPath: therapist?.photoPath, therapistId: therapist?.id }}
                 actions={
                   declineOpenId === req.id ? (
                     <div className="w-full space-y-2">

@@ -123,7 +123,7 @@ export function ShiftCoverageGrid({ therapists, templates, approvedAssignments, 
                             aria-label={`Edit ${therapist.name}'s schedule`}
                             className="flex w-full items-center gap-3 text-left"
                           >
-                            <PersonAvatar name={therapist.name} color={therapist.color ?? undefined} />
+                            <PersonAvatar name={therapist.name} color={therapist.color ?? undefined} photoPath={therapist.photoPath} />
                             <span className="min-w-0 flex-1 break-words text-sm font-medium text-[var(--ink)]">{therapist.name}</span>
                             <span aria-hidden className="hidden shrink-0 text-caption text-[var(--muted)] opacity-0 transition-opacity group-hover:opacity-100 desktop:inline">
                               Edit ›

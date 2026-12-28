@@ -103,6 +103,7 @@ export function TeamLeavePage() {
     return (r: LeaveRequest) => map.get(leavePersonKey(r)) ?? r.personName ?? 'Someone';
   }, [people]);
   const colorOf = (r: LeaveRequest) => people?.find((p) => p.key === leavePersonKey(r))?.color;
+  const photoOf = (r: LeaveRequest) => people?.find((p) => p.key === leavePersonKey(r))?.photoPath;
   // Leave whose days no longer match the person's current hours (a shift changed after it was asked for).
   const staleById = useMemo(() => new Map(staleLeave(rows ?? [], people ?? [], today).map((s) => [s.request.id, s])), [rows, people, today]);
   // Nobody decides or changes their own leave except an admin (the server enforces the same rule).
@@ -335,7 +336,7 @@ export function TeamLeavePage() {
                   return (
                     <li key={r.id} id={`leave-card-${r.id}`} className="px-4 py-3">
                       <div className="flex items-start gap-3">
-                        <PersonAvatar name={nameOf(r)} color={colorOf(r)} />
+                        <PersonAvatar name={nameOf(r)} color={colorOf(r)} photoPath={photoOf(r)} />
                         <div className="min-w-0 flex-1">
                           <p className="text-sm font-medium text-[var(--ink)]">
                             <PersonLink therapistId={r.therapistId} staffId={r.staffId}>{nameOf(r)}</PersonLink>
@@ -375,6 +376,7 @@ export function TeamLeavePage() {
           india={india}
           nameOf={nameOf}
           colorOf={colorOf}
+          photoOf={photoOf}
           picked={picked}
           onPick={setPicked}
           onExport={(which) => downloadCsv(leaveFilename(today), leaveCsv([...which], nameOf, india))}

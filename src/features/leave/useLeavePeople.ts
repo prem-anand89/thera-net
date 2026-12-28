@@ -11,6 +11,8 @@ import { CLINIC_STAFF_CHANGED_EVENT } from '@/services/clinicStaffService';
 
 /** Someone leave can be recorded for, with what is needed to count their leave days. */
 export interface LeavePerson {
+  /** Therapists only. */
+  photoPath?: string | null;
   key: string;
   label: string;
   /** Which roster row: exactly one is set. */
@@ -72,6 +74,7 @@ export function useLeavePeople(clinic: Clinic, canReadStaff: boolean, opts?: { i
       therapistId: t.id,
       kind: 'therapist',
       color: therapistColor(t.id, t.color),
+      photoPath: t.photoPath ?? null,
       userId: t.userId ?? null,
       workingOn: (date) => therapistWorkingOn(t.workingHours, date, opHours),
       closedOn: (date) => closedForPerson(clinic, t.careLocations, date, closedDates),

@@ -11,10 +11,11 @@ import { addDays, toLocalDateStr, type ClosedDayInfo, type ClosedRange } from '@
 import { IconChevronLeft, IconChevronRight } from '@/components/StatIcons';
 import { LoadLine, type LoadSummary } from './LoadLine';
 import { loadDots } from './loadDots';
+import { TherapistFace } from './TherapistFace';
 
 export { loadDots };
 
-type RailTherapist = { id: UUID; name: string; color: string; summary: LoadSummary };
+type RailTherapist = { id: UUID; name: string; color: string; photoPath?: string | null; summary: LoadSummary };
 /** Per-day state for the mini month: closed, free time left, appointments booked. */
 export type RailDayState = { closed: ClosedDayInfo; hasFreeTime: boolean; booked: number };
 
@@ -94,12 +95,12 @@ export function ScheduleRail({
                     
                     <div className="relative shrink-0 mt-0.5">
                       <div
-                        className={`flex h-10 w-10 items-center justify-center rounded-full border-[2px] bg-[var(--surface)] text-[13px] font-semibold transition-all ${
+                        className={`flex h-10 w-10 items-center justify-center overflow-hidden rounded-full border-[2px] bg-[var(--surface)] text-[13px] font-semibold transition-all ${
                           on ? 'text-[var(--ink)]' : 'border-transparent text-[var(--muted)] opacity-70 bg-[var(--paper)]'
                         }`}
                         style={on ? { borderColor: therapist.color } : {}}
                       >
-                        {therapistInitials(therapist.name)}
+                        <TherapistFace initials={therapistInitials(therapist.name)} photoPath={therapist.photoPath} dim={!on} />
                       </div>
                       
                       {on && (

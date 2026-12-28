@@ -93,7 +93,7 @@ export function LeaveByPerson({
                 return (
                   <Fragment key={p.key}>
                     <div className="sticky left-0 z-20 flex min-h-14 items-center gap-2 border-b border-[var(--border)] bg-[var(--surface)] py-1.5 pl-3 pr-2" style={{ gridRow: r, gridColumn: 1 }}>
-                      <PersonAvatar name={p.label} color={p.color} size="sm" />
+                      <PersonAvatar name={p.label} color={p.color} photoPath={p.photoPath} size="sm" />
                       <span className="min-w-0">
                         <span className="block truncate text-sm font-medium text-[var(--ink)]" title={p.label}>
                           <PersonLink therapistId={p.therapistId} staffId={p.staffId}>{p.label}</PersonLink>

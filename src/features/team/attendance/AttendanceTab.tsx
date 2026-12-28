@@ -239,7 +239,7 @@ export function AttendanceTab({ onOpenStaff, shifts, onReady }: { onOpenStaff?: 
                 {g.rows.map((r) => (
                   <li key={r.key} className={`${rowGrid} py-1.5`}>
                     <div className="flex min-w-0 items-center gap-3">
-                      <PersonAvatar name={r.name} color={byKey.get(r.key)?.color} />
+                      <PersonAvatar name={r.name} color={byKey.get(r.key)?.color} photoPath={byKey.get(r.key)?.photoPath} />
                       <div className="min-w-0">
                         <span className="block truncate text-sm font-medium text-[var(--ink)]">{nameOf(r)}</span>
                         <StatusLine row={r} zone={zone} missing={g.id === 'missing'} />
@@ -270,7 +270,7 @@ export function AttendanceTab({ onOpenStaff, shifts, onReady }: { onOpenStaff?: 
             <ul aria-label="Not tracked" className="pb-3">
               {untracked.map((r) => (
                 <li key={r.key} className="flex items-center gap-3 px-4 py-1.5">
-                  <PersonAvatar name={r.name} color={byKey.get(r.key)?.color} />
+                  <PersonAvatar name={r.name} color={byKey.get(r.key)?.color} photoPath={byKey.get(r.key)?.photoPath} />
                   <div className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium text-[var(--ink)]">{nameOf(r)}</span>
                     <span className="block text-label text-[var(--muted)]">Doesn’t clock in or out</span>

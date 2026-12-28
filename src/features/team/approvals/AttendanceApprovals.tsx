@@ -136,6 +136,7 @@ export function AttendanceApprovals({ clinic, people, onCount }: { clinic: Clini
   const personOf = (x: { kind: 'therapist' | 'staff' | null; personId: string | null; name: string }): ApprovalPerson => ({
     name: x.name,
     color: byKey.get(personKey(x.kind, x.personId))?.color,
+    photoPath: byKey.get(personKey(x.kind, x.personId))?.photoPath,
     therapistId: x.kind === 'therapist' ? x.personId : null,
     staffId: x.kind === 'staff' ? x.personId : null,
   });
