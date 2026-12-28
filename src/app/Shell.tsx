@@ -332,7 +332,7 @@ export function Shell() {
   // unauthenticated (no session at all, not even a recovery one). Must
   // render before the `!session` check below would otherwise bounce an
   // anonymous patient to LoginPage.
-  if (pathname.startsWith('/f/') || pathname.startsWith('/book/') || pathname.startsWith('/p/') || (pathname.startsWith('/pay/') && !stillLeaving)) {
+  if (pathname.startsWith('/f/') || pathname.startsWith('/book/') || pathname.startsWith('/p/') || pathname.startsWith('/unsubscribe/') || (pathname.startsWith('/pay/') && !stillLeaving)) {
     return (
       <Suspense fallback={<AppLoading />}>
         <Outlet />

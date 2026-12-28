@@ -12,6 +12,8 @@ export interface OwnerMessageRow {
   subject: string;
   body: string;
   attempt: number;
+  /** For product news: the key of the link that stops it. */
+  unsubscribe?: string | null;
 }
 
 /** A blank line starts a paragraph, and a web address can be pressed. Everything else stays as typed. */
@@ -26,15 +28,16 @@ const toHtml = (body: string) =>
     })
     .join('\n    ');
 
-export function ownerMessageEmail(r: OwnerMessageRow, supportEmail: string): SupportEmail {
+export function ownerMessageEmail(r: OwnerMessageRow, supportEmail: string, appOrigin: string): SupportEmail {
   const subject = oneLine(r.subject);
   const body = r.body.replace(/\r\n?/g, '\n').trim();
   const why = r.clinic_name ? `You're receiving this because you are an admin of ${escapeHtml(oneLine(r.clinic_name))} on TheraNet.` : "You're receiving this because you have a TheraNet login.";
+  const stop = r.unsubscribe ? `${appOrigin.replace(/\/+$/, '')}/unsubscribe/${r.unsubscribe}` : null;
   return {
     to: { email: r.to_email, ...(r.to_name ? { name: oneLine(r.to_name) } : {}) },
     replyTo: { email: supportEmail, name: 'TheraNet' },
     subject,
-    html: emailShell({ preview: oneLine(body).slice(0, 120), title: subject, body: toHtml(body), footer: why }),
-    text: body,
+    html: emailShell({ preview: oneLine(body).slice(0, 120), title: subject, body: toHtml(body), footer: stop ? `${why}<br /><a href="${escapeHtml(stop)}" style="color:#777777;">Stop product news</a>` : why }),
+    text: stop ? `${body}\n\nStop product news: ${stop}` : body,
   };
 }

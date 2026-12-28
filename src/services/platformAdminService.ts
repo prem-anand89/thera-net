@@ -5,6 +5,21 @@ import { getSupabase } from '@/lib/supabase';
 /** normal, free by choice (partners, testers), or a test clinic. */
 export type BillingMark = 'normal' | 'free' | 'test';
 
+export type BroadcastKind = 'notice' | 'news';
+export interface Audience {
+  people: { email: string; name: string | null; clinic: string }[];
+  stopped: number;
+}
+export interface Broadcast {
+  id: UUID;
+  kind: BroadcastKind;
+  subject: string;
+  at: string;
+  total: number;
+  sent: number;
+  failing: number;
+}
+
 /** One clinic as `admin_clinics()` gives it: counts, never a patient's details. */
 export interface AdminClinic {
   id: UUID;
@@ -254,6 +269,12 @@ export const platformAdminService = {
   /** Sent by the server as TheraNet, to a clinic's main contact or to a login without a clinic. */
   sendMessage: (m: { id: UUID; subject: string; body: string; clinicId: UUID | null; userId: UUID | null }) =>
     call<void>('admin_send_message', { p_id: m.id, p_subject: m.subject, p_body: m.body, p_clinic: m.clinicId, p_user: m.userId }),
+  /** Who one email to these clinics would reach: their admins, once each. `stopped`: how many have stopped product news. */
+  audience: (clinics: UUID[], kind: BroadcastKind) => call<Audience>('admin_audience', { p_clinics: clinics, p_kind: kind }),
+  sendBroadcast: (m: { id: UUID; subject: string; body: string; kind: BroadcastKind; clinics: UUID[] }) =>
+    call<number>('admin_send_broadcast', { p_id: m.id, p_subject: m.subject, p_body: m.body, p_kind: m.kind, p_clinics: m.clinics }),
+  sendTest: (m: { id: UUID; subject: string; body: string; kind: BroadcastKind }) => call<void>('admin_send_test', { p_id: m.id, p_subject: m.subject, p_body: m.body, p_kind: m.kind }),
+  broadcasts: () => call<Broadcast[]>('admin_broadcasts'),
   priceNotices: () => call<(NoticeDue & { clinicId: UUID; clinic: string; canEmail: boolean })[]>('admin_price_notices'),
   /** By clinic, the new price that was shown: one that has changed since is refused. */
   sendPriceNotices: (paise: Record<UUID, number>) => call<number>('admin_send_price_notices', { p_paise: paise }),

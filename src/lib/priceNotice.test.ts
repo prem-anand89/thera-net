@@ -112,10 +112,16 @@ it('the warning to a clinic that was never used names the day, and says how to k
 });
 
 it('what the owner writes is sent as typed, safely, with addresses that can be pressed', () => {
-  const mail = ownerMessageEmail({ message_id: 'm1', clinic_name: 'Apex <Physio>', to_email: 'asha@example.com', to_name: 'Asha', subject: 'A new\nlogo', body: 'Hi <b>Asha</b>,\r\n\r\nSee https://app.example.com/pay/r1.\nThanks', attempt: 1 }, 'support@example.com');
+  const mail = ownerMessageEmail({ message_id: 'm1', clinic_name: 'Apex <Physio>', to_email: 'asha@example.com', to_name: 'Asha', subject: 'A new\nlogo', body: 'Hi <b>Asha</b>,\r\n\r\nSee https://app.example.com/pay/r1.\nThanks', attempt: 1 }, 'support@example.com', 'https://app.example.com');
   expect(mail).toMatchObject({ to: { email: 'asha@example.com' }, replyTo: { email: 'support@example.com' }, subject: 'A new logo' });
   expect(mail.html).toContain('href="https://app.example.com/pay/r1"');
   expect(mail.html).toContain('pay/r1</a>.<br />Thanks');
   expect(mail.html).not.toMatch(/<b>Asha|<Physio>/);
   expect(mail.text).toBe('Hi <b>Asha</b>,\n\nSee https://app.example.com/pay/r1.\nThanks');
+});
+
+it('gives product news a way to stop it', () => {
+  const mail = ownerMessageEmail({ message_id: 'm2', clinic_name: null, to_email: 'a@example.com', to_name: null, subject: 'News', body: 'Hello', attempt: 1, unsubscribe: 'm2' }, 'support@example.com', 'https://app.example.com/');
+  expect(mail.html).toContain('href="https://app.example.com/unsubscribe/m2"');
+  expect(mail.text).toBe('Hello\n\nStop product news: https://app.example.com/unsubscribe/m2');
 });
