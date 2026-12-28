@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AdminClinic } from '@/services/platformAdminService';
 import { changeWarnings } from './ChangePlanDialog';
-import { attention, byAttention, clinicStage, matchesFilter, matchesSearch, nextStep, overLimits, payGroup } from './clinicStage';
+import { attention, byAttention, clinicStage, matchesFilter, matchesSearch, nextStep, overLimits, payGroup, GROUPS, inGroup } from './clinicStage';
 import { emailLink, readyMessage, whatsAppLink } from './messages';
 
 const NOW = Date.parse('2027-01-20T10:00:00Z');
@@ -119,4 +119,11 @@ describe('the renewal message', () => {
     expect(readyMessage({ ...ending, mark: 'free' }, 'x', NOW).text).not.toContain('renewal');
     expect(readyMessage({ ...ending, tier: 'lite' }, 'x', NOW).text).not.toContain('paid until');
   });
+});
+
+it('an archived clinic is only in Archived, and needs nothing', () => {
+  const c = { id: 'c', mark: 'normal', tier: 'lite', requests: [], visits: 3, lastVisitSavedAt: '2026-01-01T00:00:00Z', joinedAt: '2026-01-01T00:00:00Z', daysLeft: null, quiet: { archived: true } } as unknown as Parameters<typeof attention>[0];
+  const now = Date.parse('2027-01-01T00:00:00Z');
+  expect(GROUPS.filter((g) => inGroup(c, g, now))).toEqual(['archived']);
+  expect(attention(c, now)).toBeNull();
 });

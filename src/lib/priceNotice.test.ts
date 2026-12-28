@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { checkMail, type CheckMailRow } from '../../supabase/functions/_shared/paymentCheck';
+import { emptyWarningEmail } from '../../supabase/functions/_shared/emptyWarning';
 import { receiptEmail, type ReceiptRow } from '../../supabase/functions/_shared/planReceipt';
 import { priceNoticeEmail, type PriceNoticeRow } from '../../supabase/functions/_shared/priceNotice';
 import { reminderEmail, type ReminderRow } from '../../supabase/functions/_shared/renewalReminder';
@@ -100,4 +101,11 @@ describe('the emails around "I have paid"', () => {
     for (const line of ['is on Starter for now', 'Nothing you have saved is deleted', 'please do not pay again']) expect(first.text).toContain(line);
     expect(mail({ kind: 'not_received', paid_until: '2027-02-06' }).text).toContain('It is paid until 6 February 2027');
   });
+});
+
+it('the warning to a clinic that was never used names the day, and says how to keep it', () => {
+  const mail = emptyWarningEmail({ clinic_id: 'c1', clinic_name: 'Apex <Physio>', contact_name: 'Asha', contact_email: 'asha@example.com', joined_on: '2026-09-01', delete_from: '2027-01-27', attempt: 1 }, 'support@example.com', 'https://app.example.com/');
+  expect(mail).toMatchObject({ to: { email: 'asha@example.com' }, replyTo: { email: 'support@example.com' } });
+  for (const line of ['on 1 September 2026', 'reply to this email before 27 January 2027', 'Your login stays']) expect(mail.text).toContain(line);
+  expect(mail.html).not.toContain('<Physio>');
 });

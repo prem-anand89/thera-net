@@ -30,6 +30,7 @@ let clinics: AdminClinic[];
 let priceData: AdminPrices;
 let notices: unknown[];
 let checks: unknown[];
+let quiet: unknown[];
 let fail: { code: string; hint?: string; message: string } | null;
 const calls = (fn: string) => rpc.mock.calls.filter((c) => c[0] === fn).map((c) => c[1]);
 
@@ -37,6 +38,7 @@ beforeEach(() => {
   search = {};
   fail = null;
   checks = [];
+  quiet = [];
   notices = [];
   priceData = prices({ versions: prices().versions.filter((v) => v.startsOn < '2027-02-10') });
   clinics = [clinic({}), clinic({ id: 'c2', name: 'Zen Rehab', visits: 0, patients: 0, phone: null }), clinic({ id: 'c3', name: 'Try-out', mark: 'test' })];
@@ -50,6 +52,7 @@ beforeEach(() => {
     if (fn === 'admin_clinic') return { data: { used: { visits: 12, invoices: 5 }, admins: [{ userId: 'u1', name: 'Asha', email: 'asha@example.com', contact: true }], history: [] }, error: null };
     if (fn === 'admin_prices') return { data: priceData, error: null };
     if (fn === 'admin_reminders') return { data: { on: true, sent: 3, failing: 0 }, error: null };
+    if (fn === 'admin_quiet') return { data: quiet, error: null };
     if (fn === 'admin_payment_checks') return { data: checks, error: null };
     if (fn === 'admin_price_notices') return { data: notices, error: null };
     if (fn === 'admin_clinic_money') return { data: money(), error: null };
@@ -366,5 +369,40 @@ describe('a clinic that says it has paid', () => {
     search = { clinic: 'c1' };
     render(<PlatformAdminPage />);
     expect((await box()).getByRole('button', { name: 'Received' })).toBeInTheDocument();
+  });
+});
+
+describe('a clinic nobody uses', () => {
+  const nothing = { id: 'c2', canWarn: false, warnedAt: null, warningWaiting: false, deleteFrom: null, canArchive: false, archived: false };
+  beforeEach(() => {
+    search = { clinic: 'c2' };
+  });
+
+  it('can be warned, after saying what the email does', async () => {
+    quiet = [{ ...nothing, canWarn: true }];
+    render(<PlatformAdminPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Send warning' }));
+    expect(calls('admin_warn_empty_clinic')).toEqual([]);
+    expect(within(screen.getByRole('dialog')).getByText(/only if your Terms/)).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Send warning' }));
+    await waitFor(() => expect(calls('admin_warn_empty_clinic')).toEqual([{ p_clinic: 'c2' }]));
+  });
+
+  it('says how long to wait once warned', async () => {
+    quiet = [{ ...nothing, warnedAt: at(1), deleteFrom: '2099-01-31' }];
+    render(<PlatformAdminPage />);
+    expect(await screen.findByText(/Wait until 31\/01\/99 before deleting/)).toBeInTheDocument();
+  });
+
+  it('can be archived, and brought back', async () => {
+    quiet = [{ ...nothing, canArchive: true }];
+    render(<PlatformAdminPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive' }));
+    await waitFor(() => expect(calls('admin_set_archived')).toEqual([{ p_clinic: 'c2', p_on: true }]));
+    cleanup();
+    quiet = [{ ...nothing, archived: true }];
+    render(<PlatformAdminPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Bring back' }));
+    await waitFor(() => expect(calls('admin_set_archived').at(-1)).toEqual({ p_clinic: 'c2', p_on: false }));
   });
 });

@@ -10,7 +10,7 @@ import { PaymentChecks } from './PaymentChecks';
 import { ClinicPeople } from './ClinicPeople';
 import { DeleteClinic } from './DeleteClinic';
 import { ChangePlanDialog } from './ChangePlanDialog';
-import { overLimits } from './clinicStage';
+import { dayHasCome, overLimits } from './clinicStage';
 import { ago, Initials, payLine, StagePill, upperFirst, UsageBar } from './ClinicList';
 import { emailLink, readyMessage, whatsAppLink } from './messages';
 
@@ -37,6 +37,9 @@ function historyLine(h: AdminClinicDetail['history'][number]): string {
     case 'renewal_reminder': return `Renewal reminder emailed, ${d.days === 1 ? '1 day' : '7 days'} before ${formatDateDMY(String(d.until))}`;
     case 'price_notice': return `Price notice: ${formatAmount(Number(d.oldPaise ?? 0))} to ${formatAmount(Number(d.newPaise ?? 0))}`;
     case 'request_closed': return 'Plan request closed';
+    case 'empty_warning': return `Warned that it may be deleted after ${formatDateDMY(String(d.deleteFrom))}`;
+    case 'archived': return 'Archived';
+    case 'unarchived': return 'Brought back from the archive';
     case 'note': return 'Note';
     default: return h.action;
   }
@@ -59,6 +62,17 @@ const Limit = ({ label, used, max, sub, warnAt = max === null ? null : max + 1 }
   </div>
 );
 
+const Quiet = ({ line, button, busy, onClick }: { line: string; button?: string; busy?: boolean; onClick?: () => void }) => (
+  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--ink)]">
+    <p className="min-w-0">{line}</p>
+    {button && (
+      <button type="button" className={pillSmNeutral} disabled={busy} onClick={onClick}>
+        {button}
+      </button>
+    )}
+  </div>
+);
+
 export function ClinicPage({ clinic: c, checks, now, onBack, onChanged }: { clinic: AdminClinic; checks: PaymentCheck[]; now: number; onBack: () => void; onChanged: () => Promise<void> }) {
   const [deleting, setDeleting] = useState(false);
   const [detail, setDetail] = useState<AdminClinicDetail | null>(null);
@@ -68,6 +82,7 @@ export function ClinicPage({ clinic: c, checks, now, onBack, onChanged }: { clin
   const [busy, setBusy] = useState(false);
   const [changing, setChanging] = useState(false);
   const [closing, setClosing] = useState<string | null>(null);
+  const [warning, setWarning] = useState(false);
   const [note, setNote] = useState('');
 
   const load = useCallback(async () => {
@@ -189,6 +204,20 @@ export function ClinicPage({ clinic: c, checks, now, onBack, onChanged }: { clin
         </div>
       )}
 
+      {c.quiet?.canWarn && (
+        <Quiet line="No patient or visit since it joined, over 3 months ago. A warning email gives them 30 days." button="Send warning" busy={busy} onClick={() => setWarning(true)} />
+      )}
+      {c.quiet?.warningWaiting && <Quiet line="The warning email is being sent." />}
+      {c.quiet?.deleteFrom && c.quiet.warnedAt && (
+        <Quiet line={`Warned on ${formatDateDMY(c.quiet.warnedAt.slice(0, 10))}. ${dayHasCome(c.quiet.deleteFrom, now) ? 'The 30 days are over: you can delete it below.' : `Wait until ${formatDateDMY(c.quiet.deleteFrom)} before deleting it.`}`} />
+      )}
+      {c.quiet?.canArchive && (
+        <Quiet line="Nobody has used it for 6 months. Archiving hides it from your lists and counts. Nothing is deleted." button="Archive" busy={busy} onClick={() => void act(() => platformAdminService.setArchived(c.id, true))} />
+      )}
+      {c.quiet?.archived && (
+        <Quiet line="Archived. It comes back by itself when somebody uses it." button="Bring back" busy={busy} onClick={() => void act(() => platformAdminService.setArchived(c.id, false))} />
+      )}
+
       <div className="grid items-start gap-4 desktop:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <div className="space-y-4">
           <SectionCard title="Plan and limits" subtitle={`${PLAN_TIER_LABELS[c.tier]} · ${payLine(c)}`}>
@@ -275,6 +304,17 @@ export function ClinicPage({ clinic: c, checks, now, onBack, onChanged }: { clin
           onChange={(tier, on, why) => void act(() => platformAdminService.changePlan(c.id, tier, on, why)).then((ok) => ok && setChanging(false))}
         />
       )}
+      <ConfirmDialog
+        open={warning}
+        title="Send the warning?"
+        message={`${c.contactEmail ?? 'The main contact'} is told that ${c.name} may be deleted after 30 days if they do not add a patient or reply. Send this only if your Terms say that unused free clinics may be deleted.`}
+        confirmLabel="Send warning"
+        onCancel={() => setWarning(false)}
+        onConfirm={() => {
+          setWarning(false);
+          void act(() => platformAdminService.warnEmpty(c.id));
+        }}
+      />
       <ConfirmDialog
         open={closing !== null}
         title="Close this plan request?"
