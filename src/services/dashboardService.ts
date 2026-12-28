@@ -30,7 +30,7 @@ import {
   type VisitPaymentState,
 } from '@/domain/paymentState';
 import type { Repos } from '@/repositories/types';
-import { enquiryStats, type EnquiryPeriodDays, type EnquiryStats } from '@/domain/enquiryStats';
+import { enquiryJourney, openEnquiries, type DateRange } from '@/domain/enquiryStats';
 import { inDepartment, invoiceDepartment, type Department } from '@/domain/departments';
 import { createReportService, type MonthlyReport } from './reportService';
 import { isCashInHand, isFullyPartnerCollected, partnerPaymentsByVisit } from '@/domain/paymentMethods';
@@ -1409,13 +1409,23 @@ export function createDashboardService(repos: Repos) {
     },
 
     /** Numbers → Enquiries card: counts from the requests and appointments already saved on the device. */
-    async enquiryStats(clinicId: UUID, days: EnquiryPeriodDays, now: number = Date.now(), today?: string): Promise<EnquiryStats> {
-      const [requests, appointments, sources] = await Promise.all([
+    /** What became of the enquiries in `range` (and in `previous`, to compare), plus what is open right now. */
+    async enquiryJourney(
+      clinicId: UUID,
+      range: DateRange,
+      previous: DateRange | null,
+      ctx: { now: number; today: string; timeZone: string }
+    ) {
+      const [requests, appointments, visits] = await Promise.all([
         repos.appointmentRequests.listByClinic(clinicId),
         repos.appointments.listByClinic(clinicId),
-        repos.referringSourceCatalog.list(clinicId, true),
+        repos.visits.list({ clinicId }),
       ]);
-      return enquiryStats(requests, appointments, days, now, sources, today);
+      return {
+        now: enquiryJourney(requests, appointments, visits, range, ctx),
+        before: previous ? enquiryJourney(requests, appointments, visits, previous, ctx) : null,
+        open: openEnquiries(requests, ctx.today),
+      };
     },
 
     /**

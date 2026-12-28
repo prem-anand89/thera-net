@@ -301,7 +301,7 @@ vi.mock('@/services', () => ({
       ],
     singleVisitPatients: () => [],
     referralSourceStats: () => mockReferralStats,
-    enquiryStats: () => undefined,
+    enquiryJourney: () => undefined,
     modalityUsage: () => [],
     repeatVisits: () => ({ repeatCount: 0, totalVisits: 1, ratePct: 0 }),
     monthlyNewCounts: () => ({ newPackages: 0, newPatients: 1 }),

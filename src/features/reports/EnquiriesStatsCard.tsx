@@ -1,19 +1,42 @@
-import { useState } from 'react';
+import { Link } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
+import type { ReactNode } from 'react';
 import { dashboardService } from '@/services';
-import { SectionCard, StatTile, InfoTip, segOption, segTrack } from '@/components/ui';
-import { formatWait, type EnquiryPeriodDays } from '@/domain/enquiryStats';
+import { SectionCard, StatTile, InfoTip, pillSmAccent } from '@/components/ui';
+import type { DateRange, LabelCount } from '@/domain/enquiryStats';
+import { formatAmount } from '@/domain/money';
 import type { UUID } from '@/domain/types';
 
-const PERIODS: { days: EnquiryPeriodDays; label: string }[] = [
-  { days: 90, label: 'Last 90 days' },
-  { days: 30, label: 'Last 30 days' },
-];
-
-/** Numbers → Enquiries: how requests received in the period turned out. Admin and front desk only (the caller gates). */
-export function EnquiriesStatsCard({ clinicId, today }: { clinicId: UUID; today?: string }) {
-  const [days, setDays] = useState<EnquiryPeriodDays>(90);
-  const stats = useLiveQuery(() => dashboardService.enquiryStats(clinicId, days, Date.now(), today), [clinicId, days, today]);
+/** Numbers › Trends → Enquiries: what became of the people who asked. Admin, manager and front desk (the caller gates). */
+export function EnquiriesStatsCard({
+  clinicId,
+  today,
+  timeZone,
+  range,
+  previous,
+  periodLabel,
+  showBilled,
+  allDepartments,
+}: {
+  clinicId: UUID;
+  today: string;
+  timeZone: string;
+  range: DateRange;
+  /** The period to compare with (the month before), or null for none. */
+  previous: DateRange | null;
+  periodLabel: string;
+  /** Front desk sees how quickly people were answered instead of money. */
+  showBilled: boolean;
+  allDepartments: boolean;
+}) {
+  const data = useLiveQuery(
+    () => dashboardService.enquiryJourney(clinicId, range, previous, { now: Date.now(), today, timeZone }),
+    [clinicId, range.from, range.to, previous?.from, today, timeZone]
+  );
+  const s = data?.now;
+  const before = data?.before ?? null;
+  const bookedPct = s && s.asked >= 10 ? Math.round((s.booked / s.asked) * 100) : null;
+  const beforePct = before && before.asked >= 10 ? Math.round((before.booked / before.asked) * 100) : null;
 
   return (
     <SectionCard
@@ -21,99 +44,106 @@ export function EnquiriesStatsCard({ clinicId, today }: { clinicId: UUID; today?
       badge={
         <InfoTip
           align="left"
-          text="Requests received in the period, from the online booking page and added by staff. Booked means an enquiry that became an appointment; Attended means that appointment was marked arrived. Usual time is the middle value (median): half were quicker, half slower. Source is the clinic's Referral source."
+          text="Appointment requests received in this period, followed to today. Duplicates are left out. Came back again means a second visit; people who first came under 14 days ago are not counted yet."
         />
       }
+      subtitle={`${periodLabel}${allDepartments ? ', all departments' : ''}`}
       action={
-        <div className={segTrack} role="group" aria-label="Enquiries period">
-          {PERIODS.map((p) => (
-            <button
-              key={p.days}
-              type="button"
-              className={segOption(days === p.days)}
-              aria-pressed={days === p.days}
-              onClick={() => setDays(p.days)}
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
+        <Link to="/enquiries" className={pillSmAccent}>
+          Open Enquiries
+        </Link>
       }
     >
-      {!stats ? (
+      {!data || !s ? (
         <p className="text-sm text-[var(--muted)]">Loading…</p>
       ) : (
         <div className="space-y-4">
-          <div className="flex flex-wrap gap-2">
-            <StatTile label="Received" value={stats.received} />
-            <StatTile label="Booked" value={stats.booked} />
-            <StatTile label="Attended" value={stats.attended} />
-            <StatTile label="Closed" value={stats.closed} />
-            <StatTile label="Open" value={stats.open} detail={`${stats.openOver24h} over 24 h`} />
-            <StatTile label="Usual time to first contact" value={formatWait(stats.medianFirstContactMs)} />
-            <StatTile label="Calls overdue" value={stats.followUpsOverdue} />
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="font-semibold">{data.open.open} open now</span>
+            {data.open.callsOverdue > 0 && (
+              <span className="rounded-full bg-[var(--rust-light)] px-2.5 py-0.5 text-xs font-semibold text-[var(--rust)]">
+                {data.open.callsOverdue} {data.open.callsOverdue === 1 ? 'call' : 'calls'} overdue
+              </span>
+            )}
+            {data.open.notContacted > 0 && (
+              <span className="rounded-full bg-[var(--teal-light)] px-2.5 py-0.5 text-xs font-semibold text-[var(--teal-strong)]">
+                {data.open.notContacted} not contacted yet
+              </span>
+            )}
           </div>
 
-          <div>
-            <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">By type</h3>
-            <dl className="space-y-1 text-sm">
-              <Row label="Appointment requests" value={`${stats.byKind.appointment.received} received, ${stats.byKind.appointment.booked} booked (${pct(stats.byKind.appointment.booked, stats.byKind.appointment.received)}), ${stats.byKind.appointment.attended} attended`} />
-              <Row label="General enquiries" value={`${stats.byKind.general.received} received, ${stats.byKind.general.closed} closed, ${stats.byKind.general.open} open`} />
-            </dl>
+          <div className="grid grid-cols-2 gap-2 tab:grid-cols-4">
+            <StatTile
+              label="Booked an appointment"
+              value={
+                bookedPct != null ? (
+                  <>
+                    {bookedPct}%
+                    <Change now={bookedPct} before={beforePct} suffix="%" />
+                  </>
+                ) : (
+                  `${s.booked} of ${s.asked}`
+                )
+              }
+              detail={bookedPct != null ? `${s.booked} of ${s.asked} requests` : 'requests'}
+            />
+            <StatTile
+              label="Came for the appointment"
+              value={`${s.came} of ${s.dueSoFar}`}
+              detail={s.toCome > 0 ? `${s.toCome} more still to come` : 'None still to come'}
+            />
+            <StatTile
+              label="Came back again"
+              value={`${s.cameBack} of ${s.backEligible}`}
+              detail={s.tooSoon > 0 ? `${s.tooSoon} came under 14 days ago` : 'Had a second visit'}
+            />
+            {showBilled ? (
+              <StatTile
+                label="Billed from enquiries"
+                value={
+                  <>
+                    {formatAmount(s.billedPaise)}
+                    {before && before.billedPaise > 0 && (
+                      <Change
+                        now={Math.round(((s.billedPaise - before.billedPaise) / before.billedPaise) * 100)}
+                        before={0}
+                        suffix="%"
+                      />
+                    )}
+                  </>
+                }
+                detail={`From the ${s.came} who came`}
+              />
+            ) : (
+              <StatTile label="Replied within a day" value={`${s.repliedWithinDay} of ${s.asked}`} detail="Contacted or booked" />
+            )}
           </div>
+          <p className="text-xs text-[var(--muted)]">
+            {s.addedByStaff} {s.addedByStaff === 1 ? 'request was' : 'requests were'} added by staff, {s.cameOnline} came online.
+          </p>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Open, by time waiting</h3>
-              <dl className="space-y-1 text-sm">
-                <Row label="Today" value={stats.openByAge.today} />
-                <Row label="1-2 days" value={stats.openByAge.oneToTwoDays} />
-                <Row label="3-7 days" value={stats.openByAge.threeToSevenDays} />
-                <Row label="Over 7 days" value={stats.openByAge.overSevenDays} />
-              </dl>
-            </div>
-            <div className="space-y-3">
-              <div>
-                <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
-                  Usual time to book
-                </h3>
-                <p className="font-num text-sm font-semibold">{formatWait(stats.medianToBookedMs)}</p>
-              </div>
-              <div>
-                <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Booked, by source</h3>
-                {stats.bookedByReferralSource.length === 0 ? (
-                  <p className="text-sm text-[var(--muted)]">None booked</p>
-                ) : (
-                  <dl className="space-y-1 text-sm">
-                    {stats.bookedByReferralSource.map((row) => (
-                      <Row key={row.label} label={row.label} value={row.count} />
-                    ))}
-                  </dl>
-                )}
-              </div>
-              <div>
-                <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Booked, online or staff</h3>
-                <dl className="space-y-1 text-sm">
-                  <Row label="Online" value={stats.bookedBySource.online} />
-                  <Row label="Staff" value={stats.bookedBySource.staff} />
-                  {stats.bookedBySource.notRecorded > 0 && (
-                    <Row label="Not recorded" value={stats.bookedBySource.notRecorded} />
-                  )}
-                </dl>
-              </div>
-              <div>
-                <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Closed, by reason</h3>
-                {stats.closedByReason.length === 0 ? (
-                  <p className="text-sm text-[var(--muted)]">None closed</p>
-                ) : (
-                  <dl className="space-y-1 text-sm">
-                    {stats.closedByReason.map((row) => (
-                      <Row key={row.label} label={row.label} value={row.count} />
-                    ))}
-                  </dl>
-                )}
-              </div>
-            </div>
+          <div className="grid grid-cols-1 gap-x-8 gap-y-4 border-t border-[var(--border)] pt-3 sm:grid-cols-2">
+            <List
+              title="Why they did not book"
+              rows={s.whyNot}
+              empty="Nobody was closed without booking"
+              note={s.stillOpen > 0 ? `${s.stillOpen} more ${s.stillOpen === 1 ? 'request is' : 'requests are'} still open.` : null}
+            />
+            <List
+              title="People who first asked a question"
+              rows={
+                s.questions.total === 0
+                  ? []
+                  : [
+                      { label: 'Asked for an appointment', count: s.questions.becameRequest },
+                      { label: 'Answered, nothing more needed', count: s.questions.answered },
+                      { label: 'Did not go ahead', count: s.questions.droppedOut },
+                      { label: 'Still open', count: s.questions.stillOpen },
+                    ]
+              }
+              empty="No questions in this period"
+              note={s.topics.length > 0 ? `Asked about: ${s.topics.map((t) => `${t.label.toLowerCase()} ${t.count}`).join(', ')}.` : null}
+            />
           </div>
         </div>
       )}
@@ -121,15 +151,34 @@ export function EnquiriesStatsCard({ clinicId, today }: { clinicId: UUID; today?
   );
 }
 
-function pct(part: number, whole: number): string {
-  return whole === 0 ? '0%' : `${Math.round((part / whole) * 100)}%`;
+function Change({ now, before, suffix }: { now: number; before: number | null; suffix: string }): ReactNode {
+  if (before == null || now === before) return null;
+  const up = now > before;
+  return (
+    <span className="ml-1.5 text-xs font-semibold" style={{ color: up ? 'var(--moss)' : 'var(--rust)' }}>
+      {up ? '▲' : '▼'} {Math.abs(now - before)}
+      {suffix}
+    </span>
+  );
 }
 
-function Row({ label, value }: { label: string; value: number | string }) {
+function List({ title, rows, empty, note }: { title: string; rows: LabelCount[]; empty: string; note: string | null }) {
   return (
-    <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] px-3 py-1.5">
-      <dt>{label}</dt>
-      <dd className="font-num font-semibold">{value}</dd>
+    <div>
+      <h3 className="mb-1 text-sm font-semibold text-[var(--ink)]">{title}</h3>
+      {rows.length === 0 ? (
+        <p className="text-sm text-[var(--muted)]">{empty}</p>
+      ) : (
+        <dl className="divide-y divide-[var(--border)] text-sm">
+          {rows.map((r) => (
+            <div key={r.label} className="flex justify-between gap-3 py-1.5">
+              <dt>{r.label}</dt>
+              <dd className="font-num font-semibold">{r.count}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {note && <p className="mt-1.5 text-xs text-[var(--muted)]">{note}</p>}
     </div>
   );
 }

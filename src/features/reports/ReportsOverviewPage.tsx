@@ -6,12 +6,13 @@ import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { useWorkspaceScope } from '@/app/useWorkspaceScope';
 import { formatAmount } from '@/domain/money';
-import { clinicToday } from '@/domain/clinicRegion';
+import { clinicTimezone, clinicToday } from '@/domain/clinicRegion';
 import {
   monthName,
   pacingMonthDateRange,
   projectMonthly,
   type FyMonth,
+  monthDateRange,
 } from '@/domain/fiscalYear';
 import { clinicBillingConfig, clinicShareLabels, type NoReturnReasonItem } from '@/domain/types';
 import type { MonthlyReport, TherapistMonthRow } from '@/services/reportService';
@@ -182,6 +183,8 @@ export function ReportsOverviewPage() {
   // determines whether the focused KPI month is still in progress (allowing
   // pacing / month-end projection) or a completed past month.
   const todayIso = clinicToday(clinic);
+  // Enquiries and referrals follow the page: the selected month, or the whole trend period.
+  const [sourcesSpan, setSourcesSpan] = useState<'month' | 'window'>('window');
   const currentYear = Number(todayIso.slice(0, 4));
   const currentMonthNum = Number(todayIso.slice(5, 7));
   const currentDay = Number(todayIso.slice(8, 10));
@@ -539,6 +542,12 @@ export function ReportsOverviewPage() {
   const showModalities = Boolean(clinic.clinicalDocsEnabled) && (scope.isAdmin || Boolean(scope.myTherapistId));
   // Same people who can read the requests table.
   const showEnquiries = scope.isAdmin || scope.isFrontDesk || scope.isManager;
+  const shortMonth = (m: FyMonth) => `${monthName(m.month).slice(0, 3)} ${m.year}`;
+  const monthLabel = shortMonth(focusMonth);
+  const firstMonth = monthsInRange[0] ?? focusMonth;
+  const lastMonth = monthsInRange[monthsInRange.length - 1] ?? focusMonth;
+  const windowRange = { from: monthDateRange(firstMonth).from, to: monthDateRange(lastMonth).to };
+  const windowLabel = `${shortMonth(firstMonth)} – ${shortMonth(lastMonth)}`;
   const jumpTargets = DASHBOARD_SECTIONS.filter(
     (s) =>
       (s.key !== 'revenue' || showRevenue) &&
@@ -982,7 +991,27 @@ export function ReportsOverviewPage() {
             }}
             className="scroll-mt-[calc(var(--app-header-h,3.5rem)+3.5rem)]"
           >
-            <EnquiriesStatsCard clinicId={clinic.id} today={todayIso} />
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-semibold text-[var(--ink)]">Where patients come from</h2>
+              <div className={segTrack} role="group" aria-label="Period for enquiries">
+                <button type="button" className={segOption(sourcesSpan === 'month')} aria-pressed={sourcesSpan === 'month'} onClick={() => setSourcesSpan('month')}>
+                  {monthLabel}
+                </button>
+                <button type="button" className={segOption(sourcesSpan === 'window')} aria-pressed={sourcesSpan === 'window'} onClick={() => setSourcesSpan('window')}>
+                  {windowLabel}
+                </button>
+              </div>
+            </div>
+            <EnquiriesStatsCard
+              clinicId={clinic.id}
+              today={todayIso}
+              timeZone={clinicTimezone(clinic)}
+              range={sourcesSpan === 'month' ? monthDateRange(focusMonth) : windowRange}
+              previous={sourcesSpan === 'month' ? monthDateRange(prevFocusMonth) : null}
+              periodLabel={sourcesSpan === 'month' ? monthLabel : windowLabel}
+              showBilled={showRevenue}
+              allDepartments={hasDepartmentFilter}
+            />
           </div>
         )}
 
