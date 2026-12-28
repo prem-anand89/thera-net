@@ -60,4 +60,23 @@ describe('messaging clinics', () => {
     expect(await screen.findByText('A test is on its way to your own email.')).toBeInTheDocument();
     expect(calls('admin_send_test')[0]).toMatchObject({ p_kind: 'news' });
   });
+
+  it('starts from a template, waits for the brackets, and asks before replacing typed words', async () => {
+    render(<MessagesPage clinics={clinics} now={now} />);
+    await screen.findByText('Goes to 2 people.');
+    const template = screen.getByLabelText('Start from a template');
+    fireEvent.change(template, { target: { value: 'Something new' } });
+    expect(screen.getByLabelText('Subject')).toHaveValue('New on TheraNet: [what is new]');
+    expect(screen.getByRole('radio', { name: /Product news/ })).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    // Untouched, another goes straight in.
+    fireEvent.change(template, { target: { value: 'Ask for feedback' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'My own words' } });
+    fireEvent.change(template, { target: { value: 'Add the app again (new icon)' } });
+    expect(screen.getByLabelText('Subject')).toHaveValue('My own words');
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    expect(screen.getByLabelText('Subject')).toHaveValue('Get the new TheraNet icon');
+    expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toContain('everything has synced');
+  });
 });

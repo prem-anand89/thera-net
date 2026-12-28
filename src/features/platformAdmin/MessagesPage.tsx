@@ -6,6 +6,7 @@ import type { PlanTier, UUID } from '@/domain/types';
 import { platformAdminService, type AdminClinic, type Audience, type Broadcast, type BroadcastKind } from '@/services/platformAdminService';
 import { card } from './ClinicList';
 import { clinicStage, type ClinicStage } from './clinicStage';
+import { messageTemplates, type MessageTemplate } from './messageTemplates';
 
 const STAGES: [ClinicStage, string][] = [['inUse', 'Active clinics'], ['quiet', 'Inactive clinics'], ['stuck', 'Not started'], ['new', 'New clinics']];
 const TIERS: PlanTier[] = ['lite', 'solo', 'clinic', 'clinic_plus'];
@@ -23,6 +24,11 @@ export function MessagesPage({ clinics, now }: { clinics: AdminClinic[]; now: nu
   const [audience, setAudience] = useState<Audience | null>(null);
   const [sent, setSent] = useState<Broadcast[] | null>(null);
   const [confirm, setConfirm] = useState(false);
+  const templates = useMemo(() => messageTemplates(window.location.origin), []);
+  /** The template last put in, to tell it apart from what was typed since. */
+  const [used, setUsed] = useState<MessageTemplate | null>(null);
+  /** A template waiting for a yes, because it would replace typed words. */
+  const [replacing, setReplacing] = useState<MessageTemplate | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -54,7 +60,24 @@ export function MessagesPage({ clinics, now }: { clinics: AdminClinic[]; now: nu
   const people = audience?.people.length ?? 0;
   const written = subject.trim() !== '' && body.trim() !== '';
   const first = audience?.people[0];
+  const unfilled = /\[[^\]]+\]/.test(`${subject}\n${body}`);
   const preview = (text: string) => text.replaceAll('{name}', first?.name ?? 'there').replaceAll('{clinic}', first?.clinic ?? 'your clinic');
+
+  function apply(t: MessageTemplate) {
+    setSubject(t.subject);
+    setBody(t.body);
+    setKind(t.kind);
+    setUsed(t);
+    setReplacing(null);
+    setNotice(null);
+  }
+  function choose(name: string) {
+    const t = templates.find((x) => x.name === name);
+    if (!t) return;
+    const typed = (subject !== '' && subject !== used?.subject) || (body !== '' && body !== used?.body);
+    if (typed) setReplacing(t);
+    else apply(t);
+  }
 
   async function run(action: () => Promise<string>) {
     setBusy(true);
@@ -88,6 +111,17 @@ export function MessagesPage({ clinics, now }: { clinics: AdminClinic[]; now: nu
     <div className="grid gap-4 desktop:grid-cols-2 desktop:items-start">
       <section aria-label="New message" className={`${card} space-y-4 p-4 tab:p-5`}>
         <h2 className="font-display text-lg font-semibold text-[var(--ink)]">Message clinics</h2>
+        <Field label="Start from a template">
+          {/* Back to the first line each time, so the same one can be put in again. */}
+          <select className={inputCls} value="" onChange={(e) => choose(e.target.value)}>
+            <option value="">Choose one, then edit it</option>
+            {templates.map((t) => (
+              <option key={t.name} value={t.name}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+        </Field>
         <Field label="Send to">
           <select className={inputCls} value={who} onChange={(e) => setWho(e.target.value)}>
             <option value="all">All clinics</option>
@@ -140,6 +174,7 @@ export function MessagesPage({ clinics, now }: { clinics: AdminClinic[]; now: nu
           <textarea className={`${inputCls} min-h-48 leading-relaxed`} rows={8} maxLength={5000} value={body} onChange={(e) => setBody(e.target.value)} />
         </Field>
         <p className="text-xs text-[var(--muted)]">{'{name}'} and {'{clinic}'} are filled in for each person.</p>
+        {unfilled && <p className="text-sm font-medium text-[var(--ink)]">Replace the parts in [square brackets] before sending.</p>}
         {written && (
           <div aria-label="Preview" role="group" className="rounded-xl border border-[var(--border)] bg-[var(--paper)] px-3.5 py-3 text-sm text-[var(--ink)]">
             <p className="text-xs text-[var(--muted)]">As {first ? (first.name ?? first.email) : 'the first person'} will see it</p>
@@ -163,7 +198,7 @@ export function MessagesPage({ clinics, now }: { clinics: AdminClinic[]; now: nu
           </p>
         )}
         <div className="flex flex-wrap gap-2">
-          <button type="button" className={btnPrimary} disabled={busy || !written || people === 0} onClick={() => setConfirm(true)}>
+          <button type="button" className={btnPrimary} disabled={busy || !written || unfilled || people === 0} onClick={() => setConfirm(true)}>
             Send
           </button>
           <button type="button" className={btnSecondary} disabled={busy || !written} onClick={() => void sendTest()}>
@@ -187,6 +222,14 @@ export function MessagesPage({ clinics, now }: { clinics: AdminClinic[]; now: nu
         </ul>
         <p className="text-xs text-[var(--muted)]">Up to 200 a day go out; the rest follow the next day.</p>
       </section>
+      <ConfirmDialog
+        open={replacing !== null}
+        title="Replace what you wrote?"
+        message="The subject and message will be replaced by the template."
+        confirmLabel="Replace"
+        onCancel={() => setReplacing(null)}
+        onConfirm={() => replacing && apply(replacing)}
+      />
       <ConfirmDialog
         open={confirm}
         title={`Send to ${people === 1 ? '1 person' : `${people} people`}?`}
