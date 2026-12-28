@@ -90,7 +90,7 @@ const reasonOf = (error: unknown) => (error instanceof Error ? error.message : S
 async function sendPaymentDetails(row: PlanRequestRow, db: PlanRequestStore, deps: MailerDeps, log: (message: string) => void): Promise<string> {
   if (row.payment_emailed_at) return 'Sent';
   const mail = paymentEmail(row, deps.payee ?? null, deps.appOrigin ?? APP_ORIGIN);
-  if ('skip' in mail) return `Not sent: ${mail.skip}. Please send the price yourself.`;
+  if ('skip' in mail) return `Not sent: ${mail.skip}.${row.price?.hold === 'covered' ? '' : ' Please send the price yourself.'}`;
   const { asked, upiUri, ...email } = mail;
   try {
     // The email says everything the code does, so it goes without one rather than not at all.

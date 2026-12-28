@@ -64,7 +64,8 @@ export interface RequestPrice {
   hold: string | null;
   /** What an extra clinic pays of the price; null for a first clinic. */
   extraClinicPercent: number | null;
-  choices: { period: 'year' | 'month'; amount: number }[];
+  /** `price` and `credit` only when credit comes off: `amount` is what is left to pay. */
+  choices: { period: 'year' | 'month'; amount: number; price?: number; credit?: number }[];
 }
 
 /** A row of `claim_plan_request_emails()`. */

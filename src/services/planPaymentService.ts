@@ -4,16 +4,21 @@ import { getSupabase } from '@/lib/supabase';
 
 export interface PlanPrice {
   period: 'year' | 'month';
+  /** What is left to pay. */
   amountPaise: Paise;
+  /** An upgrade: the plan's price, and the unused part of what they paid that comes off it. */
+  less: { pricePaise: Paise; creditPaise: Paise } | null;
   /** Opens a UPI app, or goes in a QR code, with everything filled in. */
   upiUri: string;
 }
-/** `ask`: TheraNet has to work out the price first (an extra clinic, unused days on a plan, no UPI ID set). */
+/** `ask`: TheraNet has to work out the price first (no payment recorded for the present plan, no UPI ID set). */
 export type PlanPayment =
   | { state: 'unknown' | 'closed' }
   | { state: 'ask'; renewal: boolean }
   /** A renewal: `paid` until far enough ahead, or `covered` by credit. `checking`: they said they have paid; the plan is on. */
   | { state: 'paid' | 'covered' | 'checking'; clinic: string; plan: string; until: string }
+  /** Credit pays for a whole upgrade. */
+  | { state: 'coveredUpgrade'; clinic: string; plan: string }
   /** `renewal`: they have the plan already. The choice's amount is the price less the credit. `canSayPaid`: the page may offer "I have paid". */
   | { state: 'pay'; clinic: string; plan: string; upiId: string; upiName: string; choices: PlanPrice[]; renewal: { until: string; pricePaise: Paise; creditPaise: Paise } | null; canSayPaid: boolean };
 
@@ -30,9 +35,12 @@ async function ask(body: object) {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function toPayment(data: any): PlanPayment {
+  if (data?.state === 'covered' && !data.until) return { state: 'coveredUpgrade', clinic: data.clinic, plan: data.plan };
   if (data?.state === 'paid' || data?.state === 'covered' || data?.state === 'checking') return { state: data.state, clinic: data.clinic, plan: data.plan, until: data.until };
   if (data?.state !== 'pay') return data?.state === 'ask' ? { state: 'ask', renewal: data.renewal === true } : { state: data?.state === 'closed' ? 'closed' : 'unknown' };
-  const choices = (data.choices as { period: 'year' | 'month'; amount: number; upiUri: string }[]).map((c) => ({ period: c.period, amountPaise: c.amount * 100, upiUri: c.upiUri }));
+  const choices = (data.choices as { period: 'year' | 'month'; amount: number; price?: number; credit?: number; upiUri: string }[]).map((c) => ({
+    period: c.period, amountPaise: c.amount * 100, upiUri: c.upiUri, less: c.price && c.credit ? { pricePaise: c.price * 100, creditPaise: c.credit * 100 } : null,
+  }));
   return { state: 'pay', clinic: data.clinic, plan: data.plan, upiId: data.upiId, upiName: data.upiName, choices, renewal: data.renewal ? { until: data.renewal.until, pricePaise: data.renewal.price * 100, creditPaise: data.renewal.credit * 100 } : null, canSayPaid: data.canSayPaid === true };
 }
 

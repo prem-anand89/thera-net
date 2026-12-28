@@ -327,6 +327,47 @@ select set_config('request.jwt.claims', json_build_object('sub', (select id from
 select pg_temp.attempt('only the owner answers', 'Not allowed', 'select public.admin_check_payment(gen_random_uuid(), true)');
 select pg_temp.attempt('or sees them', 'Not allowed', 'select public.admin_payment_checks()');
 
+-- ---------- the price of an upgrade (20270201100000) ----------
+select set_config('request.jwt.claims', json_build_object('sub', (select id from u where n = 1), 'role', 'authenticated', 'aal', 'aal2',
+  'amr', json_build_array(json_build_object('method', 'totp', 'timestamp', extract(epoch from now())::bigint)))::text, true);
+delete from platform_admin.check_mails; delete from platform_admin.subscription_payments; delete from platform_admin.agreed_prices; delete from public.plan_requests;
+select platform_admin.set_clinic_tier(id, 'lite') from cl;
+create temp table up (id uuid);
+create function pg_temp.asks(p_tier text, p_billing text) returns void language sql as $$
+  delete from public.plan_requests where clinic_id = pg_temp.c(1) and handled_at is null; delete from up;
+  with x as (insert into public.plan_requests (clinic_id, requested_tier, source, billing, created_by, emailed_at) values (pg_temp.c(1), p_tier, 'account', p_billing, (select id from u where u.n = 2), now()) returning id) insert into up select id from x $$;
+create function pg_temp.costs() returns text language sql as $$
+  select concat_ws(' ', v ->> 'hold', (select string_agg(concat_ws(' ', x ->> 'period', x ->> 'amount', x ->> 'price', x ->> 'credit'), ', ') from jsonb_array_elements(v -> 'choices') x)) from (select public.plan_request_price((select id from up)) as v) z $$;
+select platform_admin.set_clinic_tier(pg_temp.c(1), 'solo');
+select pg_temp.asks('clinic', 'yearly');
+select pg_temp.is('a plan that was given, with no payment recorded: the owner decides', pg_temp.costs(), 'paying');
+select platform_admin.set_clinic_tier(pg_temp.c(1), 'lite');
+select pg_temp.pay(1, 'solo', 'year');
+select pg_temp.pass(1, 165);  -- 200 of 365 days left: 3588 * 200 / 365 = 1966.03, up to the rupee
+select pg_temp.asks('clinic', null);
+select pg_temp.is('what is left to pay, the price and the credit; a month that credit pays for is not offered', pg_temp.costs(), 'year 8821 10788 1967');
+select pg_temp.is('the same credit as the panel', platform_admin.credit_on(pg_temp.c(1), pg_temp.today()), pg_temp.q(1, 'clinic', 'year', 'creditPaise')::bigint);
+select pg_temp.asks('clinic', 'monthly');
+select pg_temp.is('credit pays for it all', pg_temp.costs(), 'covered');
+select pg_temp.asks('clinic', 'yearly');
+select pg_temp.pass(1, 7); update public.plan_requests set priced_on = priced_on - 7 where id = (select id from up);
+select pg_temp.is('7 days later the amount is still that of the email', pg_temp.costs(), 'year 8821 10788 1967');
+select pg_temp.is('and it can be paid', public.say_paid((select id from up), 'year', 8821, '810000000001'), 'ok');
+select pg_temp.is('the new plan runs a full year from today, at the full price each year', pg_temp.plan(1) || ' ' || (select price_paise from platform_admin.agreed_prices where clinic_id = pg_temp.c(1)), 'clinic365 1078800');
+select pg_temp.is('the credit is used up, none is left over', (select credit_paise from platform_admin.subscription_payments where payment_reference = '810000000001') || ' ' || platform_admin.credit_balance(pg_temp.c(1)), '189800 0');
+select pg_temp.asks('clinic_plus', 'yearly');
+select pg_temp.is('no price on top of money that is not checked', pg_temp.costs(), 'unchecked');
+update platform_admin.subscription_payments set created_at = created_at + interval '1 second' where payment_reference = '810000000001';
+select public.admin_check_payment(pg_temp.check_id(1), false);
+select pg_temp.is('not received: the old plan and its days are back', pg_temp.plan(1) || ' ' || platform_admin.credit_balance(pg_temp.c(1)), 'solo193 0');
+select pg_temp.asks('clinic', 'yearly');
+update public.plan_requests set priced_on = priced_on - 20 where id = (select id from up);
+select pg_temp.is('an old request: the credit of 7 days ago at most', pg_temp.costs(), 'year 8821 10788 1967');
+-- Credit from before, on Starter.
+select public.admin_change_plan(pg_temp.c(1), 'lite');
+select pg_temp.asks('clinic', 'yearly');
+select pg_temp.is('credit comes off on Starter too', pg_temp.costs(), 'year 8890 10788 1898');
+
 do $$
 declare v text;
 begin

@@ -38,7 +38,9 @@ interface Price {
 /** Why the database gave no price (`plan_request_price`), in words for the owner. */
 const HOLD: Record<string, string> = {
   currency: 'the clinic does not work in rupees',
-  paying: 'they are on a paid plan already, so unused days may come off the price',
+  paying: 'they are on a paid plan, but no payment is recorded for it',
+  unchecked: 'their last payment has not been checked yet',
+  covered: 'their credit covers it, so there is nothing to pay. Record it as "Credit only"',
   creator: 'it is not known who made the clinic, so half price may apply',
   yearly_ended: 'the yearly launch price has ended',
   no_price: 'this plan has no price',
@@ -49,7 +51,8 @@ function priceFor(r: PriceFacts): Price | { skip: string } {
   const { choices, extraClinicPercent } = r.price;
   const join = (one: (c: (typeof choices)[number]) => string, or: string) => choices.map(one).join(or);
   const note = extraClinicPercent === null ? '' : extraClinicPercent === 50 ? ' (half price for an extra clinic)' : ` (${extraClinicPercent}% of the price for an extra clinic)`;
-  return { choices, words: join((c) => `${rupees(c.amount)} for 1 ${c.period}`, ', or ') + note, asked: join((c) => `${rupees(c.amount)} a ${c.period}`, ' or ') + note };
+  const less = (c: (typeof choices)[number]) => (c.credit ? ` (${rupees(c.price ?? c.amount)} less ${rupees(c.credit)} credit)` : '');
+  return { choices, words: join((c) => `${rupees(c.amount)} for 1 ${c.period}${less(c)}`, ', or ') + note, asked: join((c) => `${c.credit ? `${rupees(c.amount)} for 1 ${c.period}${less(c)}` : `${rupees(c.amount)} a ${c.period}`}`, ' or ') + note };
 }
 
 /** `amount` is left out of the code when they can still choose. */
@@ -68,11 +71,14 @@ export type PaymentPage =
   | { state: 'ask'; renewal?: true }
   | { state: 'pay'; clinic: string; plan: string; upiId: string; upiName: string; choices: (RequestPrice['choices'][number] & { upiUri: string })[]; renewal?: { until: string; price: number; credit: number }; canSayPaid?: boolean }
   /** `checking`: they said that they have paid, and the plan is on while TheraNet looks for the money. */
-  | { state: 'paid' | 'covered' | 'checking'; clinic: string; plan: string; until: string };
+  | { state: 'paid' | 'covered' | 'checking'; clinic: string; plan: string; until: string }
+  /** Credit pays for a whole upgrade; a person switches it on. */
+  | { state: 'covered'; clinic: string; plan: string; until?: undefined };
 
 export function paymentPage(r: (PriceFacts & { closed: boolean }) | null, payee: UpiPayee | null): PaymentPage {
   if (!r) return { state: 'unknown' };
   if (r.closed) return { state: 'closed' };
+  if (r.price?.hold === 'covered') return { state: 'covered', clinic: oneLine(r.clinic_name), plan: PLAN_NAMES[r.requested_tier] };
   const price = priceFor(r);
   if (!payeeOk(payee) || 'skip' in price) return { state: 'ask' };
   return {
@@ -138,7 +144,7 @@ export function whatsappDigits(phone: string | null, countryCode: string | null)
  * press Send, so it is offered when the price needs a person too, with the amount left open.
  */
 export function paymentWhatsApp(r: PlanRequestRow, payee: UpiPayee | null, appOrigin: string): { url: string; note: string } | null {
-  if (!payeeOk(payee) || r.price?.hold === 'currency') return null;
+  if (!payeeOk(payee) || r.price?.hold === 'currency' || r.price?.hold === 'covered') return null;
   const price = priceFor(r);
   const open = 'skip' in price;
   const plan = PLAN_NAMES[r.requested_tier] ?? r.requested_tier;
@@ -175,11 +181,13 @@ export function paymentEmail(r: PlanRequestRow, payee: UpiPayee | null, appOrigi
     ['Paid to', upiName],
   ];
   const title = `Your ${plan} plan: how to pay`;
-  const intro = `${greeting(r)}.`;
+  const credit = price.choices.some((c) => c.credit);
+  const intro = `${greeting(r)}.${credit ? ' Your credit is the unused part of what you have already paid. The new plan starts on the day you pay, for the full period.' : ''}`;
   const steps = [
     `On your phone, press the button below. Or pay ${amount === null ? 'the yearly or the monthly amount' : rupees(amount)} to the UPI ID above from any UPI app.${QR_LINE}`,
     `Come back to the same page, press "I have paid" and type the 12-digit UPI reference number. ${plan} turns on straight away.`,
     'We check the payment and email you a receipt. You can also reply to this email with the number.',
+    ...(credit ? ['Paying more than 7 days from now? Open the page first: your credit gets a little smaller each day.'] : []),
   ];
   const url = paymentPageUrl(appOrigin, r.request_id);
   return {

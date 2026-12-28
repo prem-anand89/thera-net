@@ -250,7 +250,7 @@ export function ClinicPage({ clinic: c, checks, now, onBack, onChanged }: { clin
             <ul className="divide-y divide-[var(--border)] text-sm">
               {detail.history.map((h, i) => (
                 <li key={`${h.at}${i}`} className="flex justify-between gap-3 py-2">
-                  <span className="min-w-0 break-words text-[var(--ink)]">{h.action === 'note' ? h.note : `${historyLine(h)}${h.note ? `: ${h.note}` : ''}`}</span>
+                  <span className="min-w-0 break-words text-[var(--ink)]">{h.action === 'note' ? h.note : `${historyLine(h)}${h.note && h.action !== 'payment_not_received' ? `: ${h.note}` : ''}`}</span>
                   <span className="shrink-0 text-xs text-[var(--muted)]">{formatDateDMY(h.at.slice(0, 10))}</span>
                 </li>
               ))}
