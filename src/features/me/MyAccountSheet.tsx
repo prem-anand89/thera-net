@@ -343,9 +343,9 @@ export function MyAccountSheet({
         <PhotoCropDialog
           file={cropping}
           onCancel={() => setCropping(null)}
-          onDone={(photo) => {
+          onDone={async (photo) => {
+            await uploadPhoto(photo);
             setCropping(null);
-            void uploadPhoto(photo);
           }}
         />
       )}
