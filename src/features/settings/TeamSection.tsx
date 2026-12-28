@@ -17,7 +17,7 @@ import { PlanLock } from '@/components/PlanLock';
 import { moreOnNextPlan } from '@/domain/plans';
 import { therapistAddBlocked, therapistLimitMessage, therapistsOverLimit, therapistsUsed } from '@/domain/roster';
 import { getSupabase, publicTherapistPhotoUrl } from '@/lib/supabase';
-import { resizeImageToBlob } from '@/lib/resizeImage';
+import { PhotoCropDialog } from '@/components/PhotoCropDialog';
 import { type PlanTier, type Therapist } from '@/domain/types';
 import { memberOnboardingStatus } from '@/domain/memberOnboarding';
 import { Field, inputCls, btnPrimary, ErrorNote, ConfirmDialog, filterChip, pillSmAccent } from '@/components/ui';
@@ -628,7 +628,9 @@ export function Therapists({
     }
   }
 
-  async function uploadPhoto(t: Therapist, file: File) {
+  const [cropping, setCropping] = useState<{ therapist: Therapist; file: File } | null>(null);
+
+  async function uploadPhoto(t: Therapist, photo: Blob) {
     setRosterError(null);
     const supabase = getSupabase();
     if (!supabase || !navigator.onLine) {
@@ -636,11 +638,10 @@ export function Therapists({
       return;
     }
     try {
-      const resized = await resizeImageToBlob(file, 256);
       const path = `${clinic.id}/therapist-${t.id}-${Date.now()}.jpg`;
       const { error: uploadError } = await supabase.storage
         .from('clinic-assets')
-        .upload(path, resized, { contentType: 'image/jpeg' });
+        .upload(path, photo, { contentType: 'image/jpeg' });
 
       if (uploadError) throw uploadError;
 
@@ -871,6 +872,16 @@ export function Therapists({
 
       {setupForId && <QuickSetupSheet therapistId={setupForId} onClose={() => setSetupForId(null)} />}
 
+      {cropping && (
+        <PhotoCropDialog
+          file={cropping.file}
+          onCancel={() => setCropping(null)}
+          onDone={(photo) => {
+            setCropping(null);
+            void uploadPhoto(cropping.therapist, photo);
+          }}
+        />
+      )}
       {deleteTarget && (
         <ConfirmDialog
           open={true}
@@ -1014,7 +1025,7 @@ export function Therapists({
             clinic,
             onSaved: () => void refetchMembers(),
             onPhotoUpload: (file) => {
-              if (rowTherapist) void uploadPhoto(rowTherapist, file);
+              if (rowTherapist) setCropping({ therapist: rowTherapist, file });
             },
             therapistLimit,
             loginsLocked: loginsFull,

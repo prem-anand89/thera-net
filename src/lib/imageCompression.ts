@@ -1,6 +1,6 @@
 // Browser-side picture preparation for HEP exercises: shrink phone photos before upload, keep GIFs untouched (they are
 // made outside the app), make a small thumbnail for lists, and optionally blur a face. Uses the same
-// createImageBitmap + <canvas> approach as resizeImage.ts. No secrets here; uploads go through hep-media's signed URLs.
+// createImageBitmap + <canvas> approach as resizeImage.ts (staff photos). No secrets here; uploads go through hep-media's signed URLs.
 
 import { DEFAULT_BLUR_STRENGTH, MAX_HEP_GIF_BYTES, blurLook, boxInCrop, cropRect, normBoxToPixels, outputSize, rotatedSize, type PhotoEdit } from '@/domain/hepPhoto';
 
