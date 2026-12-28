@@ -443,6 +443,9 @@ describe('when a plan ends', () => {
     [{}, 'No end date, not yet paid'],
     [{ tier: 'lite' }, 'No end date, free plan'],
     [{ mark: 'free' }, 'No end date, complimentary'],
+    [{ planned: { tier: 'lite', on: '2027-01-31' } }, '31/01/27, then Starter'],
+    [{ mark: 'free', planned: { tier: 'lite', on: '2027-01-31' } }, '31/01/27, then Starter'],
+    [{ planned: { tier: 'solo', on: '2027-01-31' } }, 'No end date, not yet paid'],
     [{ paidUntil: '2027-01-12', daysLeft: 15 }, '12/01/27'],
     [{ paidUntil: '2026-01-12', daysLeft: -3 }, '12/01/26 (ended)'],
   ])('%o reads “%s”', (change, text) => {
