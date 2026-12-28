@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { checkMail, type CheckMailRow } from '../../supabase/functions/_shared/paymentCheck';
 import { emptyWarningEmail } from '../../supabase/functions/_shared/emptyWarning';
+import { ownerMessageEmail } from '../../supabase/functions/_shared/ownerMessage';
 import { receiptEmail, type ReceiptRow } from '../../supabase/functions/_shared/planReceipt';
 import { priceNoticeEmail, type PriceNoticeRow } from '../../supabase/functions/_shared/priceNotice';
 import { reminderEmail, type ReminderRow } from '../../supabase/functions/_shared/renewalReminder';
@@ -108,4 +109,13 @@ it('the warning to a clinic that was never used names the day, and says how to k
   expect(mail).toMatchObject({ to: { email: 'asha@example.com' }, replyTo: { email: 'support@example.com' } });
   for (const line of ['on 1 September 2026', 'reply to this email before 27 January 2027', 'Your login stays']) expect(mail.text).toContain(line);
   expect(mail.html).not.toContain('<Physio>');
+});
+
+it('what the owner writes is sent as typed, safely, with addresses that can be pressed', () => {
+  const mail = ownerMessageEmail({ message_id: 'm1', clinic_name: 'Apex <Physio>', to_email: 'asha@example.com', to_name: 'Asha', subject: 'A new\nlogo', body: 'Hi <b>Asha</b>,\r\n\r\nSee https://app.example.com/pay/r1.\nThanks', attempt: 1 }, 'support@example.com');
+  expect(mail).toMatchObject({ to: { email: 'asha@example.com' }, replyTo: { email: 'support@example.com' }, subject: 'A new logo' });
+  expect(mail.html).toContain('href="https://app.example.com/pay/r1"');
+  expect(mail.html).toContain('pay/r1</a>.<br />Thanks');
+  expect(mail.html).not.toMatch(/<b>Asha|<Physio>/);
+  expect(mail.text).toBe('Hi <b>Asha</b>,\n\nSee https://app.example.com/pay/r1.\nThanks');
 });

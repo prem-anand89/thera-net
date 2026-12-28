@@ -12,7 +12,8 @@ import { DeleteClinic } from './DeleteClinic';
 import { ChangePlanDialog } from './ChangePlanDialog';
 import { dayHasCome, overLimits } from './clinicStage';
 import { ago, Initials, payLine, StagePill, upperFirst, UsageBar } from './ClinicList';
-import { emailLink, readyMessage, whatsAppLink } from './messages';
+import { readyMessage, whatsAppLink } from './messages';
+import { SendEmail } from './SendEmail';
 
 const USED: [key: string, one: string, many: string][] = [
   ['patients', 'patient', 'patients'], ['visits', 'visit', 'visits'], ['consultation_notes', 'note', 'notes'], ['invoices', 'bill', 'bills'], ['payments', 'payment', 'payments'],
@@ -37,6 +38,7 @@ function historyLine(h: AdminClinicDetail['history'][number]): string {
     case 'renewal_reminder': return `Renewal reminder emailed, ${d.days === 1 ? '1 day' : '7 days'} before ${formatDateDMY(String(d.until))}`;
     case 'price_notice': return `Price notice: ${formatAmount(Number(d.oldPaise ?? 0))} to ${formatAmount(Number(d.newPaise ?? 0))}`;
     case 'request_closed': return 'Plan request closed';
+    case 'message': return `Email sent: ${String(d.subject ?? '')}`;
     case 'empty_warning': return `Warned that it may be deleted after ${formatDateDMY(String(d.deleteFrom))}`;
     case 'archived': return 'Archived';
     case 'unarchived': return 'Brought back from the archive';
@@ -83,6 +85,8 @@ export function ClinicPage({ clinic: c, checks, now, onBack, onChanged }: { clin
   const [changing, setChanging] = useState(false);
   const [closing, setClosing] = useState<string | null>(null);
   const [warning, setWarning] = useState(false);
+  const [writing, setWriting] = useState(false);
+  const [sent, setSent] = useState(false);
   const [note, setNote] = useState('');
 
   const load = useCallback(async () => {
@@ -115,7 +119,7 @@ export function ClinicPage({ clinic: c, checks, now, onBack, onChanged }: { clin
 
   const message = readyMessage(c, window.location.origin, now, money?.renewal?.pricePaise ? Math.max(money.renewal.pricePaise - money.renewal.creditPaise, 0) : null, money?.payLink ?? null);
   const whatsapp = whatsAppLink(c, message.text);
-  const email = emailLink(c.contactEmail, message.subject, message.text);
+  const email = c.contactEmail;
   const over = overLimits(c);
   const used = USED.filter(([key]) => (detail?.used[key] ?? 0) > 0);
   const contact = detail?.admins.find((a) => a.contact)?.userId ?? null;
@@ -147,9 +151,9 @@ export function ClinicPage({ clinic: c, checks, now, onBack, onChanged }: { clin
             </a>
           ) : null}
           {email ? (
-            <a href={email} className={`${whatsapp ? btnSecondary : btnPrimary} inline-flex flex-1 items-center justify-center tab:flex-none`}>
+            <button type="button" className={`${whatsapp ? btnSecondary : btnPrimary} flex-1 tab:flex-none`} onClick={() => { setSent(false); setWriting(true); }}>
               Email
-            </a>
+            </button>
           ) : null}
           <button type="button" className={`${btnSecondary} flex-1 whitespace-nowrap tab:flex-none`} disabled={busy || !detail} onClick={() => setChanging(true)}>
             Change plan
@@ -176,6 +180,10 @@ export function ClinicPage({ clinic: c, checks, now, onBack, onChanged }: { clin
       </div>
 
       {!changing && <ErrorNote message={error} />}
+      {sent && <p role="status" className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--ink)]">Your email to {c.contactEmail} is on its way. It shows in the history once sent.</p>}
+      {writing && c.contactEmail && (
+        <SendEmail to={c.contactEmail} subject={message.subject} text={message.text} clinicId={c.id} onClose={() => setWriting(false)} onSent={() => { setWriting(false); setSent(true); }} />
+      )}
       <PaymentChecks checks={checks} now={now} onAnswered={async () => void (await Promise.all([load(), onChanged()]))} />
       {c.requests.map((r) => (
         <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--amber)] bg-[var(--amber-light)] px-4 py-3 text-sm text-[var(--amber-strong)]">

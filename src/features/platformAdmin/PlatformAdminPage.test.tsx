@@ -188,7 +188,11 @@ describe('clinics', () => {
     render(<PlatformAdminPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'No clinic (1)' }));
     expect(screen.getByText(/chose Solo/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Email' })).toHaveAttribute('href', expect.stringContaining('mailto:new@example.com'));
+    fireEvent.click(screen.getByRole('button', { name: 'Email' }));
+    const d = within(screen.getByRole('dialog'));
+    expect(d.getByText('new@example.com')).toBeInTheDocument();
+    fireEvent.click(d.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(calls('admin_send_message')).toEqual([expect.objectContaining({ p_clinic: null, p_user: 'p1', p_subject: 'Can we help you start with TheraNet?' })]));
   });
 
   it('shows everyone at the clinic, with their role and last use', async () => {
@@ -404,5 +408,31 @@ describe('a clinic nobody uses', () => {
     render(<PlatformAdminPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Bring back' }));
     await waitFor(() => expect(calls('admin_set_archived').at(-1)).toEqual({ p_clinic: 'c2', p_on: false }));
+  });
+});
+
+describe('writing to a clinic', () => {
+  beforeEach(() => {
+    search = { clinic: 'c1' };
+  });
+
+  it('opens the message here, and the server sends it with what was typed', async () => {
+    render(<PlatformAdminPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Email' }));
+    const d = within(screen.getByRole('dialog'));
+    expect(d.getByText('asha@example.com')).toBeInTheDocument();
+    fireEvent.change(d.getByLabelText('Subject'), { target: { value: ' A new logo ' } });
+    fireEvent.change(d.getByLabelText('Message'), { target: { value: 'Hi Asha, we have a new logo.' } });
+    expect(calls('admin_send_message')).toEqual([]);
+    fireEvent.click(d.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText(/is on its way/)).toBeInTheDocument();
+    expect(calls('admin_send_message')).toEqual([expect.objectContaining({ p_clinic: 'c1', p_user: null, p_subject: 'A new logo', p_body: 'Hi Asha, we have a new logo.' })]);
+  });
+
+  it('will not send an empty message', async () => {
+    render(<PlatformAdminPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Email' }));
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: '  ' } });
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Send' })).toBeDisabled();
   });
 });

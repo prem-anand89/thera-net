@@ -5,9 +5,12 @@ import { normalizePhoneForWaMe } from '@/lib/pdfShare';
 import type { AdminClinic } from '@/services/platformAdminService';
 import { clinicStage, nextStep } from './clinicStage';
 
-/** A message ready to send for where the clinic is. The owner reads and can change it in WhatsApp or their mail app before sending. */
+/** "Hi Asha", or plain "Hi" when the saved name is only a job title. */
+export const greet = (name: string | null): string => (name && !/^(therapist|admin|administrator|owner|user|clinic|doctor|physio|physiotherapist)$/i.test(name.trim()) ? `Hi ${name.trim()}` : 'Hi');
+
+/** A message ready to send for where the clinic is. The owner reads and can change it before sending. */
 export function readyMessage(c: AdminClinic, origin: string, now: number, renewalPaise: number | null = null, payLink: string | null = null): { subject: string; text: string } {
-  const hello = `Hi${c.contactName ? ` ${c.contactName}` : ''}, this is TheraNet.`;
+  const hello = `${greet(c.contactName)}, this is TheraNet.`;
   const bye = 'Reply here if you need help.';
   const say = (subject: string, line: string) => ({ subject, text: `${hello}\n\n${line}\n\n${bye}` });
   const asked = c.requests[0];
@@ -31,5 +34,3 @@ export const whatsAppLink = (c: Pick<AdminClinic, 'phone' | 'countryCode'>, text
   const digits = c.phone ? normalizePhoneForWaMe(c.phone, c.countryCode ?? undefined) : '';
   return digits ? `https://wa.me/${digits}?text=${encodeURIComponent(text)}` : null;
 };
-export const emailLink = (email: string | null, subject: string, text: string): string | null =>
-  email ? `mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}` : null;
