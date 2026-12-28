@@ -233,6 +233,11 @@ describe('parseCompletedSteps & therapistSignals & servicesPricedSignal', () => 
     expect(therapistSignals(roster, 'me', false)).toEqual({ therapistsLinked: false, unlinkedTherapistCount: 1 });
   });
 
+  it('never asks for a login for a therapist who has left', () => {
+    const roster = [{ userId: 'me', active: true }, { userId: null, active: false }];
+    expect(therapistSignals(roster, 'me', false)).toEqual({ therapistsLinked: true, unlinkedTherapistCount: 0 });
+  });
+
   it('servicesPricedSignal handles priced services and "I don\'t bill"', () => {
     expect(servicesPricedSignal([{ basePricePaise: 0, active: true }], { chargesPatients: true })).toBe(false);
     expect(servicesPricedSignal([{ basePricePaise: 50000, active: true }], {})).toBe(true);

@@ -360,18 +360,19 @@ export function finishCardMode(opts: {
 /**
  * The therapist-related signals. On a plan with one therapist (`seatLimited`) colleagues are team members without a
  * login by design, so only the owner's own row has to be linked and unlinked colleagues are never a reason to nudge.
- * Elsewhere every roster row should be linked to a login.
+ * Elsewhere every active therapist should be linked to a login: someone who has left is nobody to chase.
  */
 export function therapistSignals(
-  therapists: readonly { userId?: string | null }[],
+  therapists: readonly { userId?: string | null; active?: boolean }[],
   userId: string | undefined,
   seatLimited: boolean
 ): { therapistsLinked: boolean; unlinkedTherapistCount: number } {
   if (seatLimited) {
     return { therapistsLinked: Boolean(userId) && therapists.some((t) => t.userId === userId), unlinkedTherapistCount: 0 };
   }
-  const unlinked = therapists.filter((t) => !t.userId).length;
-  return { therapistsLinked: therapists.length > 0 && unlinked === 0, unlinkedTherapistCount: unlinked };
+  const current = therapists.filter((t) => t.active !== false);
+  const unlinked = current.filter((t) => !t.userId).length;
+  return { therapistsLinked: current.length > 0 && unlinked === 0, unlinkedTherapistCount: unlinked };
 }
 
 export type SetupStatus = 'done' | 'next' | 'pending';
