@@ -39,6 +39,22 @@ export interface AdminClinic {
   contactEmail: string | null;
   requests: { id: UUID; tier: PlanTier; billing: 'yearly' | 'monthly' | null; createdAt: string }[];
   planned: { tier: PlanTier; on: string } | null;
+  /** From `admin_quiet()`, added by the page; absent for a clinic there is nothing to say about. */
+  quiet?: ClinicQuiet;
+}
+
+/** A clinic nobody uses. The server decides each `can…`; nothing happens by itself. */
+export interface ClinicQuiet {
+  id: UUID;
+  /** Never used for three months: the owner may email a warning. */
+  canWarn: boolean;
+  warnedAt: string | null;
+  warningWaiting: boolean;
+  /** The day the warning named (YYYY-MM-DD); null once it has records. */
+  deleteFrom: string | null;
+  canArchive: boolean;
+  /** Hidden from the lists and counts until it is used again. */
+  archived: boolean;
 }
 
 export interface AdminClinicDetail {
@@ -232,6 +248,9 @@ export const platformAdminService = {
   paymentChecks: () => call<PaymentCheck[]>('admin_payment_checks'),
   /** Received: the receipt goes out. Not received: the plan goes back to what it was and the clinic is told. */
   answerCheck: (payment: UUID, received: boolean) => call<void>('admin_check_payment', { p_payment: payment, p_received: received }),
+  quiet: () => call<ClinicQuiet[]>('admin_quiet'),
+  warnEmpty: (id: UUID) => call<void>('admin_warn_empty_clinic', { p_clinic: id }),
+  setArchived: (id: UUID, on: boolean) => call<void>('admin_set_archived', { p_clinic: id, p_on: on }),
   priceNotices: () => call<(NoticeDue & { clinicId: UUID; clinic: string; canEmail: boolean })[]>('admin_price_notices'),
   /** By clinic, the new price that was shown: one that has changed since is refused. */
   sendPriceNotices: (paise: Record<UUID, number>) => call<number>('admin_send_price_notices', { p_paise: paise }),

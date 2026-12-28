@@ -2,6 +2,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.47.0';
 import QRCode from 'npm:qrcode@1.5.4';
 import { applyCors, corsHeaders } from '../_shared/cors.ts';
+import { emptyWarningEmail, type EmptyWarningRow } from '../_shared/emptyWarning.ts';
 import { hookAllowed } from '../_shared/hookAuth.ts';
 import { checkMail, type CheckMailRow } from '../_shared/paymentCheck.ts';
 import { receiptEmail, type ReceiptRow } from '../_shared/planReceipt.ts';
@@ -114,7 +115,12 @@ async function planRequests(req: Request): Promise<Response> {
     store<CheckMailRow>('claim_payment_check_mails', 'mark_payment_check_mail_emailed', 'p_mail'),
     deps
   );
-  return json({ ...summary, receipts, notices, reminders, checks });
+  const warnings = await sendDue(
+    { name: 'empty clinic warning', id: (r: EmptyWarningRow) => r.clinic_id, mail: (r) => emptyWarningEmail(r, deps.supportEmail, deps.appOrigin ?? APP_ORIGIN) },
+    store<EmptyWarningRow>('claim_empty_warnings', 'mark_empty_warning_emailed', 'p_clinic'),
+    deps
+  );
+  return json({ ...summary, receipts, notices, reminders, checks, warnings });
 }
 
 async function fromBrowser(req: Request): Promise<Response> {

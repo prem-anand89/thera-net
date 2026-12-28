@@ -39,14 +39,18 @@ export function overLimits(c: Pick<AdminClinic, 'therapists' | 'maxTherapists' |
   ].filter((x): x is string => Boolean(x));
 }
 
-export type ClinicFilter = 'all' | 'asked' | 'stuck' | 'quiet' | 'ending' | 'over' | 'test';
+export type ClinicFilter = 'all' | 'asked' | 'stuck' | 'quiet' | 'ending' | 'over' | 'test' | 'unused' | 'archived';
 export const FILTER_LABELS: Record<ClinicFilter, string> = {
-  all: 'All', asked: 'Plan requested', stuck: 'Not started', quiet: 'Inactive', ending: 'Plan ending', over: 'Over limit', test: 'Test clinics',
+  all: 'All', asked: 'Plan requested', stuck: 'Not started', quiet: 'Inactive', ending: 'Plan ending', over: 'Over limit', test: 'Test clinics', unused: 'Never used', archived: 'Archived',
 };
 
-/** Test clinics are only in their own filter, so they never count anywhere else. Free ones have no plan that ends. */
+/** A day (YYYY-MM-DD) that has come. */
+export const dayHasCome = (day: string, now: number): boolean => Date.parse(`${day}T00:00:00`) <= now;
+
+/** Test clinics, and archived ones, are only in their own filter, so they never count anywhere else. Free ones have no plan that ends. */
 export function matchesFilter(c: AdminClinic, filter: ClinicFilter, now: number): boolean {
   if (filter === 'test' || c.mark === 'test') return filter === 'test' && c.mark === 'test';
+  if (filter === 'archived' || c.quiet?.archived) return filter === 'archived' && Boolean(c.quiet?.archived);
   switch (filter) {
     case 'all': return true;
     case 'asked': return c.requests.length > 0;
@@ -54,16 +58,19 @@ export function matchesFilter(c: AdminClinic, filter: ClinicFilter, now: number)
     case 'quiet': return clinicStage(c, now) === 'quiet';
     case 'ending': return c.mark === 'normal' && c.daysLeft !== null && c.daysLeft <= 7;
     case 'over': return overLimits(c).length > 0;
+    case 'unused': return Boolean(c.quiet?.canWarn || c.quiet?.warningWaiting || c.quiet?.deleteFrom);
   }
 }
 
 /** Why the owner should look at this clinic: `asked`, or the reason in words; null when nothing does. Test clinics never do. */
-export function attention(c: AdminClinic): string | null {
-  if (c.mark === 'test') return null;
+export function attention(c: AdminClinic, now: number = Date.now()): string | null {
+  if (c.mark === 'test' || c.quiet?.archived) return null;
   if (c.requests.length > 0) return 'asked';
   const over = overLimits(c);
   if (over.length > 0) return `Over limit: ${over.join(', ')}`;
   if (c.mark === 'normal' && c.daysLeft !== null && c.daysLeft <= 7) return c.daysLeft < 0 ? 'Plan has ended' : c.daysLeft === 0 ? 'Plan ends today' : `Plan ends in ${c.daysLeft} ${c.daysLeft === 1 ? 'day' : 'days'}`;
+  if (c.quiet?.canWarn) return 'Never used in 3 months';
+  if (c.quiet?.deleteFrom && dayHasCome(c.quiet.deleteFrom, now)) return 'Warned, and can be deleted';
   return null;
 }
 /** Requests first, then anything else that needs a look, then the most recently used. */
@@ -83,10 +90,10 @@ export function payGroup(c: Pick<AdminClinic, 'tier' | 'daysLeft'>): PayGroup {
 /** The one list of groups on the Clinics tab. */
 export type ClinicGroup = ClinicFilter | PayGroup | 'active' | 'new';
 export const GROUP_LABELS: Record<ClinicGroup, string> = { ...FILTER_LABELS, ...PAY_LABELS, all: 'All clinics', active: STAGE_LABELS.inUse, new: STAGE_LABELS.new };
-export const GROUPS: ClinicGroup[] = ['all', 'asked', 'ending', 'over', 'new', 'active', 'stuck', 'quiet', 'paying', 'notPaying', 'starter', 'test'];
+export const GROUPS: ClinicGroup[] = ['all', 'asked', 'ending', 'over', 'new', 'active', 'stuck', 'quiet', 'unused', 'paying', 'notPaying', 'starter', 'archived', 'test'];
 export const inGroup = (c: AdminClinic, g: ClinicGroup, now: number): boolean =>
-  g === 'paying' || g === 'notPaying' || g === 'starter' ? c.mark !== 'test' && payGroup(c) === g
-    : g === 'active' || g === 'new' ? c.mark !== 'test' && clinicStage(c, now) === (g === 'new' ? 'new' : 'inUse')
+  g === 'paying' || g === 'notPaying' || g === 'starter' ? matchesFilter(c, 'all', now) && payGroup(c) === g
+    : g === 'active' || g === 'new' ? matchesFilter(c, 'all', now) && clinicStage(c, now) === (g === 'new' ? 'new' : 'inUse')
     : matchesFilter(c, g, now);
 
 export type ClinicSort = 'needs' | 'newest' | 'busiest' | 'name';

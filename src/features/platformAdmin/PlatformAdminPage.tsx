@@ -42,7 +42,8 @@ export function PlatformAdminPage() {
   const refresh = useCallback(async () => {
     let next: Load;
     try {
-      const [home, clinics, people, checks] = await Promise.all([platformAdminService.home(), platformAdminService.clinics(), platformAdminService.peopleWithoutClinic(), platformAdminService.paymentChecks()]);
+      const [home, all, people, checks, quiet] = await Promise.all([platformAdminService.home(), platformAdminService.clinics(), platformAdminService.peopleWithoutClinic(), platformAdminService.paymentChecks(), platformAdminService.quiet()]);
+      const clinics = all.map((c) => ({ ...c, quiet: quiet.find((q) => q.id === c.id) }));
       next = { state: 'ready', home, clinics, people, checks, at: Date.now() };
     } catch (e) {
       next = e instanceof AdminAccessError ? { state: e.need === 'code' ? 'code' : 'refused' } : { state: 'failed', message: e instanceof Error ? e.message : String(e) };
