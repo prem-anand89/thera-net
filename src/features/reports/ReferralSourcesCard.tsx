@@ -110,8 +110,9 @@ export function ReferralSourcesCard({
 
         {by === 'source' ? (
           <>
+            {/* The side room (-mx-3 px-3) keeps a chosen source's outline from being cut off at the table's edge. */}
             {stats.sources.length > 0 && (
-              <div className="overflow-x-auto">
+              <div className="-mx-3 overflow-x-auto px-3">
                 <table className={`w-full text-sm ${compactCells}`}>
                   <thead>
                     <tr>

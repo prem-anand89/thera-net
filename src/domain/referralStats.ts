@@ -158,7 +158,9 @@ export function referralStats(args: {
   return {
     total,
     previousTotal: previous ? previousTotal : null,
-    sources: [...sources.values()].sort((a, b) => b.newPatients - a.newPatients || a.label.localeCompare(b.label)),
+    sources: [...sources.values()]
+      .map((r) => ({ ...r, patients: r.patients.sort((a, b) => a.name.localeCompare(b.name)) }))
+      .sort((a, b) => b.newPatients - a.newPatients || a.label.localeCompare(b.label)),
     notRecorded: notRecorded.sort((a, b) => a.name.localeCompare(b.name)),
     people: [...people.values()]
       .map(({ spellings, everSent, ...p }) => ({
