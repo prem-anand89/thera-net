@@ -11,7 +11,7 @@ import { ClinicPeople } from './ClinicPeople';
 import { DeleteClinic } from './DeleteClinic';
 import { ChangePlanDialog } from './ChangePlanDialog';
 import { dayHasCome, overLimits } from './clinicStage';
-import { ago, Initials, payLine, StagePill, upperFirst, UsageBar } from './ClinicList';
+import { ago, Initials, planEnds, StagePill, upperFirst, UsageBar } from './ClinicList';
 import { readyMessage, whatsAppLink } from './messages';
 import { SendEmail } from './SendEmail';
 
@@ -228,7 +228,10 @@ export function ClinicPage({ clinic: c, checks, now, onBack, onChanged }: { clin
 
       <div className="grid items-start gap-4 desktop:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <div className="space-y-4">
-          <SectionCard title="Plan and limits" subtitle={`${PLAN_TIER_LABELS[c.tier]} · ${payLine(c)}`}>
+          <SectionCard title="Plan and limits" subtitle={PLAN_TIER_LABELS[c.tier]}>
+            <p className="mb-4 text-sm text-[var(--muted)]">
+              Plan ends: <span className="font-semibold text-[var(--ink)]">{planEnds(c)}</span>
+            </p>
             <dl className="grid grid-cols-2 gap-x-6 gap-y-4 tab:grid-cols-4">
               <Limit label="Visits this month" used={c.visitsThisMonth} max={c.visitCap} warnAt={c.visitCap} />
               <Limit label="Therapists" used={c.therapists} max={c.maxTherapists} sub={c.therapistsWithoutLogin ? `${c.therapistsWithoutLogin} without a login` : 'All with a login'} />

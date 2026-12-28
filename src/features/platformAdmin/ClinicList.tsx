@@ -39,6 +39,15 @@ export function UsageBar({ used, max, warn }: { used: number; max: number | null
   );
 }
 
+/** When the plan runs out, or why it has no end. */
+export function planEnds(c: AdminClinic): string {
+  // A change to Starter booked for a later day is when the plan actually ends.
+  if (c.planned?.tier === 'lite') return `${formatDateDMY(c.planned.on)}, then ${PLAN_TIER_LABELS.lite}`;
+  if (c.mark === 'free') return 'No end date, complimentary';
+  if (c.paidUntil) return `${formatDateDMY(c.paidUntil)}${c.daysLeft !== null && c.daysLeft < 0 ? ' (ended)' : ''}`;
+  return c.tier === 'lite' ? 'No end date, free plan' : 'No end date, not yet paid';
+}
+
 /** What is true about its money, in a few words. */
 export function payLine(c: AdminClinic): string {
   if (c.mark === 'free') return 'Complimentary';

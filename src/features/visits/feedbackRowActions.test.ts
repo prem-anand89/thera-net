@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { toFriendlyMessage } from '@/lib/errors';
 
 const askForFeedback = vi.fn();
 const resend = vi.fn();
@@ -20,8 +21,9 @@ describe('feedback actions on a visit row', () => {
     ['resending', resend, () => actions.onResendFeedback(row as never)],
     ['asking for a Google review', askForGoogleReview, () => actions.onAskForGoogleReview(row as never)],
   ])('says so when %s fails', async (_name, service, run) => {
-    service.mockRejectedValue(new Error('No connection'));
+    const failure = new Error('No connection');
+    service.mockRejectedValue(failure);
     run();
-    await vi.waitFor(() => expect(error).toHaveBeenCalledWith(expect.stringContaining('No connection')));
+    await vi.waitFor(() => expect(error).toHaveBeenCalledWith(toFriendlyMessage(failure)));
   });
 });
