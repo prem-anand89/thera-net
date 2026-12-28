@@ -80,6 +80,15 @@ export function PlanPaymentPage() {
             TheraNet {payment.plan} for {payment.clinic} is paid until {formatDateDMY(payment.until)}. There’s nothing to pay. To renew with your credit, write to <SupportLink />.
           </p>
         </Message>
+      ) : payment.state === 'coveredUpgrade' ? (
+        <Message title="Your credit covers this plan">
+          <p>
+            There’s nothing to pay for TheraNet {payment.plan}. The unused part of what {payment.clinic} has already paid is enough. Your request has reached us, and we’ll switch the plan on.
+          </p>
+          <p>
+            Questions? Write to <SupportLink />.
+          </p>
+        </Message>
       ) : payment.state === 'closed' ? (
         <Message title="Nothing to pay here">
           <p>
@@ -237,6 +246,14 @@ function Pay({ requestId, payment, onPaid }: { requestId: string; payment: Extra
           <p className="-mt-2 text-sm text-[var(--muted)]">
             {formatAmount(renewal.pricePaise)} less your credit of {formatAmount(renewal.creditPaise)}
           </p>
+        )}
+        {price.less && (
+          <div className="-mt-2 space-y-1 text-sm text-[var(--muted)]">
+            <p>
+              {formatAmount(price.less.pricePaise)} less {formatAmount(price.less.creditPaise)} credit, the unused part of what you’ve already paid.
+            </p>
+            <p>{payment.plan} starts on the day you pay, for the full {price.period}.</p>
+          </div>
         )}
         {/* A upi: link does nothing on a computer, so the button is for touch screens and the code leads elsewhere. */}
         <a href={price.upiUri} className={`${btnPrimary} hidden items-center justify-center text-base pointer-coarse:flex`}>

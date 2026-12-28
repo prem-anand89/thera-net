@@ -79,6 +79,21 @@ describe('the payment page', () => {
     expect(screen.queryByRole('link', { name: 'Pay with a UPI app' })).toBeNull();
   });
 
+  it('an upgrade shows the price, the credit, and what is left to pay', async () => {
+    answer({ ...pay, plan: 'Practice', choices: [{ period: 'year', amount: 8821, price: 10788, credit: 1967, upiUri: uri(8821) }] });
+    render(<PlanPaymentPage />);
+    expect(await screen.findByText(/₹10,788 less ₹1,967 credit/)).toBeInTheDocument();
+    expect(screen.getByText('Practice starts on the day you pay, for the full year.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Pay with a UPI app' })).toHaveAttribute('href', uri(8821));
+  });
+
+  it('an upgrade that credit pays for asks for nothing', async () => {
+    answer({ state: 'covered', clinic: 'Asha Physio', plan: 'Practice' });
+    render(<PlanPaymentPage />);
+    expect(await screen.findByRole('heading', { name: 'Your credit covers this plan' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Pay with a UPI app' })).toBeNull();
+  });
+
   it('a renewal without a certain price asks them to write', async () => {
     answer({ state: 'ask', renewal: true });
     render(<PlanPaymentPage />);

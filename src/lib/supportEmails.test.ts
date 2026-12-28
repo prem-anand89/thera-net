@@ -92,13 +92,23 @@ describe('paymentEmail', () => {
 
   it.each([
     ['a clinic nobody is recorded as having made', held('creator'), 'half price may apply'],
-    ['a clinic that already pays', held('paying'), 'unused days may come off'],
+    ['a paid plan with no payment recorded', held('paying'), 'no payment is recorded'],
+    ['a payment nobody has checked', held('unchecked'), 'not been checked'],
+    ['credit that pays for it all', held('covered'), 'Credit only'],
     ['another currency', held('currency'), 'does not work in rupees'],
     ['an unconfirmed address', { admin_email: null }, 'no confirmed email'],
     ['a yearly price that has ended', held('yearly_ended'), 'has ended'],
     ['no answer about the price', { price: null }, 'could not be worked out'],
   ])('is left to a person for %s', (_name, change, reason) => {
     expect(paymentEmail({ ...row, ...change }, payee, APP)).toEqual({ skip: expect.stringContaining(reason) });
+  });
+
+  it('an upgrade: what is left to pay, and where the credit comes from', () => {
+    const mail = sent({ requested_tier: 'clinic', price: { hold: null, extraClinicPercent: null, choices: [{ period: 'year', amount: 8821, price: 10788, credit: 1967 }] } });
+    for (const line of ['Amount: ₹8,821 for 1 year (₹10,788 less ₹1,967 credit)', 'unused part of what you have already paid', 'starts on the day you pay', 'more than 7 days from now']) expect(mail.text).toContain(line);
+    expect(mail.html).toContain('Pay ₹8,821');
+    expect(mail.upiUri).toContain('am=8821.00');
+    expect(sent().text).not.toMatch(/credit|7 days/);
   });
 
   it('is never sent without a UPI ID that looks right', () => {
@@ -120,6 +130,7 @@ describe('paymentPage', () => {
   it('asks for no money when the price needs a person, the UPI ID is missing or the request is closed', () => {
     expect(paymentPage({ ...facts, ...held('paying') }, payee)).toEqual({ state: 'ask' });
     expect(paymentPage(facts, null)).toEqual({ state: 'ask' });
+    expect(paymentPage({ ...facts, ...held('covered') }, payee)).toEqual({ state: 'covered', clinic: 'Test Clinic', plan: 'Solo' });
     expect(paymentPage({ ...facts, closed: true }, payee)).toEqual({ state: 'closed' });
     expect(paymentPage(null, payee)).toEqual({ state: 'unknown' });
   });
@@ -163,6 +174,8 @@ describe('paymentWhatsApp', () => {
     expect(text).not.toContain('/pay/'); // the page has no price to show either
     expect(note).toContain('fill in the amount');
   });
+
+  it('is not offered when credit pays for it all', () => expect(paymentWhatsApp({ ...row, ...held('covered') }, payee, APP)).toBeNull());
 
   it('without a number, WhatsApp asks who to send it to', () => {
     const { to, note } = open({ clinic_phone: null });

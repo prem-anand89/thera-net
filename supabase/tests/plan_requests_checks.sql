@@ -149,7 +149,7 @@ update public.clinics set currency_code = 'INR' where id = pg_temp.clinic(3);
 select platform_admin.set_clinic_tier(pg_temp.clinic(5), 'solo');
 select pg_temp.be(4);
 select pg_temp.attempt('one on a paid plan asks for more', 'ok', pg_temp.ask_billing(5, 'clinic', 'yearly'));
-select pg_temp.price('so does its price: unused days may come off', 5, 'paying', 50, '');
+select pg_temp.price('so does its price, when no payment is recorded', 5, 'paying', 50, '');
 select platform_admin.set_clinic_tier(pg_temp.clinic(5), 'lite');
 
 -- The numbers themselves.
