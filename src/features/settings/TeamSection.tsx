@@ -876,9 +876,9 @@ export function Therapists({
         <PhotoCropDialog
           file={cropping.file}
           onCancel={() => setCropping(null)}
-          onDone={(photo) => {
+          onDone={async (photo) => {
+            await uploadPhoto(cropping.therapist, photo);
             setCropping(null);
-            void uploadPhoto(cropping.therapist, photo);
           }}
         />
       )}

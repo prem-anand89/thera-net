@@ -48,6 +48,25 @@ describe('adjusting a photo', () => {
     expect(crop).toHaveBeenCalledWith(file, expect.objectContaining({ zoom: 2 }));
   });
 
+  it('zooms with two fingers', () => {
+    render(<PhotoCropDialog file={file} onCancel={vi.fn()} onDone={vi.fn()} />);
+    const img = load();
+    const box = screen.getByRole('application');
+    fireEvent.pointerDown(box, { pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerDown(box, { pointerId: 2, clientX: 140, clientY: 100 });
+    fireEvent.pointerMove(box, { pointerId: 2, clientX: 180, clientY: 100 });
+    expect(parseFloat(img.style.width)).toBeCloseTo(512, 0);
+  });
+
+  it('says it is saving until the upload is done', async () => {
+    let done = () => {};
+    render(<PhotoCropDialog file={file} onCancel={vi.fn()} onDone={() => new Promise<void>((r) => (done = r))} />);
+    load();
+    fireEvent.click(screen.getByRole('button', { name: 'Use photo' }));
+    expect(await screen.findByRole('button', { name: 'Saving…' })).toBeDisabled();
+    done();
+  });
+
   it('says when the picture cannot be read, and can be left', async () => {
     const onCancel = vi.fn();
     crop.mockRejectedValue(new Error('bad'));

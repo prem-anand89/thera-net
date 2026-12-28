@@ -31,6 +31,9 @@ export async function cropImageToBlob(file: Blob, placement: Placement, max = 51
   canvas.height = out;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas not supported');
+  // JPEG has no see-through: without this a cut-out PNG turns black.
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, out, out);
   ctx.drawImage(bitmap, sx, sy, size, size, 0, 0, out, out);
   bitmap.close();
 
