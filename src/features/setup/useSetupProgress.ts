@@ -20,7 +20,7 @@ import {
   setupCompletedOnKey,
   setupDismissedKey,
   servicesPricedSignal,
-  therapistSignals,
+  unmatchedLogins,
   summarizeSetup,
   type FinishCardMode,
   type SetupProgress,
@@ -87,15 +87,10 @@ export function useSetupProgress(clinicId: string): SetupState | undefined {
 
   const today = clinic ? clinicToday(clinic) : clinicToday({});
   const seatLimited = entitlements.enforcementEnabled && entitlements.maxTherapists !== null && entitlements.maxTherapists <= 1;
-  // One therapist, or every login in use: colleagues without a login stay that way, so only the owner's own row has to be linked.
   const loginsFull = loginCapReached(entitlements, entitlements.members, 'therapist');
   const safeTherapists = therapists ?? [];
   const safeCatalog = catalog ?? [];
-  const { therapistsLinked, unlinkedTherapistCount } = therapistSignals(
-    safeTherapists,
-    session?.user?.id,
-    seatLimited || loginsFull
-  );
+  const unmatchedLoginCount = unmatchedLogins(entitlements.members, safeTherapists);
   const myTherapist = session?.user?.id
     ? safeTherapists.find((t) => t.userId === session.user.id && t.active !== false)
     : undefined;
@@ -110,10 +105,10 @@ export function useSetupProgress(clinicId: string): SetupState | undefined {
     servicesPriced: servicesPricedSignal(safeCatalog, clinic),
     hasTherapist,
     teamInvited: hasJoinedTeammate,
-    therapistsLinked,
+    loginsMatched: unmatchedLoginCount === 0,
     visitLogged: Boolean(hasVisits),
     backedUp: Boolean(metaRows?.backup),
-    unlinkedTherapistCount,
+    unmatchedLoginCount,
     catalogEmpty: safeCatalog.length === 0,
     upiReady,
     registrationReady: Boolean(myTherapist?.registrationNo?.trim()),
@@ -132,7 +127,7 @@ export function useSetupProgress(clinicId: string): SetupState | undefined {
       usesTherapistRegistration: clinic?.registrationPrint !== 'clinic',
       hasTherapist,
       hasJoinedTeammate,
-      hasUnlinkedMember: unlinkedTherapistCount > 0,
+      hasUnlinkedMember: unmatchedLoginCount > 0,
     }
   );
   const completed = parseCompletedSteps(metaRows?.completed);

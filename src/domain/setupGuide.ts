@@ -42,11 +42,11 @@ export interface SetupSignals {
   /** At least one active therapist exists (visits are credited to a therapist). */
   hasTherapist: boolean;
   teamInvited: boolean;
-  therapistsLinked: boolean;
+  loginsMatched: boolean;
   visitLogged: boolean;
   backedUp: boolean;
   /** Raw counts behind the visibility rule (see `isSetupNudgeVisible`). */
-  unlinkedTherapistCount: number;
+  unmatchedLoginCount: number;
   catalogEmpty: boolean;
   /** `upiQrEnabled` is on with a valid UPI ID or QR image (F1). */
   upiReady?: boolean;
@@ -100,7 +100,7 @@ export interface SetupGuideOptions {
   hasTherapist?: boolean;
   /** At least one teammate besides the creating admin has joined (`seatsUsed > 1`). Defaults to false. */
   hasJoinedTeammate?: boolean;
-  /** At least one roster therapist has no linked login. Defaults to false. */
+  /** At least one therapist login has no therapist matched to it. Defaults to false. */
   hasUnlinkedMember?: boolean;
 }
 
@@ -238,10 +238,10 @@ export function buildSetupSteps(
       id: 'link-therapist',
       group: 'essentials',
       title: 'Match each login to a therapist',
-      why: 'An unlinked therapist sees an empty Workspace.',
+      why: 'A login with no therapist sees an empty Workspace.',
       link: { kind: 'team', tab: 'people' },
       action: 'Match logins',
-      auto: (s) => s.therapistsLinked,
+      auto: (s) => s.loginsMatched,
     });
   }
 
@@ -322,7 +322,7 @@ export type FinishCardMode = 'checklist' | 'all-set' | 'hidden';
 export function isEstablishedClinic(
   signals: Pick<
     SetupSignals,
-    'clinicProfileSet' | 'catalogEmpty' | 'servicesPriced' | 'hasTherapist' | 'unlinkedTherapistCount' | 'visitLogged'
+    'clinicProfileSet' | 'catalogEmpty' | 'servicesPriced' | 'hasTherapist' | 'unmatchedLoginCount' | 'visitLogged'
   >
 ): boolean {
   return (
@@ -331,7 +331,7 @@ export function isEstablishedClinic(
     !signals.catalogEmpty &&
     signals.servicesPriced &&
     signals.hasTherapist &&
-    signals.unlinkedTherapistCount === 0
+    signals.unmatchedLoginCount === 0
   );
 }
 
@@ -358,21 +358,14 @@ export function finishCardMode(opts: {
 }
 
 /**
- * The therapist-related signals. On a plan with one therapist (`seatLimited`) colleagues are team members without a
- * login by design, so only the owner's own row has to be linked and unlinked colleagues are never a reason to nudge.
- * Elsewhere every active therapist should be linked to a login: someone who has left is nobody to chase.
+ * Therapist logins that no therapist is matched to: the person signs in and sees an empty Workspace. A therapist
+ * without a login is allowed and never counted. Matched the same way as `useWorkspaceScope`.
  */
-export function therapistSignals(
-  therapists: readonly { userId?: string | null; active?: boolean }[],
-  userId: string | undefined,
-  seatLimited: boolean
-): { therapistsLinked: boolean; unlinkedTherapistCount: number } {
-  if (seatLimited) {
-    return { therapistsLinked: Boolean(userId) && therapists.some((t) => t.userId === userId), unlinkedTherapistCount: 0 };
-  }
-  const current = therapists.filter((t) => t.active !== false);
-  const unlinked = current.filter((t) => !t.userId).length;
-  return { therapistsLinked: current.length > 0 && unlinked === 0, unlinkedTherapistCount: unlinked };
+export function unmatchedLogins(
+  members: readonly { role: string; userId: string }[] | null,
+  therapists: readonly { userId?: string | null }[]
+): number {
+  return (members ?? []).filter((m) => m.role === 'therapist' && !therapists.some((t) => t.userId === m.userId)).length;
 }
 
 export type SetupStatus = 'done' | 'next' | 'pending';
@@ -415,7 +408,7 @@ export function summarizeSetup(
 /**
  * Whether the pinned setup bar (Workspace, Settings, account menu) shows.
  * Only while the clinic still lacks the basics: a profile address, a priced
- * catalog, a therapist, or a linked login for every therapist. Established clinics that
+ * catalog, a therapist, or a therapist for every therapist login. Established clinics that
  * never ticked the manual first-week steps don't get a nudge back; the full
  * list stays reachable at /setup. A clinic that dismissed the old checklist
  * stays dismissed.
@@ -431,7 +424,7 @@ export function isSetupNudgeVisible(
     signals.catalogEmpty ||
     !signals.servicesPriced ||
     !signals.hasTherapist ||
-    signals.unlinkedTherapistCount > 0
+    signals.unmatchedLoginCount > 0
   );
 }
 

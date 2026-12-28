@@ -11,7 +11,7 @@ import {
   setupCompletedOnKey,
   setupDismissedKey,
   summarizeSetup,
-  therapistSignals,
+  unmatchedLogins,
   type SetupSignals,
 } from './setupGuide';
 
@@ -20,10 +20,10 @@ const none: SetupSignals = {
   servicesPriced: false,
   hasTherapist: false,
   teamInvited: false,
-  therapistsLinked: false,
+  loginsMatched: false,
   visitLogged: false,
   backedUp: false,
-  unlinkedTherapistCount: 0,
+  unmatchedLoginCount: 0,
   catalogEmpty: true,
   upiReady: false,
   registrationReady: false,
@@ -36,10 +36,10 @@ const established: SetupSignals = {
   servicesPriced: true,
   hasTherapist: true,
   teamInvited: true,
-  therapistsLinked: true,
+  loginsMatched: true,
   visitLogged: true,
   backedUp: true,
-  unlinkedTherapistCount: 0,
+  unmatchedLoginCount: 0,
   catalogEmpty: false,
   upiReady: true,
   registrationReady: true,
@@ -220,22 +220,20 @@ describe('isSetupNudgeVisible', () => {
   });
 });
 
-describe('parseCompletedSteps & therapistSignals & servicesPricedSignal', () => {
+describe('parseCompletedSteps & unmatchedLogins & servicesPricedSignal', () => {
   it('reads stored ids and tolerates bad values', () => {
     expect(parseCompletedSteps('["a","b",3]')).toEqual(new Set(['a', 'b']));
     expect(parseCompletedSteps('not json')).toEqual(new Set());
     expect(parseCompletedSteps(undefined)).toEqual(new Set());
   });
 
-  it('counts the owner linked on one-login plans and checks all rows on multi-login plans', () => {
+  it('counts only therapist logins with no therapist, never a therapist without a login', () => {
     const roster = [{ userId: 'me' }, { userId: null }];
-    expect(therapistSignals(roster, 'me', true)).toEqual({ therapistsLinked: true, unlinkedTherapistCount: 0 });
-    expect(therapistSignals(roster, 'me', false)).toEqual({ therapistsLinked: false, unlinkedTherapistCount: 1 });
-  });
-
-  it('never asks for a login for a therapist who has left', () => {
-    const roster = [{ userId: 'me', active: true }, { userId: null, active: false }];
-    expect(therapistSignals(roster, 'me', false)).toEqual({ therapistsLinked: true, unlinkedTherapistCount: 0 });
+    const login = (role: string, userId: string) => ({ role, userId });
+    expect(unmatchedLogins([login('admin', 'me'), login('front_desk', 'desk')], roster)).toBe(0);
+    expect(unmatchedLogins([login('therapist', 'me')], roster)).toBe(0);
+    expect(unmatchedLogins([login('therapist', 'new')], roster)).toBe(1);
+    expect(unmatchedLogins(null, roster)).toBe(0);
   });
 
   it('servicesPricedSignal handles priced services and "I don\'t bill"', () => {
