@@ -57,11 +57,11 @@ const TREND_WINDOWS: { key: Exclude<InsightsTrendPeriodMode, 'mom'>; label: stri
  *  filtered per-render rather than being a fixed list. */
 const DASHBOARD_SECTIONS: { key: string; label: string }[] = [
   { key: 'revenue', label: 'Revenue trend' },
+  { key: 'therapistComparison', label: 'Team performance' },
+  { key: 'utilisation', label: 'Clinic capacity' },
   { key: 'enquiries', label: 'Enquiries' },
   { key: 'referralSources', label: 'Referral sources' },
   { key: 'singleVisit', label: 'Single-visit patients' },
-  { key: 'therapistComparison', label: 'Team performance' },
-  { key: 'utilisation', label: 'Clinic capacity' },
   { key: 'modalityUsage', label: 'Treatment modalities' },
 ];
 
@@ -847,6 +847,42 @@ export function ReportsOverviewPage() {
           </div>
         )}
 
+        {showRevenue && showTherapistComparison && (
+          <div
+            ref={(el) => {
+              if (el) sectionRefs.current.set('therapistComparison', el);
+              else sectionRefs.current.delete('therapistComparison');
+            }}
+            className="scroll-mt-[calc(var(--app-header-h,3.5rem)+3.5rem)]"
+          >
+            <TherapistComparisonCard
+              controlledTrend
+              trendData={trend}
+              chartMonthIndex={trendFocusIndex}
+              onChartMonthIndexChange={(i) => {
+                const m = monthsInRange[i];
+                if (m) updateTrendPeriod({ year: m.year, month: m.month });
+              }}
+            />
+          </div>
+        )}
+
+        {showUtilisation && (
+          <div
+            ref={(el) => {
+              if (el) sectionRefs.current.set('utilisation', el);
+              else sectionRefs.current.delete('utilisation');
+            }}
+            className="scroll-mt-[calc(var(--app-header-h,3.5rem)+3.5rem)]"
+          >
+            <ClinicUtilisationCard
+              controlledGranularity={trendPeriodMode === 'mom' ? '6m' : trendPeriodMode}
+              focusMonth={focusMonth}
+              onSelectMonth={(m) => updateTrendPeriod({ year: m.year, month: m.month })}
+            />
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold text-[var(--ink)]">Where patients come from</h2>
           <div className={segTrack} role="group" aria-label="Period for enquiries and referrals">
@@ -929,42 +965,6 @@ export function ReportsOverviewPage() {
             else sectionRefs.current.delete('singleVisit');
           }}
         />
-
-        {showRevenue && showTherapistComparison && (
-          <div
-            ref={(el) => {
-              if (el) sectionRefs.current.set('therapistComparison', el);
-              else sectionRefs.current.delete('therapistComparison');
-            }}
-            className="scroll-mt-[calc(var(--app-header-h,3.5rem)+3.5rem)]"
-          >
-            <TherapistComparisonCard
-              controlledTrend
-              trendData={trend}
-              chartMonthIndex={trendFocusIndex}
-              onChartMonthIndexChange={(i) => {
-                const m = monthsInRange[i];
-                if (m) updateTrendPeriod({ year: m.year, month: m.month });
-              }}
-            />
-          </div>
-        )}
-
-        {showUtilisation && (
-          <div
-            ref={(el) => {
-              if (el) sectionRefs.current.set('utilisation', el);
-              else sectionRefs.current.delete('utilisation');
-            }}
-            className="scroll-mt-[calc(var(--app-header-h,3.5rem)+3.5rem)]"
-          >
-            <ClinicUtilisationCard
-              controlledGranularity={trendPeriodMode === 'mom' ? '6m' : trendPeriodMode}
-              focusMonth={focusMonth}
-              onSelectMonth={(m) => updateTrendPeriod({ year: m.year, month: m.month })}
-            />
-          </div>
-        )}
 
         {showModalities && (
           <div
