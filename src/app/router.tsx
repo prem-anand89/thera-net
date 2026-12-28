@@ -117,6 +117,7 @@ const PublicHepPage = lazy(() =>
 const PlatformAdminPage = lazy(() =>
   import('@/features/platformAdmin/PlatformAdminPage').then((m) => ({ default: m.PlatformAdminPage }))
 );
+const UnsubscribePage = lazy(() => import('@/features/publicNews/UnsubscribePage').then((m) => ({ default: m.UnsubscribePage })));
 const PlanPaymentPage = lazy(() =>
   import('@/features/publicPayment/PlanPaymentPage').then((m) => ({ default: m.PlanPaymentPage }))
 );
@@ -785,6 +786,13 @@ const planPaymentRoute = createRoute({
   component: PlanPaymentPage,
 });
 
+// Public: stopping product news from TheraNet, from the link in the email. See Shell.tsx's early bypass.
+const unsubscribeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/unsubscribe/$messageId',
+  component: UnsubscribePage,
+});
+
 // TheraNet's owner only; the server refuses everyone else. Shell shows it without the clinic around it.
 const platformAdminRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -844,6 +852,7 @@ const routeTree = rootRoute.addChildren([
   bookingFormRoute,
   publicHepRoute,
   planPaymentRoute,
+  unsubscribeRoute,
   platformAdminRoute,
 ]);
 

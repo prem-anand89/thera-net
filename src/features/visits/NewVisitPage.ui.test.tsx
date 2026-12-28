@@ -154,7 +154,7 @@ vi.mock('@/services', () => ({
     treatmentCatalog: { list: () => mockTreatments },
     visits: {
       list: () => mockVisits,
-      get: () => undefined,
+      get: (id: string) => mockVisits.find((v) => v.id === id),
       listByPackageGroup: () => [],
     },
     admissions: {
@@ -646,5 +646,20 @@ describe('NewVisitPage — the monthly visit limit', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
     expect(await screen.findByText(/No more visits can be saved this month on your plan. Nothing you entered is lost/)).toBeInTheDocument();
     expect(createVisitMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('NewVisitPage — repeating a package session', () => {
+  it('“Log” on a package visit offers its next session, not the package again', async () => {
+    mockCatalog.push({ id: 'pk', clinicId: 'c1', category: 'Services', name: 'Three Day Package', sessionCount: 3, basePricePaise: 540000, active: true, updatedAt: '2026-01-01' } as CatalogItem);
+    mockVisits = [{ ...lastVisit, id: 'v-pk', serviceCatalogId: 'pk', packageGroupId: 'g1', packageTotal: 3, catalogPricePaise: 540000, actualBillPaise: 540000 } as Visit];
+    searchParams = { repeatVisitId: 'v-pk' };
+    try {
+      render(<NewVisitPage />);
+      expect(await screen.findByText(/Package session 2 of 3/)).toBeInTheDocument();
+      expect(screen.queryByText(/This row starts a new one/)).toBeNull();
+    } finally {
+      mockCatalog.pop();
+    }
   });
 });
