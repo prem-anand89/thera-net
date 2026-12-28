@@ -847,17 +847,17 @@ export function ReportsOverviewPage() {
           </div>
         )}
 
-       <div className="flex flex-wrap items-center justify-between gap-2">
-         <h2 className="text-base font-semibold text-[var(--ink)]">Where patients come from</h2>
-         <div className={segTrack} role="group" aria-label="Period for enquiries and referrals">
-           <button type="button" className={segOption(sourcesSpan === 'month')} aria-pressed={sourcesSpan === 'month'} onClick={() => setSourcesSpan('month')}>
-             {monthLabel}
-           </button>
-           <button type="button" className={segOption(sourcesSpan === 'window')} aria-pressed={sourcesSpan === 'window'} onClick={() => setSourcesSpan('window')}>
-             {windowLabel}
-           </button>
-         </div>
-       </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold text-[var(--ink)]">Where patients come from</h2>
+          <div className={segTrack} role="group" aria-label="Period for enquiries and referrals">
+            <button type="button" className={segOption(sourcesSpan === 'month')} aria-pressed={sourcesSpan === 'month'} onClick={() => setSourcesSpan('month')}>
+              {monthLabel}
+            </button>
+            <button type="button" className={segOption(sourcesSpan === 'window')} aria-pressed={sourcesSpan === 'window'} onClick={() => setSourcesSpan('window')}>
+              {windowLabel}
+            </button>
+          </div>
+        </div>
 
         {showEnquiries && (
           <div

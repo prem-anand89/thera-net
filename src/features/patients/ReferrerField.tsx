@@ -72,19 +72,18 @@ export function ReferrerField({
   const patientHits = allowPatients ? searchReferrers(patients, text, { excludeId, limit: 5 }) : [];
   const known = used.some((u) => normalizeReferrerName(u.name) === key);
   const nothing = usedHits.length === 0 && patientHits.length === 0;
-  const near =
-    key && nothing
-      ? closeNames(text, [
-          ...used.map((u) => u.name),
-          ...(allowPatients ? patients.filter((p) => !p.deletedAt && p.id !== excludeId).map((p) => p.name) : []),
-        ])
-      : [];
+  // A near miss is either a name typed before, or a patient: each patient apart, since two can share a name.
+  const others = allowPatients ? patients.filter((p) => !p.deletedAt && p.id !== excludeId) : [];
+  const near = key && nothing ? closeNames(text, [...new Set([...used.map((u) => u.name), ...others.map((p) => p.name)])]) : [];
+  const nearNames = near.filter((name) => used.some((u) => u.name === name));
+  const nearPatients = others.filter((p) => near.includes(p.name) && !nearNames.includes(p.name)).slice(0, 5);
 
-  /** A near miss may be a patient's name or a typed one; pick it as whichever it is. */
   function pickName(name: string) {
-    const patient = allowPatients ? patients.find((p) => !p.deletedAt && p.id !== excludeId && p.name === name) : undefined;
-    if (patient && !used.some((u) => u.name === name)) onPickPatient(patient.id);
-    else onText(name);
+    onText(name);
+    setOpen(false);
+  }
+  function pickPatient(id: string) {
+    onPickPatient(id);
     setOpen(false);
   }
 
@@ -119,18 +118,14 @@ export function ReferrerField({
         autoComplete="off"
       />
       {open && !disabled && (patientHits.length > 0 || usedHits.length > 0 || near.length > 0) && (
-        <div className="max-h-56 overflow-auto rounded-lg border border-[var(--border)] bg-[var(--surface)]">
+        <div
+          // Safari does not focus a tapped button, so without this the box would lose focus and close before the tap lands.
+          onMouseDown={(e) => e.preventDefault()}
+          className="max-h-56 overflow-auto rounded-lg border border-[var(--border)] bg-[var(--surface)]"
+        >
           <Group title="Your patients">
             {patientHits.map((p) => (
-              <Option
-                key={p.id}
-                label={p.name}
-                detail={p.mrno}
-                onClick={() => {
-                  onPickPatient(p.id);
-                  setOpen(false);
-                }}
-              />
+              <Option key={p.id} label={p.name} detail={p.mrno} onClick={() => pickPatient(p.id)} />
             ))}
           </Group>
           <Group title={key ? 'Used before' : 'Most used'}>
@@ -144,9 +139,10 @@ export function ReferrerField({
             ))}
           </Group>
           <Group title="Did you mean">
-            {near.map((name) => (
-              <Option key={name} label={name} onClick={() => pickName(name)} />
-            ))}
+            {[
+              ...nearPatients.map((p) => <Option key={p.id} label={p.name} detail={p.mrno} onClick={() => pickPatient(p.id)} />),
+              ...nearNames.map((name) => <Option key={name} label={name} onClick={() => pickName(name)} />),
+            ]}
           </Group>
         </div>
       )}

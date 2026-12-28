@@ -62,7 +62,7 @@ client-side implementation yet — no UI, no Dexie/sync integration. See
 - **Historical import** (Settings → Import historical visits) — one-time import of pre-go-live visits from the clinic's Excel ledger: matches/creates patients by MRNO, parses freeform service names into catalog items and package sessions, and flags anything it can't confidently resolve for manual review before committing.
 
 ### Analytics & Dashboard
-- **Dashboard** — rolling last-6-months view: Post-Tax BM revenue trend, open packages sorted by days since last visit (flagged stale past 14 days), outstanding invoices summary. Charts are hand-built SVG (no charting dependency), colored from validated categorical palette.
+- **Dashboard** — rolling last-6-months view: billed revenue trend, open packages sorted by days since last visit (flagged stale past 14 days), outstanding invoices summary. Charts are hand-built SVG (no charting dependency), colored from validated categorical palette.
 - **Therapist comparison** — revenue and visit-count side-by-side per therapist, shown automatically to admins on a plan with the revenue split when the clinic has two or more active therapists. No setting; therapists never see colleagues' revenue.
 
 ### Patient Communications (optional module, off by default)

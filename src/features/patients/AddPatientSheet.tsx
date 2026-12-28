@@ -134,8 +134,8 @@ function AddPatientForm({ onClose, initialName = '', initialPhone = '', onCreate
         ...(homeCareOn(clinic) ? { address: newPatient.address || null } : {}),
         primaryCondition: newPatient.primaryCondition || null,
         referringSourceId: form.referringSourceId || null,
-        referringSourceDetail: newPatient.referringSourceDetail || null,
-        referredByPatientId: newPatient.referredByPatientId || null,
+        referringSourceDetail: (form.referringSourceId && newPatient.referringSourceDetail) || null,
+        referredByPatientId: (form.referringSourceId && newPatient.referredByPatientId) || null,
       });
       onCreated(created, { startVisit: false });
     } catch (e) {

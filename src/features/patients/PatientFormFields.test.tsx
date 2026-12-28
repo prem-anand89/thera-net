@@ -140,7 +140,10 @@ describe('Referring patient (R1)', () => {
     expect(box()).toHaveValue('Zzzz');
     expect(screen.getByText(/New name/)).toBeTruthy();
     fireEvent.change(box(), { target: { value: 'Antia' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Anita Rao' }));
+    const suggestion = screen.getByRole('button', { name: /^Anita Rao/ });
+    // The tap must not take focus from the box, or Safari closes the list first.
+    expect(fireEvent.mouseDown(suggestion)).toBe(false);
+    fireEvent.click(suggestion);
     expect(screen.getByTestId('referrer-chip')).toHaveTextContent('Anita Rao');
   });
 

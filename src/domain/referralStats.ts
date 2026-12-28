@@ -134,7 +134,8 @@ export function referralStats(args: {
     // Who sent them: a linked patient, or the name typed for the source. An online channel is not a person.
     const linked = patient?.referredByPatientId;
     const typed = patient?.referringSourceDetail?.trim() ?? '';
-    const typedKey = detailLabel && !/channel|website/i.test(detailLabel) ? normalizeReferrerName(typed) : '';
+    // Only a question that asks for a name makes a person: not an online channel, and not "Other"'s free-text Details.
+    const typedKey = detailLabel && !/channel|website|^details?$/i.test(detailLabel.trim()) ? normalizeReferrerName(typed) : '';
     if (!linked && !typedKey) continue;
     const key = linked ? `patient:${linked}` : `${label}:${typedKey}`;
     const name = linked ? (referrerLabel(referrerState(linked, (id) => patientById.get(id))) ?? typed) : typed;

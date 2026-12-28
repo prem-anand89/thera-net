@@ -19,6 +19,7 @@ import { toFriendlyMessage } from '@/lib/errors';
 import { bookingService, patientService, repos } from '@/services';
 import { startWalkInSynced } from '@/services/walkInStart';
 import type { Appointment, Patient, UUID } from '@/domain/types';
+import { enquirySourceFor } from '@/domain/enquiry';
 import { patientAge } from '@/domain/athleteProfile';
 
 /**
@@ -123,9 +124,15 @@ export function StartVisitSheet({
     if (differentConfirmed && (!age || !sex)) throw new Error('Add age and sex so this patient can be told apart from the similar one.');
     const earlier = createdPatient.current;
     if (earlier && earlier.name.trim() === name.trim() && (earlier.phone ?? '').trim() === phone.trim()) return earlier;
+    // Someone who enquired first already said how they heard of the clinic: keep it on their record.
+    const requests = await repos.appointmentRequests.listByClinic(clinic.id);
+    const referringSourceId =
+      requests.find((r) => r.id === appointment?.requestId)?.referringSourceId ??
+      enquirySourceFor(requests, phone, clinicCountryCode(clinic));
     const created = await patientService.create({
       clinicId: clinic.id,
       name,
+      referringSourceId,
       phone: phone || null,
       age: age ? Number(age) : null,
       sex: (sex || null) as Patient['sex'],

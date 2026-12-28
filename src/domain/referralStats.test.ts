@@ -4,7 +4,7 @@ import { referralStats } from './referralStats';
 import type { Patient, ReferringSourceItem, Visit } from './types';
 
 const src = (id: string, name: string, detailLabel: string | null = null) => ({ id, name, detailLabel }) as ReferringSourceItem;
-const SOURCES = [src('doc', 'Doctor referral', 'Referring doctor'), src('wom', 'Word of mouth', 'Referred by'), src('web', 'Online', 'Online channel')];
+const SOURCES = [src('doc', 'Doctor referral', 'Referring doctor'), src('wom', 'Word of mouth', 'Referred by'), src('web', 'Online', 'Online channel'), src('oth', 'Other', 'Details')];
 const pat = (id: string, over: Partial<Patient> = {}) => ({ id, name: id.toUpperCase(), deletedAt: null, ...over }) as Patient;
 const doc = (id: string, name: string) => pat(id, { referringSourceId: 'doc', referringSourceDetail: name });
 const visit = (patientId: string, visitDate: string, over: Partial<Visit> = {}) =>
@@ -47,8 +47,9 @@ describe('referral sources', () => {
         pat('r', { name: 'Sample Person' }),
         pat('x', { referringSourceId: 'wom', referredByPatientId: 'r' }),
         pat('g', { referringSourceId: 'web', referringSourceDetail: 'Google' }),
+        pat('o', { referringSourceId: 'oth', referringSourceDetail: 'saw the board' }),
       ],
-      ['a', 'b', 'c', 'x', 'g'].map((id, i) => visit(id, `2026-12-0${i + 1}`))
+      ['a', 'b', 'c', 'x', 'g', 'o'].map((id, i) => visit(id, `2026-12-0${i + 1}`))
     );
     expect(s.people.map((p) => [p.name, p.kind, p.newPatients, p.lastReferral])).toEqual([
       ['dr mehta', 'Doctor referral', 3, '2026-12-03'],
