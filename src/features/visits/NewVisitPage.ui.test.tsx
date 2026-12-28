@@ -662,4 +662,20 @@ describe('NewVisitPage — repeating a package session', () => {
       mockCatalog.pop();
     }
   });
+
+  it('knows the package size when the first session row does not carry it', async () => {
+    mockCatalog.push({ id: 'pk', clinicId: 'c1', category: 'Services', name: 'Three Day Package', sessionCount: 3, basePricePaise: 540000, active: true, updatedAt: '2026-01-01' } as CatalogItem);
+    const session = { ...lastVisit, serviceCatalogId: 'pk', packageGroupId: 'g1', catalogPricePaise: 540000 };
+    mockVisits = [
+      { ...session, id: 'v-pk1', packageTotal: null, actualBillPaise: 540000 } as unknown as Visit,
+      { ...session, id: 'v-pk2', packageTotal: 3, actualBillPaise: 0 } as Visit,
+    ];
+    searchParams = { repeatVisitId: 'v-pk1' };
+    try {
+      render(<NewVisitPage />);
+      expect(await screen.findByText(/Package session 3 of 3/)).toBeInTheDocument();
+    } finally {
+      mockCatalog.pop();
+    }
+  });
 });

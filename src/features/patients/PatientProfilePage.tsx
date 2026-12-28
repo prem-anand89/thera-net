@@ -1134,7 +1134,16 @@ export function PatientProfilePage() {
                       showDate={true}
                       showPatient={false}
                       columnRole={isFrontDesk || !canViewClinicalNotes ? 'front_desk' : 'clinical'}
-                      onInvoice={() => { }}
+                      onInvoice={(row) =>
+                        setInvoicing({
+                          visitId: row.visitId,
+                          patientId: row.patientId,
+                          patientLabel: row.patientName,
+                          serviceLabel: row.serviceName,
+                          isPackage: row.packageTotal != null,
+                          alreadyCollected: row.paymentState === 'collected_no_receipt',
+                        })
+                      }
                       onTakePayment={(row) => {
                         const v = visitById.get(row.visitId);
                         if (inDepartment(department, v)) {
@@ -1143,7 +1152,7 @@ export function PatientProfilePage() {
                       }}
                       onEditPatient={(row) => setEditPatientId(row.patientId)}
                       onDelete={(row) => handleVisitDelete(row.visitId)}
-                      canInvoice={canBill}
+                      canInvoice={canBill && ipCanBill}
                       canCollect={canCollectPayment}
                       selection={{
                         selectedIds: selectedVisitIds,

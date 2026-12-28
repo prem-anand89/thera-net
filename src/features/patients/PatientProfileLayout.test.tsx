@@ -4,7 +4,7 @@
 // the reorganisation stays reachable for that role.
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { Department } from '@/domain/departments';
 import type { Admission, Patient, Visit } from '@/domain/types';
 import type { OpenPackageRow } from '@/services/dashboardService';
@@ -45,6 +45,9 @@ vi.mock('@/app/useEntitlements', () => ({ useEntitlements: () => ({ can: () => t
 vi.mock('@/features/hep/useHomeProgramDot', () => ({ useHomeProgramDot: (_id: string, enabled: boolean) => enabled && dot }));
 vi.mock('@/features/hep/HomeProgramTab', () => ({ HomeProgramTab: () => <div>home program content</div> }));
 vi.mock('./AdmissionSheet', () => ({ AdmissionSheet: () => null }));
+vi.mock('@/components/IssueInvoiceDialog', () => ({
+  IssueInvoiceDialog: ({ target }: { target: { visitId: string; patientId: string } }) => <div data-testid="bill-dialog">{`${target.patientId}/${target.visitId}`}</div>,
+}));
 vi.mock('./DischargeSheet', () => ({ DischargeSheet: () => null }));
 vi.mock('@tanstack/react-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tanstack/react-router')>();
@@ -772,5 +775,16 @@ describe('Review fixes: collect, paging, clinic time, ward, notes, header', () =
     const edit = within(actions).getByRole('button', { name: 'Edit patient' });
     expect(newVisit.compareDocumentPosition(edit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(actions.innerHTML).not.toMatch(/(^|[\s"])(tab:|desktop:)?order-[12]/);
+  });
+});
+
+describe('Patient profile: Give bill on a visit', () => {
+  it('opens the bill for that visit', () => {
+    stubVisitList = true;
+    render(<PatientProfilePage />);
+    const list = lastListProps as unknown as { rows: { visitId: string }[]; onInvoice: (row: unknown) => void };
+    expect(screen.queryByTestId('bill-dialog')).toBeNull();
+    act(() => list.onInvoice(list.rows[0]));
+    expect(screen.getByTestId('bill-dialog')).toHaveTextContent('p1/v1');
   });
 });
