@@ -4,7 +4,7 @@ import { TimesEditor } from '@/components/schedule/TimesEditor';
 import { workingHoursProblem } from '@/domain/schedule';
 import type { ShiftTemplate } from '@/domain/types';
 import { WEEKDAY_META, WEEKDAY_ORDER, clinicSessionsOn, formatBreakDuration, formatDayRanges, formatRange12h, minutesToTimeInput, timeInputToMinutes } from './shiftUtils';
-import { CLINIC, OFF, daySpans, isClosed, lunchFits, sameSpans, sameValue, spansText, type DayValue, type Lunches, type Span, type Week, type WeekContext } from './shiftWeek';
+import { CLINIC, OFF, daySpans, followsClinic, isClosed, lunchFits, sameSpans, sameValue, spansText, type DayValue, type Lunches, type Span, type Week, type WeekContext } from './shiftWeek';
 import { SpanText, WeekHeader, dayLabel, dayTone, type ShiftLook } from './WeekStrip';
 
 /** The days set in this sheet; a day that is not here keeps what it has. */
@@ -68,7 +68,13 @@ export function WeekEditor({
   const put = (from: Picked, d: number, v: DayValue): Picked => (base && sameValue(base[d], v) ? without(from, d) : { ...from, [d]: v });
 
   function tap(d: number) {
-    if (!value) return setNudge(true);
+    if (!value) {
+      // A day with its own times: open those, ready to change. Any other day needs a shift picked first.
+      const now = shown(d);
+      if (now?.kind !== 'custom') return setNudge(true);
+      setSpans(now.spans);
+      return choose({ kind: 'custom' });
+    }
     if (problem) return;
     const now = shown(d);
     onPicked(now && sameValue(now, value) ? without(picked, d) : put(picked, d, value));
@@ -82,6 +88,15 @@ export function WeekEditor({
 
   // Custom days set here with other times than the ones now typed: said, so nobody saves times they thought they changed.
   const behind = pick?.kind === 'custom' && !problem ? WEEKDAY_ORDER.filter((d) => picked[d]?.kind === 'custom' && !sameSpans((picked[d] as { spans: Span[] }).spans, spans)) : [];
+
+  // Other Custom times in this week, to pick up again instead of typing them.
+  const otherTimes =
+    pick?.kind === 'custom'
+      ? WEEKDAY_ORDER.map(shown).flatMap((v) => (v?.kind === 'custom' ? [v.spans] : [])).filter((s, i, all) => !sameSpans(s, spans) && all.findIndex((x) => sameSpans(x, s)) === i)
+      : [];
+  // Someone who only followed the clinic so far: the days not tapped stay on clinic hours, which is easy to miss.
+  const worksSet = WEEKDAY_ORDER.some((d) => picked[d]?.kind === 'shift' || picked[d]?.kind === 'custom');
+  const stillClinic = base && worksSet && followsClinic(base, ctx) ? openDays.filter((d) => !picked[d]) : [];
 
   const inactive = base ? ctx.templates.filter((t) => !t.active && WEEKDAY_ORDER.some((d) => shown(d)?.kind === 'shift' && (shown(d) as { templateId: string }).templateId === t.id)) : [];
 
@@ -151,6 +166,16 @@ export function WeekEditor({
         {pick?.kind === 'custom' && (
           <div className="space-y-2">
             <TimesEditor intervals={spans} onChange={setSpans} allowBreaks={allowBreaks} />
+            {otherTimes.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]" data-testid="other-custom">
+                <span>Also this week:</span>
+                {otherTimes.map((s) => (
+                  <button key={spansText(s)} type="button" className={linkChip} disabled={disabled} onClick={() => setSpans(s)}>
+                    Load {spansText(s)}
+                  </button>
+                ))}
+              </div>
+            )}
             {problem && (
               <p role="alert" className="text-xs text-[var(--rust)]">
                 {problem.charAt(0).toUpperCase() + problem.slice(1)}
@@ -199,6 +224,11 @@ export function WeekEditor({
               All open days
             </button>
           )}
+          {value && !problem && openDays.some((d) => d === 6 || d === 0) && (
+            <button type="button" className={linkChip} disabled={disabled} onClick={() => onPicked(openDays.filter((d) => d >= 1 && d <= 5).reduce((acc, d) => put(acc, d, value), picked))}>
+              Mon–Fri
+            </button>
+          )}
           {Object.keys(picked).length > 0 && (
             <button type="button" className={linkChip} disabled={disabled} onClick={() => onPicked({})}>
               Undo changes
@@ -211,10 +241,22 @@ export function WeekEditor({
           </p>
         )}
         {behind.length > 0 && (
-          <p className="flex flex-wrap items-center gap-2 rounded-lg bg-[var(--amber-light)] px-3 py-2 text-xs text-[var(--ink)]" data-testid="other-times">
-            <span>{formatDayRanges(behind)} still {behind.length === 1 ? 'has' : 'have'} the earlier times.</span>
+          <p className="flex flex-wrap items-center gap-2 rounded-lg bg-[var(--paper)] px-3 py-2 text-xs text-[var(--muted)]" data-testid="other-times">
+            <span>
+              {formatDayRanges(behind)} {behind.length === 1 ? 'keeps its' : 'keep their'} own times. Tap another day to give it {spansText(spans)}.
+            </span>
             <button type="button" className={linkChip} onClick={() => onPicked(behind.reduce((acc, d) => put(acc, d, { kind: 'custom', spans }), picked))}>
-              Use {spansText(spans)} there too
+              Use {spansText(spans)} for {formatDayRanges(behind)} too
+            </button>
+          </p>
+        )}
+        {stillClinic.length > 0 && (
+          <p className="flex flex-wrap items-center gap-2 rounded-lg bg-[var(--amber-light)] px-3 py-2 text-xs text-[var(--ink)]" data-testid="still-clinic">
+            <span>
+              {formatDayRanges(stillClinic)} {stillClinic.length === 1 ? 'stays' : 'stay'} on clinic hours.
+            </span>
+            <button type="button" className={linkChip} disabled={disabled} onClick={() => onPicked(stillClinic.reduce((acc, d) => put(acc, d, OFF), picked))}>
+              Set {stillClinic.length === 1 ? 'it' : 'them'} off
             </button>
           </p>
         )}

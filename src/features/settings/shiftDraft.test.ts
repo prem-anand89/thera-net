@@ -56,23 +56,23 @@ describe('draftProblem', () => {
   });
 
   it('requires a gap of 2 hours in Split, and tells you where to go for a shorter break', () => {
-    expect(draftProblem('S', { ...split, s1End: 780, s2Start: 840 })).toBe('For breaks under 2 hours, use Continuous shift with a break.');
+    expect(draftProblem('S', { ...split, s1End: 780, s2Start: 840 })).toBe('For a break under 2 hours, pick One stretch and add a lunch.');
   });
 
   it('a continuous lunch of 2 hours or more is a split shift', () => {
-    expect(draftProblem('S', { ...DEFAULT_SHIFT_DRAFT, lunchMinutes: 120, lunchStart: 720 })).toBe('A break of 2 hours or more is a split shift. Choose Split.');
+    expect(draftProblem('S', { ...DEFAULT_SHIFT_DRAFT, lunchMinutes: 120, lunchStart: 720 })).toBe('A break of 2 hours or more is a split shift. Pick Split.');
   });
 
   it('catches backwards times and a missing name', () => {
     expect(draftProblem('', DEFAULT_SHIFT_DRAFT)).toBe('Shift name is required.');
-    expect(draftProblem('S', { ...split, s2Start: 700 })).toBe('Session 2 must start after session 1 ends.');
-    expect(draftProblem('S', { ...split, s1End: 500 })).toBe('Session 1 must end after it starts.');
-    expect(draftProblem('S', { ...split, s2End: 900 })).toBe('Session 2 must end after it starts.');
+    expect(draftProblem('S', { ...split, s2Start: 700 })).toBe('The second session must start after the first one ends.');
+    expect(draftProblem('S', { ...split, s1End: 500 })).toBe('The first session must end after it starts.');
+    expect(draftProblem('S', { ...split, s2End: 900 })).toBe('The second session must end after it starts.');
     expect(draftProblem('S', { ...DEFAULT_SHIFT_DRAFT, end: 500 })).toMatch(/end time must be after start/);
   });
 
   it('keeps the existing lunch rules (inside the shift)', () => {
-    expect(draftProblem('S', { ...DEFAULT_SHIFT_DRAFT, lunchStart: 1000, lunchMinutes: 60 })).toBe('Break must finish before the shift ends.');
+    expect(draftProblem('S', { ...DEFAULT_SHIFT_DRAFT, lunchStart: 1000, lunchMinutes: 60 })).toBe('Lunch must finish before the shift ends.');
   });
 });
 

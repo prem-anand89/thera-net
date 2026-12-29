@@ -592,6 +592,14 @@ export const bookingService = {
     return (data as UUID | null) ?? null;
   },
 
+  /**
+   * After hours or shifts are saved: waits until this device has read them back, so a sheet opened again straight away
+   * works from what was saved and not from the week before it. Never fails, and gives up after a few seconds.
+   */
+  async readBack(): Promise<void> {
+    await Promise.race([syncEngine.syncAndWait().catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 4000))]);
+  },
+
   async requestShiftAssignment(params: {
     therapistId: UUID;
     shiftTemplateId: UUID;

@@ -85,10 +85,11 @@ export function ShiftRequestSheet({
       } else {
         await bookingService.requestCustomHours(therapistId, plan.hours, note);
       }
+      await bookingService.readBack();
       setSent(true);
       setAsking(false);
       setPicked({});
-        setReason('');
+      setReason('');
     } catch (err) {
       setError(toFriendlyMessage(err));
     } finally {
@@ -130,7 +131,7 @@ export function ShiftRequestSheet({
           )}
           {plan.kind === 'hours' && plan.mixed && (
             <p className="rounded-lg bg-[var(--paper)] px-3 py-2 text-xs text-[var(--muted)]" data-testid="turns-custom">
-              This mix goes as Custom times for the whole week. The times are the same as shown.
+              This goes as one week of times, just as shown.
             </p>
           )}
           {booked > 0 && (

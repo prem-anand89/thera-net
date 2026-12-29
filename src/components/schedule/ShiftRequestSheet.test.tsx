@@ -23,7 +23,7 @@ vi.mock('@/services', () => ({
     therapistShiftAssignments: { listByTherapist: () => assignments },
     appointments: { listByClinic: () => [] },
   },
-  bookingService: { requestShiftAssignment: (...a: unknown[]) => requestShiftAssignment(...a), requestCustomHours: (...a: unknown[]) => requestCustomHours(...a) },
+  bookingService: { readBack: async () => undefined, requestShiftAssignment: (...a: unknown[]) => requestShiftAssignment(...a), requestCustomHours: (...a: unknown[]) => requestCustomHours(...a) },
 }));
 
 afterEach(() => {

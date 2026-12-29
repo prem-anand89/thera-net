@@ -69,7 +69,6 @@ export function StaffEditSheet({
         phone: phone.trim() || null,
         joinedDate: joinedDate.trim() || null,
         userId: isAdmin ? userId || null : existing?.userId ?? null,
-        shiftSchedule: existing?.shiftSchedule ?? {},
         active,
       });
       onSaved({ removed: false });

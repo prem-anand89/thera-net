@@ -78,6 +78,7 @@ export function PendingShiftRequestsStrip({
     setError(null);
     try {
       await bookingService.approveShiftAssignment(requestId);
+      await bookingService.readBack();
     } catch (err) {
       setError(toFriendlyMessage(err));
     } finally {
@@ -96,6 +97,7 @@ export function PendingShiftRequestsStrip({
         requestId,
         declineReason.trim() || null
       );
+      await bookingService.readBack();
       setDeclineOpenId(null);
       setDeclineReason('');
     } catch (err) {
@@ -201,7 +203,7 @@ export function PendingShiftRequestsStrip({
                       </p>
                     ))}
                     {effect.lines.length === 0 && <p className="font-medium text-[var(--ink)]">The same hours as now.</p>}
-                    {effect.asked.mixed && req.customHours && <p>Approving saves the whole week as Custom, so it won&apos;t follow later changes to a shift type.</p>}
+                    {effect.asked.mixed && req.customHours && <p>These days are saved as times, so later changes to a shift type won&apos;t reach them.</p>}
                   </div>
                 ) : (
                   ready && <p>This asks for a shift type that no longer exists.</p>

@@ -13,7 +13,7 @@ import type { Appointment, Clinic, ShiftTemplate, Therapist, TherapistShiftAssig
 import { WeekEditor, type Picked } from './WeekEditor';
 import { shiftLook } from './WeekStrip';
 import { bookingsLeftOutside, bookingsText } from './weekImpact';
-import { WEEKDAY_ORDER, formatDayRanges } from './shiftUtils';
+import { WEEKDAY_ORDER, formatDayRanges, formatRange12h } from './shiftUtils';
 import {
   changeLines,
   lunchFits,
@@ -167,14 +167,14 @@ function ShiftSheetForm({
   const outside = toSave.reduce((n, c) => n + c.outside, 0);
   const turnsCustom = toSave.filter((c) => c.plan?.kind === 'custom' && c.plan.mixed).map((c) => c.person.name);
   const waiting = toSave.filter((c) => c.person.therapist && assignments.some((a) => a.status === 'pending' && a.therapistId === c.person.therapist!.id)).map((c) => c.person.name);
-  const badLunch = Object.entries(moved).some(([id, at]) => at !== null && !lunchFits(templates.find((t) => t.id === id)!, at));
+  const badLunch = Object.entries(moved).some(([id, at]) => at !== null && templates.some((t) => t.id === id && !lunchFits(t, at)));
   const canSave = !saving && toSave.length > 0 && !badLunch;
 
   const lines = person
     ? changes[0].changed
       ? changeLines({ week: person.week, lunches: person.lunches }, { week: changes[0].week, lunches: changes[0].lunches }, ctx)
       : []
-    : severalLines(picked, ctx, moved);
+    : severalLines(picked, ctx, moved, templates);
 
   /** This person with the hours being saved, for the leave check afterwards. */
   function hoursChange(c: (typeof changes)[number]): HoursChange {
@@ -188,12 +188,18 @@ function ShiftSheetForm({
     return { key: c.person.key, name: t.name, userId: t.userId ?? null, careLocations: t.careLocations, workingOn: (date) => therapistWorkingOn(hours, date, opHours) };
   }
 
-  async function saveOne(c: (typeof changes)[number]) {
+  /** Saves one person; `onStep` after each call that reached the server, so a failure can say that part of it is in. */
+  async function saveOne(c: (typeof changes)[number], onStep: () => void) {
     if (c.person.staff) return clinicStaffService.updateShifts(c.person.staff.id, weekToStaffSchedule(c.week));
     const id = c.person.therapist!.id;
     if (c.plan?.kind === 'clinic') await bookingService.assignCustomHours(id, null);
     else if (c.plan?.kind === 'custom') await bookingService.assignCustomHours(id, c.plan.hours);
-    else if (c.plan?.kind === 'shifts') for (const call of c.plan.calls) await bookingService.assignShift({ therapistId: id, ...call });
+    else if (c.plan?.kind === 'shifts') {
+      for (const call of c.plan.calls) {
+        await bookingService.assignShift({ therapistId: id, ...call });
+        onStep();
+      }
+    }
   }
 
   async function save() {
@@ -202,15 +208,19 @@ function ShiftSheetForm({
     setError(null);
     const failed: string[] = [];
     let lastError = '';
+    let inPart = 0;
     for (const c of toSave) {
+      let steps = 0;
       try {
-        await saveOne(c);
+        await saveOne(c, () => (steps += 1));
         saved.current.push(hoursChange(c));
       } catch (e) {
         failed.push(c.person.key);
         lastError = toFriendlyMessage(e);
+        if (steps > 0) inPart += 1;
       }
     }
+    if (toSave.some((c) => c.person.therapist)) await bookingService.readBack();
     if (failed.length === 0) {
       await recount.offer(saved.current, () => {
         onSaved?.();
@@ -220,7 +230,9 @@ function ShiftSheetForm({
     }
     setSaving(false);
     if (several) setWho(failed);
-    setError(failed.length === 1 ? `Not saved: ${lastError}` : `Not saved for ${failed.length} people. Try again.`);
+    // The picked days stay picked, so what is left shows under "What changes" and Save sends just that.
+    const said = failed.length === 1 ? `Not saved: ${lastError}` : `Not saved for ${failed.length} people. Try again.`;
+    setError(inPart > 0 ? `Only part of this was saved. Check the week, then save again. ${lastError}` : said);
   }
 
   if (recount.dialog) return recount.dialog;
@@ -300,7 +312,7 @@ function ShiftSheetForm({
         )}
         {turnsCustom.length > 0 && (
           <Note testId="turns-custom">
-            {several ? `${turnsCustom.join(', ')}: this` : 'This'} mix is saved as Custom for the whole week. The times are the same, but they won&apos;t follow later changes to a shift type. To avoid that, use only shift types and Off.
+            {several ? `${turnsCustom.join(', ')}: each` : 'Each'} day is saved as shown. A week that mixes shift types with other times keeps its times, so if you change a shift type later, change these days too.
           </Note>
         )}
         {waiting.length > 0 && <Note>{several ? `${waiting.join(', ')} asked for a change that is still waiting.` : 'A change they asked for is still waiting.'} Saving closes it.</Note>}
@@ -323,7 +335,7 @@ function Note({ children, testId }: { children: React.ReactNode; testId?: string
 }
 
 /** For several people there is no one "before", so just what each day becomes: "Mon–Fri: Evening 12:30–9". */
-function severalLines(picked: Picked, ctx: WeekContext, lunches: Lunches): string[] {
+function severalLines(picked: Picked, ctx: WeekContext, lunches: Lunches, templates: readonly ShiftTemplate[]): string[] {
   const groups = new Map<string, number[]>();
   for (const d of WEEKDAY_ORDER) {
     const v = picked[d];
@@ -331,5 +343,10 @@ function severalLines(picked: Picked, ctx: WeekContext, lunches: Lunches): strin
     const text = valueText(v, d, ctx, lunches);
     groups.set(text, [...(groups.get(text) ?? []), d]);
   }
-  return [...groups].map(([text, days]) => `${formatDayRanges(days)}: ${text}`);
+  // A lunch moved without tapping a day still moves for everyone picked who is on that shift.
+  const moves = Object.entries(lunches).flatMap(([id, at]) => {
+    const t = templates.find((x) => x.id === id);
+    return t && at !== null && lunchFits(t, at) ? [`Lunch on ${t.name}: ${formatRange12h(at, at + t.breakDurationMinutes)}`] : [];
+  });
+  return [...[...groups].map(([text, days]) => `${formatDayRanges(days)}: ${text}`), ...moves];
 }

@@ -244,6 +244,13 @@ describe('shiftUtils', () => {
       expect(desc.summary).toBe('Tue, Sat 10–1');
     });
 
+    it('a week of times names the shift types in it', () => {
+      const general: [number, number][] = [[540, 810], [870, 960]];
+      const headline = (workingHours: Record<string, [number, number][]>) => describeSchedule({ workingHours }, [], [generalShift], clinic).headline;
+      expect(headline({ '1': general, '6': [[600, 780]] })).toBe('General Shift + Custom');
+      expect(headline({ '1': general })).toBe('General Shift');
+    });
+
     it('three different groups -> summary ends +1 more', () => {
       const customHours: Record<string, [number, number][]> = {
         '1': [[540, 720]], // Mon 9-12

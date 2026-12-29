@@ -19,11 +19,14 @@ function fail(error: { message: string } | null): never {
   throw new Error(offline ? STAFF_OFFLINE_MESSAGE : (error?.message ?? 'Could not reach the server.'));
 }
 
+/** A staff record without its shifts, which are only ever written by `updateShifts`. */
+export type StaffDetails = Omit<ClinicStaff, 'shiftSchedule'>;
+
 export interface ClinicStaffRepo {
   list(clinicId: string): Promise<ClinicStaff[]>;
   /** The caller's own staff row (admins/managers read the whole roster; this is for any login). Null when none. */
   mine(clinicId: string): Promise<ClinicStaff | null>;
-  put(staff: ClinicStaff): Promise<void>;
+  put(staff: StaffDetails): Promise<void>;
   updateShifts(id: string, shiftSchedule: StaffShiftSchedule): Promise<void>;
   remove(id: string): Promise<void>;
 }
@@ -77,11 +80,14 @@ export const remoteClinicStaff: ClinicStaffRepo = {
     if (error) fail(error);
   },
   async updateShifts(id, shiftSchedule) {
-    const { error } = await client()
+    const { data, error } = await client()
       .from('clinic_staff')
       .update({ shift_schedule: shiftSchedule })
-      .eq('id', id);
+      .eq('id', id)
+      .select('id');
     if (error) fail(error);
+    // The server skips a row it will not let this login change (a manager's own) without calling it an error.
+    if ((data ?? []).length === 0) throw new Error("These shifts weren't changed. A manager's own shifts are set by an admin.");
   },
   async remove(id) {
     const { error } = await client().from('clinic_staff').update({ deleted: true, active: false }).eq('id', id);

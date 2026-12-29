@@ -33,9 +33,9 @@ vi.mock('@/services', () => ({
     shiftTemplates: { list: () => templates },
     therapistShiftAssignments: { listByClinic: () => assignments },
     therapists: { list: () => therapists },
-    appointments: { listByClinic: async () => appointments },
+    appointments: { listByClinic: () => appointments },
   },
-  bookingService: {
+  bookingService: { readBack: async () => undefined,
     createShiftTemplate: (...args: unknown[]) => createShiftTemplate(...args),
     updateShiftTemplate: (...args: unknown[]) => updateShiftTemplate(...args),
     deleteShiftTemplate: (...args: unknown[]) => deleteShiftTemplate(...args),
@@ -87,7 +87,7 @@ describe('ShiftTemplatesSection — Shift types card', () => {
     render(<ShiftTemplatesSection />);
     fireEvent.click(screen.getByRole('button', { name: 'Edit Morning' }));
     expect(screen.getByRole('dialog', { name: 'Edit shift type' })).toBeInTheDocument();
-    expect(screen.getByText(/Dr Prem is on this shift. Changing the times changes their hours straight away/)).toBeInTheDocument();
+    expect(screen.getByText(/Used by Dr Prem. New times change their hours straight away/)).toBeInTheDocument();
   });
 
   it('adds a type from "+ Add" in a sheet', () => {
@@ -164,6 +164,7 @@ describe('ShiftTemplatesSection — Shift types card', () => {
     updateShiftTemplate.mockRejectedValueOnce(new Error('bad bounds'));
     render(<ShiftTemplatesSection />);
     fireEvent.click(screen.getByRole('button', { name: 'Edit Morning' }));
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Early' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('bad bounds')).toBeInTheDocument();
   });
@@ -230,7 +231,7 @@ describe('ShiftTemplatesSection dual-mode editor', () => {
 
   it('a continuous shift shows its working time and saves its lunch', () => {
     open();
-    expect(screen.getByTestId('shift-badge')).toHaveTextContent('7h working');
+    expect(screen.getByText('7h a day')).toBeInTheDocument();
     add();
     expect(createShiftTemplate).toHaveBeenCalledWith({
       clinicId: 'c1', name: 'Evening split', startMinute: 540, endMinute: 1020, breakDurationMinutes: 60, defaultBreakStartMinute: 780,
@@ -239,12 +240,12 @@ describe('ShiftTemplatesSection dual-mode editor', () => {
 
   it('Split saves session 1 start, session 2 end, and the gap as the break', () => {
     open();
-    fireEvent.click(screen.getByRole('radio', { name: 'Split' }));
-    fireEvent.change(screen.getByLabelText('Session 1 starts'), { target: { value: '08:30' } });
-    fireEvent.change(screen.getByLabelText('Session 1 ends'), { target: { value: '13:00' } });
-    fireEvent.change(screen.getByLabelText('Session 2 starts'), { target: { value: '16:30' } });
-    fireEvent.change(screen.getByLabelText('Session 2 ends'), { target: { value: '20:30' } });
-    expect(screen.getByTestId('shift-badge')).toHaveTextContent('8h 30m working · 3h 30m gap');
+    fireEvent.click(screen.getByRole('button', { name: 'Split' }));
+    fireEvent.change(screen.getByLabelText('First session starts'), { target: { value: '08:30' } });
+    fireEvent.change(screen.getByLabelText('First session ends'), { target: { value: '13:00' } });
+    fireEvent.change(screen.getByLabelText('Second session starts'), { target: { value: '16:30' } });
+    fireEvent.change(screen.getByLabelText('Second session ends'), { target: { value: '20:30' } });
+    expect(screen.getByText('8h 30m a day')).toBeInTheDocument();
     add();
     expect(createShiftTemplate).toHaveBeenCalledWith({
       clinicId: 'c1', name: 'Evening split', startMinute: 510, endMinute: 1230, breakDurationMinutes: 210, defaultBreakStartMinute: 780,
@@ -253,10 +254,10 @@ describe('ShiftTemplatesSection dual-mode editor', () => {
 
   it('Split refuses a gap under 2 hours and says where to go instead', () => {
     open();
-    fireEvent.click(screen.getByRole('radio', { name: 'Split' }));
-    fireEvent.change(screen.getByLabelText('Session 1 ends'), { target: { value: '13:00' } });
-    fireEvent.change(screen.getByLabelText('Session 2 starts'), { target: { value: '14:00' } });
-    expect(screen.getAllByText('For breaks under 2 hours, use Continuous shift with a break.').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Split' }));
+    fireEvent.change(screen.getByLabelText('First session ends'), { target: { value: '13:00' } });
+    fireEvent.change(screen.getByLabelText('Second session starts'), { target: { value: '14:00' } });
+    expect(screen.getByText('For a break under 2 hours, pick One stretch and add a lunch.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled();
   });
 
@@ -264,9 +265,9 @@ describe('ShiftTemplatesSection dual-mode editor', () => {
     templates = [tpl({ id: 't-split', name: 'Split Shift', endMinute: 1200, breakDurationMinutes: 180, defaultBreakStartMinute: 780 })];
     render(<ShiftTemplatesSection />);
     fireEvent.click(screen.getByRole('button', { name: 'Edit Split Shift' }));
-    expect(screen.getByRole('radio', { name: 'Split' })).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByLabelText('Session 1 ends')).toHaveValue('13:00');
-    expect(screen.getByLabelText('Session 2 starts')).toHaveValue('16:00');
+    expect(screen.getByRole('button', { name: 'Split' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText('First session ends')).toHaveValue('13:00');
+    expect(screen.getByLabelText('Second session starts')).toHaveValue('16:00');
   });
 
   it('offers the three suggested shifts to a clinic with none, and adds them', async () => {
@@ -302,40 +303,61 @@ describe('ShiftTemplatesSection — new times and booked patients', () => {
     ({ id: `b-${time}`, clinicId: 'c1', therapistId, status: 'confirmed', scheduledAt: new Date(`2099-06-01T${time}:00`).toISOString(), durationMinutes: 30 }) as unknown as Appointment;
   const openMorning = () => {
     templates = [tpl()];
-    therapists = [{ id: 'th1', clinicId: 'c1', name: 'Dr Prem', active: true, updatedAt: '' } as Therapist];
+    therapists = [{ id: 'th1', clinicId: 'c1', name: 'Dr Prem', active: true, updatedAt: '', workingHours: { '1': [[540, 780]], '2': [[540, 780]] } } as Therapist];
     assignments = [onShift('t1')];
     updateShiftTemplate.mockResolvedValue(undefined);
     render(<ShiftTemplatesSection />);
     fireEvent.click(screen.getByRole('button', { name: 'Edit Morning' }));
-    fireEvent.change(screen.getByLabelText('Lunch (minutes, 0 for none)'), { target: { value: '0' } });
   };
   const endAt = (value: string) => {
-    fireEvent.change(screen.getByLabelText('End time'), { target: { value } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.change(screen.getByLabelText('Shift ends'), { target: { value } });
   };
 
-  it('names whose bookings fall outside and saves nothing when cancelled', async () => {
+  it('says what changes and whose bookings fall outside before saving; the button says so too', async () => {
     appointments = [booked('12:30'), booked('09:30')];
-    vi.mocked(askConfirm).mockResolvedValue(false);
     openMorning();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
     endAt('12:00');
-    await waitFor(() => expect(askConfirm).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(askConfirm).mock.calls[0][0].message).toMatch(/^1 upcoming appointment with Dr Prem would fall outside/);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+    expect(screen.getByTestId('what-changes')).toHaveTextContent('Dr Prem: 9–1 to 9–12');
+    expect(screen.getByTestId('outside-note')).toHaveTextContent('Dr Prem: 1 upcoming appointment falls outside these hours');
     expect(updateShiftTemplate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save anyway' }));
+    await waitFor(() => expect(updateShiftTemplate).toHaveBeenCalledWith(expect.objectContaining({ endMinute: 720 })));
   });
 
-  it('saves after "Save anyway", and asks nothing when no booking is affected', async () => {
+  it('has no warning when no booking is affected', () => {
     appointments = [booked('12:30')];
-    vi.mocked(askConfirm).mockResolvedValue(true);
-    openMorning();
-    endAt('12:00');
-    await waitFor(() => expect(updateShiftTemplate).toHaveBeenCalledTimes(1));
-    cleanup();
-    vi.clearAllMocks();
     openMorning();
     endAt('14:00');
-    await waitFor(() => expect(updateShiftTemplate).toHaveBeenCalledTimes(1));
-    expect(askConfirm).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('outside-note')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
+  it('names someone who has the shift in a mixed week, as new times do not reach them', () => {
+    openMorning();
+    cleanup();
+    therapists = [...therapists, { id: 'th2', clinicId: 'c1', name: 'Bela', active: true, updatedAt: '', workingHours: { '1': [[540, 780]], '6': [[600, 700]] } } as Therapist];
+    render(<ShiftTemplatesSection />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Morning' }));
+    endAt('12:00');
+    expect(screen.getByTestId('not-following')).toHaveTextContent('Bela has this shift in a mixed week');
+  });
+});
+
+describe('ShiftTemplatesSection — lunch', () => {
+  it('adds, moves and removes a lunch; one that shrinks to nothing on the way stays on screen', () => {
+    templates = [tpl({ endMinute: 1020 })];
+    render(<ShiftTemplatesSection />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Morning' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Add a lunch' }));
+    expect(screen.getByLabelText('Lunch ends')).toHaveValue('14:00');
+    fireEvent.change(screen.getByLabelText('Lunch starts'), { target: { value: '12:00' } });
+    expect(screen.getByLabelText('Lunch ends')).toHaveValue('13:00');
+    fireEvent.change(screen.getByLabelText('Lunch ends'), { target: { value: '12:00' } });
+    expect(screen.getByText('Lunch must end after it starts.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Lunch ends'), { target: { value: '12:30' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(updateShiftTemplate).toHaveBeenCalledWith(expect.objectContaining({ breakDurationMinutes: 30, defaultBreakStartMinute: 720 }));
   });
 });

@@ -130,12 +130,14 @@ export function draftProblem(name: string, d: ShiftDraft): string | null {
   const fields = fieldsFromDraft(d);
   if (d.mode === 'split') {
     if (!name.trim()) return 'Shift name is required.';
-    if (d.s1End <= d.s1Start) return 'Session 1 must end after it starts.';
-    if (d.s2End <= d.s2Start) return 'Session 2 must end after it starts.';
-    if (d.s2Start <= d.s1End) return 'Session 2 must start after session 1 ends.';
-    if (d.s2Start - d.s1End < SPLIT_MIN_GAP_MINUTES) return 'For breaks under 2 hours, use Continuous shift with a break.';
+    if (d.s1End <= d.s1Start) return 'The first session must end after it starts.';
+    if (d.s2End <= d.s2Start) return 'The second session must end after it starts.';
+    if (d.s2Start <= d.s1End) return 'The second session must start after the first one ends.';
+    if (d.s2Start - d.s1End < SPLIT_MIN_GAP_MINUTES) return 'For a break under 2 hours, pick One stretch and add a lunch.';
+  } else if (d.lunchMinutes < 0) {
+    return 'Lunch must end after it starts.';
   } else if (d.lunchMinutes >= SPLIT_MIN_GAP_MINUTES) {
-    return 'A break of 2 hours or more is a split shift. Choose Split.';
+    return 'A break of 2 hours or more is a split shift. Pick Split.';
   }
   return validateShiftTemplate(name, fields.startMinute, fields.endMinute, fields.breakDurationMinutes, fields.defaultBreakStartMinute).error;
 }

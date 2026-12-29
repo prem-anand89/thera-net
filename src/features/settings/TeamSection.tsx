@@ -7,6 +7,8 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { loginCapReached, loginLimitMessage, loginsUsed, officeCapReached, officeLoginsUsed } from '@/domain/seatCap';
 import { officeLogins } from '@/domain/planNumbers';
 import { clinicStaffService, repos, therapistService } from '@/services';
+import { CLINIC_STAFF_CHANGED_EVENT } from '@/services/clinicStaffService';
+import { weekHours, weekOfStaff } from './shiftWeek';
 import { adminCountNote, countAdmins } from '@/domain/adminCount';
 import { saveSharedDesk, unlinkRosterLogin } from '@/features/team/people/personSave';
 import { nextUnusedColor, therapistColor } from '@/components/schedule/scheduleColors';
@@ -455,6 +457,10 @@ export function Therapists({
   }, [canManageHr, clinic.id]);
   useEffect(() => {
     void reloadStaff();
+    // Shifts are saved from their own card and sheet, on this page too.
+    const again = () => void reloadStaff();
+    window.addEventListener(CLINIC_STAFF_CHANGED_EVENT, again);
+    return () => window.removeEventListener(CLINIC_STAFF_CHANGED_EVENT, again);
   }, [reloadStaff]);
 
   useEffect(() => {
@@ -755,8 +761,8 @@ export function Therapists({
       ).summary;
     }
     if (row.staff) {
-      const days = Object.keys(row.staff.shiftSchedule ?? {}).length;
-      return days > 0 ? `${days} day${days === 1 ? '' : 's'} a week` : '—';
+      const own = Object.keys(row.staff.shiftSchedule ?? {}).length > 0;
+      return own ? `${weekHours(weekOfStaff(row.staff.shiftSchedule, { templates: templates ?? [], clinic }), { templates: templates ?? [], clinic })}h a week` : 'Clinic hours';
     }
     return '—';
   };

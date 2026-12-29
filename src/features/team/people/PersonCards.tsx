@@ -571,7 +571,6 @@ export function StaffProfileCard({
         phone,
         joinedDate: joined,
         userId: staff.userId,
-        shiftSchedule: staff.shiftSchedule,
         active: staff.active,
       });
       setEditing(false);

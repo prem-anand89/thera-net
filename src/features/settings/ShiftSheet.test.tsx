@@ -33,7 +33,7 @@ vi.mock('@/services', () => ({
     appointments: { listByClinic: () => appointments },
     clinicClosedDates: { listByClinic: async () => [] },
   },
-  bookingService: {
+  bookingService: { readBack: async () => undefined,
     assignShift: (...a: unknown[]) => assignShift(...a),
     assignCustomHours: (...a: unknown[]) => assignCustomHours(...a),
   },
@@ -245,7 +245,7 @@ describe('ShiftSheet — one person', () => {
     fireEvent.change(screen.getByLabelText('Break starts'), { target: { value: '12:00' } });
     fireEvent.change(screen.getByLabelText('Break ends'), { target: { value: '12:30' } });
     tap('Saturday');
-    expect(screen.getByTestId('turns-custom')).toHaveTextContent('saved as Custom for the whole week');
+    expect(screen.getByTestId('turns-custom')).toHaveTextContent('Each day is saved as shown');
     save();
     await waitFor(() => expect(assignCustomHours).toHaveBeenCalledWith('th1', { '1': [[540, 660], [690, 840]], '6': [[600, 720], [750, 900]] }));
     expect(assignShift).not.toHaveBeenCalled();
@@ -268,8 +268,8 @@ describe('ShiftSheet — one person', () => {
     tap('Monday');
     // Same times as clinic hours are still a choice of their own.
     fireEvent.change(screen.getByLabelText('Ends'), { target: { value: '15:00' } });
-    expect(screen.getByTestId('other-times')).toHaveTextContent('Mon still has the earlier times');
-    pick('Use 9–3 there too');
+    expect(screen.getByTestId('other-times')).toHaveTextContent('Mon keeps its own times');
+    pick('Use 9–3 for Mon too');
     expect(screen.queryByTestId('other-times')).toBeNull();
     expect(day('Monday')).toHaveAccessibleName('Monday: Custom, 9–3');
   });
@@ -345,6 +345,41 @@ describe('ShiftSheet — one person', () => {
     expect(assignShift.mock.calls[0][0]).toMatchObject({ shiftTemplateId: 't2', replacesId: 'r1', weekdays: [1, 2] });
   });
 
+  it('two different Custom times on two days are both saved, and a day with its own times opens ready to change', async () => {
+    therapists[0] = { ...therapists[0], workingHours: { '1': [[540, 780]], '2': [[600, 900]] } } as Therapist;
+    render(<ShiftSheet open therapistId="th1" onClose={vi.fn()} />);
+    tap('Tuesday');
+    expect(screen.getByLabelText('Starts')).toHaveValue('10:00');
+    fireEvent.change(screen.getByLabelText('Ends'), { target: { value: '16:00' } });
+    tap('Tuesday');
+    pick('Load 9–1');
+    tap('Friday');
+    save();
+    await waitFor(() => expect(assignCustomHours).toHaveBeenCalledWith('th1', { '1': [[540, 780]], '2': [[600, 960]], '5': [[540, 780]] }));
+  });
+
+  it('someone on clinic hours given a shift on some days: says the rest stay, and can set them off in one tap', async () => {
+    render(<ShiftSheet open therapistId="th1" onClose={vi.fn()} />);
+    pick('Morning');
+    tap('Monday', 'Tuesday', 'Wednesday');
+    expect(screen.getByTestId('still-clinic')).toHaveTextContent('Thu–Sat stay on clinic hours.');
+    pick('Set them off');
+    expect(screen.queryByTestId('still-clinic')).toBeNull();
+    save();
+    await waitFor(() => expect(assignShift).toHaveBeenCalledWith(expect.objectContaining({ shiftTemplateId: 't1', weekdays: [1, 2, 3] })));
+    expect(assignCustomHours).not.toHaveBeenCalled();
+  });
+
+  it('a save that stops half way says part of it is in, not that nothing was saved', async () => {
+    assignments = [approvedRow([1, 2]), { ...approvedRow([4, 5], 't2'), id: 'a2' }];
+    assignShift.mockResolvedValueOnce('x').mockRejectedValueOnce(new Error('offline'));
+    render(<ShiftSheet open therapistId="th1" onClose={vi.fn()} />);
+    pick('Off');
+    tap('Tuesday', 'Friday');
+    save();
+    expect(await screen.findByText(/Only part of this was saved/)).toBeInTheDocument();
+  });
+
   it('a refusal is shown and the sheet stays open', async () => {
     assignShift.mockRejectedValue(new Error('Not allowed.'));
     const onClose = vi.fn();
@@ -391,6 +426,16 @@ describe('ShiftSheet — several people', () => {
     expect(await screen.findByText('Not saved: offline')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Dr Prem' })).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByRole('button', { name: 'Dr Kiran' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('a lunch moved for several people is said before saving', () => {
+    assignments = [row('r1', [1])];
+    render(<ShiftSheet open therapistId={null} onClose={vi.fn()} />);
+    pick('Dr Prem');
+    pick('Morning');
+    pick('Change lunch time');
+    fireEvent.change(screen.getByLabelText(/Lunch starts at/), { target: { value: '12:00' } });
+    expect(screen.getByTestId('what-changes')).toHaveTextContent('Lunch on Morning: 12:00 PM – 12:30 PM');
   });
 
   it('offers active people only; an inactive therapist still opens on their own', () => {
