@@ -2,13 +2,14 @@
 import { askConfirm } from '@/lib/notify';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ShiftTemplatesSection } from './ShiftTemplatesSection';
-import type { ShiftTemplate, Therapist, TherapistShiftAssignment } from '@/domain/types';
+import type { Appointment, ShiftTemplate, Therapist, TherapistShiftAssignment } from '@/domain/types';
 
 let templates: ShiftTemplate[];
 let assignments: TherapistShiftAssignment[];
 let therapists: Therapist[];
+let appointments: Appointment[] = [];
 
 vi.mock('dexie-react-hooks', () => ({ useLiveQuery: (query: () => unknown) => query() }));
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1' }) }));
@@ -32,6 +33,7 @@ vi.mock('@/services', () => ({
     shiftTemplates: { list: () => templates },
     therapistShiftAssignments: { listByClinic: () => assignments },
     therapists: { list: () => therapists },
+    appointments: { listByClinic: async () => appointments },
   },
   bookingService: {
     createShiftTemplate: (...args: unknown[]) => createShiftTemplate(...args),
@@ -45,6 +47,7 @@ afterEach(() => {
   vi.clearAllMocks();
   assignments = [];
   therapists = [];
+  appointments = [];
 });
 
 vi.mock('@/lib/notify', () => ({ askConfirm: vi.fn(), notify: { error: vi.fn(), info: vi.fn() } }));
@@ -290,5 +293,49 @@ describe('ShiftTemplatesSection dual-mode editor', () => {
     } finally {
       plan.maxTherapists = 5;
     }
+  });
+});
+
+describe('ShiftTemplatesSection — new times and booked patients', () => {
+  // 2099-06-01 is a Monday.
+  const booked = (time: string, therapistId = 'th1') =>
+    ({ id: `b-${time}`, clinicId: 'c1', therapistId, status: 'confirmed', scheduledAt: new Date(`2099-06-01T${time}:00`).toISOString(), durationMinutes: 30 }) as unknown as Appointment;
+  const openMorning = () => {
+    templates = [tpl()];
+    therapists = [{ id: 'th1', clinicId: 'c1', name: 'Dr Prem', active: true, updatedAt: '' } as Therapist];
+    assignments = [onShift('t1')];
+    updateShiftTemplate.mockResolvedValue(undefined);
+    render(<ShiftTemplatesSection />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Morning' }));
+    fireEvent.change(screen.getByLabelText('Lunch (minutes, 0 for none)'), { target: { value: '0' } });
+  };
+  const endAt = (value: string) => {
+    fireEvent.change(screen.getByLabelText('End time'), { target: { value } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  };
+
+  it('names whose bookings fall outside and saves nothing when cancelled', async () => {
+    appointments = [booked('12:30'), booked('09:30')];
+    vi.mocked(askConfirm).mockResolvedValue(false);
+    openMorning();
+    endAt('12:00');
+    await waitFor(() => expect(askConfirm).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(askConfirm).mock.calls[0][0].message).toMatch(/^1 upcoming appointment with Dr Prem would fall outside/);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+    expect(updateShiftTemplate).not.toHaveBeenCalled();
+  });
+
+  it('saves after "Save anyway", and asks nothing when no booking is affected', async () => {
+    appointments = [booked('12:30')];
+    vi.mocked(askConfirm).mockResolvedValue(true);
+    openMorning();
+    endAt('12:00');
+    await waitFor(() => expect(updateShiftTemplate).toHaveBeenCalledTimes(1));
+    cleanup();
+    vi.clearAllMocks();
+    openMorning();
+    endAt('14:00');
+    await waitFor(() => expect(updateShiftTemplate).toHaveBeenCalledTimes(1));
+    expect(askConfirm).not.toHaveBeenCalled();
   });
 });

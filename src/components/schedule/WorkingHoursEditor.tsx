@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { WEEKDAY_NAMES, minutesToTime } from '@/domain/schedule';
 import type { WorkingHours } from '@/domain/types';
 
@@ -90,119 +91,112 @@ export function WorkingHoursEditor({
                 </button>
               )}
             </div>
-            {working && (() => {
-              const overallStart = intervals[0][0];
-              const overallEnd = intervals[intervals.length - 1][1];
-              const breaks: [number, number][] = [];
-              for (let i = 0; i < intervals.length - 1; i++) {
-                breaks.push([intervals[i][1], intervals[i + 1][0]]);
-              }
-              
-              const rebuild = (newStart: number, newEnd: number, newBreaks: [number, number][]) => {
-                const sorted = [...newBreaks].sort((a, b) => a[0] - b[0]);
-                const result: [number, number][] = [];
-                let cur = newStart;
-                for (const b of sorted) {
-                  if (b[0] > cur && b[0] < newEnd) {
-                    result.push([cur, b[0]]);
-                    cur = Math.min(b[1], newEnd);
-                  }
-                }
-                if (cur < newEnd) {
-                  result.push([cur, newEnd]);
-                }
-                if (result.length === 0) result.push([newStart, newEnd]);
-                update(day, result);
-              };
-
-              return (
-                <div className="mt-3 space-y-4 rounded-lg bg-[var(--paper)] p-3">
-                  <div className="flex flex-col gap-1.5">
-                    <span className="text-xs font-semibold text-[var(--muted)] uppercase tracking-wider">Working Hours</span>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="time"
-                        step={300}
-                        className="min-h-10 w-full max-w-[140px] rounded-lg border border-[var(--border)] px-2 text-sm bg-[var(--surface)]"
-                        value={minutesToTime(overallStart)}
-                        onChange={(e) => rebuild(toMinutes(e.target.value), overallEnd, breaks)}
-                      />
-                      <span className="text-xs text-[var(--muted)]">to</span>
-                      <input
-                        type="time"
-                        step={300}
-                        className="min-h-10 w-full max-w-[140px] rounded-lg border border-[var(--border)] px-2 text-sm bg-[var(--surface)]"
-                        value={minutesToTime(overallEnd)}
-                        onChange={(e) => rebuild(overallStart, toMinutes(e.target.value), breaks)}
-                      />
-                    </div>
-                  </div>
-
-                  {breaks.map((b, index) => (
-                    <div key={index} className="flex flex-col gap-1.5">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-[var(--amber-strong)] uppercase tracking-wider">Break Time</span>
-                        <button
-                          type="button"
-                          className="text-[11px] font-medium text-[var(--rust)] hover:underline"
-                          onClick={() => rebuild(overallStart, overallEnd, breaks.filter((_, i) => i !== index))}
-                        >
-                          Remove
-                        </button>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="time"
-                          step={300}
-                          className="min-h-10 w-full max-w-[140px] rounded-lg border border-[var(--amber-strong)]/30 px-2 text-sm bg-[var(--amber-light)] text-[var(--amber-strong)] focus:ring-[var(--amber)]"
-                          value={minutesToTime(b[0])}
-                          onChange={(e) => {
-                            const next = [...breaks];
-                            next[index] = [toMinutes(e.target.value), b[1]];
-                            rebuild(overallStart, overallEnd, next);
-                          }}
-                        />
-                        <span className="text-xs text-[var(--muted)]">to</span>
-                        <input
-                          type="time"
-                          step={300}
-                          className="min-h-10 w-full max-w-[140px] rounded-lg border border-[var(--amber-strong)]/30 px-2 text-sm bg-[var(--amber-light)] text-[var(--amber-strong)] focus:ring-[var(--amber)]"
-                          value={minutesToTime(b[1])}
-                          onChange={(e) => {
-                            const next = [...breaks];
-                            next[index] = [b[0], toMinutes(e.target.value)];
-                            rebuild(overallStart, overallEnd, next);
-                          }}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                  
-                  {(() => {
-                    const lastEnd = breaks.length ? breaks[breaks.length - 1][1] : overallStart;
-                    const noRoom = lastEnd >= overallEnd || breaks.length >= 3;
-                    return (
-                      <button
-                        type="button"
-                        className="text-xs font-medium text-[var(--teal)] hover:underline disabled:cursor-not-allowed disabled:text-[var(--muted)] disabled:no-underline"
-                        disabled={noRoom}
-                        onClick={() => {
-                          const remaining = overallEnd - lastEnd;
-                          const breakStart = remaining > 60 ? lastEnd + Math.floor((remaining - 60) / 2) : lastEnd;
-                          const breakEnd = Math.min(overallEnd, breakStart + 30);
-                          rebuild(overallStart, overallEnd, [...breaks, [breakStart, breakEnd]]);
-                        }}
-                      >
-                        {breaks.length === 0 ? '+ Add a break' : '+ Add another break'}
-                      </button>
-                    );
-                  })()}
-                </div>
-              );
-            })()}
+            {working && <DayTimes intervals={intervals} onChange={(next) => update(day, next)} />}
           </li>
         );
       })}
     </ul>
+  );
+}
+
+type Draft = { start: number; end: number; breaks: [number, number][]; sent: string };
+
+const draftOf = (intervals: [number, number][]): Draft => ({
+  start: intervals[0][0],
+  end: intervals[intervals.length - 1][1],
+  breaks: intervals.slice(1).map((next, i) => [intervals[i][1], next[0]] as [number, number]),
+  sent: JSON.stringify(intervals),
+});
+
+/** Is the break inside the day? One that starts after it ends is kept, so the overlap is reported and blocks saving. */
+const breakFits = (b: [number, number], start: number, end: number) => b[0] > start && b[0] < end && b[1] < end;
+
+/** The working intervals of a day: its start and end, split around the breaks that fit. */
+function intervalsFrom(start: number, end: number, breaks: [number, number][]): [number, number][] {
+  const out: [number, number][] = [];
+  let cur = start;
+  for (const b of breaks.filter((x) => breakFits(x, start, end)).sort((a, b) => a[0] - b[0])) {
+    out.push([cur, b[0]]);
+    cur = b[1];
+  }
+  out.push([cur, end]);
+  return out;
+}
+
+/**
+ * One day's start, end and breaks. The breaks are held here while the times change: a time picker passes through other
+ * times on its way (12:00 on the way to 18:00), and a lunch that does not fit for that moment must come back. One that
+ * still does not fit is left out of the saved hours, and said so.
+ */
+function DayTimes({ intervals, onChange }: { intervals: [number, number][]; onChange: (next: [number, number][]) => void }) {
+  const [held, setHeld] = useState<Draft>(() => draftOf(intervals));
+  // Changed from outside ("Copy to Tue–Fri", another person): start again from what came in.
+  let draft = held;
+  if (JSON.stringify(intervals) !== held.sent) {
+    draft = draftOf(intervals);
+    setHeld(draft);
+  }
+  const { start, end, breaks } = draft;
+  const set = (nextStart: number, nextEnd: number, nextBreaks: [number, number][]) => {
+    // A cleared time field: keep the last time rather than save an empty one.
+    if (![nextStart, nextEnd, ...nextBreaks.flat()].every(Number.isFinite)) return;
+    const next = intervalsFrom(nextStart, nextEnd, nextBreaks);
+    setHeld({ start: nextStart, end: nextEnd, breaks: nextBreaks, sent: JSON.stringify(next) });
+    onChange(next);
+  };
+  const setBreak = (index: number, value: [number, number]) => set(start, end, breaks.map((b, i) => (i === index ? value : b)));
+  const lastEnd = breaks.length ? Math.max(...breaks.map((b) => b[1])) : start;
+  const noRoom = lastEnd >= end || breaks.length >= 3;
+  const timeCls = 'min-h-10 w-full max-w-[140px] rounded-lg border px-2 text-sm';
+  const plainCls = `${timeCls} border-[var(--border)] bg-[var(--surface)]`;
+  const breakCls = `${timeCls} border-[var(--amber-strong)]/30 bg-[var(--amber-light)] text-[var(--amber-strong)] focus:ring-[var(--amber)]`;
+
+  return (
+    <div className="mt-3 space-y-4 rounded-lg bg-[var(--paper)] p-3">
+      <div className="flex flex-col gap-1.5">
+        <span className="text-xs font-semibold text-[var(--muted)] uppercase tracking-wider">Working Hours</span>
+        <div className="flex items-center gap-2">
+          <input type="time" step={300} aria-label="Starts" className={plainCls} value={minutesToTime(start)} onChange={(e) => set(toMinutes(e.target.value), end, breaks)} />
+          <span className="text-xs text-[var(--muted)]">to</span>
+          <input type="time" step={300} aria-label="Ends" className={plainCls} value={minutesToTime(end)} onChange={(e) => set(start, toMinutes(e.target.value), breaks)} />
+        </div>
+      </div>
+
+      {breaks.map((b, index) => (
+        <div key={index} className="flex flex-col gap-1.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-[var(--amber-strong)] uppercase tracking-wider">Break Time</span>
+            <button
+              type="button"
+              className="text-[11px] font-medium text-[var(--rust)] hover:underline"
+              onClick={() => set(start, end, breaks.filter((_, i) => i !== index))}
+            >
+              Remove
+            </button>
+          </div>
+          <div className="flex items-center gap-2">
+            <input type="time" step={300} aria-label="Break starts" className={breakCls} value={minutesToTime(b[0])} onChange={(e) => setBreak(index, [toMinutes(e.target.value), b[1]])} />
+            <span className="text-xs text-[var(--muted)]">to</span>
+            <input type="time" step={300} aria-label="Break ends" className={breakCls} value={minutesToTime(b[1])} onChange={(e) => setBreak(index, [b[0], toMinutes(e.target.value)])} />
+          </div>
+          {end > start && !breakFits(b, start, end) && (
+            <p className="text-xs text-[var(--amber-strong)]">This break is outside the hours above, so it won&apos;t be saved.</p>
+          )}
+        </div>
+      ))}
+
+      <button
+        type="button"
+        className="text-xs font-medium text-[var(--teal)] hover:underline disabled:cursor-not-allowed disabled:text-[var(--muted)] disabled:no-underline"
+        disabled={noRoom}
+        onClick={() => {
+          const remaining = end - lastEnd;
+          const breakStart = remaining > 60 ? lastEnd + Math.floor((remaining - 60) / 2) : lastEnd;
+          set(start, end, [...breaks, [breakStart, Math.min(end, breakStart + 30)]]);
+        }}
+      >
+        {breaks.length === 0 ? '+ Add a break' : '+ Add another break'}
+      </button>
+    </div>
   );
 }

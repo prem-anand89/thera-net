@@ -4,12 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { PendingShiftRequestsStrip } from './PendingShiftRequestsStrip';
 import { ShiftAssignmentsSection } from './ShiftAssignmentsSection';
-import type { Clinic, ShiftTemplate, Therapist, TherapistShiftAssignment } from '@/domain/types';
+import type { Appointment, Clinic, ShiftTemplate, Therapist, TherapistShiftAssignment } from '@/domain/types';
 
 let therapists: Therapist[];
 let templates: ShiftTemplate[];
 let assignments: TherapistShiftAssignment[];
 let clinic: Clinic;
+let appointments: Appointment[] | undefined = [];
 
 vi.mock('dexie-react-hooks', () => ({ useLiveQuery: (query: () => unknown) => query() }));
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => clinic }));
@@ -28,7 +29,7 @@ vi.mock('@/services', () => ({
     therapists: { list: () => therapists },
     shiftTemplates: { list: () => templates },
     therapistShiftAssignments: { listByClinic: () => assignments },
-    appointments: { listByClinic: () => [] },
+    appointments: { listByClinic: () => appointments },
   },
   bookingService: {
     assignShift: (...a: unknown[]) => assignShift(...a),
@@ -41,6 +42,7 @@ vi.mock('@/services', () => ({
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  appointments = [];
 });
 
 /** The shift requests as Approvals shows them. */
@@ -312,5 +314,52 @@ describe('ShiftAssignmentsSection', () => {
     expect(await screen.findByRole('grid')).toBeInTheDocument();
     await vi.waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
     expect(onRevealed).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('PendingShiftRequestsStrip — what approving changes', () => {
+  const morning = { id: 't1', clinicId: 'c1', name: 'Morning', startMinute: 540, endMinute: 780, breakDurationMinutes: 0, defaultBreakStartMinute: null, active: true, updatedAt: '' } as ShiftTemplate;
+  const evening = { ...morning, id: 't2', name: 'Evening', startMinute: 900, endMinute: 1140 };
+  const row = (o: Partial<TherapistShiftAssignment>) =>
+    ({ id: 'r', clinicId: 'c1', therapistId: 'th1', shiftTemplateId: 't1', customHours: null, weekdays: [1], breakStartMinute: null, status: 'approved', note: null, createdAt: '', updatedAt: '', ...o }) as TherapistShiftAssignment;
+  // 2099-06-06 is a Saturday.
+  const saturday = { id: 'b1', clinicId: 'c1', therapistId: 'th1', status: 'confirmed', scheduledAt: new Date('2099-06-06T10:00:00').toISOString(), durationMinutes: 30 } as unknown as Appointment;
+  const show = (request: TherapistShiftAssignment) => {
+    assignments = [row({ id: 'now', weekdays: [1, 2, 3, 4, 5, 6] }), request];
+    render(<PendingShiftRequestsStrip requests={[request]} therapists={therapists} templates={templates} />);
+    return screen.getByTestId('pending-requests-strip');
+  };
+  beforeEach(() => {
+    clinic = { id: 'c1', name: 'Physio Clinic', bookingStartHour: 9, bookingEndHour: 19, closedWeekdays: [0] } as Clinic;
+    templates = [morning, evening];
+    const day: [number, number][] = [[540, 780]];
+    therapists = [{ id: 'th1', clinicId: 'c1', name: 'Priya', active: true, updatedAt: '', workingHours: { '1': day, '2': day, '3': day, '4': day, '5': day, '6': day } } as Therapist];
+  });
+
+  it('dropping a day of the shift they are on: says it goes off and who is booked', () => {
+    appointments = [saturday];
+    const strip = show(row({ id: 'p', status: 'pending', weekdays: [1, 2, 3, 4, 5] }));
+    expect(strip).toHaveTextContent('Takes Sat off');
+    expect(strip).not.toHaveTextContent('Stays on');
+    expect(strip).toHaveTextContent('1 upcoming appointment would fall outside these hours');
+  });
+
+  it('asking for another shift: says which days stay on the old one, with no booking warning for them', () => {
+    appointments = [saturday];
+    const strip = show(row({ id: 'p', status: 'pending', shiftTemplateId: 't2', weekdays: [1, 2, 3, 4, 5] }));
+    expect(strip).toHaveTextContent('Stays on Morning on Sat');
+    expect(strip).not.toHaveTextContent('Takes');
+    expect(strip).not.toHaveTextContent('would fall outside');
+  });
+
+  it('own hours: days left out go off', () => {
+    const strip = show(row({ id: 'p', status: 'pending', shiftTemplateId: null, weekdays: null, customHours: { '1': [[540, 780]] } }));
+    expect(strip).toHaveTextContent('Takes Tue–Sat off');
+  });
+
+  it('waits for the bookings to be read before Approve can be pressed', () => {
+    appointments = undefined;
+    show(row({ id: 'p', status: 'pending' }));
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
   });
 });

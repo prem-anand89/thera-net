@@ -54,7 +54,7 @@ import { usePermissions } from '@/app/usePermissions';
 import { ReminderSheet } from '@/components/schedule/ReminderSheet';
 import { WorkingHoursSheet } from '@/components/schedule/WorkingHoursSheet';
 import { ShiftRequestSheet } from '@/components/schedule/ShiftRequestSheet';
-import { AssignShiftSheet } from '@/components/schedule/AssignShiftSheet';
+import { ShiftSheet } from '@/features/settings/ShiftSheet';
 import { phoneKey } from '@/domain/phoneDigits';
 import { awaitingMessage, awaitingWants, bookedAppointmentLabel, bookedNoteFor } from '@/domain/awaiting';
 import { clinicCountryCode, clinicTimezone, clinicToday } from '@/domain/clinicRegion';
@@ -1672,14 +1672,8 @@ export function ScheduleBookingsView({
         />
       )}
 
-      <AssignShiftSheet
-        open={assignShiftTherapistId !== null}
-        therapistId={assignShiftTherapistId ?? ''}
-        therapistName={assignShiftTherapistId ? rosterById.get(assignShiftTherapistId)?.name ?? '' : ''}
-        clinicId={clinic.id}
-        closedWeekdays={closedWeekdays}
-        onClose={() => setAssignShiftTherapistId(null)}
-      />
+      {/* The same sheet as Team: it opens on their current shift, takes a removed day off and warns about bookings. */}
+      {assignShiftTherapistId && <ShiftSheet open therapistId={assignShiftTherapistId} onClose={() => setAssignShiftTherapistId(null)} />}
 
       <Panel open={pickingFor !== null} onClose={() => setPickingFor(null)} title={pickingFor === 'shift' ? 'Choose therapist' : 'Choose therapist'}>
         <ul className="divide-y divide-[var(--border)]">

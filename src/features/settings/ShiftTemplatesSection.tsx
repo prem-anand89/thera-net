@@ -5,11 +5,14 @@ import { db } from '@/lib/db';
 import { repos, bookingService, clinicStaffService } from '@/services';
 import { useClinic } from '@/app/clinicContext';
 import { useEntitlements } from '@/app/useEntitlements';
+import { departmentHours } from '@/domain/departmentHours';
+import { toLocalDateStr } from '@/domain/schedule';
+import { appointmentsOutsideHours } from '@/features/schedule/hoursConflicts';
 import { staffTemplateUsageNames, type ClinicStaff } from '@/domain/clinicStaff';
 import { Field, SectionCard, SheetDialog, btnPrimary, btnSecondary, inputCls, pillAccent, pillSmDanger, pillSmNeutral } from '@/components/ui';
 import { nameCheck, nameCheckBlocks } from '@/domain/nameCheck';
 import { toFriendlyMessage } from '@/lib/errors';
-import { formatRange12h, formatShiftSummary, templatePalettes, templateUsage } from './shiftUtils';
+import { formatRange12h, formatShiftSummary, hoursAfterTypeEdit, templatePalettes, templateUsage } from './shiftUtils';
 import { ShiftTimesEditor } from './ShiftTimesEditor';
 import { HiddenItemsFooter, NameCheckNote } from './catalogShared';
 import {
@@ -20,7 +23,7 @@ import {
   fieldsFromDraft,
   type ShiftDraft,
 } from './shiftDraft';
-import type { ShiftTemplate } from '@/domain/types';
+import type { Clinic, ShiftTemplate, TherapistShiftAssignment } from '@/domain/types';
 
 /** "8:00 AM – 4:30 PM · 30-min break", or "Morning: … & Evening: …" for a split. */
 function describeStarter(shift: (typeof STARTER_SHIFTS)[number]): string {
@@ -174,7 +177,9 @@ export function ShiftTemplatesSection({ folding }: { folding?: boolean } = {}) {
           key={sheet.kind === 'edit' ? sheet.template.id : 'add'}
           mode={sheet}
           all={all}
-          clinicId={clinic.id}
+          clinic={clinic}
+          assignments={assignments ?? []}
+          nameOf={(id) => therapistMap.get(id) ?? 'Staff'}
           usedBy={sheet.kind === 'edit' ? usedBy(sheet.template.id) : []}
           onClose={() => setSheet(null)}
         />
@@ -206,13 +211,18 @@ function TypeRow({ template, pal, usedBy, dim = false, onOpen }: { template: Shi
 function TypeSheet({
   mode,
   all,
-  clinicId,
+  clinic,
+  assignments,
+  nameOf,
   usedBy,
   onClose,
 }: {
   mode: Sheet;
   all: ShiftTemplate[];
-  clinicId: string;
+  clinic: Clinic;
+  assignments: TherapistShiftAssignment[];
+  /** A therapist's name, for the warning about their bookings. */
+  nameOf: (therapistId: string) => string;
   usedBy: string[];
   onClose: () => void;
 }) {
@@ -238,15 +248,67 @@ function TypeSheet({
     }
   }
 
-  const save = () =>
-    run(async () => {
+  /** New times move everyone on this type at once: how many of their bookings would fall outside, and whose. */
+  async function bookingsOutside(): Promise<{ count: number; names: string[] }> {
+    if (!editing) return { count: 0, names: [] };
+    const fields = fieldsFromDraft(draft);
+    const same =
+      fields.startMinute === editing.startMinute &&
+      fields.endMinute === editing.endMinute &&
+      fields.breakDurationMinutes === editing.breakDurationMinutes &&
+      fields.defaultBreakStartMinute === editing.defaultBreakStartMinute;
+    const ids = templateUsage(editing.id, assignments);
+    if (same || ids.length === 0) return { count: 0, names: [] };
+    const appointments = await repos.appointments.listByClinic(clinic.id);
+    let count = 0;
+    const names: string[] = [];
+    for (const therapistId of ids) {
+      const n = appointmentsOutsideHours({
+        appointments,
+        therapistId,
+        hours: hoursAfterTypeEdit({ therapistId, approved: assignments, templates: all, edited: { id: editing.id, ...fields } }),
+        clinicHours: departmentHours(clinic, 'clinic').clinicHours,
+        slotMinutes: clinic.slotDurationMinutes || 30,
+        todayIso: toLocalDateStr(new Date()),
+      }).length;
+      if (n > 0) names.push(nameOf(therapistId));
+      count += n;
+    }
+    return { count, names };
+  }
+
+  /** Warns first when new times leave bookings outside. True = go ahead. */
+  async function bookingsOk(): Promise<boolean> {
+    setSaving(true);
+    setError(null);
+    try {
+      const { count, names } = await bookingsOutside();
+      if (count === 0) return true;
+      const ok = await askConfirm({
+        title: 'Save these times anyway?',
+        message: `${count} upcoming appointment${count === 1 ? '' : 's'} with ${names.join(', ')} would fall outside the new times. ${count === 1 ? 'It stays' : 'They stay'} booked; you can move ${count === 1 ? 'it' : 'them'} on the Schedule.`,
+        confirmLabel: 'Save anyway',
+      });
+      if (!ok) setSaving(false);
+      return ok;
+    } catch (err) {
+      setError(toFriendlyMessage(err));
+      setSaving(false);
+      return false;
+    }
+  }
+
+  async function save() {
+    if (editing && !(await bookingsOk())) return;
+    await run(async () => {
       const fields = fieldsFromDraft(draft);
       if (editing) {
         await bookingService.updateShiftTemplate({ templateId: editing.id, name: name.trim(), ...fields, active: editing.active });
       } else {
-        await bookingService.createShiftTemplate({ clinicId, name: name.trim(), ...fields });
+        await bookingService.createShiftTemplate({ clinicId: clinic.id, name: name.trim(), ...fields });
       }
     });
+  }
 
   const setShown = (active: boolean) =>
     run(async () => {
