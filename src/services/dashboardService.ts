@@ -366,7 +366,7 @@ export function createDashboardService(repos: Repos) {
       department?: Department
     ): Promise<MonthlyReport[]> {
       const list = Array.isArray(monthsOrList) ? monthsOrList : lastNMonths(monthsOrList);
-      return Promise.all(list.map((m) => reportService.monthly(clinicId, m, department)));
+      return reportService.monthlyMany(clinicId, list, department);
     },
 
     async openPackages(clinicId: UUID, department?: Department): Promise<OpenPackageRow[]> {

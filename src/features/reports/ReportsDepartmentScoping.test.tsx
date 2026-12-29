@@ -106,6 +106,9 @@ function makeFakeRepos(visitList: Visit[]) {
     async listByVisitIds(ids: string[]) {
       return rows.filter((r) => ids.includes(r.visitId) && !r.deleted);
     },
+    async listByClinic() {
+      return rows.filter((r) => !r.deleted);
+    },
   });
   const therapists: Therapist[] = [
     { id: TH1, clinicId: CLINIC_ID, name: 'Dr. Anita', active: true, updatedAt: '' },

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createReportService } from './reportService';
 import type { Repos, VisitFilter } from '@/repositories/types';
 import { clinicShareLabels, type Clinic, type Therapist, type Visit, type VisitCredit, type VisitItem } from '@/domain/types';
@@ -17,6 +17,9 @@ function makeFakeRepos(
     async listByVisitIds(ids: string[]) {
       this.calls += 1;
       return rows.filter((r) => ids.includes(r.visitId) && !r.deleted);
+    },
+    async listByClinic() {
+      return rows.filter((r) => !r.deleted);
     },
   });
   const therapists: Therapist[] = [
@@ -714,5 +717,45 @@ describe('clinicShareLabels', () => {
 
   it('uses configured labels, trimmed', () => {
     expect(clinicShareLabels({ ownShareLabel: ' ZM ', partnerShareLabel: 'CH' })).toEqual({ own: 'ZM', partner: 'CH' });
+  });
+});
+
+describe('reportService.monthlyMany — a whole period from one read', () => {
+  // A package billed in June and attended into August, a split visit, shared lines and a month with nothing.
+  const pkg = { packageGroupId: 'g1', packageTotal: 3, patientId: 'pat-2' };
+  const visits = [
+    visit({ ...pkg, id: 'p1', visitDate: '2026-06-28', sessionIndex: 1, actualBillPaise: rs(9000), postTaxPaise: rs(6075), clinicSharePaise: rs(6750) }),
+    visit({ ...pkg, id: 'p2', visitDate: '2026-07-03', sessionIndex: 2, therapistId: AISH, actualBillPaise: 0, postTaxPaise: 0, clinicSharePaise: 0 }),
+    visit({ ...pkg, id: 'p3', visitDate: '2026-08-05', sessionIndex: 3, therapistId: AISH, actualBillPaise: 0, postTaxPaise: 0, clinicSharePaise: 0 }),
+    visit({ id: 's1', visitDate: '2026-07-10', sharedTherapistId: AISH, sharedPct: 33.33 }),
+    visit({ id: 's2', visitDate: '2026-08-11', location: 'home' }),
+  ];
+  const months = [{ year: 2026, month: 5 }, JUNE, JULY, { year: 2026, month: 8 }];
+
+  it('gives the same figures as working each month out on its own', async () => {
+    const service = createReportService(makeFakeRepos(visits));
+    for (const department of [undefined, 'clinic' as const]) {
+      const oneByOne = await Promise.all(months.map((m) => service.monthly(CLINIC, m, department)));
+      expect(await service.monthlyMany(CLINIC, months, department)).toEqual(oneByOne);
+    }
+  });
+
+  it('reads each kind of record once, however many months', async () => {
+    const repos = makeFakeRepos(visits);
+    const reads = [
+      vi.spyOn(repos.visits, 'list'),
+      vi.spyOn(repos.visitItems, 'listByClinic'),
+      vi.spyOn(repos.visitCredits, 'listByClinic'),
+      vi.spyOn(repos.therapists, 'list'),
+      vi.spyOn(repos.clinics, 'get'),
+    ];
+    const byGroup = vi.spyOn(repos.visits, 'listByPackageGroup');
+    await createReportService(repos).monthlyMany(CLINIC, months);
+    for (const read of reads) expect(read).toHaveBeenCalledTimes(1);
+    expect(byGroup).not.toHaveBeenCalled();
+  });
+
+  it('gives nothing for no months', async () => {
+    expect(await createReportService(makeFakeRepos(visits)).monthlyMany(CLINIC, [])).toEqual([]);
   });
 });

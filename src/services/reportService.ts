@@ -146,6 +146,53 @@ export async function loadPayBaseInput(
 }
 
 /**
+ * The records behind a report over many months, read once, answering the same calls as the repos they came from.
+ * Without this every month reads visits, service lines, shares and packages again. The calculation is untouched,
+ * so the figures match month by month.
+ */
+async function readOnce(repos: Repos, clinicId: UUID): Promise<Repos> {
+  const [all, therapists, clinic] = await Promise.all([
+    repos.visits.list({ clinicId }),
+    repos.therapists.list(clinicId, true),
+    repos.clinics.get(clinicId),
+  ]);
+  const within = (f: string, t: string) => all.filter((v) => v.visitDate >= f && v.visitDate <= t);
+  const collect = <T,>(rows: T[], keyOf: (row: T) => UUID | null | undefined) => {
+    const map = new Map<UUID, T[]>();
+    for (const row of rows) {
+      const key = keyOf(row);
+      if (!key) continue;
+      const list = map.get(key);
+      if (list) list.push(row);
+      else map.set(key, [row]);
+    }
+    return map;
+  };
+  // A package's visits in the order `listByPackageGroup` gives them: by date, then id.
+  const groups = collect(
+    all.filter((v) => !v.deleted).sort((a, b) => a.visitDate.localeCompare(b.visitDate) || a.id.localeCompare(b.id)),
+    (v) => v.packageGroupId
+  );
+
+  // The clinic's lines and shares in one query each: far quicker than asking for thousands of visit ids.
+  const [items, credits] = await Promise.all([repos.visitItems.listByClinic(clinicId), repos.visitCredits.listByClinic(clinicId)]);
+  const itemsByVisit = collect(items, (r) => r.visitId);
+  const creditsByVisit = collect(credits, (r) => r.visitId);
+
+  // Only the calls the monthly rollup makes.
+  return {
+    visits: {
+      list: async (f: { from: string; to: string }) => within(f.from, f.to),
+      listByPackageGroup: async (id: UUID) => groups.get(id) ?? [],
+    },
+    therapists: { list: async () => therapists },
+    visitItems: { listByVisitIds: async (wantedIds: UUID[]) => wantedIds.flatMap((id) => itemsByVisit.get(id) ?? []) },
+    visitCredits: { listByVisitIds: async (wantedIds: UUID[]) => wantedIds.flatMap((id) => creditsByVisit.get(id) ?? []) },
+    clinics: { get: async () => clinic },
+  } as unknown as Repos;
+}
+
+/**
  * Monthly rollup, computed from stored visit records — never entered by hand
  * (spec §5.2). Because splits were rounded once per visit at billing time,
  * these sums always reconcile with each other.
@@ -276,6 +323,13 @@ export function createReportService(repos: Repos) {
         rows,
         total,
       };
+    },
+
+    /** `monthly` for several months, reading the records once for all of them (the Trends chart and table). */
+    async monthlyMany(clinicId: UUID, months: readonly FyMonth[], department?: Department): Promise<MonthlyReport[]> {
+      if (!months.length) return [];
+      const service = createReportService(await readOnce(repos, clinicId));
+      return Promise.all(months.map((m) => service.monthly(clinicId, m, department)));
     },
 
     /** For comparison modes needing a non-month-aligned range (e.g. Pacing's
