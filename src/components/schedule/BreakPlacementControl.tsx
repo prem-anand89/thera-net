@@ -2,8 +2,14 @@ import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { repos, bookingService } from '@/services';
 import { ErrorNote, inputCls } from '@/components/ui';
+import { useClinic } from '@/app/clinicContext';
+import { departmentHours } from '@/domain/departmentHours';
+import { toLocalDateStr } from '@/domain/schedule';
+import { appointmentsOutsideHours } from '@/features/schedule/hoursConflicts';
+import { hoursAfterShiftAssign } from '@/features/settings/shiftUtils';
 import { toFriendlyMessage } from '@/lib/errors';
-import type { UUID } from '@/domain/types';
+import { askConfirm } from '@/lib/notify';
+import type { ShiftTemplate, TherapistShiftAssignment, UUID } from '@/domain/types';
 
 function minutesToTimeInput(m: number): string {
   const h = Math.floor(m / 60)
@@ -23,26 +29,67 @@ function timeInputToMinutes(t: string): number {
  * account) move their break within an already-approved shift. Unlike the
  * hours-change flow (ShiftRequestSheet), this writes immediately via
  * bookingService.setBreakPlacement — no approval needed, since moving a
- * fixed-duration break never changes total capacity. Renders nothing when
+ * fixed-duration break never changes total capacity. It asks first when the
+ * new break lands on booked appointments. Renders nothing when
  * the therapist has no approved shift-template assignment whose template
  * actually has a break (breakDurationMinutes > 0); custom-hours assignments
  * (no shiftTemplateId) have no template-level break to move.
  */
 export function BreakPlacementControl({ therapistId, clinicId }: { therapistId: UUID; clinicId: UUID }) {
+  const clinic = useClinic();
   const assignments = useLiveQuery(() => repos.therapistShiftAssignments.listByTherapist(therapistId), [therapistId]);
   const templates = useLiveQuery(() => repos.shiftTemplates.list(clinicId), [clinicId]);
   const [saved, setSaved] = useState<string | null>(null);
   const [error, setError] = useState<{ id: string; message: string } | null>(null);
 
-  async function save(assignmentId: UUID, value: string) {
-    const minutes = timeInputToMinutes(value);
+  /** Upcoming appointments the moved break would land on (ones already outside their hours are not counted). */
+  async function bookedOver(row: TherapistShiftAssignment, template: ShiftTemplate, from: number, to: number): Promise<number> {
+    const appointments = await repos.appointments.listByClinic(clinicId);
+    const outside = (breakStartMinute: number) =>
+      appointmentsOutsideHours({
+        appointments,
+        therapistId,
+        hours: hoursAfterShiftAssign({
+          therapistId,
+          approved: assignments ?? [],
+          templates: templates ?? [],
+          template,
+          weekdays: row.weekdays ?? [],
+          breakStartMinute,
+          replacesIds: [row.id],
+        }),
+        clinicHours: departmentHours(clinic, 'clinic').clinicHours,
+        slotMinutes: clinic.slotDurationMinutes || 30,
+        todayIso: toLocalDateStr(new Date()),
+      });
+    const already = new Set(outside(from).map((a) => a.id));
+    return outside(to).filter((a) => !already.has(a.id)).length;
+  }
+
+  async function save(row: TherapistShiftAssignment, template: ShiftTemplate, current: number, input: HTMLInputElement) {
+    const assignmentId = row.id;
+    const minutes = timeInputToMinutes(input.value);
     if (!Number.isFinite(minutes)) {
       // Never send a cleared value: it would reach the RPC as null.
       setError({ id: assignmentId, message: 'Enter a break start time.' });
       return;
     }
     setError(null);
+    // Leaving the field without moving it saves nothing, so the break keeps following the shift type.
+    if (minutes === current) return;
     try {
+      const booked = await bookedOver(row, template, current, minutes);
+      if (booked > 0) {
+        const ok = await askConfirm({
+          title: 'Move your break anyway?',
+          message: `${booked} upcoming appointment${booked === 1 ? '' : 's'} would fall in the new break. ${booked === 1 ? 'It stays' : 'They stay'} booked.`,
+          confirmLabel: 'Move break',
+        });
+        if (!ok) {
+          input.value = minutesToTimeInput(current);
+          return;
+        }
+      }
       await bookingService.setBreakPlacement(assignmentId, minutes);
       setSaved(assignmentId);
       setTimeout(() => setSaved((s) => (s === assignmentId ? null : s)), 2000);
@@ -75,7 +122,7 @@ export function BreakPlacementControl({ therapistId, clinicId }: { therapistId: 
                 className={inputCls}
                 aria-label={`Break start, ${t.name}`}
                 defaultValue={minutesToTimeInput(current)}
-                onBlur={(e) => void save(a.id, e.target.value)}
+                onBlur={(e) => void save(a, t, current, e.currentTarget)}
               />
               {saved === a.id && <span className="text-xs text-[var(--teal)]">Saved</span>}
             </div>

@@ -666,6 +666,7 @@ export function hoursAfterShiftAssign(input: {
   const mine = approved.filter((a) => a.therapistId === therapistId && a.status === 'approved');
   const hours: Record<string, [number, number][]> = {};
   const taken = new Set(weekdays);
+  // An own-hours row is dropped whole, so nothing is kept from it.
   if (!mine.some((a) => !a.shiftTemplateId)) {
     const byId = new Map(templates.map((t) => [t.id, t]));
     const rows = mine
@@ -685,6 +686,91 @@ export function hoursAfterShiftAssign(input: {
     template.breakDurationMinutes
   );
   for (const day of weekdays) hours[String(day)] = intervals;
+  return hours as WorkingHours;
+}
+
+/** The approved rows a new assignment or request of this type replaces: the same type on whatever days (the server's `approve_shift_assignment`). */
+export function sameTypeRows(approved: readonly TherapistShiftAssignment[], therapistId: string, templateId: string | null): TherapistShiftAssignment[] {
+  return templateId ? approved.filter((a) => a.therapistId === therapistId && a.status === 'approved' && a.shiftTemplateId === templateId) : [];
+}
+
+/** The days someone stays on ANOTHER shift type once `templateId` is given on `weekdays`: only the overlap is taken from those. */
+export function keptShiftDays(input: {
+  therapistId: string;
+  approved: readonly TherapistShiftAssignment[];
+  templates: readonly ShiftTemplate[];
+  templateId: string;
+  weekdays: readonly number[];
+}): { name: string; days: number[] }[] {
+  const byType = new Map<string, Set<number>>();
+  for (const a of input.approved) {
+    if (a.therapistId !== input.therapistId || a.status !== 'approved' || !a.shiftTemplateId || a.shiftTemplateId === input.templateId) continue;
+    const kept = (a.weekdays ?? []).filter((d) => !input.weekdays.includes(d));
+    if (kept.length === 0) continue;
+    const set = byType.get(a.shiftTemplateId) ?? new Set<number>();
+    kept.forEach((d) => set.add(d));
+    byType.set(a.shiftTemplateId, set);
+  }
+  return [...byType].map(([id, days]) => ({ name: input.templates.find((t) => t.id === id)?.name ?? 'another shift', days: sortWeekdays([...days]) }));
+}
+
+/** "Morning on Sat, Evening on Mon–Wed" */
+export function keptShiftText(kept: readonly { name: string; days: number[] }[]): string {
+  return kept.map((k) => `${k.name} on ${formatDayRanges(k.days)}`).join(', ');
+}
+
+/** The therapist's hours once a waiting request is approved (null = clinic hours), so Approvals can say what it changes first. */
+export function hoursAfterRequest(input: {
+  request: TherapistShiftAssignment;
+  approved: TherapistShiftAssignment[];
+  templates: ShiftTemplate[];
+}): { known: boolean; hours: WorkingHours | null } {
+  const { request, approved, templates } = input;
+  if (!request.shiftTemplateId) return { known: true, hours: request.customHours };
+  const template = templates.find((t) => t.id === request.shiftTemplateId);
+  if (!template) return { known: false, hours: null };
+  return {
+    known: true,
+    hours: hoursAfterShiftAssign({
+      therapistId: request.therapistId,
+      approved,
+      templates,
+      template,
+      weekdays: request.weekdays ?? [],
+      breakStartMinute: request.breakStartMinute ?? null,
+      replacesIds: sameTypeRows(approved, request.therapistId, request.shiftTemplateId).map((a) => a.id),
+    }),
+  };
+}
+
+/** The weekdays someone works, from their stored hours or the clinic's when they have none. */
+export function workingWeekdays(hours: WorkingHours | null | undefined, clinic: Parameters<typeof clinicSessionsOn>[0]): number[] {
+  return WEEKDAY_ORDER.filter((d) => (hours ? (hours[String(d) as keyof WorkingHours] ?? []).length > 0 : clinicSessionsOn(clinic, d).length > 0));
+}
+
+/**
+ * A therapist's hours once a shift type they are on gets new times, mirroring the server's `update_shift_template`: a lunch
+ * they moved is kept while it still fits the new times, else it goes back to the type's own.
+ */
+export function hoursAfterTypeEdit(input: {
+  therapistId: string;
+  approved: readonly TherapistShiftAssignment[];
+  templates: readonly ShiftTemplate[];
+  edited: Pick<ShiftTemplate, 'id' | 'startMinute' | 'endMinute' | 'breakDurationMinutes' | 'defaultBreakStartMinute'>;
+}): WorkingHours {
+  const { therapistId, approved, templates, edited } = input;
+  const hours: Record<string, [number, number][]> = {};
+  const rows = approved
+    .filter((a) => a.therapistId === therapistId && a.status === 'approved' && a.shiftTemplateId)
+    .sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || '') || a.id.localeCompare(b.id));
+  for (const row of rows) {
+    const t = row.shiftTemplateId === edited.id ? edited : templates.find((x) => x.id === row.shiftTemplateId);
+    if (!t) continue;
+    const moved = row.breakStartMinute ?? null;
+    const fits = moved !== null && moved >= t.startMinute && moved + t.breakDurationMinutes <= t.endMinute;
+    const intervals = shiftIntervals(t.startMinute, t.endMinute, fits ? moved : t.defaultBreakStartMinute ?? null, t.breakDurationMinutes);
+    for (const day of row.weekdays ?? []) hours[String(day)] = intervals;
+  }
   return hours as WorkingHours;
 }
 

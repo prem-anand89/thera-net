@@ -18,6 +18,7 @@ import {
   formatCompactRange,
   formatDayRanges,
   describeSchedule,
+  hoursAfterTypeEdit,
 } from './shiftUtils';
 import type {
   Clinic,
@@ -488,5 +489,21 @@ describe('describeSchedule for a clinic that closes at midday', () => {
     expect(split.summary).not.toBe(plain.summary);
     expect(split.summary).toContain('&');
     expect(plain.summary).not.toContain('&');
+  });
+});
+
+describe('hoursAfterTypeEdit', () => {
+  const type = (id: string, startMinute: number, endMinute: number, lunch: number | null = null) =>
+    ({ id, clinicId: 'c', name: id, startMinute, endMinute, breakDurationMinutes: lunch === null ? 0 : 60, defaultBreakStartMinute: lunch, active: true, updatedAt: '' }) as ShiftTemplate;
+  const on = (id: string, shiftTemplateId: string, weekdays: number[], breakStartMinute: number | null = null) =>
+    ({ id, clinicId: 'c', therapistId: 'th', shiftTemplateId, weekdays, breakStartMinute, status: 'approved', createdAt: id }) as TherapistShiftAssignment;
+
+  it('changes only the days on that type, and drops a moved lunch that no longer fits', () => {
+    const templates = [type('m', 540, 1020, 780), type('e', 780, 1200)];
+    const approved = [on('1', 'm', [1, 2], 900), on('2', 'e', [3])];
+    expect(hoursAfterTypeEdit({ therapistId: 'th', approved, templates, edited: type('m', 480, 1020, 720) })).toEqual({
+      '1': [[480, 900], [960, 1020]], '2': [[480, 900], [960, 1020]], '3': [[780, 1200]],
+    });
+    expect(hoursAfterTypeEdit({ therapistId: 'th', approved, templates, edited: type('m', 480, 900, 720) })['1']).toEqual([[480, 720], [780, 900]]);
   });
 });

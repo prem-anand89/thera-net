@@ -20,7 +20,10 @@ import {
   formatRange12h,
   formatWeekdays,
   hoursAfterShiftAssign,
+  keptShiftDays,
+  keptShiftText,
   minutesToTimeInput,
+  sameTypeRows,
   sortWeekdays,
   timeInputToMinutes,
 } from './shiftUtils';
@@ -180,6 +183,8 @@ function ShiftSheetForm({
   // The rows this save replaces: the picked type's own rows, or (switching to a new type) the rows the sheet opened on.
   const heldRows = rowsOf(templateId);
   const replacedRows = bulk ? [] : heldRows.length > 0 ? heldRows : rowsOf(startTypeId);
+  // Several people at once: each person's own rows of the picked type, so a day left out goes off for them too.
+  const replacedFor = (id: string) => (bulk ? sameTypeRows(approved, id, templateId) : replacedRows);
   const baselineDays = heldRows.length > 0 ? daysOf(heldRows) : startDays;
   const baselineBreak = heldRows[0]?.breakStartMinute ?? null;
 
@@ -210,7 +215,7 @@ function ShiftSheetForm({
       template: template!,
       weekdays: days,
       breakStartMinute: breakStart,
-      replacesIds: replacedRows.map((a) => a.id),
+      replacesIds: replacedFor(id).map((a) => a.id),
     });
   }
 
@@ -257,7 +262,8 @@ function ShiftSheetForm({
         else {
           // One call per replaced row (the RPC takes one id): each supersedes its row and drops the previous call's
           // row, because the days overlap, so exactly one row is left. Usually there is just one.
-          const replaces: (string | null)[] = replacedRows.length > 0 ? replacedRows.map((a) => a.id) : [null];
+          const rows = replacedFor(id);
+          const replaces: (string | null)[] = rows.length > 0 ? rows.map((a) => a.id) : [null];
           for (const replacesId of replaces) {
             await bookingService.assignShift({ therapistId: id, shiftTemplateId: template!.id, weekdays: days, breakStartMinute: breakStart, replacesId });
           }
@@ -289,6 +295,15 @@ function ShiftSheetForm({
   const otherTypes = person
     ? Array.from(new Set(myRows.map((a) => a.shiftTemplateId))).filter((id) => id && !replacedRows.some((a) => a.shiftTemplateId === id))
     : [];
+
+  // Assigning to several: who stays on another shift on the days not picked, so no day is left on unnoticed.
+  const staysOn =
+    bulk && kind === 'shift' && template
+      ? people.flatMap((id) => {
+          const kept = keptShiftDays({ therapistId: id, approved, templates, templateId: template.id, weekdays: days });
+          return kept.length > 0 ? [`${therapists.find((t) => t.id === id)?.name ?? 'Staff'} stays on ${keptShiftText(kept)}.`] : [];
+        })
+      : [];
 
   if (recount.dialog) return recount.dialog;
   return (
@@ -431,6 +446,11 @@ function ShiftSheetForm({
                     {[added.length ? `Adds ${formatWeekdays(added)}` : '', removed.length ? `Removes ${formatWeekdays(removed)}` : '']
                       .filter(Boolean)
                       .join(' · ')}
+                  </p>
+                )}
+                {staysOn.length > 0 && (
+                  <p className="mt-1.5 rounded-lg bg-[var(--amber-light)] px-3 py-2 text-xs text-[var(--ink)]" data-testid="stays-on-note">
+                    {staysOn.join(' ')} To take a day off someone, tap their name in Weekly shifts.
                   </p>
                 )}
               </fieldset>

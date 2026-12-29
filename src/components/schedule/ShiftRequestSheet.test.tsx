@@ -259,3 +259,29 @@ describe('ShiftRequestSheet', () => {
   });
 });
 
+
+describe('ShiftRequestSheet — what the request changes', () => {
+  const morning = { id: 't1', clinicId: 'c1', name: 'Morning', startMinute: 540, endMinute: 780, breakDurationMinutes: 0, defaultBreakStartMinute: null, active: true, updatedAt: '' } as ShiftTemplate;
+  const open = () => {
+    templates = [morning, { ...morning, id: 't2', name: 'Evening', startMinute: 900, endMinute: 1140 }];
+    assignments = [{ id: 'a1', clinicId: 'c1', therapistId: 'th1', shiftTemplateId: 't1', customHours: null, weekdays: [1, 2, 3, 4, 5, 6], breakStartMinute: null, status: 'approved', createdAt: '', updatedAt: '' } as TherapistShiftAssignment];
+    render(<ShiftRequestSheet open therapistId="th1" therapistName="Priya" clinicId="c1" clinic={clinic} currentWorkingHours={null} onClose={() => {}} />);
+  };
+
+  it('opens the shift they are on with its own days, and unticking one asks for it off', () => {
+    open();
+    fireEvent.change(screen.getByLabelText('Shift'), { target: { value: 't1' } });
+    expect(screen.getByLabelText('Sat')).toBeChecked();
+    fireEvent.click(screen.getByLabelText('Sat'));
+    expect(screen.getByTestId('request-change')).toHaveTextContent('Takes Sat off');
+    fireEvent.click(screen.getByRole('button', { name: 'Submit request' }));
+    expect(requestShiftAssignment).toHaveBeenCalledWith({ therapistId: 'th1', shiftTemplateId: 't1', weekdays: [1, 2, 3, 4, 5] });
+  });
+
+  it('another shift on some days: says which days stay as they are', () => {
+    open();
+    fireEvent.change(screen.getByLabelText('Shift'), { target: { value: 't2' } });
+    fireEvent.click(screen.getByLabelText('Sat'));
+    expect(screen.getByTestId('request-change')).toHaveTextContent('You stay on Morning on Mon–Fri');
+  });
+});

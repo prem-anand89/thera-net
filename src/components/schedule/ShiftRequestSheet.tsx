@@ -7,6 +7,7 @@ import { WorkingHoursSheet } from './WorkingHoursSheet';
 import { BreakPlacementControl } from './BreakPlacementControl';
 import { ErrorNote, btnPrimary, btnSecondary, inputCls } from '@/components/ui';
 import { toFriendlyMessage } from '@/lib/errors';
+import { formatWeekdays, keptShiftDays, keptShiftText, sameTypeRows, sortWeekdays } from '@/features/settings/shiftUtils';
 import { useMySchedule, formatScheduleDate } from '@/features/me/useMySchedule';
 import type { UUID, WorkingHours } from '@/domain/types';
 
@@ -34,6 +35,7 @@ export function ShiftRequestSheet({
   onClose: () => void;
 }) {
   const templates = useLiveQuery(() => repos.shiftTemplates.list(clinicId), [clinicId]);
+  const assignments = useLiveQuery(() => repos.therapistShiftAssignments.listByTherapist(therapistId), [therapistId]);
   const schedule = useMySchedule(therapistId, clinicId, currentWorkingHours);
   const dialogRef = useDialogBehavior<HTMLDivElement>(open, onClose);
   const [shiftId, setShiftId] = useState('');
@@ -70,6 +72,19 @@ export function ShiftRequestSheet({
         onClose={onClose}
       />
     );
+  }
+
+  // A request for the shift they are already on replaces its days, so it opens on them and says what changes.
+  const approved = (assignments ?? []).filter((a) => a.status === 'approved');
+  const daysOn = (id: string) => sortWeekdays([...new Set(sameTypeRows(approved, therapistId, id).flatMap((a) => a.weekdays ?? []))]);
+  const heldDays = shiftId ? daysOn(shiftId) : [];
+  const adds = heldDays.length > 0 ? sortWeekdays(weekdays.filter((d) => !heldDays.includes(d))) : [];
+  const drops = weekdays.length > 0 ? heldDays.filter((d) => !weekdays.includes(d)) : [];
+  const stays = shiftId && weekdays.length > 0 ? keptShiftDays({ therapistId, approved, templates: templates ?? [], templateId: shiftId, weekdays }) : [];
+  function pickShift(id: string) {
+    setShiftId(id);
+    const held = id ? daysOn(id) : [];
+    if (held.length > 0) setWeekdays(held);
   }
 
   async function submit() {
@@ -137,7 +152,7 @@ export function ShiftRequestSheet({
         ) : (
           <>
             <div className="mt-3 flex flex-col gap-3">
-              <select className={inputCls} aria-label="Shift" value={shiftId} onChange={(e) => setShiftId(e.target.value)}>
+              <select className={inputCls} aria-label="Shift" value={shiftId} onChange={(e) => pickShift(e.target.value)}>
                 <option value="">Pick a shift…</option>
                 {(templates ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
               </select>
@@ -149,6 +164,17 @@ export function ShiftRequestSheet({
                   </label>
                 ))}
               </div>
+              {(adds.length > 0 || drops.length > 0 || stays.length > 0) && (
+                <p className="text-xs text-[var(--muted)]" data-testid="request-change">
+                  {[
+                    adds.length ? `Adds ${formatWeekdays(adds)}` : '',
+                    drops.length ? `Takes ${formatWeekdays(drops)} off` : '',
+                    stays.length ? `You stay on ${keptShiftText(stays)}` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+              )}
             </div>
             <button type="button" className="mt-2 inline-flex min-h-11 items-center text-xs font-medium text-[var(--teal)] underline" onClick={() => setCustomMode(true)}>My hours don't match any shift</button>
             <ErrorNote message={error} />

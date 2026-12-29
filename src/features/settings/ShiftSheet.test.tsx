@@ -291,10 +291,25 @@ describe('ShiftSheet — replacing what the person is on', () => {
     expect(assignShift.mock.calls[0][0]).toMatchObject({ shiftTemplateId: 't2', replacesId: 'r2', weekdays: [4] });
   });
 
-  it('assigning to several people replaces nothing: other days are only trimmed', async () => {
-    assignments = [row('r1', [1, 2, 3])];
+  it('assigning to several people: their rows of the same type are replaced, so a day left out goes off', async () => {
+    assignments = [row('r1', [1, 2, 3, 4, 5, 6])];
     render(<ShiftSheet open therapistId={null} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: /Dr Prem/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Dr Kiran/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mon–Fri' }));
+    expect(screen.queryByTestId('stays-on-note')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Assign to 2 people' }));
+    await waitFor(() => expect(assignShift).toHaveBeenCalledTimes(2));
+    expect(assignShift.mock.calls.map((c) => c[0].replacesId)).toEqual(['r1', null]);
+  });
+
+  it('assigning to several people: another type is only trimmed, and the days left on it are said first', async () => {
+    assignments = [row('r1', [1, 2, 3, 6])];
+    render(<ShiftSheet open therapistId={null} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Dr Prem/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /Evening/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mon–Fri' }));
+    expect(screen.getByTestId('stays-on-note')).toHaveTextContent('Dr Prem stays on Morning on Sat.');
     fireEvent.click(screen.getByRole('button', { name: 'Assign' }));
     await waitFor(() => expect(assignShift).toHaveBeenCalledTimes(1));
     expect(assignShift.mock.calls[0][0].replacesId).toBeNull();
