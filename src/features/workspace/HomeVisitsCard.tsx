@@ -31,7 +31,7 @@ function homeGridCols(showTherapist: boolean) {
 
 function HomeVisitTable({ children }: { children: ReactNode }) {
   return (
-    <div className="-mx-5 tab:overflow-x-auto tab:overflow-y-visible">
+    <div className="-mx-4 sm:-mx-5 tab:overflow-x-auto tab:overflow-y-visible">
       <div className="min-w-full tab:min-w-[41rem] desktop:min-w-0">{children}</div>
     </div>
   );

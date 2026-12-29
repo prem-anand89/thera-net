@@ -25,11 +25,11 @@ const sectionHeading = 'mb-1.5 text-xs font-medium text-[var(--muted)]';
  *  code (`appointmentFill`): therapist-colour edge, status fill. */
 const listCls = 'divide-y divide-[var(--border)] border-y tab:border-t-0 border-[var(--border)]';
 
-/** Tighter columns on iPad portrait (`tab:` only); roomier from `desktop:`. Action column matches sibling cards (`6.75rem` wrapping on `tab:`, `10rem` single-row on `desktop:`). */
+/** Tighter columns on iPad portrait (`tab:` only, keeping `6.75rem` wrapped proportions); roomier from `desktop:` so `Complete visit` and `+ Assessment` / `Quick note` sit cleanly right-aligned. */
 function appointmentGridCols(showTherapist: boolean) {
   return showTherapist
-    ? 'tab:grid tab:grid-cols-[4.25rem_minmax(5.75rem,7rem)_minmax(7.25rem,1fr)_5.5rem_minmax(0,8.5rem)_6.75rem] tab:items-center tab:gap-x-2 tab:gap-y-1 desktop:grid-cols-[4.5rem_9.5rem_minmax(0,1fr)_9.5rem_10rem_10rem] desktop:gap-x-2.5 desktop:gap-y-0'
-    : 'tab:grid tab:grid-cols-[4.25rem_minmax(6.25rem,8.5rem)_minmax(7.25rem,1fr)_5.5rem_6.75rem] tab:items-center tab:gap-x-2 desktop:grid-cols-[4.5rem_10.5rem_minmax(0,1fr)_8rem_10rem] desktop:gap-x-2.5';
+    ? 'tab:grid tab:grid-cols-[4.25rem_minmax(5.75rem,7rem)_minmax(7.25rem,1fr)_5.5rem_minmax(0,8.5rem)_6.75rem] tab:items-center tab:gap-x-2 tab:gap-y-1 desktop:grid-cols-[4.5rem_9.5rem_minmax(0,1fr)_9.5rem_9.5rem_13.5rem] desktop:gap-x-2.5 desktop:gap-y-0'
+    : 'tab:grid tab:grid-cols-[4.25rem_minmax(6.25rem,8.5rem)_minmax(7.25rem,1fr)_5.5rem_6.75rem] tab:items-center tab:gap-x-2 desktop:grid-cols-[4.5rem_10.5rem_minmax(0,1fr)_8rem_13.5rem] desktop:gap-x-2.5';
 }
 
 function TabAppointmentTable({ children }: { children: ReactNode }) {
@@ -60,7 +60,16 @@ function AppointmentListHeader({ showTherapist }: { showTherapist: boolean }) {
  * appointment so the note is linked to the visit that is completed from it. Continue draft when the viewer has an open
  * assessment draft, else + Assessment / + Session note by what the patient already has and whether they came before. Nothing without a patient file.
  */
-export function ArrivedNotePill({ appointment, context }: { appointment: Appointment; context?: ArrivedNoteContext }) {
+export function ArrivedNotePill({
+  appointment,
+  context,
+  align = 'start',
+}: {
+  appointment: Appointment;
+  context?: ArrivedNoteContext;
+  /** Aligns wrapped pills in the row (`end` for right-aligned table action cells). */
+  align?: 'start' | 'end';
+}) {
   if (!context || !appointment.patientId) return null;
   const patientId = appointment.patientId;
   const action = arrivedNoteAction({
@@ -78,7 +87,7 @@ export function ArrivedNotePill({ appointment, context }: { appointment: Appoint
     );
   }
   return action.kind === 'assessment' ? (
-    <span className="inline-flex flex-wrap items-center gap-1">
+    <span className={`inline-flex flex-wrap items-center gap-1 ${align === 'end' ? 'justify-end' : ''}`}>
       <Link to="/patients/$patientId/notes/new" params={{ patientId }} search={search} className={pillSmAccent}>
         + Assessment
       </Link>
@@ -440,33 +449,37 @@ export function TodayAppointments({
             {inProgress.map((a) =>
               row(
                 a,
-                <span className="flex flex-wrap items-center justify-end gap-1.5">
-                  {onUndoArrived && a.source !== 'walk_in' && (
-                    <button
-                      type="button"
-                      className={pillSmNeutral}
-                      aria-label={`Undo arrived for ${a.patientName}`}
-                      disabled={pendingIds.has(a.id)}
-                      onClick={() => guarded(a.id, () => onUndoArrived(a))}
+                <span className="flex flex-col items-end gap-1">
+                  <span className="flex flex-wrap items-center justify-end gap-1.5">
+                    {onUndoArrived && a.source !== 'walk_in' && (
+                      <button
+                        type="button"
+                        className={pillSmNeutral}
+                        aria-label={`Undo arrived for ${a.patientName}`}
+                        disabled={pendingIds.has(a.id)}
+                        onClick={() => guarded(a.id, () => onUndoArrived(a))}
+                      >
+                        Undo
+                      </button>
+                    )}
+                    <Link
+                      to="/visits/new"
+                      search={{
+                        appointmentId: a.id,
+                        prefillName: a.patientName,
+                        prefillPhone: a.patientPhone,
+                        ...(a.patientId ? { patientId: a.patientId } : {}),
+                        from: '/workspace',
+                      }}
+                      className={pillSmPrimary}
                     >
-                      Undo
-                    </button>
+                      <span className="sm:hidden">Complete</span>
+                      <span className="hidden sm:inline">Complete visit</span>
+                    </Link>
+                  </span>
+                  {arrivedNote && a.patientId && (
+                    <ArrivedNotePill appointment={a} context={arrivedNote} align="end" />
                   )}
-                  <ArrivedNotePill appointment={a} context={arrivedNote} />
-                  <Link
-                    to="/visits/new"
-                    search={{
-                      appointmentId: a.id,
-                      prefillName: a.patientName,
-                      prefillPhone: a.patientPhone,
-                      ...(a.patientId ? { patientId: a.patientId } : {}),
-                      from: '/workspace',
-                    }}
-                    className={pillSmPrimary}
-                  >
-                    <span className="sm:hidden">Complete</span>
-                    <span className="hidden sm:inline">Complete visit</span>
-                  </Link>
                 </span>,
                 a.source === 'walk_in' ? 'Walk-in' : 'Arrived',
                 true

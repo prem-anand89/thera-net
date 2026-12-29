@@ -232,7 +232,7 @@ export function InpatientsCard({ viewTherapistId }: InpatientsCardProps = {}) {
                   <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
                     {g.label}
                   </h3>
-                  <div className="-mx-5 overflow-x-auto overflow-y-visible">
+                  <div className="-mx-4 overflow-x-auto overflow-y-visible sm:-mx-5">
                     <div className="min-w-full">
                       <div className={`hidden ${inpatientGridCols} px-4 tab:px-5 py-2.5 border-y border-[var(--border)] bg-[var(--paper)] text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]`}>
                         <div>Patient & Bed</div>

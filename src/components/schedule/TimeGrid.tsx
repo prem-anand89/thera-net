@@ -153,6 +153,8 @@ export function GridFrame({
   pxPerMinute?: number;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const headerScrollRef = useRef<HTMLDivElement>(null);
+  const [scrollMeta, setScrollMeta] = useState({ left: false, right: false, scrollbarWidth: 0 });
   const showsToday = columns.some((column) => column.date === today);
   const firstStart = columns
     .flatMap((column) => column.appointments.map((a) => minutesOfDay(a.scheduledAt)))
@@ -172,12 +174,46 @@ export function GridFrame({
   const pageScroll = phone ? columns.length <= 3 : fitsWidth;
   useInitialScroll(scrollRef, scrollKey, computeScroll, pageScroll);
   const stickyTop = pageScroll ? { top: `var(--app-header-h, calc(${PHONE_STICKY_TOP}px + env(safe-area-inset-top)))` } : undefined;
+  // On desktop when columns overflow sideways, lift the header strip out of `overflow-auto` so it stays pinned
+  // under the app header even when the page scrolls down, synced pixel-for-pixel via `scrollLeft`.
+  const splitStickyHeader = !pageScroll && !phone;
+  const stickyHeaderStyle = { top: `var(--app-header-h, calc(${PHONE_STICKY_TOP}px + env(safe-area-inset-top)))` };
   // One-column phone Day: no axis column — the hour rail lives inside the column so the cards get the width.
   const railMode = phone && columns.length === 1;
   const template = railMode
     ? `minmax(${minColumnWidth}px, 1fr)`
     : `${phone ? 52 : 56}px repeat(${columns.length}, minmax(${minColumnWidth}px, 1fr))`;
+  const gridMinWidth = (railMode ? 0 : phone ? 52 : 56) + columns.length * minColumnWidth;
   const { columnDrag, placing, cancelPlacing } = useGridDrag({ columns, hours, slotMinutes, today, nowMinutes, options: drag, pxPerMinute, scrollRef, pageScroll });
+
+  const syncScrollState = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (headerScrollRef.current && headerScrollRef.current.scrollLeft !== el.scrollLeft) {
+      headerScrollRef.current.scrollLeft = el.scrollLeft;
+    }
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    const left = el.scrollLeft > 1;
+    const right = maxScroll > 1 && el.scrollLeft < maxScroll - 1;
+    const scrollbarWidth = Math.max(0, el.offsetWidth - el.clientWidth);
+    setScrollMeta((prev) =>
+      prev.left === left && prev.right === right && prev.scrollbarWidth === scrollbarWidth
+        ? prev
+        : { left, right, scrollbarWidth }
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!splitStickyHeader) return;
+    syncScrollState();
+  }, [splitStickyHeader, probeWidth, columns.length, minColumnWidth, syncScrollState]);
+
+  const scrollColumnsBy = (direction: -1 | 1) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const step = Math.max(minColumnWidth * 2, Math.floor(el.clientWidth * 0.6));
+    el.scrollBy({ left: direction * step, behavior: 'smooth' });
+  };
 
   return (
     <>
@@ -199,21 +235,84 @@ export function GridFrame({
       </div>
     )}
     <div ref={setProbe}>
+    {splitStickyHeader && (
+      <div
+        className="sticky z-[6] rounded-t-2xl border border-b border-[var(--border)] bg-[var(--surface)]"
+        style={{
+          ...stickyHeaderStyle,
+          ...(scrollMeta.scrollbarWidth > 0 ? { paddingRight: scrollMeta.scrollbarWidth } : undefined),
+        }}
+        data-sticky-header-bar
+      >
+        <div
+          ref={headerScrollRef}
+          className="overflow-x-hidden rounded-t-2xl"
+          onWheel={(e) => {
+            if (e.deltaX !== 0 && scrollRef.current) {
+              scrollRef.current.scrollLeft += e.deltaX;
+            }
+          }}
+        >
+          <div className="grid" style={{ gridTemplateColumns: template, minWidth: gridMinWidth }}>
+            <div className="sticky left-0 z-[5] bg-[var(--surface)]" />
+            {columns.map((column) => (
+              <div
+                key={column.key}
+                className="border-l border-[var(--border)] bg-[var(--surface)] px-2 py-2"
+                data-grid-header
+              >
+                {column.header}
+              </div>
+            ))}
+          </div>
+        </div>
+        {scrollMeta.left && (
+          <button
+            type="button"
+            aria-label="Scroll columns left"
+            title="Previous therapists"
+            onClick={() => scrollColumnsBy(-1)}
+            className="absolute left-[60px] top-1/2 z-[7] flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-base font-semibold text-[var(--ink)] shadow-sm transition-colors hover:border-[var(--teal)] hover:bg-[var(--teal-light)] hover:text-[var(--teal-strong)]"
+          >
+            <span aria-hidden="true">‹</span>
+          </button>
+        )}
+        {scrollMeta.right && (
+          <button
+            type="button"
+            aria-label="Scroll columns right"
+            title="Next therapists"
+            onClick={() => scrollColumnsBy(1)}
+            className="absolute right-2 top-1/2 z-[7] flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-base font-semibold text-[var(--ink)] shadow-sm transition-colors hover:border-[var(--teal)] hover:bg-[var(--teal-light)] hover:text-[var(--teal-strong)]"
+            style={scrollMeta.scrollbarWidth > 0 ? { right: scrollMeta.scrollbarWidth + 8 } : undefined}
+          >
+            <span aria-hidden="true">›</span>
+          </button>
+        )}
+      </div>
+    )}
     <div
       ref={scrollRef}
-      className={`rounded-2xl border border-[var(--border)] bg-[var(--surface)] ${
-        pageScroll
-          ? ''
-          : phone
-            ? 'max-h-[calc(100dvh-17rem)] min-h-[320px] overflow-auto overscroll-contain'
-            : 'max-h-[calc(100vh-240px)] min-h-[420px] overflow-auto'
+      onScroll={splitStickyHeader ? syncScrollState : undefined}
+      className={`${
+        splitStickyHeader
+          ? 'rounded-b-2xl border border-t-0 border-[var(--border)] bg-[var(--surface)] max-h-[calc(100vh-240px)] min-h-[420px] overflow-auto'
+          : `rounded-2xl border border-[var(--border)] bg-[var(--surface)] ${
+              pageScroll
+                ? ''
+                : phone
+                  ? 'max-h-[calc(100dvh-17rem)] min-h-[320px] overflow-auto overscroll-contain'
+                  : 'max-h-[calc(100vh-240px)] min-h-[420px] overflow-auto'
+            }`
       }`}
       data-schedule-grid
     >
       {/* As wide as its columns, or the fixed time column slides away at the far end (it only stays put inside its own container). */}
-      <div className="grid" style={{ gridTemplateColumns: template, minWidth: (railMode ? 0 : phone ? 52 : 56) + columns.length * minColumnWidth }}>
-        {!railMode && <div className="sticky left-0 top-0 z-[5] border-b border-[var(--border)] bg-[var(--surface)]" style={stickyTop} />}
-        {columns.map((column) => (
+      <div className="grid" style={{ gridTemplateColumns: template, minWidth: gridMinWidth }}>
+        {!splitStickyHeader && !railMode && (
+          <div className="sticky left-0 top-0 z-[5] border-b border-[var(--border)] bg-[var(--surface)]" style={stickyTop} />
+        )}
+        {!splitStickyHeader && columns.map((column) => (
           <div
             key={column.key}
             className={`sticky top-0 z-[4] border-b border-[var(--border)] bg-[var(--surface)] px-2 py-2 ${railMode ? '' : 'border-l'}`}
