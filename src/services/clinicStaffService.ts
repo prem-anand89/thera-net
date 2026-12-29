@@ -1,5 +1,5 @@
 import type { ClinicStaff, StaffRoleKind, StaffShiftSchedule } from '@/domain/clinicStaff';
-import type { ClinicStaffRepo } from '@/repositories/clinicStaffRemote';
+import type { ClinicStaffRepo, StaffDetails } from '@/repositories/clinicStaffRemote';
 import type { UUID } from '@/domain/types';
 
 export interface SaveClinicStaffInput {
@@ -9,7 +9,6 @@ export interface SaveClinicStaffInput {
   userId?: UUID | null;
   phone?: string | null;
   joinedDate?: string | null;
-  shiftSchedule?: StaffShiftSchedule;
   active?: boolean;
 }
 
@@ -34,10 +33,12 @@ export function createClinicStaffService(repo: ClinicStaffRepo) {
       }
     },
 
-    async save(clinicId: UUID, input: SaveClinicStaffInput): Promise<ClinicStaff> {
+    async save(clinicId: UUID, input: SaveClinicStaffInput): Promise<StaffDetails> {
       const name = input.name.trim();
       if (!name) throw new Error('Name is required.');
-      const record: ClinicStaff = {
+      // Shifts are left out: they are saved on their own (updateShifts), and a page open since before the last change would
+      // write the old ones back. A new person starts with none, which is the clinic's hours.
+      const record: StaffDetails = {
         id: input.id ?? crypto.randomUUID(),
         clinicId,
         userId: input.userId ?? null,
@@ -45,7 +46,6 @@ export function createClinicStaffService(repo: ClinicStaffRepo) {
         roleKind: input.roleKind,
         phone: input.phone?.trim() || null,
         joinedDate: input.joinedDate?.trim() || null,
-        shiftSchedule: input.shiftSchedule ?? {},
         active: input.active ?? true,
         deleted: false,
         updatedAt: new Date().toISOString(),

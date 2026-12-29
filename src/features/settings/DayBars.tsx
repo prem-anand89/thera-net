@@ -1,6 +1,5 @@
-import { WEEKDAY_ORDER, formatCompactTime, formatRange12h } from './shiftUtils';
+import { WEEKDAY_ORDER, clinicSessionsOn, formatCompactTime, formatRange12h } from './shiftUtils';
 import { spansText, type Span, type WeekContext } from './shiftWeek';
-import { clinicSessionsOn } from './shiftUtils';
 
 /** Whole hours that hold every time given, at least the clinic's own day. */
 export function dayRange(spans: readonly Span[], clinic: WeekContext['clinic']): Span {

@@ -121,7 +121,7 @@ describe('StaffEditSheet & StaffShiftsCard', () => {
     await waitFor(() => expect(saveStaff).toHaveBeenCalledTimes(1));
     expect(saveStaff).toHaveBeenCalledWith(
       'c1',
-      expect.objectContaining({ id: 's1', userId: 'u9', shiftSchedule: staff.shiftSchedule })
+      expect.objectContaining({ id: 's1', userId: 'u9' })
     );
   });
 

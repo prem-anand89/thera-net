@@ -1,73 +1,104 @@
-import { Field, inputCls, Segmented } from '@/components/ui';
-import { draftBadge, SPLIT_MIN_GAP_MINUTES, switchMode, type ShiftDraft, type ShiftMode } from './shiftDraft';
+import { linkChip } from '@/components/ui';
+import { DEFAULT_SHIFT_DRAFT, switchMode, type ShiftDraft, type ShiftMode } from './shiftDraft';
 import { minutesToTimeInput, timeInputToMinutes } from './shiftUtils';
 
 const MODES: { value: ShiftMode; label: string; hint: string }[] = [
-  { value: 'continuous', label: 'Continuous', hint: 'One stretch, with an optional lunch' },
-  { value: 'split', label: 'Split', hint: 'Morning and evening sessions with a long gap (2 hours or more)' },
+  { value: 'continuous', label: 'One stretch', hint: 'With an optional lunch' },
+  { value: 'split', label: 'Split', hint: 'Two sessions, 2 hours or more apart' },
 ];
 
-function TimeField({ label, value, onChange }: { label: string; value: number; onChange: (minutes: number) => void }) {
+/** Start and end the same for a moment, as a time wheel turns: the lunch stays on screen, and saving waits. */
+const EMPTY_LUNCH = -1;
+
+const boxCls = 'min-h-11 w-full max-w-[140px] rounded-lg border px-2 text-base sm:text-sm';
+const plainCls = `${boxCls} border-[var(--border)] bg-[var(--surface)]`;
+const lunchCls = `${boxCls} border-[var(--amber-strong)]/30 bg-[var(--amber-light)] text-[var(--amber-strong)]`;
+
+/** "9:00 AM to 1:00 PM" as two time boxes, as in the Custom times of the shift sheet. */
+function Times({ label, from, to, names, amber = false, onRemove, onChange }: { label: string; from: number; to: number; names: [string, string]; amber?: boolean; onRemove?: () => void; onChange: (from: number, to: number) => void }) {
+  const cls = amber ? lunchCls : plainCls;
+  // A cleared box gives no time: keep the last one.
+  const read = (text: string, then: (m: number) => void) => text && then(timeInputToMinutes(text));
   return (
-    <Field label={label}>
-      <input type="time" className={inputCls} value={minutesToTimeInput(value)} onChange={(e) => onChange(timeInputToMinutes(e.target.value))} />
-    </Field>
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center justify-between">
+        <span className={`text-label font-medium ${amber ? 'text-[var(--amber-strong)]' : 'text-[var(--muted)]'}`}>{label}</span>
+        {onRemove && (
+          <button type="button" className="inline-flex min-h-8 items-center text-xs font-medium text-[var(--rust)] hover:underline" onClick={onRemove}>
+            Remove
+          </button>
+        )}
+      </div>
+      <div className="flex items-center gap-2">
+        <input type="time" aria-label={names[0]} className={cls} value={minutesToTimeInput(from)} onChange={(e) => read(e.target.value, (m) => onChange(m, to))} />
+        <span className="text-xs text-[var(--muted)]">to</span>
+        <input type="time" aria-label={names[1]} className={cls} value={minutesToTimeInput(to)} onChange={(e) => read(e.target.value, (m) => onChange(from, m))} />
+      </div>
+    </div>
   );
 }
 
 /**
- * The times of a shift template, in the two ways clinics actually run: a continuous shift (start, end, optional lunch)
- * or a split shift (a morning session and an evening session). One editor for adding and editing; `shiftDraft.ts`
- * holds the rules and the mapping to the stored fields. Shows what the shift adds up to as you type.
+ * The times of a shift type, in the two ways clinics run: one stretch with an optional lunch, or a split shift of two
+ * sessions. The same panel as Custom times, for adding and editing; `shiftDraft.ts` holds the rules and what is stored.
  */
 export function ShiftTimesEditor({ draft, onChange }: { draft: ShiftDraft; onChange: (next: ShiftDraft) => void }) {
   const patch = (p: Partial<ShiftDraft>) => onChange({ ...draft, ...p });
-  const gap = draft.s2Start - draft.s1End;
+  const addLunch = () => {
+    const length = Math.min(60, Math.max(15, Math.floor((draft.end - draft.start) / 4 / 15) * 15));
+    const usual = DEFAULT_SHIFT_DRAFT.lunchStart;
+    const fits = usual > draft.start && usual + length < draft.end;
+    patch({ lunchMinutes: length, lunchStart: fits ? usual : Math.round((draft.start + (draft.end - draft.start - length) / 2) / 15) * 15 });
+  };
   return (
-    <div className="space-y-3" data-testid="shift-times-editor">
-      <div className="flex items-center justify-between gap-2">
-        <Segmented label="Shift type" options={MODES} value={draft.mode} onChange={(mode) => onChange(switchMode(draft, mode))} />
-        <span className="text-xs font-medium text-[var(--teal)]" data-testid="shift-badge">
-          {draftBadge(draft)}
-        </span>
+    <div className="space-y-2" data-testid="shift-times-editor">
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="How the day runs">
+        {MODES.map((m) => {
+          const on = draft.mode === m.value;
+          return (
+            <button
+              key={m.value}
+              type="button"
+              aria-pressed={on}
+              onClick={() => onChange(switchMode(draft, m.value))}
+              className={`inline-flex min-h-11 items-center rounded-full border px-3.5 text-sm ${
+                on ? 'border-[var(--teal)] bg-[var(--teal-light)] font-semibold text-[var(--teal-strong)] ring-1 ring-[var(--teal)]' : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]'
+              }`}
+            >
+              {m.label}
+            </button>
+          );
+        })}
       </div>
-
-      {draft.mode === 'continuous' ? (
-        <>
-          <div className="grid grid-cols-2 items-end gap-3 [&_input]:min-w-0">
-            <TimeField label="Start time" value={draft.start} onChange={(start) => patch({ start })} />
-            <TimeField label="End time" value={draft.end} onChange={(end) => patch({ end })} />
-          </div>
-          <div className="grid grid-cols-2 items-end gap-3 [&_input]:min-w-0">
-            <Field label="Lunch (minutes, 0 for none)">
-              <input
-                type="number"
-                min={0}
-                className={inputCls}
-                value={draft.lunchMinutes}
-                onChange={(e) => patch({ lunchMinutes: Math.max(0, Number(e.target.value) || 0) })}
+      <p className="text-xs text-[var(--muted)]">{MODES.find((m) => m.value === draft.mode)!.hint}</p>
+      <div className="space-y-3 rounded-xl bg-[var(--paper)] p-3">
+        {draft.mode === 'continuous' ? (
+          <>
+            <Times label="Works" from={draft.start} to={draft.end} names={['Shift starts', 'Shift ends']} onChange={(start, end) => patch({ start, end })} />
+            {draft.lunchMinutes !== 0 ? (
+              <Times
+                label="Lunch"
+                amber
+                from={draft.lunchStart}
+                to={draft.lunchStart + (draft.lunchMinutes === EMPTY_LUNCH ? 0 : draft.lunchMinutes)}
+                names={['Lunch starts', 'Lunch ends']}
+                onRemove={() => patch({ lunchMinutes: 0 })}
+                // Moving the start keeps the length, so a lunch moves in one go.
+                onChange={(from, to) => patch(from !== draft.lunchStart ? { lunchStart: from } : { lunchMinutes: to - from || EMPTY_LUNCH })}
               />
-            </Field>
-            {draft.lunchMinutes > 0 && <TimeField label="Lunch starts" value={draft.lunchStart} onChange={(lunchStart) => patch({ lunchStart })} />}
-          </div>
-        </>
-      ) : (
-        <>
-          <p className="text-xs font-medium text-[var(--ink)]">Session 1</p>
-          <div className="grid grid-cols-2 items-end gap-3 [&_input]:min-w-0">
-            <TimeField label="Session 1 starts" value={draft.s1Start} onChange={(s1Start) => patch({ s1Start })} />
-            <TimeField label="Session 1 ends" value={draft.s1End} onChange={(s1End) => patch({ s1End })} />
-          </div>
-          <p className="text-xs font-medium text-[var(--ink)]">Session 2</p>
-          <div className="grid grid-cols-2 items-end gap-3 [&_input]:min-w-0">
-            <TimeField label="Session 2 starts" value={draft.s2Start} onChange={(s2Start) => patch({ s2Start })} />
-            <TimeField label="Session 2 ends" value={draft.s2End} onChange={(s2End) => patch({ s2End })} />
-          </div>
-          {gap > 0 && gap < SPLIT_MIN_GAP_MINUTES && (
-            <p className="text-hint text-[var(--amber-strong)]">For breaks under 2 hours, use Continuous shift with a break.</p>
-          )}
-        </>
-      )}
+            ) : (
+              <button type="button" className={linkChip} onClick={addLunch}>
+                + Add a lunch
+              </button>
+            )}
+          </>
+        ) : (
+          <>
+            <Times label="First session" from={draft.s1Start} to={draft.s1End} names={['First session starts', 'First session ends']} onChange={(s1Start, s1End) => patch({ s1Start, s1End })} />
+            <Times label="Second session" from={draft.s2Start} to={draft.s2End} names={['Second session starts', 'Second session ends']} onChange={(s2Start, s2End) => patch({ s2Start, s2End })} />
+          </>
+        )}
+      </div>
     </div>
   );
 }

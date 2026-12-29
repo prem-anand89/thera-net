@@ -244,7 +244,7 @@ export function validateShiftTemplate(
       return { valid: false, error: 'Break cannot start before the shift starts.' };
     }
     if (defaultBreakStartMinute + breakDurationMinutes > endMinute) {
-      return { valid: false, error: 'Break must finish before the shift ends.' };
+      return { valid: false, error: 'Lunch must finish before the shift ends.' };
     }
   }
   return { valid: true, error: null };
@@ -305,6 +305,12 @@ export function formatDayRanges(days: number[]): string {
       return WEEKDAY_META[run[0]]?.short ?? String(run[0]);
     })
     .join(', ');
+}
+
+/** A shift type's own times as a day's label: "9–1 & 2–5". */
+function typeLabel(t: ShiftTemplate): string {
+  const lunch = t.breakDurationMinutes > 0 ? t.defaultBreakStartMinute : null;
+  return lunch === null ? formatCompactRange(t.startMinute, t.endMinute) : `${formatCompactRange(t.startMinute, lunch)} & ${formatCompactRange(lunch + t.breakDurationMinutes, t.endMinute)}`;
 }
 
 export type ScheduleDescription = {
@@ -383,7 +389,11 @@ export function describeSchedule(
       headline = 'No working days';
     } else {
       type = 'custom';
-      headline = 'Custom hours';
+      // A week stored as times: name the days whose times are a shift type's own, as the Shifts screens do.
+      const nameOf = (label: string) => templates.find((t) => t.active && typeLabel(t) === label)?.name;
+      const named = [...new Set(groups.flatMap((g) => nameOf(g.label) ?? []))];
+      const others = groups.some((g) => !nameOf(g.label));
+      headline = named.length === 0 ? 'Custom hours' : [...named, ...(others ? ['Custom'] : [])].join(' + ');
     }
   } else {
     type = 'clinic_default';

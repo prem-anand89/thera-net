@@ -8,7 +8,8 @@ import { WEEKDAY_ORDER, clinicSessionsOn, formatCompactRange, formatDayRanges, s
  *
  * How it is stored has not changed. A therapist is on shift types (a row per type with its days), on Custom (one row
  * holding the whole week's times) or on clinic hours (no row, `workingHours` null). The three do not mix, so a week that
- * mixes shift types with Custom or clinic hours is saved whole as Custom: same times, but it no longer follows the type.
+ * mixes shift types with Custom or clinic hours is saved as times: a mixed week. Its days are read back by their times, so
+ * a day with Morning's times still says Morning, but it does not follow later changes to that type.
  * Support staff store a value per day, so theirs mix freely (a Custom day is one start and end, no break).
  */
 export type Span = [number, number];
@@ -44,10 +45,12 @@ const shiftRows = (approved: readonly TherapistShiftAssignment[], therapistId: s
 export function weekOfTherapist(
   therapist: Pick<Therapist, 'id' | 'workingHours'>,
   approved: readonly TherapistShiftAssignment[],
-  { templates }: WeekContext
+  ctx: WeekContext
 ): Week {
+  const { templates } = ctx;
   const rows = shiftRows(approved, therapist.id);
   const hours = therapist.workingHours as Record<string, Span[]> | null | undefined;
+  if (hours && rows.length === 0) return namedWeek(hours, ctx);
   return buildWeek((day) => {
     const row = rows.find((a) => a.weekdays?.includes(day) && templates.some((t) => t.id === a.shiftTemplateId));
     if (row) return { kind: 'shift', templateId: row.shiftTemplateId! };
@@ -56,6 +59,28 @@ export function weekOfTherapist(
     return spans.length > 0 ? { kind: 'custom', spans } : OFF;
   });
 }
+
+/**
+ * A week stored as times, with each day named by what those times are: an active shift type's, else the clinic's own, else
+ * Custom.
+ */
+function namedWeek(hours: Record<string, Span[]>, ctx: WeekContext): Week {
+  const at = (day: number) => hours[String(day)] ?? [];
+  const isClinic = (day: number) => at(day).length > 0 && sameSpans(at(day), clinicSessionsOn(ctx.clinic, day));
+  // Every open day the same as the clinic's: said as Custom, or it would look like someone who follows the clinic.
+  const allClinic = WEEKDAY_ORDER.every((d) => isClosed(d, ctx.clinic) || isClinic(d));
+  return buildWeek((day) => {
+    const spans = at(day);
+    if (spans.length === 0) return OFF;
+    const type = ctx.templates.find((t) => t.active && sameSpans(daySpans({ kind: 'shift', templateId: t.id }, day, ctx), spans));
+    if (type) return { kind: 'shift', templateId: type.id };
+    return isClinic(day) && !allClinic ? CLINIC : { kind: 'custom', spans };
+  });
+}
+
+/** A mixed week: stored as times, so days that carry a shift type's name do not follow that type. */
+export const isMixedWeek = (therapistId: string, week: Week, approved: readonly TherapistShiftAssignment[]) =>
+  shiftRows(approved, therapistId).length === 0 && usesType(week);
 
 export function weekOfStaff(schedule: StaffShiftSchedule | null | undefined, { templates }: WeekContext): Week {
   return buildWeek((day) => {
@@ -236,7 +261,9 @@ export function planTherapistSave(input: {
     );
   };
   const changed = [...wanted.keys()].filter((id) => typeChanged(id) && !onlyTrimmed(id));
-  if (sameWeek(before, after) && changed.length === 0) return { kind: 'none' };
+  // A week stored as times has no rows, so its named days are not a change by themselves; only a lunch moved here is.
+  const asIs = rows.length > 0 ? changed.length === 0 : ![...wanted.keys()].some((id) => lunchOf(id) !== null);
+  if (sameWeek(before, after) && asIs) return { kind: 'none' };
   if (followsClinic(after, ctx)) return { kind: 'clinic' };
 
   const custom = (): TherapistPlan => ({ kind: 'custom', hours: weekToHours(after, ctx, lunches) ?? {}, mixed: usesType(after) });
@@ -321,13 +348,14 @@ export function weekOfRequest(
     return { week, lunches: { ...held, [request.shiftTemplateId]: request.breakStartMinute ?? null }, mixed: false };
   }
   const hours = request.customHours as Record<string, Span[]> | null;
-  if (!hours) return { week: buildWeek(() => CLINIC), lunches: {}, mixed: usesType(before) };
+  if (!hours) return { week: buildWeek(() => CLINIC), lunches: {}, mixed: false };
+  const named = namedWeek(hours, ctx);
   const week = buildWeek((d) => {
     const spans = hours[String(d)] ?? [];
-    if (spans.length === 0) return OFF;
+    if (spans.length === 0 || named[d].kind !== 'custom') return named[d];
     return before[d].kind === 'shift' && sameSpans(daySpans(before[d], d, ctx, held), spans) ? before[d] : { kind: 'custom', spans };
   });
-  return { week, lunches: held, mixed: usesType(before) };
+  return { week, lunches: held, mixed: usesType(week) };
 }
 
 /** Support staff: what is stored for each day. Clinic hours are stored as nothing. */

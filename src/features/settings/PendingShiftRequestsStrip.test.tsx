@@ -29,7 +29,7 @@ vi.mock('@/services', () => ({
     therapistShiftAssignments: { listByClinic: () => assignments },
     appointments: { listByClinic: () => appointments },
   },
-  bookingService: {
+  bookingService: { readBack: async () => undefined,
     approveShiftAssignment: (...a: unknown[]) => approveShiftAssignment(...a),
     declineShiftAssignment: (...a: unknown[]) => declineShiftAssignment(...a),
   },
@@ -213,11 +213,11 @@ describe('PendingShiftRequestsStrip — what approving changes', () => {
     expect(strip).not.toHaveTextContent('falls outside');
   });
 
-  it('Custom times: days left out go off, and a mix with a shift type says the week becomes Custom', () => {
+  it('Custom times: days left out go off, and a mix with a shift type says it is saved as times', () => {
     const strip = show(row({ id: 'p', status: 'pending', shiftTemplateId: null, weekdays: null, customHours: { '1': [[540, 780]], '2': [[600, 720]] } }));
     expect(strip).toHaveTextContent('Tue: Morning 9–1 to Custom 10–12');
     expect(strip).toHaveTextContent('Wed–Sat: Morning 9–1 to off');
-    expect(strip).toHaveTextContent('Approving saves the whole week as Custom');
+    expect(strip).toHaveTextContent('These days are saved as times');
   });
 
   it('a shift type that was deleted since: says so, and can still be declined', () => {

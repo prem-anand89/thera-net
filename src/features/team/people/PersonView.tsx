@@ -260,7 +260,6 @@ export function PersonView({
         phone: staff.phone,
         joinedDate: staff.joinedDate,
         userId: staff.userId,
-        shiftSchedule: staff.shiftSchedule,
         active: !staff.active,
       });
       actions.onStaffChanged();

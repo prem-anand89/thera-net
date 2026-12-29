@@ -5,15 +5,13 @@ import { db } from '@/lib/db';
 import { repos, bookingService } from '@/services';
 import { useClinic } from '@/app/clinicContext';
 import { useEntitlements } from '@/app/useEntitlements';
-import { departmentHours } from '@/domain/departmentHours';
-import { toLocalDateStr } from '@/domain/schedule';
-import { appointmentsOutsideHours } from '@/features/schedule/hoursConflicts';
 import { staffTemplateUsageNames } from '@/domain/clinicStaff';
 import { useSupportStaff } from './useSupportStaff';
 import { BarAxis, DayBar, dayRange } from './DayBars';
 import { dayTone, shiftLook, type ShiftLook } from './WeekStrip';
-import { dayMinutes, daySpans, isClosed, type Span, type WeekContext } from './shiftWeek';
-import { Field, SectionCard, SheetDialog, btnPrimary, btnSecondary, inputCls, pillAccent, pillSmDanger, pillSmNeutral } from '@/components/ui';
+import { dayMinutes, daySpans, isClosed, isMixedWeek, sameValue, spansText, weekOfTherapist, type Span, type WeekContext } from './shiftWeek';
+import { bookingsLeftOutside, bookingsText } from './weekImpact';
+import { SectionCard, SheetDialog, btnPrimary, btnSecondary, inputCls, pillAccent, pillSmDanger, pillSmNeutral } from '@/components/ui';
 import { nameCheck, nameCheckBlocks } from '@/domain/nameCheck';
 import { toFriendlyMessage } from '@/lib/errors';
 import { WEEKDAY_ORDER, clinicSessionsOn, formatRange12h, formatShiftSummary, hoursAfterTypeEdit, templateUsage } from './shiftUtils';
@@ -27,8 +25,9 @@ import {
   fieldsFromDraft,
   formatDuration,
   type ShiftDraft,
+  type ShiftFields,
 } from './shiftDraft';
-import type { Clinic, ShiftTemplate, TherapistShiftAssignment } from '@/domain/types';
+import type { Clinic, ShiftTemplate, Therapist, TherapistShiftAssignment } from '@/domain/types';
 
 /** "8:00 AM – 4:30 PM · 30-min break", or "Morning: … & Evening: …" for a split. */
 function describeStarter(shift: (typeof STARTER_SHIFTS)[number]): string {
@@ -157,8 +156,10 @@ export function ShiftTemplatesSection() {
           mode={sheet}
           all={all}
           clinic={clinic}
+          range={range}
+          look={look}
           assignments={assignments ?? []}
-          nameOf={(id) => therapistMap.get(id) ?? 'Staff'}
+          therapists={therapists ?? []}
           usedBy={sheet.kind === 'edit' ? usedBy(sheet.template.id) : []}
           onClose={() => setSheet(null)}
         />
@@ -192,26 +193,33 @@ function TypeRow({ template, ctx, look, range, usedBy, dim = false, onOpen }: { 
   );
 }
 
-/** "Add a shift type" / "Edit shift type": name (checked as you type), the times, shown or hidden, delete. */
+/**
+ * "Add a shift type" / "Edit shift type", in the shift sheet's style: the shift drawn on the clinic's day as it is typed,
+ * 1. name, 2. times, then what a change of times does to the people on it and their bookings.
+ */
 function TypeSheet({
   mode,
   all,
   clinic,
+  range,
+  look,
   assignments,
-  nameOf,
+  therapists,
   usedBy,
   onClose,
 }: {
   mode: Sheet;
   all: ShiftTemplate[];
   clinic: Clinic;
+  range: Span;
+  look: ShiftLook;
   assignments: TherapistShiftAssignment[];
-  /** A therapist's name, for the warning about their bookings. */
-  nameOf: (therapistId: string) => string;
+  therapists: Therapist[];
   usedBy: string[];
   onClose: () => void;
 }) {
   const editing = mode.kind === 'edit' ? mode.template : null;
+  const appointments = useLiveQuery(() => repos.appointments.listByClinic(clinic.id), [clinic.id]);
   const [name, setName] = useState(editing?.name ?? '');
   const [draft, setDraft] = useState<ShiftDraft>(() => (editing ? draftFromTemplate(editing) : DEFAULT_SHIFT_DRAFT));
   const [saving, setSaving] = useState(false);
@@ -219,13 +227,65 @@ function TypeSheet({
 
   const check = nameCheck(name, all.map((t) => ({ id: t.id, name: t.name, active: t.active })), { selfId: editing?.id });
   const problem = draftProblem(name, draft);
-  const canSave = !saving && problem === null && !nameCheckBlocks(check);
+  // The times by themselves: a missing name is no reason to hide the picture.
+  const timesProblem = draftProblem('x', draft);
+  const fields = fieldsFromDraft(draft);
+  const timesChanged =
+    editing !== null &&
+    (fields.startMinute !== editing.startMinute ||
+      fields.endMinute !== editing.endMinute ||
+      fields.breakDurationMinutes !== editing.breakDurationMinutes ||
+      fields.defaultBreakStartMinute !== editing.defaultBreakStartMinute);
+  const changed = editing === null || timesChanged || name.trim() !== editing.name;
+
+  const day = WEEKDAY_ORDER.find((d) => !isClosed(d, clinic)) ?? 1;
+  const shape = (f: ShiftFields): Span[] => daySpans({ kind: 'shift', templateId: 'x' }, day, { clinic, templates: [{ ...f, id: 'x', clinicId: clinic.id, name: '', active: true, updatedAt: '' }] });
+  const spans = timesProblem ? [] : shape(fields);
+  const barRange: Span = [Math.min(range[0], fields.startMinute), Math.max(range[1], fields.endMinute)];
+
+  /** New times move everyone on this type at once: how many of their bookings would fall outside, and whose. */
+  const outside = useMemo(() => {
+    if (!editing || !timesChanged || timesProblem) return { count: 0, names: [] as string[] };
+    let count = 0;
+    const names: string[] = [];
+    for (const therapistId of templateUsage(editing.id, assignments)) {
+      const therapist = therapists.find((t) => t.id === therapistId);
+      const n = bookingsLeftOutside({
+        therapistId,
+        before: therapist?.workingHours ?? null,
+        after: hoursAfterTypeEdit({ therapistId, approved: assignments, templates: all, edited: { id: editing.id, ...fieldsFromDraft(draft) } }),
+        appointments: appointments ?? [],
+        clinic,
+      }).length;
+      if (n > 0) names.push(therapist?.name ?? 'Staff');
+      count += n;
+    }
+    return { count, names };
+  }, [editing, timesChanged, timesProblem, assignments, appointments, all, draft, clinic, therapists]);
+
+  // Weeks that mix this type with other times are stored as times, so new times here do not reach them.
+  const notFollowing = useMemo(() => {
+    if (!editing) return [];
+    const approved = assignments.filter((a) => a.status === 'approved');
+    const ctx = { templates: all, clinic };
+    return therapists
+      .filter((t) => t.active !== false)
+      .filter((t) => {
+        const week = weekOfTherapist(t, approved, ctx);
+        return isMixedWeek(t.id, week, approved) && WEEKDAY_ORDER.some((d) => sameValue(week[d], { kind: 'shift', templateId: editing.id }));
+      })
+      .map((t) => t.name);
+  }, [editing, therapists, assignments, all, clinic]);
+
+  // Without the bookings, saving new times would skip the warning about them.
+  const canSave = !saving && changed && problem === null && !nameCheckBlocks(check) && (!timesChanged || usedBy.length === 0 || appointments !== undefined);
 
   async function run(work: () => Promise<void>) {
     setSaving(true);
     setError(null);
     try {
       await work();
+      await bookingService.readBack();
       onClose();
     } catch (err) {
       setError(toFriendlyMessage(err));
@@ -233,81 +293,25 @@ function TypeSheet({
     }
   }
 
-  /** New times move everyone on this type at once: how many of their bookings would fall outside, and whose. */
-  async function bookingsOutside(): Promise<{ count: number; names: string[] }> {
-    if (!editing) return { count: 0, names: [] };
-    const fields = fieldsFromDraft(draft);
-    const same =
-      fields.startMinute === editing.startMinute &&
-      fields.endMinute === editing.endMinute &&
-      fields.breakDurationMinutes === editing.breakDurationMinutes &&
-      fields.defaultBreakStartMinute === editing.defaultBreakStartMinute;
-    const ids = templateUsage(editing.id, assignments);
-    if (same || ids.length === 0) return { count: 0, names: [] };
-    const appointments = await repos.appointments.listByClinic(clinic.id);
-    let count = 0;
-    const names: string[] = [];
-    for (const therapistId of ids) {
-      const n = appointmentsOutsideHours({
-        appointments,
-        therapistId,
-        hours: hoursAfterTypeEdit({ therapistId, approved: assignments, templates: all, edited: { id: editing.id, ...fields } }),
-        clinicHours: departmentHours(clinic, 'clinic').clinicHours,
-        slotMinutes: clinic.slotDurationMinutes || 30,
-        todayIso: toLocalDateStr(new Date()),
-      }).length;
-      if (n > 0) names.push(nameOf(therapistId));
-      count += n;
-    }
-    return { count, names };
-  }
-
-  /** Warns first when new times leave bookings outside. True = go ahead. */
-  async function bookingsOk(): Promise<boolean> {
-    setSaving(true);
-    setError(null);
-    try {
-      const { count, names } = await bookingsOutside();
-      if (count === 0) return true;
-      const ok = await askConfirm({
-        title: 'Save these times anyway?',
-        message: `${count} upcoming appointment${count === 1 ? '' : 's'} with ${names.join(', ')} would fall outside the new times. ${count === 1 ? 'It stays' : 'They stay'} booked; you can move ${count === 1 ? 'it' : 'them'} on the Schedule.`,
-        confirmLabel: 'Save anyway',
-      });
-      if (!ok) setSaving(false);
-      return ok;
-    } catch (err) {
-      setError(toFriendlyMessage(err));
-      setSaving(false);
-      return false;
-    }
-  }
-
-  async function save() {
-    if (editing && !(await bookingsOk())) return;
-    await run(async () => {
-      const fields = fieldsFromDraft(draft);
-      if (editing) {
-        await bookingService.updateShiftTemplate({ templateId: editing.id, name: name.trim(), ...fields, active: editing.active });
-      } else {
-        await bookingService.createShiftTemplate({ clinicId: clinic.id, name: name.trim(), ...fields });
-      }
-    });
-  }
-
-  const setShown = (active: boolean) =>
+  const save = () =>
     run(async () => {
-      if (!editing) return;
-      await bookingService.updateShiftTemplate({
-        templateId: editing.id,
-        name: editing.name,
-        startMinute: editing.startMinute,
-        endMinute: editing.endMinute,
-        breakDurationMinutes: editing.breakDurationMinutes,
-        defaultBreakStartMinute: editing.defaultBreakStartMinute,
-        active,
-      });
+      if (editing) await bookingService.updateShiftTemplate({ templateId: editing.id, name: name.trim(), ...fields, active: editing.active });
+      else await bookingService.createShiftTemplate({ clinicId: clinic.id, name: name.trim(), ...fields });
     });
+
+  /** Shown or hidden: only that changes, whatever is typed above. */
+  const setShown = (t: ShiftTemplate, active: boolean) =>
+    run(() =>
+      bookingService.updateShiftTemplate({
+        templateId: t.id,
+        name: t.name,
+        startMinute: t.startMinute,
+        endMinute: t.endMinute,
+        breakDurationMinutes: t.breakDurationMinutes,
+        defaultBreakStartMinute: t.defaultBreakStartMinute,
+        active,
+      })
+    );
 
   async function remove() {
     if (!editing) return;
@@ -328,91 +332,90 @@ function TypeSheet({
     });
   }
 
+  const tone = editing ? dayTone({ kind: 'shift', templateId: editing.id }, day, { templates: all, clinic }, look) : 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]';
   return (
     <SheetDialog
       open
       title={editing ? 'Edit shift type' : 'Add a shift type'}
+      headerAction={timesProblem ? undefined : <span className="shrink-0 text-label text-[var(--muted)]">{formatDuration(spans.reduce((sum, [a, b]) => sum + b - a, 0))} a day</span>}
       onClose={onClose}
       busy={saving}
       error={error}
       footer={
-        <div className="flex items-center justify-between gap-2">
-          {editing ? (
-            <button
-              type="button"
-              className={pillSmNeutral}
-              disabled={saving}
-              onClick={() => void setShown(!editing.active)}
-            >
-              {editing.active ? 'Make inactive' : 'Make active'}
-            </button>
-          ) : (
-            <span />
-          )}
-          <div className="flex gap-2">
-            <button type="button" className={btnSecondary} disabled={saving} onClick={onClose}>
-              Cancel
-            </button>
-            <button type="button" className={btnPrimary} disabled={!canSave} onClick={() => void save()}>
-              {saving ? 'Saving…' : editing ? 'Save' : 'Add'}
-            </button>
-          </div>
-        </div>
+        <>
+          <button type="button" className={btnSecondary} disabled={saving} onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className={btnPrimary} disabled={!canSave} onClick={() => void save()}>
+            {saving ? 'Saving…' : editing ? (outside.count > 0 ? 'Save anyway' : 'Save') : 'Add'}
+          </button>
+        </>
       }
     >
       <div className="space-y-4">
-        {editing && usedBy.length > 0 && (
-          <p className="rounded-xl border border-[var(--amber)] bg-[var(--amber-light)]/40 p-2.5 text-xs text-[var(--ink)]">
-            {usedBy.join(', ')} {usedBy.length === 1 ? 'is' : 'are'} on this shift. Changing the times changes their hours straight away.
-          </p>
-        )}
-        <Field label="Name">
-          <input className={inputCls} value={name} placeholder="e.g. Morning, Evening" autoComplete="off" onChange={(e) => setName(e.target.value)} />
+        <div className="space-y-1.5">
+          <BarAxis range={barRange} />
+          <DayBar spans={spans} range={barRange} open={clinicSessionsOn(clinic, day)} tone={tone} label={name.trim() || 'New shift type'} />
+          <p className="text-xs text-[var(--muted)]">The darker part is when the clinic is closed.</p>
+        </div>
+
+        <fieldset className="min-w-0">
+          <legend className="mb-1.5 text-label font-medium text-[var(--muted)]">1. Name</legend>
+          <input className={inputCls} aria-label="Name" value={name} placeholder="e.g. Morning, Evening" autoComplete="off" disabled={saving} onChange={(e) => setName(e.target.value)} />
           <NameCheckNote
             result={check}
             hiddenText="is inactive"
             restoreLabel={editing ? undefined : 'Make it active again'}
-            onRestore={
-              editing
-                ? undefined
-                : (match) =>
-                    void run(async () => {
-                      await bookingService.updateShiftTemplate({
-                        templateId: match.id,
-                        name: match.name,
-                        ...(() => {
-                          const t = all.find((x) => x.id === match.id)!;
-                          return {
-                            startMinute: t.startMinute,
-                            endMinute: t.endMinute,
-                            breakDurationMinutes: t.breakDurationMinutes,
-                            defaultBreakStartMinute: t.defaultBreakStartMinute,
-                          };
-                        })(),
-                        active: true,
-                      });
-                    })
-            }
+            onRestore={editing ? undefined : (match) => void setShown(all.find((t) => t.id === match.id)!, true)}
             onUse={setName}
           />
-        </Field>
-        <ShiftTimesEditor draft={draft} onChange={setDraft} />
-        {problem && name.trim() !== '' && <p className="text-xs text-[var(--rust)]">{problem}</p>}
-        {editing?.active && (
-          <p className="text-xs text-[var(--muted)]">
-            Making it inactive takes it off the list for new assignments. Anyone on it keeps their hours until you change them.
+        </fieldset>
+
+        <fieldset className="min-w-0">
+          <legend className="mb-1.5 text-label font-medium text-[var(--muted)]">2. Times</legend>
+          <ShiftTimesEditor draft={draft} onChange={setDraft} />
+          {timesProblem && (
+            <p role="alert" className="mt-2 text-xs text-[var(--rust)]">
+              {timesProblem}
+            </p>
+          )}
+        </fieldset>
+
+        {editing && usedBy.length > 0 && !timesChanged && (
+          <p className="text-xs text-[var(--muted)]">Used by {usedBy.join(', ')}. New times change their hours straight away.</p>
+        )}
+        {editing && usedBy.length > 0 && timesChanged && !timesProblem && (
+          <div className="rounded-xl bg-[var(--paper)] p-3" data-testid="what-changes">
+            <p className="text-label font-semibold text-[var(--ink)]">What changes</p>
+            <p className="mt-1 text-sm text-[var(--ink)]">
+              {usedBy.join(', ')}: {spansText(shape(editing))} to {spansText(spans)}, straight away
+            </p>
+          </div>
+        )}
+        {timesChanged && notFollowing.length > 0 && (
+          <p className="rounded-lg bg-[var(--paper)] px-3 py-2 text-xs text-[var(--muted)]" data-testid="not-following">
+            {notFollowing.join(', ')} {notFollowing.length === 1 ? 'has' : 'have'} this shift in a mixed week, which keeps its own times. Change {notFollowing.length === 1 ? 'it' : 'them'} under Week.
           </p>
         )}
+        {outside.count > 0 && (
+          <p role="status" className="rounded-lg bg-[var(--amber-light)] px-3 py-2 text-sm font-medium text-[var(--amber-strong)]" data-testid="outside-note">
+            {outside.names.join(', ')}: {bookingsText(outside.count)}
+          </p>
+        )}
+
         {editing && (
-          <div className="border-t border-[var(--border)] pt-3">
-            <button
-              type="button"
-              className={pillSmDanger}
-              disabled={saving}
-              onClick={() => void remove()}
-            >
-              Delete this shift type
-            </button>
+          <div className="space-y-2 border-t border-[var(--border)] pt-3">
+            <p className="text-xs text-[var(--muted)]">
+              {editing.active ? 'Inactive takes it off the list for new shifts. Anyone on it keeps their hours until you change them.' : 'This type is inactive, so nobody new can be put on it.'}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={pillSmNeutral} disabled={saving} onClick={() => void setShown(editing, !editing.active)}>
+                {editing.active ? 'Make inactive' : 'Make active'}
+              </button>
+              <button type="button" className={pillSmDanger} disabled={saving} onClick={() => void remove()}>
+                Delete this shift type
+              </button>
+            </div>
           </div>
         )}
       </div>

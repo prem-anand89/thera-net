@@ -179,6 +179,36 @@ describe('planTherapistSave', () => {
   });
 });
 
+describe('a mixed week, stored as times', () => {
+  it('reads back exactly as it was set: shift, Custom, clinic hours and off', () => {
+    const server = new Server([row('m', [1, 2, 3])]);
+    save(server, { 3: on('e'), 4: custom([600, 780]), 5: CLINIC });
+    expect(server.rows[0].shiftTemplateId).toBeNull();
+    expect(server.week()).toMatchObject({ 1: on('m'), 2: on('m'), 3: on('e'), 4: custom([600, 780]), 5: CLINIC, 6: OFF });
+    // Opening it and changing nothing saves nothing; one more day changes only that day.
+    expect(save(server, {}).plan).toEqual({ kind: 'none' });
+    save(server, { 6: custom([900, 1000]) });
+    expect(server.week()).toMatchObject({ 1: on('m'), 3: on('e'), 4: custom([600, 780]), 5: CLINIC, 6: custom([900, 1000]) });
+  });
+
+  it('goes back to real shift rows once only shift types and days off are left', () => {
+    const server = new Server([row('m', [1, 2])]);
+    save(server, { 6: custom([600, 780]) });
+    expect(save(server, { 6: OFF }).plan).toMatchObject({ kind: 'shifts', calls: [{ shiftTemplateId: 'm', weekdays: [1, 2] }] });
+  });
+
+  it('a week of the clinic\'s own times typed by hand stays Custom, as it does not follow the clinic', () => {
+    const week = weekOfTherapist({ id: 'a', workingHours: Object.fromEntries([1, 2, 3, 4, 5, 6].map((d) => [d, [[540, 1260]]])) as WorkingHours }, [], ctx);
+    expect(week[1]).toEqual(custom([540, 1260]));
+  });
+
+  it('clinic hours with one day off still says clinic hours on the others', () => {
+    const server = new Server([]);
+    save(server, { 6: OFF });
+    expect(server.week()).toMatchObject({ 1: CLINIC, 5: CLINIC, 6: OFF });
+  });
+});
+
 describe('requests', () => {
   const ask = (rows: TherapistShiftAssignment[], picked: Partial<Record<number, DayValue>>) => {
     const server = new Server(rows);
