@@ -252,7 +252,7 @@ export function HelpFeedbackDialog({ isOpen, onClose }: HelpFeedbackDialogProps)
                       <details className="mt-2 group">
                         <summary className="cursor-pointer font-medium text-[var(--teal)] hover:underline">How do I add a second clinic?</summary>
                         <p className="mt-1 pl-4 text-xs leading-relaxed text-[var(--muted)]">
-                          Click your profile icon in the top right. If you are an admin, you will see an <strong>+ Add another clinic</strong> button in the menu. Once created, you can seamlessly switch between clinics from that same menu.
+                          Tap your clinic&apos;s logo or name at the top of the screen, then <strong>+ Add another clinic</strong>. Only admins see this. The new clinic starts empty, with its own plan, team and patients. Switch between clinics from that same menu.
                         </p>
                       </details>
                     </div>

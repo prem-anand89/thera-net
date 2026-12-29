@@ -14,9 +14,10 @@ function clinicFirstName(name: string): string {
 /**
  * The header's clinic pill — sits before the Place switcher (`DepartmentSwitch`)
  * so clinic identity never collides with the user's own profile avatar on the right.
- * Desktop & iPad landscape (`desktop:`): logo/initials + first name (+ caret if multiple clinics).
- * iPad portrait & mobile (`< desktop:`): logo/initials only (+ caret if multiple clinics).
- * Static badge when only one clinic is available (`Add another clinic` stays in AccountMenu).
+ * Desktop & iPad landscape (`desktop:`): logo/initials + first name (+ caret when it opens a menu).
+ * iPad portrait & mobile (`< desktop:`): logo/initials only (+ caret when it opens a menu).
+ * It opens a menu for anyone with several clinics, and for an admin with one: this is the only place that offers
+ * `Add another clinic`, so it must be reachable before a second clinic exists. Otherwise it is a static badge.
  */
 export function ClinicSwitcher({
   clinic,
@@ -35,7 +36,7 @@ export function ClinicSwitcher({
   const [addingClinic, setAddingClinic] = useState(false);
   const navigate = useNavigate();
   const many = clinics.length > 1;
-  const hasMenu = many;
+  const hasMenu = many || isAdmin;
   const sorted = [...clinics].sort((a, b) => a.name.localeCompare(b.name));
 
   function toggleMenu() {
