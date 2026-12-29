@@ -1,63 +1,23 @@
 import { useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { Link } from '@tanstack/react-router';
 import { useClinic } from '@/app/clinicContext';
 import { bookingService, repos } from '@/services';
-import { departmentHours } from '@/domain/departmentHours';
 import { toLocalDateStr } from '@/domain/schedule';
-import { appointmentsOutsideHours } from '@/features/schedule/hoursConflicts';
 import { ErrorNote, inputCls, pillDanger, pillNeutral, pillPrimary } from '@/components/ui';
 import { therapistColor } from '@/components/schedule/scheduleColors';
 import { ApprovalGroup, ApprovalRow } from '@/features/team/approvals/ApprovalRow';
 import { toFriendlyMessage } from '@/lib/errors';
-import {
-  formatDayRanges,
-  formatRange12h,
-  formatWeekdays,
-  hoursAfterRequest,
-  keptShiftDays,
-  keptShiftText,
-  minutesToTimeInput,
-  workingWeekdays,
-} from './shiftUtils';
-import type {
-  ShiftTemplate,
-  Therapist,
-  TherapistShiftAssignment,
-  WorkingHours,
-} from '@/domain/types';
-
-function summarizePending(
-  assignment: TherapistShiftAssignment,
-  templateById: Map<string, ShiftTemplate>
-): string {
-  if (assignment.shiftTemplateId) {
-    const t = templateById.get(assignment.shiftTemplateId);
-    const days = assignment.weekdays ? formatWeekdays(assignment.weekdays) : '';
-    const hours = t ? ` (${formatRange12h(t.startMinute, t.endMinute)})` : '';
-    return `${t?.name ?? 'Shift'}${hours} · ${days}`;
-  }
-  if (assignment.customHours === null) {
-    return 'Reset to clinic default hours';
-  }
-  const parts: string[] = [];
-  const wh = assignment.customHours as WorkingHours;
-  for (let day = 0; day < 7; day++) {
-    const intervals = wh[String(day) as keyof WorkingHours];
-    if (!intervals) continue;
-    const ranges =
-      intervals.length === 0
-        ? 'off'
-        : intervals
-            .map(([s, e]) => `${minutesToTimeInput(s)}–${minutesToTimeInput(e)}`)
-            .join(' & ');
-    parts.push(`${formatWeekdays([day])}: ${ranges}`);
-  }
-  return `Own hours — ${parts.join(', ')}`;
-}
+import { formatScheduleDate } from '@/features/me/useMySchedule';
+import { formatDayRanges, WEEKDAY_ORDER } from './shiftUtils';
+import { changeLines, daySpans, isClosed, lunchesOf, weekOfRequest, weekOfTherapist, weekToHours, type WeekContext } from './shiftWeek';
+import { ShiftKey, WeekHeader, WeekStrip, shiftLook } from './WeekStrip';
+import { bookingsLeftOutside, bookingsText } from './weekImpact';
+import type { Appointment, ShiftTemplate, Therapist, TherapistShiftAssignment } from '@/domain/types';
 
 /**
- * Shift requests waiting, as rows in Approvals: approve, or decline with an optional reason. Each says which days it adds
- * and takes off, any days that stay on another shift, and (in amber) how many booked appointments would fall outside.
+ * Shift requests waiting, as rows in Approvals: the week now, the week asked for and the change in words, then approve, or
+ * decline with an optional reason. In amber: booked patients left outside the new hours, and days no other therapist works.
  */
 export function PendingShiftRequestsStrip({
   requests,
@@ -80,37 +40,35 @@ export function PendingShiftRequestsStrip({
   if (requests.length === 0) return null;
 
   const therapistById = new Map(therapists.map((t) => [t.id, t]));
-  const templateById = new Map(templates.map((t) => [t.id, t]));
 
   const approved = (assignments ?? []).filter((a) => a.status === 'approved');
   // Until the bookings are read, approving would skip the warning.
   const ready = appointments !== undefined && assignments !== undefined;
 
-  /** What approving this one does: days on and off, days left on another shift, and bookings outside the new hours. */
-  function effectOf(req: TherapistShiftAssignment): { change: string; stays: string; outside: number } {
-    const none = { change: '', stays: '', outside: 0 };
+  const ctx: WeekContext = { templates, clinic };
+  const look = shiftLook(templates);
+  const weeks = new Map(therapists.map((t) => [t.id, weekOfTherapist(t, approved, ctx)]));
+
+  /** What approving this one does. Null until everything is read, or when it cannot be worked out (a deleted shift type). */
+  function effectOf(req: TherapistShiftAssignment) {
     const therapist = therapistById.get(req.therapistId);
-    const after = hoursAfterRequest({ request: req, approved, templates });
-    if (!ready || !therapist || !after.known) return none;
-    const before = workingWeekdays(therapist.workingHours, clinic);
-    const then = workingWeekdays(after.hours, clinic);
-    const adds = then.filter((d) => !before.includes(d));
-    const drops = before.filter((d) => !then.includes(d));
-    const kept = req.shiftTemplateId
-      ? keptShiftDays({ therapistId: req.therapistId, approved, templates, templateId: req.shiftTemplateId, weekdays: req.weekdays ?? [] })
-      : [];
-    return {
-      change: [adds.length ? `Adds ${formatDayRanges(adds)}` : '', drops.length ? `Takes ${formatDayRanges(drops)} off` : ''].filter(Boolean).join(' · '),
-      stays: kept.length ? `Stays on ${keptShiftText(kept)}` : '',
-      outside: appointmentsOutsideHours({
-        appointments: appointments ?? [],
-        therapistId: req.therapistId,
-        hours: after.hours,
-        clinicHours: departmentHours(clinic, 'clinic').clinicHours,
-        slotMinutes: clinic.slotDurationMinutes || 30,
-        todayIso: toLocalDateStr(new Date()),
-      }).length,
-    };
+    const now = weeks.get(req.therapistId);
+    if (!ready || !therapist || !now) return null;
+    const asked = weekOfRequest(req, now, approved, ctx);
+    if (!asked) return null;
+    const lunches = lunchesOf(therapist.id, approved);
+    const works = (week: typeof now, d: number) => daySpans(week[d], d, ctx).length > 0;
+    const alone = WEEKDAY_ORDER.filter(
+      (d) => !isClosed(d, clinic) && works(now, d) && !works(asked.week, d) && !therapists.some((t) => t.id !== therapist.id && t.active !== false && works(weeks.get(t.id)!, d))
+    );
+    const outside: Appointment[] = bookingsLeftOutside({
+      therapistId: therapist.id,
+      before: weekToHours(now, ctx, lunches),
+      after: weekToHours(asked.week, ctx, asked.lunches),
+      appointments: appointments ?? [],
+      clinic,
+    });
+    return { now, lunches, asked, alone, outside, lines: changeLines({ week: now, lunches }, asked, ctx) };
   }
 
   async function handleApprove(requestId: string) {
@@ -161,10 +119,25 @@ export function PendingShiftRequestsStrip({
               <ApprovalRow
                 key={req.id}
                 person={{ name, color: therapist ? therapistColor(therapist.id, therapist.color) : undefined, photoPath: therapist?.photoPath, therapistId: therapist?.id }}
+                when={req.createdAt ? formatScheduleDate(req.createdAt) : undefined}
                 warning={
-                  effect.outside > 0
-                    ? `${effect.outside} upcoming appointment${effect.outside === 1 ? '' : 's'} would fall outside these hours. ${effect.outside === 1 ? 'It stays' : 'They stay'} booked; you can move ${effect.outside === 1 ? 'it' : 'them'} on the Schedule.`
-                    : undefined
+                  effect && (effect.outside.length > 0 || effect.alone.length > 0) ? (
+                    <>
+                      {effect.outside.length > 0 && (
+                        <p>
+                          {bookingsText(effect.outside.length)}{' '}
+                          <Link
+                            to="/schedule"
+                            search={{ tab: 'bookings', date: toLocalDateStr(new Date(effect.outside[0].scheduledAt)), therapist: req.therapistId }}
+                            className="font-medium underline"
+                          >
+                            See the first
+                          </Link>
+                        </p>
+                      )}
+                      {effect.alone.length > 0 && <p>No other therapist works {formatDayRanges(effect.alone)}.</p>}
+                    </>
+                  ) : undefined
                 }
                 actions={
                   declineOpenId === req.id ? (
@@ -214,9 +187,25 @@ export function PendingShiftRequestsStrip({
                   )
                 }
               >
-                <p>{summarizePending(req, templateById)}</p>
-                {effect.change && <p className="font-medium text-[var(--ink)]">{effect.change}</p>}
-                {effect.stays && <p>{effect.stays}</p>}
+                {effect ? (
+                  <div className="space-y-1.5 py-1">
+                    <WeekHeader />
+                    <p>Now</p>
+                    <WeekStrip week={effect.now} lunches={effect.lunches} ctx={ctx} look={look} label={`${name}'s week now`} />
+                    <p>Asked for</p>
+                    <WeekStrip week={effect.asked.week} lunches={effect.asked.lunches} ctx={ctx} look={look} label={`The week ${name} asked for`} />
+                    <ShiftKey weeks={[effect.now, effect.asked.week]} ctx={ctx} look={look} />
+                    {effect.lines.map((l) => (
+                      <p key={l} className="font-medium text-[var(--ink)]">
+                        {l}
+                      </p>
+                    ))}
+                    {effect.lines.length === 0 && <p className="font-medium text-[var(--ink)]">The same hours as now.</p>}
+                    {effect.asked.mixed && req.customHours && <p>Approving saves the whole week as Custom, so it won&apos;t follow later changes to a shift type.</p>}
+                  </div>
+                ) : (
+                  ready && <p>This asks for a shift type that no longer exists.</p>
+                )}
                 {req.note && <p>&ldquo;{req.note}&rdquo;</p>}
               </ApprovalRow>
             );

@@ -26,7 +26,7 @@ vi.mock('@/features/leave/useLeavePeople', () => ({
 vi.mock('@/features/leave/useLeaveLookup', () => ({ useLeaveLookup: () => () => [] }));
 vi.mock('@/features/leave/LeaveSheet', () => ({ LeaveSheet: () => null }));
 vi.mock('@/features/settings/ShiftSheet', () => ({ ShiftSheet: () => <p>HOURS SHEET</p> }));
-vi.mock('@/features/settings/SupportStaffShiftsCard', () => ({ SupportStaffShiftsCard: ({ onlyStaffId }: { onlyStaffId?: string }) => <p>STAFF SHIFTS {onlyStaffId}</p> }));
+vi.mock('@/features/settings/StaffShiftsCard', () => ({ StaffShiftsCard: ({ staffId }: { staffId: string }) => <p>STAFF SHIFTS {staffId}</p> }));
 vi.mock('@/features/settings/shiftUtils', () => ({ describeSchedule: () => ({ summary: 'Mon–Sat 9–4', headline: '' }), formatRange12h: (s: number, e: number) => `${s}-${e}` }));
 // The cards have their own tests; here they are stubs that show what the page gave them.
 vi.mock('./PersonCards', async () => {

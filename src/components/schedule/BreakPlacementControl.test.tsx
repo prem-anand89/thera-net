@@ -56,6 +56,13 @@ describe('BreakPlacementControl', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it('does not offer the gap of a split shift as a lunch', () => {
+    assignments = [{ id: 'a1', clinicId: 'c1', therapistId: 'th1', shiftTemplateId: 't1', customHours: null, weekdays: [1], breakStartMinute: null, status: 'approved' } as TherapistShiftAssignment];
+    templates = [{ id: 't1', clinicId: 'c1', name: 'Split', startMinute: 510, endMinute: 1230, breakDurationMinutes: 210, defaultBreakStartMinute: 780, active: true, updatedAt: '' }];
+    const { container } = render(<BreakPlacementControl therapistId="th1" clinicId="c1" />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it('moves the break and calls setBreakPlacement on blur', async () => {
     assignments = [
       {

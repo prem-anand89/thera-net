@@ -1,18 +1,22 @@
 import { askConfirm } from '@/lib/notify';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/lib/db';
-import { repos, bookingService, clinicStaffService } from '@/services';
+import { repos, bookingService } from '@/services';
 import { useClinic } from '@/app/clinicContext';
 import { useEntitlements } from '@/app/useEntitlements';
 import { departmentHours } from '@/domain/departmentHours';
 import { toLocalDateStr } from '@/domain/schedule';
 import { appointmentsOutsideHours } from '@/features/schedule/hoursConflicts';
-import { staffTemplateUsageNames, type ClinicStaff } from '@/domain/clinicStaff';
+import { staffTemplateUsageNames } from '@/domain/clinicStaff';
+import { useSupportStaff } from './useSupportStaff';
+import { BarAxis, DayBar, dayRange } from './DayBars';
+import { dayTone, shiftLook, type ShiftLook } from './WeekStrip';
+import { dayMinutes, daySpans, isClosed, type Span, type WeekContext } from './shiftWeek';
 import { Field, SectionCard, SheetDialog, btnPrimary, btnSecondary, inputCls, pillAccent, pillSmDanger, pillSmNeutral } from '@/components/ui';
 import { nameCheck, nameCheckBlocks } from '@/domain/nameCheck';
 import { toFriendlyMessage } from '@/lib/errors';
-import { formatRange12h, formatShiftSummary, hoursAfterTypeEdit, templatePalettes, templateUsage } from './shiftUtils';
+import { WEEKDAY_ORDER, clinicSessionsOn, formatRange12h, formatShiftSummary, hoursAfterTypeEdit, templateUsage } from './shiftUtils';
 import { ShiftTimesEditor } from './ShiftTimesEditor';
 import { HiddenItemsFooter, NameCheckNote } from './catalogShared';
 import {
@@ -21,6 +25,7 @@ import {
   draftFromTemplate,
   draftProblem,
   fieldsFromDraft,
+  formatDuration,
   type ShiftDraft,
 } from './shiftDraft';
 import type { Clinic, ShiftTemplate, TherapistShiftAssignment } from '@/domain/types';
@@ -44,44 +49,17 @@ type Sheet = { kind: 'add' } | { kind: 'edit'; template: ShiftTemplate };
 
 /**
  * "Shift types": the reusable shifts a clinic assigns to people (Morning, Evening, Split…). One list card, a row per
- * type with its times and who uses it; "+ Add" and a tap on a row open the same sheet. Hidden types sit in a footer.
- * `folding`: closed until opened (the foot of Team › Attendance, where it is rarely needed).
+ * type drawn against the clinic's day, so gaps and overlaps show, with its times and who uses it; "+ Add" and a tap on a
+ * row open the same sheet. Hidden types sit in a footer.
  */
-export function ShiftTemplatesSection({ folding }: { folding?: boolean } = {}) {
+export function ShiftTemplatesSection() {
   const clinic = useClinic();
   const templates = useLiveQuery(() => repos.shiftTemplates.list(clinic.id, true), [clinic.id]);
   const assignments = useLiveQuery(() => repos.therapistShiftAssignments.listByClinic(clinic.id), [clinic.id]);
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
   const entitlements = useEntitlements(clinic.id);
   const canReadSupportStaff = Boolean(clinic.hrEnabled) && entitlements.can('hr');
-  const [supportStaff, setSupportStaff] = useState<ClinicStaff[]>([]);
-  const [staffRev, setStaffRev] = useState(0);
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const bump = () => setStaffRev((n) => n + 1);
-    window.addEventListener('theranet:clinic-staff-changed', bump);
-    return () => window.removeEventListener('theranet:clinic-staff-changed', bump);
-  }, []);
-
-  useEffect(() => {
-    if (!canReadSupportStaff || !clinicStaffService?.list) {
-      setSupportStaff([]);
-      return;
-    }
-    let cancelled = false;
-    void clinicStaffService
-      .list(clinic.id)
-      .then((rows) => {
-        if (!cancelled) setSupportStaff(rows);
-      })
-      .catch(() => {
-        // Offline or pre-migration: keep Shift types usable without support-staff usage names.
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [canReadSupportStaff, clinic.id, staffRev]);
+  const { staff } = useSupportStaff(clinic.id, canReadSupportStaff);
 
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [hiddenOpen, setHiddenOpen] = useState(false);
@@ -108,25 +86,24 @@ export function ShiftTemplatesSection({ folding }: { folding?: boolean } = {}) {
   const all = useMemo(() => templates ?? [], [templates]);
   const shown = useMemo(() => all.filter((t) => t.active), [all]);
   const hidden = useMemo(() => all.filter((t) => !t.active), [all]);
-  const paletteOf = useMemo(() => templatePalettes(all), [all]);
+  const ctx = useMemo<WeekContext>(() => ({ templates: all, clinic }), [all, clinic]);
+  const look = useMemo(() => shiftLook(all), [all]);
+  const range = useMemo(() => dayRange(all.map((t) => [t.startMinute, t.endMinute] as Span), clinic), [all, clinic]);
   const usedBy = (id: string) => [
     ...templateUsage(id, assignments ?? []).map((tid) => therapistMap.get(tid) ?? 'Staff'),
-    ...staffTemplateUsageNames(id, supportStaff),
+    ...staffTemplateUsageNames(id, staff ?? []),
   ];
 
-  // A one-therapist clinic with no shift types doesn't need the card: their hours are set on the Working hours card.
+  // A one-therapist clinic with no shift types doesn't need the card: their hours are set on their own card.
   const soloWithoutTypes = (therapists ?? []).filter((t) => t.active !== false).length === 1 && all.length === 0;
   if (soloWithoutTypes && !sheet) return null;
 
   return (
-    <div data-testid="shift-templates-section" className="mt-4">
+    <div data-testid="shift-templates-section">
       <SectionCard
         id="settings-card-team-shift-types"
         title="Shift types"
         plain
-        collapsible={folding}
-        startCollapsed={folding}
-        storageKey={folding ? 'thera.shifts.types' : undefined}
         action={
           <button type="button" className={pillAccent} onClick={() => setSheet({ kind: 'add' })}>
             + Add
@@ -135,6 +112,7 @@ export function ShiftTemplatesSection({ folding }: { folding?: boolean } = {}) {
       >
         <p className="mb-3 text-xs text-[var(--muted)]">
           Reusable shifts you give to your team, like Morning or Evening. Change a type and everyone on it follows.
+          {shown.length > 0 && ' The darker part of a bar is when the clinic is closed.'}
         </p>
 
         {shown.length === 0 ? (
@@ -159,15 +137,16 @@ export function ShiftTemplatesSection({ folding }: { folding?: boolean } = {}) {
           </div>
         ) : (
           <div>
+            <BarAxis range={range} />
             {shown.map((t) => (
-              <TypeRow key={t.id} template={t} pal={paletteOf(t.id)} usedBy={usedBy(t.id)} onOpen={() => setSheet({ kind: 'edit', template: t })} />
+              <TypeRow key={t.id} template={t} ctx={ctx} look={look} range={range} usedBy={usedBy(t.id)} onOpen={() => setSheet({ kind: 'edit', template: t })} />
             ))}
           </div>
         )}
 
         <HiddenItemsFooter label="Inactive" count={hidden.length} open={hiddenOpen} onToggle={() => setHiddenOpen((v) => !v)}>
           {hidden.map((t) => (
-            <TypeRow key={t.id} template={t} pal={paletteOf(t.id)} usedBy={usedBy(t.id)} dim onOpen={() => setSheet({ kind: 'edit', template: t })} />
+            <TypeRow key={t.id} template={t} ctx={ctx} look={look} range={range} usedBy={usedBy(t.id)} dim onOpen={() => setSheet({ kind: 'edit', template: t })} />
           ))}
         </HiddenItemsFooter>
       </SectionCard>
@@ -188,21 +167,27 @@ export function ShiftTemplatesSection({ folding }: { folding?: boolean } = {}) {
   );
 }
 
-function TypeRow({ template, pal, usedBy, dim = false, onOpen }: { template: ShiftTemplate; pal: { bg: string; border: string }; usedBy: string[]; dim?: boolean; onOpen: () => void }) {
+function TypeRow({ template, ctx, look, range, usedBy, dim = false, onOpen }: { template: ShiftTemplate; ctx: WeekContext; look: ShiftLook; range: Span; usedBy: string[]; dim?: boolean; onOpen: () => void }) {
+  const value = { kind: 'shift', templateId: template.id } as const;
+  const day = WEEKDAY_ORDER.find((d) => !isClosed(d, ctx.clinic)) ?? 1;
   return (
     <button
       type="button"
       aria-label={`Edit ${template.name}`}
       onClick={onOpen}
-      className={`flex min-h-11 w-full items-center gap-3 border-t border-[var(--border)] py-2.5 text-left first:border-t-0 hover:bg-[var(--paper)] active:bg-[var(--paper)] ${dim ? 'opacity-60' : ''}`}
+      className={`block w-full border-t border-[var(--border)] py-3 text-left first:border-t-0 hover:bg-[var(--paper)] active:bg-[var(--paper)] ${dim ? 'opacity-60' : ''}`}
     >
-      <span aria-hidden className={`h-3 w-3 shrink-0 rounded-full border ${pal.bg} ${pal.border}`} />
-      <span className="min-w-0 flex-1">
-        <span className="block break-words text-sm font-medium text-[var(--ink)]">{template.name}</span>
-        <span className="block text-xs text-[var(--muted)]">{timesLine(template)}</span>
-        <span className="block text-xs text-[var(--muted)]">{usedBy.length > 0 ? `Used by ${usedBy.join(', ')}` : 'Not used yet'}</span>
+      <span className="mb-1.5 flex items-center gap-2">
+        <span aria-hidden className={`inline-flex min-w-6 shrink-0 items-center justify-center rounded border px-1 text-xs font-semibold ${dayTone(value, day, ctx, look)}`}>
+          {look.codeOf(template.id)}
+        </span>
+        <span className="min-w-0 flex-1 break-words text-sm font-medium text-[var(--ink)]">{template.name}</span>
+        <span className="shrink-0 text-xs text-[var(--muted)]">{formatDuration(dayMinutes(value, day, ctx))} a day</span>
+        <span aria-hidden="true" className="shrink-0 text-lg leading-none text-[var(--muted)]">›</span>
       </span>
-      <span aria-hidden="true" className="shrink-0 text-lg text-[var(--muted)]">›</span>
+      <DayBar spans={daySpans(value, day, ctx)} range={range} open={clinicSessionsOn(ctx.clinic, day)} tone={dayTone(value, day, ctx, look)} label={template.name} />
+      <span className="mt-1.5 block text-xs text-[var(--muted)]">{timesLine(template)}</span>
+      <span className="block text-xs text-[var(--muted)]">{usedBy.length > 0 ? `Used by ${usedBy.join(', ')}` : 'Not used yet'}</span>
     </button>
   );
 }

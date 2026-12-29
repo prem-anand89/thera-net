@@ -1,21 +1,13 @@
 // @vitest-environment jsdom
-import { noticeStore } from '@/lib/notify';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ShiftRequestSheet } from './ShiftRequestSheet';
 import type { ShiftTemplate, TherapistShiftAssignment } from '@/domain/types';
 
 let templates: ShiftTemplate[];
 let assignments: TherapistShiftAssignment[] = [];
 vi.mock('dexie-react-hooks', () => ({ useLiveQuery: (query: () => unknown) => query() }));
-let workingHoursProps: { value: unknown; onSave: (h: unknown) => Promise<void> } | null = null;
-vi.mock('./WorkingHoursSheet', () => ({
-  WorkingHoursSheet: (props: { value: unknown; onSave: (h: unknown) => Promise<void> }) => {
-    workingHoursProps = props;
-    return <div>custom-hours-sheet</div>;
-  },
-}));
 vi.mock('@/app/clinicContext', () => ({
   useClinic: () => ({ id: 'c1', bookingStartHour: 9, bookingEndHour: 17, closedWeekdays: [0] }),
 }));
@@ -29,6 +21,7 @@ vi.mock('@/services', () => ({
   repos: {
     shiftTemplates: { list: () => templates },
     therapistShiftAssignments: { listByTherapist: () => assignments },
+    appointments: { listByClinic: () => [] },
   },
   bookingService: { requestShiftAssignment: (...a: unknown[]) => requestShiftAssignment(...a), requestCustomHours: (...a: unknown[]) => requestCustomHours(...a) },
 }));
@@ -39,10 +32,8 @@ afterEach(() => {
   assignments = [];
 });
 
-const clinic = { startHour: 9, endHour: 17, closedWeekdays: [0] };
-
 describe('ShiftRequestSheet', () => {
-  it('renders current schedule block with headline, weekList with breaks, and last change', () => {
+  it('shows the week as it is now, breaks included, and the last change', () => {
     templates = [
       {
         id: 't1',
@@ -85,9 +76,6 @@ describe('ShiftRequestSheet', () => {
       <ShiftRequestSheet
         open
         therapistId="th1"
-        therapistName="Priya"
-        clinicId="c1"
-        clinic={clinic}
         currentWorkingHours={currentHours}
         onClose={() => {}}
       />
@@ -95,9 +83,9 @@ describe('ShiftRequestSheet', () => {
 
     const block = screen.getByTestId('current-schedule-block');
     expect(block).toBeInTheDocument();
-    expect(screen.getByText('General Shift (Mon, Wed, Fri)')).toBeInTheDocument();
+    expect(within(block).getAllByText('General Shift')).toHaveLength(3);
     expect(screen.getByText('Changed by your clinic admin on 5 Oct 2026')).toBeInTheDocument();
-    expect(screen.getByText('9:00 AM – 1:30 PM, 2:30 PM – 5:00 PM')).toBeInTheDocument();
+    expect(screen.getAllByText('9:00 AM – 1:00 PM, 2:00 PM – 5:00 PM')[0]).toBeInTheDocument();
     expect(screen.getByText('Closed')).toBeInTheDocument(); // Sunday
   });
 
@@ -139,9 +127,6 @@ describe('ShiftRequestSheet', () => {
       <ShiftRequestSheet
         open
         therapistId="th1"
-        therapistName="Priya"
-        clinicId="c1"
-        clinic={clinic}
         currentWorkingHours={null}
         onClose={() => {}}
       />
@@ -189,9 +174,6 @@ describe('ShiftRequestSheet', () => {
       <ShiftRequestSheet
         open
         therapistId="th1"
-        therapistName="Priya"
-        clinicId="c1"
-        clinic={clinic}
         currentWorkingHours={null}
         onClose={() => {}}
       />
@@ -209,79 +191,80 @@ describe('ShiftRequestSheet', () => {
       <ShiftRequestSheet
         open
         therapistId="th1"
-        therapistName="Priya"
-        clinicId="c1"
-        clinic={clinic}
         currentWorkingHours={null}
         onClose={() => {}}
       />
     );
 
-    expect(screen.getByText('Clinic hours')).toBeInTheDocument();
+    expect(screen.getAllByText('Clinic hours')).toHaveLength(6);
     expect(screen.queryByText(/Request pending:/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Declined:/)).not.toBeInTheDocument();
   });
 
-  it('submits a shift request with the picked template and weekdays', async () => {
-    templates = [{ id: 't1', clinicId: 'c1', name: 'Morning', startMinute: 540, endMinute: 780, breakDurationMinutes: 0, defaultBreakStartMinute: null, active: true, updatedAt: '' }];
-    render(<ShiftRequestSheet open therapistId="th1" therapistName="Priya" clinicId="c1" clinic={clinic} currentWorkingHours={null} onClose={() => {}} />);
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 't1' } });
-    fireEvent.click(screen.getByLabelText('Mon'));
-    fireEvent.click(screen.getByRole('button', { name: /submit request/i }));
+  it('with no shift types yet, asks for Custom times on the picked days', async () => {
+    templates = [];
+    render(<ShiftRequestSheet open therapistId="th1" currentWorkingHours={{ '1': [[540, 780]] }} onClose={() => {}} />);
+    ask();
+    fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
+    // Starts from the times they have.
+    expect(screen.getByLabelText('Ends')).toHaveValue('13:00');
+    tap('Tuesday');
+    fireEvent.change(screen.getByLabelText('Reason (optional)'), { target: { value: ' Classes ' } });
+    send();
     await screen.findByText(/sent for approval/i);
-    expect(requestShiftAssignment).toHaveBeenCalledWith({ therapistId: 'th1', shiftTemplateId: 't1', weekdays: [1] });
-  });
-
-  it('falls through to custom hours when no templates exist', () => {
-    templates = [];
-    render(<ShiftRequestSheet open therapistId="th1" therapistName="Priya" clinicId="c1" clinic={clinic} currentWorkingHours={null} onClose={() => {}} />);
-    fireEvent.click(screen.getByText(/use custom hours/i));
-    expect(screen.getByText('custom-hours-sheet')).toBeInTheDocument();
-  });
-
-  it('pre-fills the custom-hours fallback with current hours and confirms submission', async () => {
-    templates = [];
-    const current = { '1': [[540, 780]] as [number, number][] };
-    noticeStore.reset();
-    render(<ShiftRequestSheet open therapistId="th1" therapistName="Priya" clinicId="c1" clinic={clinic} currentWorkingHours={current} onClose={() => {}} />);
-    fireEvent.click(screen.getByText(/use custom hours/i));
-    expect(workingHoursProps?.value).toBe(current);
-    await workingHoursProps!.onSave(null);
-    expect(requestCustomHours).toHaveBeenCalledWith('th1', null);
-    expect(noticeStore.notices().map((n) => n.message).join(' ')).toMatch(/sent for approval/i);
-  });
-
-  it('labels the dialog by its heading and the shift select', () => {
-    templates = [{ id: 't1', clinicId: 'c1', name: 'Morning', startMinute: 540, endMinute: 780, breakDurationMinutes: 0, defaultBreakStartMinute: null, active: true, updatedAt: '' }];
-    render(<ShiftRequestSheet open therapistId="th1" therapistName="Priya" clinicId="c1" clinic={clinic} currentWorkingHours={null} onClose={() => {}} />);
-    expect(screen.getByRole('dialog', { name: 'My working hours' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Shift' })).toBeInTheDocument();
+    expect(requestCustomHours).toHaveBeenCalledWith('th1', { '1': [[540, 780]], '2': [[540, 780]] }, 'Classes');
   });
 });
 
+const ask = () => fireEvent.click(screen.getByRole('button', { name: 'Ask for a change' }));
+const send = () => fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+const tap = (...names: string[]) => names.forEach((n) => fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${n}:`) })));
 
-describe('ShiftRequestSheet — what the request changes', () => {
-  const morning = { id: 't1', clinicId: 'c1', name: 'Morning', startMinute: 540, endMinute: 780, breakDurationMinutes: 0, defaultBreakStartMinute: null, active: true, updatedAt: '' } as ShiftTemplate;
-  const open = () => {
-    templates = [morning, { ...morning, id: 't2', name: 'Evening', startMinute: 900, endMinute: 1140 }];
-    assignments = [{ id: 'a1', clinicId: 'c1', therapistId: 'th1', shiftTemplateId: 't1', customHours: null, weekdays: [1, 2, 3, 4, 5, 6], breakStartMinute: null, status: 'approved', createdAt: '', updatedAt: '' } as TherapistShiftAssignment];
-    render(<ShiftRequestSheet open therapistId="th1" therapistName="Priya" clinicId="c1" clinic={clinic} currentWorkingHours={null} onClose={() => {}} />);
+describe('ShiftRequestSheet — asking for a change', () => {
+  const template = (id: string, name: string, startMinute: number, endMinute: number) => ({ id, clinicId: 'c1', name, startMinute, endMinute, breakDurationMinutes: 0, defaultBreakStartMinute: null, active: true, updatedAt: '' }) as ShiftTemplate;
+  const row = (id: string, shiftTemplateId: string, weekdays: number[]) => ({ id, clinicId: 'c1', therapistId: 'th1', shiftTemplateId, customHours: null, weekdays, breakStartMinute: null, status: 'approved', createdAt: '2026-10-05T10:00:00Z', updatedAt: '' }) as TherapistShiftAssignment;
+  const open = (rows: TherapistShiftAssignment[]) => {
+    templates = [template('t1', 'Morning', 540, 780), template('t2', 'Evening', 900, 1140)];
+    assignments = rows;
+    render(<ShiftRequestSheet open therapistId="th1" currentWorkingHours={null} onClose={() => {}} />);
+    ask();
   };
 
-  it('opens the shift they are on with its own days, and unticking one asks for it off', () => {
-    open();
-    fireEvent.change(screen.getByLabelText('Shift'), { target: { value: 't1' } });
-    expect(screen.getByLabelText('Sat')).toBeChecked();
-    fireEvent.click(screen.getByLabelText('Sat'));
-    expect(screen.getByTestId('request-change')).toHaveTextContent('Takes Sat off');
-    fireEvent.click(screen.getByRole('button', { name: 'Submit request' }));
-    expect(requestShiftAssignment).toHaveBeenCalledWith({ therapistId: 'th1', shiftTemplateId: 't1', weekdays: [1, 2, 3, 4, 5] });
+  it('a day off is asked as the same shift on the other days', async () => {
+    open([row('a', 't1', [1, 2, 3, 4, 5, 6])]);
+    expect(screen.getByRole('button', { name: 'Send request' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Off' }));
+    tap('Saturday');
+    expect(screen.getByTestId('request-change')).toHaveTextContent('Sat: Morning 9–1 to off');
+    send();
+    await waitFor(() => expect(requestShiftAssignment).toHaveBeenCalledWith({ therapistId: 'th1', shiftTemplateId: 't1', weekdays: [1, 2, 3, 4, 5], breakStartMinute: null, note: null }));
+    expect(await screen.findByText(/Your hours stay the same until then/)).toBeInTheDocument();
   });
 
-  it('another shift on some days: says which days stay as they are', () => {
-    open();
-    fireEvent.change(screen.getByLabelText('Shift'), { target: { value: 't2' } });
-    fireEvent.click(screen.getByLabelText('Sat'));
-    expect(screen.getByTestId('request-change')).toHaveTextContent('You stay on Morning on Mon–Fri');
+  it('a change touching two shifts goes as Custom times, and says so', async () => {
+    open([row('a', 't1', [1, 2]), row('b', 't2', [4, 5])]);
+    fireEvent.click(screen.getByRole('button', { name: 'Off' }));
+    tap('Tuesday', 'Friday');
+    expect(screen.getByTestId('turns-custom')).toBeInTheDocument();
+    send();
+    await waitFor(() => expect(requestCustomHours).toHaveBeenCalledWith('th1', { '1': [[540, 780]], '4': [[900, 1140]] }, null));
+  });
+
+  it('cannot move lunch in the request: that is done at once in My hours', () => {
+    open([row('a', 't1', [1])]);
+    templates[0].breakDurationMinutes = 30;
+    templates[0].defaultBreakStartMinute = 660;
+    fireEvent.click(screen.getByRole('button', { name: 'Morning' }));
+    expect(screen.queryByRole('button', { name: 'Change lunch time' })).toBeNull();
+  });
+
+  it('a refusal shows, and what was picked is kept', async () => {
+    requestShiftAssignment.mockRejectedValueOnce(new Error('No connection'));
+    open([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Evening' }));
+    fireEvent.click(screen.getByRole('button', { name: 'All open days' }));
+    send();
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Monday: Evening/ })).toBeInTheDocument();
   });
 });

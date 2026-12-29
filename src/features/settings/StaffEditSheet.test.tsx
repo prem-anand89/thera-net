@@ -45,7 +45,7 @@ const leaveRecount = vi.fn();
 vi.mock('@/app/useSession', () => ({ useSession: () => ({ session: { user: { id: 'me' } } }) }));
 vi.mock('@/services/leaveService', () => ({ leaveService: { list: (...a: unknown[]) => leaveList(...a), recount: (...a: unknown[]) => leaveRecount(...a) } }));
 vi.mock('dexie-react-hooks', () => ({
-  useLiveQuery: () => mockTherapists,
+  useLiveQuery: (query: () => unknown) => query(),
 }));
 vi.mock('@/lib/notify', () => ({
   askConfirm: vi.fn().mockResolvedValue(true),
@@ -55,6 +55,9 @@ vi.mock('@/services', () => ({
   repos: {
     therapists: { list: () => mockTherapists },
     clinicClosedDates: { listByClinic: async () => [] },
+    shiftTemplates: { list: () => mockTemplates },
+    therapistShiftAssignments: { listByClinic: () => [] },
+    appointments: { listByClinic: () => [] },
   },
   clinicStaffService: {
     list: vi.fn(async () => mockStaffList),
@@ -65,7 +68,7 @@ vi.mock('@/services', () => ({
 }));
 
 import { StaffEditSheet } from './StaffEditSheet';
-import { SupportStaffShiftsCard } from './SupportStaffShiftsCard';
+import { StaffShiftsCard } from './StaffShiftsCard';
 
 afterEach(cleanup);
 
@@ -93,7 +96,7 @@ beforeEach(() => {
   removeStaff.mockReset().mockResolvedValue(undefined);
 });
 
-describe('StaffEditSheet & SupportStaffShiftsCard', () => {
+describe('StaffEditSheet & StaffShiftsCard', () => {
   it('warns when a new staff name matches an active therapist, and saves a new member', async () => {
     const onSaved = vi.fn();
     render(<StaffEditSheet editing="new" onClose={() => {}} onSaved={onSaved} />);
@@ -122,32 +125,35 @@ describe('StaffEditSheet & SupportStaffShiftsCard', () => {
     );
   });
 
-  it('shows only the asked person when the shifts card is given a staff id', async () => {
-    mockStaffList = [...mockStaffList, { ...mockStaffList[0], id: 's2', name: 'Meena' }];
-    render(<SupportStaffShiftsCard templates={mockTemplates} clinic={mockClinic} onlyStaffId="s2" />);
-    expect(await screen.findByText('Shifts')).toBeInTheDocument();
-    expect(screen.getAllByText('Meena').length).toBeGreaterThanOrEqual(1);
+  it('the shifts card on a staff page shows that person only', async () => {
+    mockStaffList = [...mockStaffList, { ...mockStaffList[0], id: 's2', name: 'Meena', shiftSchedule: {} }];
+    render(<StaffShiftsCard templates={mockTemplates} clinic={mockClinic} staffId="s2" />);
+    expect(await screen.findByRole('list', { name: "Meena's week" })).toBeInTheDocument();
     expect(screen.queryByText('Ramesh')).toBeNull();
   });
 
-  it('renders Support & front-desk shifts in Working hours and saves template assignment', async () => {
-    render(<SupportStaffShiftsCard templates={mockTemplates} clinic={mockClinic} />);
-    expect(await screen.findByText('Support & front-desk shifts')).toBeInTheDocument();
-    expect(screen.getAllByText('Ramesh').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText('Morning').length).toBeGreaterThanOrEqual(1);
-
-    fireEvent.click(screen.getAllByRole('button', { name: /Edit Ramesh's schedule/i })[0]);
-    fireEvent.change(screen.getByLabelText('Tuesday shift'), { target: { value: 'template:tpl-morn' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save shifts' }));
-
+  it('changes a day in the same sheet therapists use, and leaves the other days alone', async () => {
+    render(<StaffShiftsCard templates={mockTemplates} clinic={mockClinic} staffId="s1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Change shifts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Morning' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Tuesday:/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(updateShifts).toHaveBeenCalledTimes(1));
-    expect(updateShifts).toHaveBeenCalledWith(
-      's1',
-      expect.objectContaining({
-        mon: { kind: 'template', templateId: 'tpl-morn' },
-        tue: { kind: 'template', templateId: 'tpl-morn' },
-      })
-    );
+    const morning = { kind: 'template', templateId: 'tpl-morn' };
+    expect(updateShifts).toHaveBeenCalledWith('s1', { mon: morning, tue: morning });
+  });
+
+  it('Custom for support staff is a start and an end, with no break offered', async () => {
+    render(<StaffShiftsCard templates={mockTemplates} clinic={mockClinic} staffId="s1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Change shifts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
+    expect(screen.queryByRole('button', { name: /Add a break/ })).toBeNull();
+    fireEvent.change(screen.getByLabelText('Starts'), { target: { value: '07:00' } });
+    fireEvent.change(screen.getByLabelText('Ends'), { target: { value: '11:00' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Saturday:/ }));
+    expect(screen.queryByTestId('turns-custom')).toBeNull(); // each of their days is stored by itself
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(updateShifts).toHaveBeenCalledWith('s1', { mon: { kind: 'template', templateId: 'tpl-morn' }, sat: { kind: 'custom', startMinute: 420, endMinute: 660 } }));
   });
 
   it('offers a recount when new staff shifts take a day out of leave already asked for', async () => {
@@ -156,14 +162,14 @@ describe('StaffEditSheet & SupportStaffShiftsCard', () => {
       { id: 'L2', clinicId: 'c1', therapistId: null, staffId: 's1', leaveType: 'sick', startDate: '2027-06-07', endDate: '2027-06-08', days: 2,
         dayList: [{ date: '2027-06-07', part: 'full' }, { date: '2027-06-08', part: 'full' }], reason: null, status: 'pending', requestedBy: null, decidedBy: null, decidedAt: null, createdAt: '', updatedAt: 'u2' },
     ]);
-    render(<SupportStaffShiftsCard templates={mockTemplates} clinic={mockClinic} />);
-    fireEvent.click((await screen.findAllByRole('button', { name: /Edit Ramesh's schedule/i }))[0]);
-    fireEvent.change(screen.getByLabelText('Tuesday shift'), { target: { value: 'off' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save shifts' }));
+    render(<StaffShiftsCard templates={mockTemplates} clinic={mockClinic} staffId="s1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Change shifts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Off' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Tuesday:/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     fireEvent.click(await screen.findByRole('button', { name: "Recount Ramesh's leave" }));
     await waitFor(() => expect(leaveRecount).toHaveBeenCalledWith('L2', [{ date: '2027-06-07', part: 'full' }], 'u2'));
     fireEvent.click(await screen.findByRole('button', { name: 'Done' }));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
-

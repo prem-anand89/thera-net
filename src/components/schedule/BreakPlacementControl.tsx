@@ -6,7 +6,8 @@ import { useClinic } from '@/app/clinicContext';
 import { departmentHours } from '@/domain/departmentHours';
 import { toLocalDateStr } from '@/domain/schedule';
 import { appointmentsOutsideHours } from '@/features/schedule/hoursConflicts';
-import { hoursAfterShiftAssign } from '@/features/settings/shiftUtils';
+import { formatBreakDuration, hoursAfterShiftAssign } from '@/features/settings/shiftUtils';
+import { SPLIT_MIN_GAP_MINUTES } from '@/features/settings/shiftDraft';
 import { toFriendlyMessage } from '@/lib/errors';
 import { askConfirm } from '@/lib/notify';
 import type { ShiftTemplate, TherapistShiftAssignment, UUID } from '@/domain/types';
@@ -32,7 +33,7 @@ function timeInputToMinutes(t: string): number {
  * fixed-duration break never changes total capacity. It asks first when the
  * new break lands on booked appointments. Renders nothing when
  * the therapist has no approved shift-template assignment whose template
- * actually has a break (breakDurationMinutes > 0); custom-hours assignments
+ * has a lunch (a break under 2 hours; a split shift's gap is not one); custom-hours assignments
  * (no shiftTemplateId) have no template-level break to move.
  */
 export function BreakPlacementControl({ therapistId, clinicId }: { therapistId: UUID; clinicId: UUID }) {
@@ -102,24 +103,28 @@ export function BreakPlacementControl({ therapistId, clinicId }: { therapistId: 
   const movable = (assignments ?? []).filter((a) => {
     if (a.status !== 'approved' || !a.shiftTemplateId) return false;
     const t = templateById.get(a.shiftTemplateId);
-    return (t?.breakDurationMinutes ?? 0) > 0;
+    const length = t?.breakDurationMinutes ?? 0;
+    // The gap of a split shift is the shift itself: moving it takes a request.
+    return length > 0 && length < SPLIT_MIN_GAP_MINUTES;
   });
 
   if (movable.length === 0) return null;
 
   return (
     <div className="space-y-2">
-      <p className="text-xs font-medium text-[var(--muted)]">Break time</p>
+      <p className="text-label font-medium text-[var(--muted)]">Lunch starts at</p>
       {movable.map((a) => {
         const t = templateById.get(a.shiftTemplateId!)!;
         const current = a.breakStartMinute ?? t.defaultBreakStartMinute ?? t.startMinute;
         return (
           <div key={a.id} className="space-y-1">
             <div className="flex items-center gap-2 text-sm">
-              <span className="text-[var(--muted)]">{t.name}</span>
+              <span className="min-w-0 flex-1 text-[var(--ink)]">
+                {t.name} <span className="text-xs text-[var(--muted)]">{formatBreakDuration(t.breakDurationMinutes)}</span>
+              </span>
               <input
                 type="time"
-                className={inputCls}
+                className={`${inputCls} max-w-36`}
                 aria-label={`Break start, ${t.name}`}
                 defaultValue={minutesToTimeInput(current)}
                 onBlur={(e) => void save(a, t, current, e.currentTarget)}

@@ -418,15 +418,7 @@ export function AccountMenu({
         <ShiftRequestSheet
           open={hoursOpen}
           therapistId={myTherapist.id}
-          therapistName={myTherapist.name}
-          clinicId={clinicId}
           currentWorkingHours={myTherapist.workingHours ?? null}
-          clinic={{
-            startHour: clinic.bookingStartHour ?? 9,
-            endHour: clinic.bookingEndHour ?? 17,
-            operating: clinic.operatingHours ?? null,
-            closedWeekdays: clinic.closedWeekdays,
-          }}
           onClose={() => setHoursOpen(false)}
         />
       )}

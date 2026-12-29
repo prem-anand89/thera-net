@@ -67,15 +67,14 @@ const closeBtn = 'flex h-10 w-10 shrink-0 items-center justify-center rounded-fu
 /**
  * Approvals kept open beside the page, on a wide screen while something is waiting. It is part of the page, not a dialog:
  * it takes no focus and covers nothing. Its title sits on the page, level with the tab's own title row (36px), so its box
- * starts level with the tab's first box; `boxed` puts the title inside the box, for a tab that starts with a box.
+ * starts level with the tab's first box.
  * `onEmpty` fires once everything has been read and nothing waits.
  */
-export function ApprovalsSide({ clinic, hr, count, boxed = false, onHide, onEmpty }: { clinic: Clinic; hr: boolean; count: number; boxed?: boolean; onHide: () => void; onEmpty: () => void }) {
+export function ApprovalsSide({ clinic, hr, count, onHide, onEmpty }: { clinic: Clinic; hr: boolean; count: number; onHide: () => void; onEmpty: () => void }) {
   const titleId = useId();
-  const box = 'rounded-2xl bg-[var(--surface)]';
   return (
-    <aside aria-labelledby={titleId} className={`sticky top-[calc(var(--app-header-h,3.5rem)+1rem)] flex max-h-[calc(100dvh-var(--app-header-h,3.5rem)-2rem)] flex-col ${boxed ? box : 'gap-4'}`}>
-      <div className={`flex shrink-0 items-center gap-2 pl-4 ${boxed ? 'pr-2 pt-2' : 'h-9'}`}>
+    <aside aria-labelledby={titleId} className="sticky top-[calc(var(--app-header-h,3.5rem)+1rem)] flex max-h-[calc(100dvh-var(--app-header-h,3.5rem)-2rem)] flex-col gap-4">
+      <div className="flex shrink-0 items-center gap-2 pl-4 h-9">
         <h2 id={titleId} className="font-display text-base font-semibold text-[var(--ink)]">
           Approvals
         </h2>
@@ -84,7 +83,7 @@ export function ApprovalsSide({ clinic, hr, count, boxed = false, onHide, onEmpt
           ✕
         </button>
       </div>
-      <div className={`min-h-0 space-y-5 overflow-y-auto px-4 pb-3 ${boxed ? 'pt-1' : `pt-4 ${box}`}`}>
+      <div className="min-h-0 space-y-5 overflow-y-auto rounded-2xl bg-[var(--surface)] px-4 pb-3 pt-4">
         <ApprovalsList clinic={clinic} hr={hr} onEmpty={onEmpty} />
       </div>
     </aside>

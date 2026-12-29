@@ -21,7 +21,7 @@ import { LEAVE_CHANGED_EVENT } from '@/features/leave/useTeamLeaveNav';
 import { useLeaveLookup } from '@/features/leave/useLeaveLookup';
 import { useLeavePeople } from '@/features/leave/useLeavePeople';
 import { ShiftSheet } from '@/features/settings/ShiftSheet';
-import { SupportStaffShiftsCard } from '@/features/settings/SupportStaffShiftsCard';
+import { StaffShiftsCard } from '@/features/settings/StaffShiftsCard';
 import { describeSchedule } from '@/features/settings/shiftUtils';
 import { RolePill, therapistInitials } from '@/features/settings/teamBits';
 import { PersonLink } from './PersonLink';
@@ -608,7 +608,7 @@ export function PersonView({
               </p>
             </Card>
           )}
-          {staff && !therapist && canManageHr && <SupportStaffShiftsCard templates={templates} clinic={clinic} onlyStaffId={staff.id} />}
+          {staff && !therapist && canManageHr && <StaffShiftsCard templates={templates} clinic={clinic} staffId={staff.id} />}
 
           {showLeave && (
             <Card
