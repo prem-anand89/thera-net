@@ -1,99 +1,94 @@
-import { useDialogBehavior } from '@/components/dialogBehavior';
-import { notify } from '@/lib/notify';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useClinic } from '@/app/clinicContext';
 import { repos, bookingService } from '@/services';
-import { WorkingHoursSheet } from './WorkingHoursSheet';
-import { BreakPlacementControl } from './BreakPlacementControl';
-import { ErrorNote, btnPrimary, btnSecondary, inputCls } from '@/components/ui';
+import { SheetDialog, btnPrimary, btnSecondary, inputCls } from '@/components/ui';
 import { toFriendlyMessage } from '@/lib/errors';
-import { formatWeekdays, keptShiftDays, keptShiftText, sameTypeRows, sortWeekdays } from '@/features/settings/shiftUtils';
+import { WEEKDAY_META, WEEKDAY_ORDER, formatRange12h } from '@/features/settings/shiftUtils';
+import { WeekEditor, type Picked } from '@/features/settings/WeekEditor';
+import { shiftLook } from '@/features/settings/WeekStrip';
+import { bookingsLeftOutside } from '@/features/settings/weekImpact';
+import { changeLines, daySpans, lunchesOf, planRequest, valueName, weekHours, weekOfTherapist, weekToHours, type Week, type WeekContext } from '@/features/settings/shiftWeek';
 import { useMySchedule, formatScheduleDate } from '@/features/me/useMySchedule';
 import type { UUID, WorkingHours } from '@/domain/types';
-
-const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+import { BreakPlacementControl } from './BreakPlacementControl';
 
 /**
- * Therapist self-service hours editing, replacing the direct
- * `setWorkingHours` write (removed server-side — see Task 3): picking a
- * shift template + weekdays submits a *request* via
- * `requestShiftAssignment` for an admin to approve, rather than writing
- * hours directly. "My hours don't match any shift" falls through to the
- * existing `WorkingHoursSheet` (reused unchanged), rewired to request
- * custom hours instead of saving them directly.
+ * "My hours" for a therapist: their week as it is now, a request that is waiting or was declined, and lunch (moved at once,
+ * no approval). "Ask for a change" opens the same pick-then-tap week the clinic uses, on their current week, with a reason;
+ * it sends a request for an admin to answer in Approvals. Hours stay as they are until then.
  */
 export function ShiftRequestSheet({
-  open, therapistId, therapistName, clinicId, clinic, currentWorkingHours, onClose,
+  open,
+  therapistId,
+  currentWorkingHours,
+  onClose,
 }: {
   open: boolean;
   therapistId: UUID;
-  therapistName: string;
-  clinicId: UUID;
-  /** The therapist's hours in effect now — pre-fills the custom-hours fallback. */
+  /** The hours in effect now. */
   currentWorkingHours: WorkingHours | null;
-  clinic: { startHour: number; endHour: number; closedWeekdays?: number[]; operating?: WorkingHours | null };
   onClose: () => void;
 }) {
-  const templates = useLiveQuery(() => repos.shiftTemplates.list(clinicId), [clinicId]);
+  const clinic = useClinic();
+  const templates = useLiveQuery(() => repos.shiftTemplates.list(clinic.id, true), [clinic.id]);
   const assignments = useLiveQuery(() => repos.therapistShiftAssignments.listByTherapist(therapistId), [therapistId]);
-  const schedule = useMySchedule(therapistId, clinicId, currentWorkingHours);
-  const dialogRef = useDialogBehavior<HTMLDivElement>(open, onClose);
-  const [shiftId, setShiftId] = useState('');
-  const [weekdays, setWeekdays] = useState<number[]>([]);
-  const [customMode, setCustomMode] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
+  const appointments = useLiveQuery(() => repos.appointments.listByClinic(clinic.id), [clinic.id]);
+  const schedule = useMySchedule(therapistId, clinic.id, currentWorkingHours);
+  const [asking, setAsking] = useState(false);
+  const [picked, setPicked] = useState<Picked>({});
+  const [reason, setReason] = useState('');
+  const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const titleId = useId();
 
   useEffect(() => {
     if (!open) return;
-    setShiftId(''); setWeekdays([]); setCustomMode(false); setSubmitted(false); setError(null); setBusy(false);
+    setAsking(false);
+    setPicked({});
+    setReason('');
+    setSent(false);
+    setBusy(false);
+    setError(null);
   }, [open]);
 
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-  if (!open) return null;
+  const ctx = useMemo<WeekContext>(() => ({ templates: templates ?? [], clinic }), [templates, clinic]);
+  const look = useMemo(() => shiftLook(templates ?? []), [templates]);
 
-  if (customMode) {
+  if (!open) return null;
+  if (!templates || !assignments) {
     return (
-      <WorkingHoursSheet
-        open
-        therapistName={therapistName}
-        value={currentWorkingHours}
-        clinic={clinic}
-        onSave={async (hours) => {
-          await bookingService.requestCustomHours(therapistId, hours);
-          setSubmitted(true);
-          // WorkingHoursSheet closes itself right after onSave resolves (other
-          // callers rely on that), so confirm here before it does.
-          notify.info('Sent for approval. Current hours stay until then.');
-        }}
-        onClose={onClose}
-      />
+      <SheetDialog open title="My hours" onClose={onClose} footer={null}>
+        <p className="text-sm text-[var(--muted)]">Loading…</p>
+      </SheetDialog>
     );
   }
 
-  // A request for the shift they are already on replaces its days, so it opens on them and says what changes.
-  const approved = (assignments ?? []).filter((a) => a.status === 'approved');
-  const daysOn = (id: string) => sortWeekdays([...new Set(sameTypeRows(approved, therapistId, id).flatMap((a) => a.weekdays ?? []))]);
-  const heldDays = shiftId ? daysOn(shiftId) : [];
-  const adds = heldDays.length > 0 ? sortWeekdays(weekdays.filter((d) => !heldDays.includes(d))) : [];
-  const drops = weekdays.length > 0 ? heldDays.filter((d) => !weekdays.includes(d)) : [];
-  const stays = shiftId && weekdays.length > 0 ? keptShiftDays({ therapistId, approved, templates: templates ?? [], templateId: shiftId, weekdays }) : [];
-  function pickShift(id: string) {
-    setShiftId(id);
-    const held = id ? daysOn(id) : [];
-    if (held.length > 0) setWeekdays(held);
-  }
+  const approved = assignments.filter((a) => a.status === 'approved');
+  const now = weekOfTherapist({ id: therapistId, workingHours: currentWorkingHours }, approved, ctx);
+  const held = lunchesOf(therapistId, approved);
+  const after = { ...now, ...picked } as Week;
+  const plan = planRequest({ therapistId, before: now, after, lunches: held, approved, ctx });
+  const lines = changeLines({ week: now, lunches: held }, { week: after, lunches: held }, ctx);
+  const booked = asking
+    ? bookingsLeftOutside({ therapistId, before: weekToHours(now, ctx, held), after: weekToHours(after, ctx, held), appointments: appointments ?? [], clinic }).length
+    : 0;
 
-  async function submit() {
-    if (!shiftId || weekdays.length === 0) return setError('Pick a shift and at least one day.');
+  async function send() {
+    if (plan.kind === 'none') return;
     setBusy(true);
     setError(null);
     try {
-      await bookingService.requestShiftAssignment({ therapistId, shiftTemplateId: shiftId, weekdays });
-      setSubmitted(true);
+      const note = reason.trim() || null;
+      if (plan.kind === 'shift') {
+        await bookingService.requestShiftAssignment({ therapistId, shiftTemplateId: plan.shiftTemplateId, weekdays: plan.weekdays, breakStartMinute: plan.breakStartMinute, note });
+      } else {
+        await bookingService.requestCustomHours(therapistId, plan.hours, note);
+      }
+      setSent(true);
+      setAsking(false);
+      setPicked({});
+        setReason('');
     } catch (err) {
       setError(toFriendlyMessage(err));
     } finally {
@@ -101,90 +96,122 @@ export function ShiftRequestSheet({
     }
   }
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[var(--ink)]/45 sm:items-center sm:p-4" onClick={onClose}>
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} className="w-full rounded-t-2xl bg-[var(--surface)] p-4 sm:max-w-md sm:rounded-2xl sm:p-6" onClick={(e) => e.stopPropagation()}>
-        <h2 id={titleId} className="font-display text-lg font-semibold text-[var(--ink)]">My working hours</h2>
-        {schedule && (
-          <div data-testid="current-schedule-block" className="mt-3 rounded-lg border border-[var(--border)] bg-[var(--paper)] p-3">
-            <h3 className="text-sm font-semibold text-[var(--ink)]">{schedule.headline}</h3>
-            {schedule.lastChange && (
-              <p className="mt-0.5 text-xs text-[var(--muted)]">{schedule.lastChange.text}</p>
-            )}
-            <div className="mt-2 divide-y divide-[var(--border)]/60 text-xs">
-              {schedule.weekList.map((d) => (
-                <div key={d.weekday} className="flex items-center justify-between py-1">
-                  <span className="font-medium text-[var(--ink)]">{d.label}</span>
-                  <span className={d.text === 'Off' || d.text === 'Closed' ? 'text-[var(--muted)]' : 'text-[var(--ink)]'}>
-                    {d.text}
-                  </span>
-                </div>
-              ))}
-            </div>
-            {schedule.pending && (
-              <div className="mt-2.5 rounded border border-[var(--teal)]/30 bg-[var(--teal-light)] p-2 text-xs text-[var(--ink)]">
-                <p className="font-medium">Request pending: {schedule.pending.title}</p>
-                <p className="text-[var(--muted)]">Sent on {formatScheduleDate(schedule.pending.sentAt)}</p>
-              </div>
-            )}
-            {schedule.declined && (
-              <div className="mt-2.5 rounded border border-[var(--rust)]/30 bg-[var(--rust-light)] p-2 text-xs text-[var(--ink)]">
-                <p className="font-medium">Declined: {schedule.declined.title}</p>
-                <p className="text-[var(--muted)]">
-                  {schedule.declined.decisionNote
-                    ? `Declined on ${formatScheduleDate(schedule.declined.decidedAt)}: “${schedule.declined.decisionNote}”`
-                    : `Declined on ${formatScheduleDate(schedule.declined.decidedAt)}`}
-                </p>
-              </div>
-            )}
-          </div>
-        )}
-        <div className="mt-3">
-          <BreakPlacementControl therapistId={therapistId} clinicId={clinicId} />
-        </div>
-        {submitted ? (
-          <p className="mt-3 text-sm text-[var(--ink)]">Sent for approval. Current hours stay until then.</p>
-        ) : (templates ?? []).length === 0 ? (
-          <div>
-            <p className="mt-2 text-sm text-[var(--muted)]">No shifts set up yet.</p>
-            <button type="button" className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-[var(--teal)] underline" onClick={() => setCustomMode(true)}>Use custom hours</button>
-          </div>
-        ) : (
+  if (asking) {
+    return (
+      <SheetDialog
+        open
+        title="Ask for a change"
+        headerAction={<span className="shrink-0 text-label text-[var(--muted)]">{weekHours(after, ctx)}h a week</span>}
+        onClose={onClose}
+        busy={busy}
+        error={error}
+        footer={
           <>
-            <div className="mt-3 flex flex-col gap-3">
-              <select className={inputCls} aria-label="Shift" value={shiftId} onChange={(e) => pickShift(e.target.value)}>
-                <option value="">Pick a shift…</option>
-                {(templates ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-              </select>
-              <div className="flex flex-wrap gap-2">
-                {WEEKDAY_LABELS.map((label, day) => (
-                  <label key={day} className="inline-flex min-h-11 items-center gap-1 text-sm">
-                    <input type="checkbox" checked={weekdays.includes(day)} onChange={(e) => setWeekdays((c) => e.target.checked ? [...c, day] : c.filter((d) => d !== day))} />
-                    {label}
-                  </label>
-                ))}
-              </div>
-              {(adds.length > 0 || drops.length > 0 || stays.length > 0) && (
-                <p className="text-xs text-[var(--muted)]" data-testid="request-change">
-                  {[
-                    adds.length ? `Adds ${formatWeekdays(adds)}` : '',
-                    drops.length ? `Takes ${formatWeekdays(drops)} off` : '',
-                    stays.length ? `You stay on ${keptShiftText(stays)}` : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </p>
-              )}
-            </div>
-            <button type="button" className="mt-2 inline-flex min-h-11 items-center text-xs font-medium text-[var(--teal)] underline" onClick={() => setCustomMode(true)}>My hours don't match any shift</button>
-            <ErrorNote message={error} />
-            <div className="mt-4 flex justify-end gap-2">
-              <button type="button" className={btnSecondary} onClick={onClose} disabled={busy}>Cancel</button>
-              <button type="button" className={btnPrimary} onClick={() => void submit()} disabled={busy}>{busy ? 'Submitting…' : 'Submit request'}</button>
-            </div>
+            <button type="button" className={btnSecondary} disabled={busy} onClick={() => setAsking(false)}>
+              Back
+            </button>
+            <button type="button" className={btnPrimary} disabled={busy || plan.kind === 'none'} onClick={() => void send()}>
+              {busy ? 'Sending…' : 'Send request'}
+            </button>
           </>
+        }
+      >
+        <div className="space-y-4">
+          <WeekEditor base={now} picked={picked} onPicked={setPicked} lunches={held} ctx={ctx} look={look} allowBreaks disabled={busy} />
+          {lines.length > 0 && (
+            <div className="rounded-xl bg-[var(--paper)] p-3" data-testid="request-change">
+              <p className="text-label font-semibold text-[var(--ink)]">What you are asking for</p>
+              <ul className="mt-1 space-y-0.5 text-sm text-[var(--ink)]">
+                {lines.map((l) => (
+                  <li key={l}>{l}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {plan.kind === 'hours' && plan.mixed && (
+            <p className="rounded-lg bg-[var(--paper)] px-3 py-2 text-xs text-[var(--muted)]" data-testid="turns-custom">
+              This mix goes as Custom times for the whole week. The times are the same as shown.
+            </p>
+          )}
+          {booked > 0 && (
+            <p role="status" className="rounded-lg bg-[var(--amber-light)] px-3 py-2 text-sm font-medium text-[var(--amber-strong)]" data-testid="outside-note">
+              You have {booked} upcoming {booked === 1 ? 'appointment' : 'appointments'} in the time you want off.
+            </p>
+          )}
+          <label className="block text-label font-medium text-[var(--muted)]">
+            Reason (optional)
+            <input className={`mt-1 ${inputCls}`} value={reason} maxLength={300} disabled={busy} onChange={(e) => setReason(e.target.value)} />
+          </label>
+        </div>
+      </SheetDialog>
+    );
+  }
+
+  return (
+    <SheetDialog
+      open
+      title="My hours"
+      headerAction={<span className="shrink-0 text-label text-[var(--muted)]">{weekHours(now, ctx)}h a week</span>}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className={btnSecondary} onClick={onClose}>
+            Close
+          </button>
+          <button
+            type="button"
+            className={btnPrimary}
+            onClick={() => {
+              setSent(false);
+              setAsking(true);
+            }}
+          >
+            Ask for a change
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {sent && (
+          <p role="status" className="rounded-lg bg-[var(--teal-light)] px-3 py-2 text-sm text-[var(--ink)]">
+            Sent for approval. Your hours stay the same until then.
+          </p>
         )}
+        {schedule?.pending && !sent && (
+          <div className="rounded-lg bg-[var(--teal-light)] px-3 py-2 text-sm text-[var(--ink)]">
+            <p className="font-medium">Request pending: {schedule.pending.title}</p>
+            <p className="text-xs text-[var(--muted)]">Sent on {formatScheduleDate(schedule.pending.sentAt)}. Your hours stay the same until it is approved. A new request replaces it.</p>
+          </div>
+        )}
+        {schedule?.declined && !sent && (
+          <div className="rounded-lg bg-[var(--rust-light)] px-3 py-2 text-sm text-[var(--ink)]">
+            <p className="font-medium">Declined: {schedule.declined.title}</p>
+            <p className="text-xs text-[var(--muted)]">
+              Declined on {formatScheduleDate(schedule.declined.decidedAt)}
+              {schedule.declined.decisionNote ? `: “${schedule.declined.decisionNote}”` : ''}
+            </p>
+          </div>
+        )}
+        <div data-testid="current-schedule-block">
+          <ul className="divide-y divide-[var(--border)]">
+            {WEEKDAY_ORDER.map((d) => {
+              const spans = daySpans(now[d], d, ctx, held);
+              const name = valueName(now[d], d, ctx);
+              return (
+                <li key={d} className="flex min-h-11 items-center justify-between gap-3 py-1.5 text-sm">
+                  <span className="shrink-0 font-medium text-[var(--ink)]">{WEEKDAY_META[d].full}</span>
+                  <span className={`text-right ${spans.length > 0 ? 'text-[var(--ink)]' : 'text-[var(--muted)]'}`}>
+                    {name}
+                    {spans.length > 0 && <span className="block text-xs text-[var(--muted)]">{spans.map(([a, b]) => formatRange12h(a, b)).join(', ')}</span>}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+          {schedule?.lastChange && <p className="mt-1 text-xs text-[var(--muted)]">{schedule.lastChange.text}</p>}
+        </div>
+        <BreakPlacementControl therapistId={therapistId} clinicId={clinic.id} />
       </div>
-    </div>
+    </SheetDialog>
   );
 }

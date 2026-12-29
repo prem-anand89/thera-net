@@ -71,7 +71,7 @@ describe('computeMySchedule', () => {
       templates: [],
       clinic,
     });
-    expect(customSchedule.headline).toBe('Own hours');
+    expect(customSchedule.headline).toBe('Custom hours');
     expect(customSchedule.summary).toBe('Tue, Sat 10–1');
 
     const defaultSchedule = computeMySchedule({

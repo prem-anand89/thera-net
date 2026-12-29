@@ -1,54 +1,56 @@
 import { useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { bookingService, repos } from '@/services';
+import { bookingService, clinicStaffService, repos } from '@/services';
 import { useClinic } from '@/app/clinicContext';
-import { ConfirmDialog, Segmented, SheetDialog, btnPrimary, btnSecondary, linkChip } from '@/components/ui';
-import { WorkingHoursEditor, defaultWorkingHours } from '@/components/schedule/WorkingHoursEditor';
-import { appointmentsOutsideHours } from '@/features/schedule/hoursConflicts';
-import { toLocalDateStr, workingHoursProblem } from '@/domain/schedule';
+import { SheetDialog, btnPrimary, btnSecondary } from '@/components/ui';
 import { departmentHours } from '@/domain/departmentHours';
-import { therapistWorkingOn } from '@/domain/leave';
+import type { ClinicStaff } from '@/domain/clinicStaff';
+import { staffWorkingOn, therapistWorkingOn } from '@/domain/leave';
 import type { HoursChange } from '@/features/leave/leaveRecountCheck';
 import { useLeaveRecountPrompt } from '@/features/leave/useLeaveRecountPrompt';
 import { toFriendlyMessage } from '@/lib/errors';
-import type { Appointment, Clinic, ShiftTemplate, Therapist, TherapistShiftAssignment, WorkingHours } from '@/domain/types';
+import type { Appointment, Clinic, ShiftTemplate, Therapist, TherapistShiftAssignment } from '@/domain/types';
+import { WeekEditor, type Picked } from './WeekEditor';
+import { shiftLook } from './WeekStrip';
+import { bookingsLeftOutside, bookingsText } from './weekImpact';
+import { WEEKDAY_ORDER, formatDayRanges } from './shiftUtils';
 import {
-  WEEKDAY_META,
-  WEEKDAY_ORDER,
-  describeSchedule,
-  formatBreakDuration,
-  formatRange12h,
-  formatWeekdays,
-  hoursAfterShiftAssign,
-  keptShiftDays,
-  keptShiftText,
-  minutesToTimeInput,
-  sameTypeRows,
-  sortWeekdays,
-  timeInputToMinutes,
-} from './shiftUtils';
-
-export type ShiftKind = 'shift' | 'own' | 'clinic';
-
-const KIND_LABEL: Record<ShiftKind, string> = { shift: 'Shift type', own: 'Own hours', clinic: 'Clinic hours' };
+  changeLines,
+  lunchFits,
+  lunchesOf,
+  planTherapistSave,
+  sameWeek,
+  valueText,
+  weekHours,
+  weekOfStaff,
+  weekOfTherapist,
+  weekToHours,
+  weekToStaffSchedule,
+  type Lunches,
+  type Week,
+  type WeekContext,
+} from './shiftWeek';
 
 /**
- * One sheet for setting a therapist's hours (Team → Shifts and the Team member card), or for assigning one shift
- * type to several people at once (`therapistId` null). Three ways to set hours: a **Shift type** on chosen days,
- * **Own hours** (day by day, one person only) or **Clinic hours**. Before saving it counts upcoming appointments that
- * would fall outside the new hours and asks "Save anyway"; it never blocks. After saving, leave the new hours no longer
- * match is offered for a recount (`useLeaveRecountPrompt`). Loads its own data.
+ * The one sheet for changing the usual week: a therapist (`therapistId`), a support-staff member (`staffId`, with `staff`),
+ * or several people at once (neither). Pick a shift, tap the days; it says what changes, and how many booked patients fall
+ * outside, before Save. Opened from Team › Shifts, a person's page, Staff and Schedule. After saving, leave the new hours
+ * no longer match is offered for a recount (`useLeaveRecountPrompt`).
  */
 export function ShiftSheet({
   open,
   onClose,
   therapistId,
+  staffId = null,
+  staff = [],
   onSaved,
 }: {
   open: boolean;
   onClose: () => void;
-  /** The person being edited; null opens "Assign a shift" with a people picker. */
   therapistId: string | null;
+  staffId?: string | null;
+  /** Support staff who can be picked or changed here. */
+  staff?: ClinicStaff[];
   onSaved?: () => void;
 }) {
   const clinic = useClinic();
@@ -58,219 +60,154 @@ export function ShiftSheet({
   const appointments = useLiveQuery(() => repos.appointments.listByClinic(clinic.id), [clinic.id]);
 
   if (!open) return null;
-  if (!therapists || !templates || !assignments) {
+  // Without the bookings, saving would skip the warning about them.
+  if (!therapists || !templates || !assignments || !appointments) {
     return (
-      <SheetDialog open title="Working hours" onClose={onClose} footer={null}>
+      <SheetDialog open title="Shifts" onClose={onClose} footer={null}>
         <p className="text-sm text-[var(--muted)]">Loading…</p>
       </SheetDialog>
     );
   }
   return (
     <ShiftSheetForm
-      key={therapistId ?? 'bulk'}
+      key={therapistId ?? staffId ?? 'several'}
       clinic={clinic}
-      therapistId={therapistId}
+      onlyKey={therapistId ? `t:${therapistId}` : staffId ? `s:${staffId}` : null}
       therapists={therapists}
+      staff={staff}
       templates={templates}
-      approved={assignments.filter((a) => a.status === 'approved')}
-      appointments={appointments ?? []}
+      assignments={assignments}
+      appointments={appointments}
       onClose={onClose}
       onSaved={onSaved}
     />
   );
 }
 
-function clinicHoursOf(clinic: Clinic) {
-  return {
-    startHour: clinic.bookingStartHour ?? 9,
-    endHour: clinic.bookingEndHour ?? 17,
-    operating: clinic.operatingHours ?? null,
-    closedWeekdays: clinic.closedWeekdays ?? [],
-  };
+interface Person {
+  key: string;
+  name: string;
+  color: string | null;
+  therapist: Therapist | null;
+  staff: ClinicStaff | null;
+  week: Week;
+  lunches: Lunches;
 }
 
 function ShiftSheetForm({
   clinic,
-  therapistId,
+  onlyKey,
   therapists,
+  staff,
   templates,
-  approved,
+  assignments,
   appointments,
   onClose,
   onSaved,
 }: {
   clinic: Clinic;
-  therapistId: string | null;
+  /** The one person being changed, or null for several. */
+  onlyKey: string | null;
   therapists: Therapist[];
+  staff: ClinicStaff[];
   templates: ShiftTemplate[];
-  approved: TherapistShiftAssignment[];
+  assignments: TherapistShiftAssignment[];
   appointments: Appointment[];
   onClose: () => void;
   onSaved?: () => void;
 }) {
-  const bulk = therapistId === null;
-  // Any roster row, active or not: an inactive therapist's card can still set their hours. The picker lists active only.
-  const person = bulk ? null : therapists.find((t) => t.id === therapistId) ?? null;
-  const pickable = therapists.filter((t) => t.active !== false);
-  const activeTemplates = useMemo(() => templates.filter((t) => t.active), [templates]);
-  const clinicHours = useMemo(() => clinicHoursOf(clinic), [clinic]);
-  const closedDays = clinicHours.closedWeekdays;
-  const openDays = WEEKDAY_ORDER.filter((d) => !closedDays.includes(d));
-
-  // What this person is on now.
-  const myRows = useMemo(
-    () => (person ? approved.filter((a) => a.therapistId === person.id && a.shiftTemplateId) : []),
-    [approved, person]
+  const ctx = useMemo<WeekContext>(() => ({ templates, clinic }), [templates, clinic]);
+  const look = useMemo(() => shiftLook(templates), [templates]);
+  const approved = useMemo(() => assignments.filter((a) => a.status === 'approved'), [assignments]);
+  const people = useMemo<Person[]>(
+    () => [
+      ...therapists.map((t) => ({ key: `t:${t.id}`, name: t.name, color: t.color ?? null, therapist: t, staff: null, week: weekOfTherapist(t, approved, ctx), lunches: lunchesOf(t.id, approved) })),
+      ...staff.map((s) => ({ key: `s:${s.id}`, name: s.name, color: null, therapist: null, staff: s, week: weekOfStaff(s.shiftSchedule, ctx), lunches: {} })),
+    ],
+    [therapists, staff, approved, ctx]
   );
-  const rowsOf = (id: string | null) => myRows.filter((a) => a.shiftTemplateId === id);
-  const daysOf = (rows: TherapistShiftAssignment[]) => sortWeekdays(Array.from(new Set(rows.flatMap((a) => a.weekdays ?? []))));
-  const firstActiveRow = myRows.find((a) => activeTemplates.some((t) => t.id === a.shiftTemplateId)) ?? null;
-  // The type the sheet opens on. A person on a hidden type starts on that type's rows, with nothing picked yet.
-  const startTypeId = firstActiveRow?.shiftTemplateId ?? myRows[0]?.shiftTemplateId ?? null;
-  const onHiddenType = myRows.length > 0 && !firstActiveRow;
-  const hiddenTypeName = onHiddenType ? templates.find((t) => t.id === startTypeId)?.name ?? null : null;
-  const initialKind: ShiftKind = person
-    ? myRows.length > 0
-      ? activeTemplates.length > 0
-        ? 'shift'
-        : 'own'
-      : person.workingHours
-        ? 'own'
-        : 'clinic'
-    : activeTemplates.length > 0
-      ? 'shift'
-      : 'clinic';
-  const initialTemplateId = firstActiveRow?.shiftTemplateId ?? (onHiddenType ? '' : activeTemplates[0]?.id ?? '');
-  const startDays = startTypeId ? daysOf(rowsOf(startTypeId)) : sortWeekdays([...openDays]);
-  const initialBreak = firstActiveRow?.breakStartMinute ?? null;
-  const initialOwn = useMemo<WorkingHours>(
-    () => (person?.workingHours ? person.workingHours : defaultWorkingHours(clinicHours)),
-    [person, clinicHours]
-  );
+  // Any roster row, active or not, can be changed on its own; the list for several shows active people only.
+  const person = onlyKey ? people.find((p) => p.key === onlyKey) ?? null : null;
+  const pickable = people.filter((p) => (p.therapist ? p.therapist.active !== false : p.staff!.active && !p.staff!.deleted));
 
-  const [people, setPeople] = useState<string[]>(person ? [person.id] : []);
-  const [kind, setKind] = useState<ShiftKind>(initialKind);
-  const [templateId, setTemplateId] = useState(initialTemplateId);
-  const [days, setDays] = useState<number[]>(startDays);
-  const [breakTime, setBreakTime] = useState<string>(initialBreak !== null ? minutesToTimeInput(initialBreak) : '');
-  const [breakOpen, setBreakOpen] = useState(initialBreak !== null);
-  const [own, setOwn] = useState<WorkingHours>(initialOwn);
+  const [who, setWho] = useState<string[]>([]);
+  const [picked, setPicked] = useState<Picked>({});
+  /** Lunches moved here; a type not in it keeps each person's own. */
+  const [moved, setMoved] = useState<Lunches>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [outside, setOutside] = useState<number | null>(null);
   const recount = useLeaveRecountPrompt();
   // Everyone saved so far: a retry after a part failure still offers the recount for those saved the first time.
   const saved = useRef<HoursChange[]>([]);
 
-  const template = activeTemplates.find((t) => t.id === templateId) ?? null;
-  const kinds: ShiftKind[] = [
-    ...(activeTemplates.length > 0 ? (['shift'] as const) : []),
-    ...(bulk ? [] : (['own'] as const)),
-    'clinic',
-  ];
+  const chosen = useMemo(() => (onlyKey ? people.filter((p) => p.key === onlyKey) : people.filter((p) => who.includes(p.key))), [people, onlyKey, who]);
+  const withStaff = chosen.some((p) => p.staff);
+  const several = onlyKey === null;
 
-  // Lunch time override (only for a type with a break).
-  const breakStart = template && breakOpen && breakTime ? timeInputToMinutes(breakTime) : null;
-  const breakProblem =
-    template && breakStart !== null
-      ? breakStart < template.startMinute || breakStart + template.breakDurationMinutes > template.endMinute
-        ? `Lunch must fit inside ${formatRange12h(template.startMinute, template.endMinute)}.`
-        : null
-      : null;
+  const changes = useMemo(
+    () =>
+      chosen.map((p) => {
+        const week = { ...p.week, ...picked } as Week;
+        const lunches = p.therapist ? { ...p.lunches, ...moved } : {};
+        const plan = p.therapist ? planTherapistSave({ therapistId: p.therapist.id, before: p.week, after: week, lunches, approved, ctx }) : null;
+        const outside = p.therapist
+          ? bookingsLeftOutside({
+              therapistId: p.therapist.id,
+              before: weekToHours(p.week, ctx, p.lunches),
+              after: weekToHours(week, ctx, lunches),
+              appointments,
+              clinic,
+            }).length
+          : 0;
+        return { person: p, week, lunches, plan, outside, changed: plan ? plan.kind !== 'none' : !sameWeek(p.week, week) };
+      }),
+    [chosen, picked, moved, approved, ctx, appointments, clinic]
+  );
+  const toSave = changes.filter((c) => c.changed);
+  const outside = toSave.reduce((n, c) => n + c.outside, 0);
+  const turnsCustom = toSave.filter((c) => c.plan?.kind === 'custom' && c.plan.mixed).map((c) => c.person.name);
+  const waiting = toSave.filter((c) => c.person.therapist && assignments.some((a) => a.status === 'pending' && a.therapistId === c.person.therapist!.id)).map((c) => c.person.name);
+  const badLunch = Object.entries(moved).some(([id, at]) => at !== null && !lunchFits(templates.find((t) => t.id === id)!, at));
+  const canSave = !saving && toSave.length > 0 && !badLunch;
 
-  const ownProblem = kind === 'own' ? workingHoursProblem(own) : null;
-
-  // The rows this save replaces: the picked type's own rows, or (switching to a new type) the rows the sheet opened on.
-  const heldRows = rowsOf(templateId);
-  const replacedRows = bulk ? [] : heldRows.length > 0 ? heldRows : rowsOf(startTypeId);
-  // Several people at once: each person's own rows of the picked type, so a day left out goes off for them too.
-  const replacedFor = (id: string) => (bulk ? sameTypeRows(approved, id, templateId) : replacedRows);
-  const baselineDays = heldRows.length > 0 ? daysOf(heldRows) : startDays;
-  const baselineBreak = heldRows[0]?.breakStartMinute ?? null;
-
-  const changed =
-    bulk ||
-    kind !== initialKind ||
-    (kind === 'shift' && (heldRows.length === 0 || days.join() !== baselineDays.join() || (breakStart ?? null) !== baselineBreak)) ||
-    (kind === 'own' && JSON.stringify(own) !== JSON.stringify(initialOwn));
-
-  const canSave =
-    !saving &&
-    changed &&
-    people.length > 0 &&
-    (kind !== 'shift' || (template !== null && days.length > 0 && !breakProblem)) &&
-    (kind !== 'own' || !ownProblem);
-
-  const comparing = Boolean(person && startTypeId && kind === 'shift');
-  const added = comparing ? days.filter((d) => !baselineDays.includes(d)) : [];
-  const removed = comparing ? baselineDays.filter((d) => !days.includes(d)) : [];
-
-  function hoursFor(id: string): WorkingHours | null {
-    if (kind === 'clinic') return null;
-    if (kind === 'own') return own;
-    return hoursAfterShiftAssign({
-      therapistId: id,
-      approved,
-      templates,
-      template: template!,
-      weekdays: days,
-      breakStartMinute: breakStart,
-      replacesIds: replacedFor(id).map((a) => a.id),
-    });
-  }
-
-  function countOutside(): number {
-    const todayIso = toLocalDateStr(new Date());
-    return people.reduce(
-      (sum, id) =>
-        sum +
-        appointmentsOutsideHours({
-          appointments,
-          therapistId: id,
-          hours: hoursFor(id),
-          clinicHours,
-          slotMinutes: clinic.slotDurationMinutes || 30,
-          todayIso,
-        }).length,
-      0
-    );
-  }
+  const lines = person
+    ? changes[0].changed
+      ? changeLines({ week: person.week, lunches: person.lunches }, { week: changes[0].week, lunches: changes[0].lunches }, ctx)
+      : []
+    : severalLines(picked, ctx, moved);
 
   /** This person with the hours being saved, for the leave check afterwards. */
-  function hoursChange(id: string): HoursChange {
-    const t = therapists.find((x) => x.id === id);
-    const hours = hoursFor(id);
+  function hoursChange(c: (typeof changes)[number]): HoursChange {
     const opHours = departmentHours(clinic, 'clinic').clinicHours;
-    return { key: `t:${id}`, name: t?.name ?? '', userId: t?.userId ?? null, careLocations: t?.careLocations, workingOn: (date) => therapistWorkingOn(hours, date, opHours) };
+    if (c.person.staff) {
+      const schedule = weekToStaffSchedule(c.week);
+      return { key: c.person.key, name: c.person.name, userId: c.person.staff.userId, careLocations: null, workingOn: (date) => staffWorkingOn(schedule, templates, date, opHours) };
+    }
+    const t = c.person.therapist!;
+    const hours = weekToHours(c.week, ctx, c.lunches);
+    return { key: c.person.key, name: t.name, userId: t.userId ?? null, careLocations: t.careLocations, workingOn: (date) => therapistWorkingOn(hours, date, opHours) };
   }
 
-  async function save(confirmed = false) {
+  async function saveOne(c: (typeof changes)[number]) {
+    if (c.person.staff) return clinicStaffService.updateShifts(c.person.staff.id, weekToStaffSchedule(c.week));
+    const id = c.person.therapist!.id;
+    if (c.plan?.kind === 'clinic') await bookingService.assignCustomHours(id, null);
+    else if (c.plan?.kind === 'custom') await bookingService.assignCustomHours(id, c.plan.hours);
+    else if (c.plan?.kind === 'shifts') for (const call of c.plan.calls) await bookingService.assignShift({ therapistId: id, ...call });
+  }
+
+  async function save() {
     if (!canSave) return;
-    if (!confirmed) {
-      const n = countOutside();
-      if (n > 0) return setOutside(n);
-    }
     setSaving(true);
     setError(null);
     const failed: string[] = [];
     let lastError = '';
-    for (const id of people) {
-      const change = hoursChange(id);
+    for (const c of toSave) {
       try {
-        if (kind === 'clinic') await bookingService.assignCustomHours(id, null);
-        else if (kind === 'own') await bookingService.assignCustomHours(id, own);
-        else {
-          // One call per replaced row (the RPC takes one id): each supersedes its row and drops the previous call's
-          // row, because the days overlap, so exactly one row is left. Usually there is just one.
-          const rows = replacedFor(id);
-          const replaces: (string | null)[] = rows.length > 0 ? rows.map((a) => a.id) : [null];
-          for (const replacesId of replaces) {
-            await bookingService.assignShift({ therapistId: id, shiftTemplateId: template!.id, weekdays: days, breakStartMinute: breakStart, replacesId });
-          }
-        }
-        saved.current.push(change);
+        await saveOne(c);
+        saved.current.push(hoursChange(c));
       } catch (e) {
-        failed.push(id);
+        failed.push(c.person.key);
         lastError = toFriendlyMessage(e);
       }
     }
@@ -282,306 +219,117 @@ function ShiftSheetForm({
       return;
     }
     setSaving(false);
-    setPeople(failed);
+    if (several) setWho(failed);
     setError(failed.length === 1 ? `Not saved: ${lastError}` : `Not saved for ${failed.length} people. Try again.`);
   }
 
-  const toggleDay = (d: number) => setDays((cur) => (cur.includes(d) ? cur.filter((x) => x !== d) : sortWeekdays([...cur, d])));
-  const togglePerson = (id: string) => setPeople((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
-
-  const title = person ? `Working hours · ${person.name}` : 'Assign a shift';
-  const saveLabel = saving ? 'Saving…' : bulk ? (people.length > 1 ? `Assign to ${people.length} people` : 'Assign') : 'Save';
-  const clinicSummary = describeSchedule({ workingHours: null }, [], [], clinic).summary;
-  const otherTypes = person
-    ? Array.from(new Set(myRows.map((a) => a.shiftTemplateId))).filter((id) => id && !replacedRows.some((a) => a.shiftTemplateId === id))
-    : [];
-
-  // Assigning to several: who stays on another shift on the days not picked, so no day is left on unnoticed.
-  const staysOn =
-    bulk && kind === 'shift' && template
-      ? people.flatMap((id) => {
-          const kept = keptShiftDays({ therapistId: id, approved, templates, templateId: template.id, weekdays: days });
-          return kept.length > 0 ? [`${therapists.find((t) => t.id === id)?.name ?? 'Staff'} stays on ${keptShiftText(kept)}.`] : [];
-        })
-      : [];
-
   if (recount.dialog) return recount.dialog;
+  if (onlyKey && !person) return null;
+  const verb = outside > 0 ? 'Save anyway' : 'Save';
   return (
-    <>
-      <SheetDialog
-        open
-        title={title}
-        onClose={onClose}
-        busy={saving}
-        error={error}
-        footer={
-          <div className="flex justify-end gap-2">
-            <button type="button" className={btnSecondary} disabled={saving} onClick={onClose}>
-              Cancel
-            </button>
-            <button type="button" className={btnPrimary} disabled={!canSave} onClick={() => void save()}>
-              {saveLabel}
-            </button>
-          </div>
-        }
-      >
-        <div className="space-y-4">
-          {person ? (
-            <CurrentWeek therapist={person} approved={approved} templates={templates} clinic={clinic} />
-          ) : (
-            <fieldset>
-              <legend className="mb-1.5 text-label font-medium text-[var(--muted)]">Who</legend>
-              <div className="flex flex-wrap gap-1.5">
-                {pickable.map((t) => {
-                  const on = people.includes(t.id);
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() => togglePerson(t.id)}
-                      className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 text-sm ${
-                        on
-                          ? 'border-[var(--teal)] bg-[var(--teal-light)] font-semibold text-[var(--teal-strong)]'
-                          : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]'
-                      }`}
-                    >
-                      <span aria-hidden className="h-2 w-2 rounded-full" style={{ background: t.color ?? 'var(--teal)' }} />
-                      {t.name}
-                    </button>
-                  );
-                })}
-              </div>
-            </fieldset>
-          )}
-
-          {kinds.length > 1 && (
-            <Segmented
-              label="How hours are set"
-              options={kinds.map((k) => ({ value: k, label: KIND_LABEL[k] }))}
-              value={kind}
-              onChange={setKind}
-            />
-          )}
-
-          {kind === 'shift' && (
-            <div className="space-y-4">
-              <fieldset>
-                <legend className="mb-1.5 text-label font-medium text-[var(--muted)]">Shift type</legend>
-                {hiddenTypeName && !template && (
-                  <p className="mb-2 rounded-lg bg-[var(--amber-light)] px-3 py-2 text-xs text-[var(--ink)]" data-testid="hidden-type-note">
-                    On {hiddenTypeName}, which is inactive. Pick a shift type to move them, or make it active under Shift types.
-                  </p>
-                )}
-                <div className="overflow-hidden rounded-xl border border-[var(--border)]">
-                  {activeTemplates.map((t) => (
-                    <label
-                      key={t.id}
-                      className="flex min-h-11 cursor-pointer items-center gap-3 border-t border-[var(--border)] px-3 py-2 first:border-t-0 has-[:checked]:bg-[var(--teal-light)]"
-                    >
-                      <input
-                        type="radio"
-                        name="shift-type"
-                        className="h-4 w-4 accent-[var(--teal)]"
-                        checked={templateId === t.id}
-                        onChange={() => {
-                          setTemplateId(t.id);
-                          // A type this person is already on opens on its own days and lunch.
-                          const held = rowsOf(t.id);
-                          if (held.length > 0) setDays(daysOf(held));
-                          const heldBreak = held[0]?.breakStartMinute ?? null;
-                          setBreakOpen(heldBreak !== null);
-                          setBreakTime(heldBreak !== null ? minutesToTimeInput(heldBreak) : '');
-                        }}
-                      />
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-medium text-[var(--ink)]">{t.name}</span>
-                        <span className="block text-xs text-[var(--muted)]">{templateTimes(t)}</span>
-                      </span>
-                    </label>
-                  ))}
-                </div>
-                {otherTypes.length > 0 && (
-                  <p className="mt-1.5 text-xs text-[var(--muted)]">
-                    Also on {otherTypes.map((id) => templates.find((t) => t.id === id)?.name ?? 'another shift').join(', ')} on other days.
-                    Saving changes only the days you pick here.
-                  </p>
-                )}
-              </fieldset>
-
-              <fieldset>
-                <legend className="text-label font-medium text-[var(--muted)]">Days</legend>
-                <div className="mb-1.5 mt-1 flex flex-wrap items-center gap-2">
-                  <div className="flex gap-1.5">
-                    <QuickChip label="Open days" onClick={() => setDays([...openDays])} />
-                    <QuickChip label="Mon–Fri" onClick={() => setDays([1, 2, 3, 4, 5])} />
-                    <QuickChip label="Clear" onClick={() => setDays([])} />
-                  </div>
-                </div>
-                <div className="grid grid-cols-7 gap-1">
-                  {WEEKDAY_ORDER.map((d) => {
-                    const on = days.includes(d);
-                    const closed = closedDays.includes(d);
-                    return (
-                      <button
-                        key={d}
-                        type="button"
-                        aria-pressed={on}
-                        aria-label={`${WEEKDAY_META[d].full}${closed ? ' (clinic closed)' : ''}`}
-                        onClick={() => toggleDay(d)}
-                        className={`flex min-h-11 flex-col items-center justify-center rounded-lg border text-sm font-semibold ${
-                          on
-                            ? 'border-[var(--teal)] bg-[var(--teal)] text-white'
-                            : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]'
-                        }`}
-                      >
-                        {WEEKDAY_META[d].short.slice(0, 2)}
-                        {closed && <span className={`text-[10px] font-normal ${on ? 'text-white/80' : 'text-[var(--muted)]'}`}>closed</span>}
-                      </button>
-                    );
-                  })}
-                </div>
-                {(added.length > 0 || removed.length > 0) && (
-                  <p className="mt-1.5 text-xs text-[var(--muted)]" data-testid="days-change">
-                    {[added.length ? `Adds ${formatWeekdays(added)}` : '', removed.length ? `Removes ${formatWeekdays(removed)}` : '']
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </p>
-                )}
-                {staysOn.length > 0 && (
-                  <p className="mt-1.5 rounded-lg bg-[var(--amber-light)] px-3 py-2 text-xs text-[var(--ink)]" data-testid="stays-on-note">
-                    {staysOn.join(' ')} To take a day off someone, tap their name in Weekly shifts.
-                  </p>
-                )}
-              </fieldset>
-
-              {template && template.breakDurationMinutes > 0 && template.breakDurationMinutes < 120 && (
-                <div>
-                  {!breakOpen ? (
-                    <button
-                      type="button"
-                      className={linkChip}
-                      onClick={() => {
-                        setBreakOpen(true);
-                        if (template.defaultBreakStartMinute !== null) setBreakTime(minutesToTimeInput(template.defaultBreakStartMinute));
-                      }}
-                    >
-                      Change lunch time
-                    </button>
-                  ) : (
-                    <label className="block text-label font-medium text-[var(--muted)]">
-                      Lunch starts at ({formatBreakDuration(template.breakDurationMinutes)})
-                      <input
-                        type="time"
-                        step={300}
-                        className="mt-1 block min-h-10 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-sm text-[var(--ink)]"
-                        value={breakTime}
-                        onChange={(e) => setBreakTime(e.target.value)}
-                      />
-                      {breakProblem && <span className="mt-1 block text-xs text-[var(--rust)]">{breakProblem}</span>}
-                    </label>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
-          {kind === 'own' && (
-            <div className="space-y-2">
-              <p className="text-xs text-[var(--muted)]">Their own days and times. The gap between two times is a break.</p>
-              <WorkingHoursEditor hours={own} onChange={setOwn} clinic={clinicHours} />
-              {ownProblem && <p className="text-xs text-[var(--rust)]">{ownProblem}</p>}
-            </div>
-          )}
-
-          {kind === 'clinic' && (
-            <p className="text-sm text-[var(--muted)]">
-              Uses the clinic&apos;s opening hours: {clinicSummary}. Changes under Schedule &amp; Booking apply automatically.
-            </p>
-          )}
-
-          {bulk && (
-            <p className="text-xs text-[var(--muted)]">Own hours are set one person at a time: tap their name in Weekly shifts.</p>
-          )}
-        </div>
-      </SheetDialog>
-
-      <ConfirmDialog
-        open={outside !== null}
-        title="Save these hours anyway?"
-        message={
-          outside
-            ? `${outside} upcoming appointment${outside === 1 ? '' : 's'} fall${outside === 1 ? 's' : ''} outside these hours. They stay booked; you can move them on the Schedule.`
-            : ''
-        }
-        confirmLabel="Save anyway"
-        onCancel={() => setOutside(null)}
-        onConfirm={() => {
-          setOutside(null);
-          void save(true);
-        }}
-      />
-    </>
-  );
-}
-
-function templateTimes(t: ShiftTemplate): string {
-  if (t.breakDurationMinutes >= 120 && t.defaultBreakStartMinute !== null) {
-    const resume = t.defaultBreakStartMinute + t.breakDurationMinutes;
-    return `${formatRange12h(t.startMinute, t.defaultBreakStartMinute)} & ${formatRange12h(resume, t.endMinute)}`;
-  }
-  const range = formatRange12h(t.startMinute, t.endMinute);
-  return t.breakDurationMinutes > 0 ? `${range} · ${formatBreakDuration(t.breakDurationMinutes)} lunch` : range;
-}
-
-function QuickChip({ label, onClick }: { label: string; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      className="min-h-8 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--ink)] hover:bg-[var(--paper)]"
-      onClick={onClick}
+    <SheetDialog
+      open
+      title={person ? `Shifts · ${person.name}` : 'Set shifts for several'}
+      headerAction={person ? <span className="shrink-0 text-label text-[var(--muted)]">{weekHours(changes[0].week, ctx)}h a week</span> : undefined}
+      onClose={onClose}
+      busy={saving}
+      error={error}
+      footer={
+        <>
+          <button type="button" className={btnSecondary} disabled={saving} onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className={btnPrimary} disabled={!canSave} onClick={() => void save()}>
+            {saving ? 'Saving…' : several && toSave.length > 0 ? `${verb} for ${toSave.length}` : verb}
+          </button>
+        </>
+      }
     >
-      {label}
-    </button>
+      <div className="space-y-4">
+        {several && (
+          <fieldset className="min-w-0">
+            <legend className="mb-1.5 text-label font-medium text-[var(--muted)]">Who</legend>
+            <div className="flex flex-wrap gap-1.5">
+              {pickable.map((p) => {
+                const on = who.includes(p.key);
+                return (
+                  <button
+                    key={p.key}
+                    type="button"
+                    aria-pressed={on}
+                    disabled={saving}
+                    onClick={() => setWho((cur) => (on ? cur.filter((k) => k !== p.key) : [...cur, p.key]))}
+                    className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 text-sm ${
+                      on ? 'border-[var(--teal)] bg-[var(--teal-light)] font-semibold text-[var(--teal-strong)]' : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]'
+                    }`}
+                  >
+                    <span aria-hidden className="h-2 w-2 rounded-full" style={{ background: p.color ?? (p.staff ? 'var(--muted)' : 'var(--teal)') }} />
+                    {p.name}
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+        )}
+
+        <WeekEditor
+          base={person?.week ?? null}
+          picked={picked}
+          onPicked={setPicked}
+          lunches={{ ...(person?.lunches ?? {}), ...moved }}
+          onLunches={person?.staff ? undefined : (next) => setMoved(next)}
+          ctx={ctx}
+          look={look}
+          allowBreaks={!person?.staff}
+          disabled={saving}
+        />
+
+        {lines.length > 0 && (
+          <div className="rounded-xl bg-[var(--paper)] p-3" data-testid="what-changes">
+            <p className="text-label font-semibold text-[var(--ink)]">What changes</p>
+            <ul className="mt-1 space-y-0.5 text-sm text-[var(--ink)]">
+              {lines.map((l) => (
+                <li key={l}>{l}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {badLunch && <Note>A lunch time you typed doesn&apos;t fit its shift. Change it before saving.</Note>}
+        {several && withStaff && WEEKDAY_ORDER.some((d) => picked[d]?.kind === 'custom' && (picked[d] as { spans: unknown[] }).spans.length > 1) && (
+          <Note>Support staff have no break in Custom times, so theirs run from the start to the end.</Note>
+        )}
+        {turnsCustom.length > 0 && (
+          <Note testId="turns-custom">
+            {several ? `${turnsCustom.join(', ')}: this` : 'This'} mix is saved as Custom for the whole week. The times are the same, but they won&apos;t follow later changes to a shift type. To avoid that, use only shift types and Off.
+          </Note>
+        )}
+        {waiting.length > 0 && <Note>{several ? `${waiting.join(', ')} asked for a change that is still waiting.` : 'A change they asked for is still waiting.'} Saving closes it.</Note>}
+        {outside > 0 && (
+          <p role="status" className="rounded-lg bg-[var(--amber-light)] px-3 py-2 text-sm font-medium text-[var(--amber-strong)]" data-testid="outside-note">
+            {bookingsText(outside)}
+          </p>
+        )}
+      </div>
+    </SheetDialog>
   );
 }
 
-/** The person's current week: the one-line description and a Mon–Sun strip (on, off, clinic closed). */
-function CurrentWeek({
-  therapist,
-  approved,
-  templates,
-  clinic,
-}: {
-  therapist: Therapist;
-  approved: TherapistShiftAssignment[];
-  templates: ShiftTemplate[];
-  clinic: Clinic;
-}) {
-  const desc = describeSchedule(therapist, approved.filter((a) => a.therapistId === therapist.id), templates, clinic);
-  const onDays = new Set(desc.groups.flatMap((g) => g.days));
-  const closed = clinic.closedWeekdays ?? [];
+function Note({ children, testId }: { children: React.ReactNode; testId?: string }) {
   return (
-    <div className="rounded-xl bg-[var(--paper)] p-3">
-      <p className="text-xs text-[var(--muted)]">Now</p>
-      <p className="text-sm font-medium text-[var(--ink)]">{desc.headline}</p>
-      <p className="text-xs text-[var(--muted)]">{desc.summary}</p>
-      <ol className="mt-2 grid grid-cols-7 gap-1" aria-label="This week">
-        {WEEKDAY_ORDER.map((d) => {
-          const state = onDays.has(d) ? 'on' : closed.includes(d) ? 'closed' : 'off';
-          return (
-            <li key={d} className="flex flex-col items-center gap-1 text-[11px] text-[var(--muted)]" aria-label={`${WEEKDAY_META[d].full}: ${state === 'on' ? 'working' : state === 'closed' ? 'clinic closed' : 'off'}`}>
-              <span aria-hidden>{WEEKDAY_META[d].short.slice(0, 1)}</span>
-              <span
-                aria-hidden
-                className={`h-2.5 w-2.5 rounded-full ${
-                  state === 'on' ? 'bg-[var(--teal)]' : state === 'closed' ? 'bg-[var(--border)]' : 'border border-[var(--muted)]'
-                }`}
-              />
-            </li>
-          );
-        })}
-      </ol>
-    </div>
+    <p className="rounded-lg bg-[var(--paper)] px-3 py-2 text-xs text-[var(--muted)]" data-testid={testId}>
+      {children}
+    </p>
   );
+}
+
+/** For several people there is no one "before", so just what each day becomes: "Mon–Fri: Evening 12:30–9". */
+function severalLines(picked: Picked, ctx: WeekContext, lunches: Lunches): string[] {
+  const groups = new Map<string, number[]>();
+  for (const d of WEEKDAY_ORDER) {
+    const v = picked[d];
+    if (!v) continue;
+    const text = valueText(v, d, ctx, lunches);
+    groups.set(text, [...(groups.get(text) ?? []), d]);
+  }
+  return [...groups].map(([text, days]) => `${formatDayRanges(days)}: ${text}`);
 }

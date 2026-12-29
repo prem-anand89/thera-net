@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { useSession } from '@/app/useSession';
@@ -61,10 +61,10 @@ function StatusLine({ row, zone, missing }: { row: AttendanceRow; zone: string; 
 
 /**
  * Attendance: today's people grouped by where they are (not in yet, here now, still to come, left, not working), each with
- * their day as a bar from tablet up, with the usual week's shifts (`shifts`) underneath; or the month register. What waits on a decision is in Approvals, not here. Reads
+ * their day as a bar from tablet up; or the month register. What waits on a decision is in Approvals, not here. Reads
  * through `attendance_day` (HR managers). A manager's own ⋯ is disabled ("Ask an admin"), as the server refuses it.
  */
-export function AttendanceTab({ onOpenStaff, shifts, onReady }: { onOpenStaff?: () => void; shifts?: ReactNode; /** Today's table (or why it cannot be read) is on screen. */ onReady?: () => void }) {
+export function AttendanceTab({ onOpenStaff, onReady }: { onOpenStaff?: () => void; /** Today's table (or why it cannot be read) is on screen. */ onReady?: () => void }) {
   const clinic = useClinic();
   const { isAdmin, canManageHr } = usePermissions();
   const { session: auth } = useSession();
@@ -154,8 +154,7 @@ export function AttendanceTab({ onOpenStaff, shifts, onReady }: { onOpenStaff?: 
     return (
       <div className="space-y-4">
         <ErrorNote message={error} />
-        {/* The shifts are on the device, so they still show when attendance cannot be read. */}
-        {error ? shifts : <LoadingRows rows={4} label="Loading attendance" />}
+        {!error && <LoadingRows rows={4} label="Loading attendance" />}
       </div>
     );
   }
@@ -286,8 +285,6 @@ export function AttendanceTab({ onOpenStaff, shifts, onReady }: { onOpenStaff?: 
           )}
         </div>
       )}
-
-      {shifts}
 
       <FixTimesSheet open={fix !== null} clinic={clinic} target={fix} onClose={() => setFix(null)} onSaved={() => window.dispatchEvent(new Event(LEAVE_CHANGED_EVENT))} />
     </div>

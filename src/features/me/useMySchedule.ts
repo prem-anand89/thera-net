@@ -90,7 +90,7 @@ export function computeMySchedule({
 
   if (pendingRows.length > 0) {
     const p = pendingRows[0];
-    let title = 'Own hours';
+    let title = 'Custom hours';
     if (p.shiftTemplateId) {
       const tmpl = templates.find((t) => t.id === p.shiftTemplateId);
       const name = tmpl?.name ?? 'Assigned Shift';
@@ -124,7 +124,7 @@ export function computeMySchedule({
     const pendingSent = pending?.sentAt || '';
     // Show only if decided after the newest pending row was sent (or if no pending request)
     if (!pending || decidedTimestamp > pendingSent) {
-      let title = 'Own hours';
+      let title = 'Custom hours';
       if (d.shiftTemplateId) {
         const tmpl = templates.find((t) => t.id === d.shiftTemplateId);
         const name = tmpl?.name ?? 'Assigned Shift';

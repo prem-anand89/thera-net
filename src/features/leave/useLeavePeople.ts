@@ -38,7 +38,7 @@ export function useLeavePeople(clinic: Clinic, canReadStaff: boolean, opts?: { i
   const closedDates = useLiveQuery(() => repos.clinicClosedDates.listByClinic(clinic.id), [clinic.id]);
   const [staff, setStaff] = useState<ClinicStaff[] | undefined>(canReadStaff || includeOwnStaff ? undefined : []);
 
-  // Their hours can be changed on the same page (Team › Attendance), so read them again when they are.
+  // Their hours can be changed on the same page (Team › Shifts), so read them again when they are.
   const [staffRev, setStaffRev] = useState(0);
   useEffect(() => {
     const again = () => setStaffRev((n) => n + 1);

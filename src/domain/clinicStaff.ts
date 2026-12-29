@@ -1,4 +1,4 @@
-import type { Clinic, ShiftTemplate, Therapist, UUID } from './types';
+import type { Therapist, UUID } from './types';
 
 export const STAFF_ROLE_KINDS = ['front_desk', 'manager', 'housekeeping', 'attendant', 'other'] as const;
 export type StaffRoleKind = (typeof STAFF_ROLE_KINDS)[number];
@@ -70,74 +70,6 @@ export function clashesWithActiveTherapist<T extends Pick<Therapist, 'name' | 'a
     if (normalizeName(t.name) === target) return t;
   }
   return null;
-}
-
-function clinicDefaultDayMinutes(clinic: Pick<Clinic, 'bookingStartHour' | 'bookingEndHour' | 'operatingHours'>, weekdayNum: number): number {
-  const oh = clinic.operatingHours?.[String(weekdayNum) as keyof NonNullable<Clinic['operatingHours']>];
-  if (oh && oh.length > 0) {
-    return oh.reduce((sum, [start, end]) => sum + Math.max(0, end - start), 0);
-  }
-  const start = (clinic.bookingStartHour ?? 9) * 60;
-  const end = (clinic.bookingEndHour ?? 17) * 60;
-  return Math.max(0, end - start);
-}
-
-/**
- * Summarizes a non-clinical staff member's weekly scheduled hours, sharing the clinic's
- * ShiftTemplate catalog and clinic opening hours fallback without touching `therapist_shift_assignments`.
- */
-export function staffWeeklyHours(
-  schedule: StaffShiftSchedule | null | undefined,
-  templates: readonly ShiftTemplate[],
-  clinic: Pick<Clinic, 'bookingStartHour' | 'bookingEndHour' | 'closedWeekdays' | 'operatingHours'>
-): { totalHours: number; activeDays: number; usesClinicDefault: boolean } {
-  const closed = new Set(clinic.closedWeekdays ?? []);
-  const templateById = new Map(templates.map((t) => [t.id, t]));
-  const safeSchedule = schedule ?? {};
-
-  let totalMinutes = 0;
-  let activeDays = 0;
-  let hasExplicitDay = false;
-
-  for (const weekdayNum of [1, 2, 3, 4, 5, 6, 0]) {
-    if (closed.has(weekdayNum)) continue;
-    const key = WEEKDAY_NUM_TO_STAFF_KEY[weekdayNum];
-    const entry = safeSchedule[key];
-    if (entry) {
-      hasExplicitDay = true;
-      if (entry.kind === 'off') continue;
-      if (entry.kind === 'custom') {
-        const mins = Math.max(0, entry.endMinute - entry.startMinute);
-        if (mins > 0) {
-          totalMinutes += mins;
-          activeDays += 1;
-        }
-        continue;
-      }
-      if (entry.kind === 'template') {
-        const tpl = templateById.get(entry.templateId);
-        if (tpl) {
-          const mins = Math.max(0, tpl.endMinute - tpl.startMinute - (tpl.breakDurationMinutes ?? 0));
-          if (mins > 0) {
-            totalMinutes += mins;
-            activeDays += 1;
-          }
-          continue;
-        }
-      }
-    }
-    const defaultMins = clinicDefaultDayMinutes(clinic, weekdayNum);
-    if (defaultMins > 0) {
-      totalMinutes += defaultMins;
-      activeDays += 1;
-    }
-  }
-
-  return {
-    totalHours: Math.round((totalMinutes / 60) * 10) / 10,
-    activeDays,
-    usesClinicDefault: !hasExplicitDay,
-  };
 }
 
 /** Active support staff names currently assigned to a shift template (for Shift types "Used by …"). */

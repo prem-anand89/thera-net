@@ -3,8 +3,9 @@ import type { Clinic } from '@/domain/types';
 import { clinicOpenNow, resolveTeamTab, teamTabsFor } from './teamTabs';
 
 describe('teamTabsFor', () => {
-  it('is Attendance, Leave, Staff when HR is on: the shifts are under Attendance', () => {
-    expect(teamTabsFor({ hr: true, hours: true })).toEqual(['attendance', 'leave', 'people']);
+  it('is Attendance, Leave, Shifts, Staff when HR is on; no Shifts for a clinic with one set of hours', () => {
+    expect(teamTabsFor({ hr: true, hours: true })).toEqual(['attendance', 'leave', 'hours', 'people']);
+    expect(teamTabsFor({ hr: true, hours: false })).toEqual(['attendance', 'leave', 'people']);
   });
   it('is Shifts and Staff without HR, Staff alone for a one-therapist clinic', () => {
     expect(teamTabsFor({ hr: false, hours: true })).toEqual(['hours', 'people']);
@@ -19,8 +20,8 @@ describe('resolveTeamTab', () => {
     expect(resolveTeamTab('leave', hr)).toBe('leave');
     expect(resolveTeamTab('hours', noHr)).toBe('hours');
   });
-  it('an older link to Shifts opens Attendance, where they are now', () => {
-    expect(resolveTeamTab('hours', hr)).toBe('attendance');
+  it('a link to Shifts opens Shifts, with HR too', () => {
+    expect(resolveTeamTab('hours', hr)).toBe('hours');
   });
   it('falls back to Staff for an unknown or missing tab, including the old today', () => {
     expect(resolveTeamTab('nope', hr)).toBe('people');

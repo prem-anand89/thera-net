@@ -47,12 +47,11 @@ import {
   clinicIntervals,
   clinicGaps,
 } from '@/domain/schedule';
-import type { Admission, Appointment, AppointmentRequest, Patient, UUID, WorkingHours } from '@/domain/types';
+import type { Admission, Appointment, AppointmentRequest, Patient, UUID } from '@/domain/types';
 import { InstallAppBanner } from '@/components/InstallAppBanner';
 import { StartVisitSheet } from '@/components/StartVisitSheet';
 import { usePermissions } from '@/app/usePermissions';
 import { ReminderSheet } from '@/components/schedule/ReminderSheet';
-import { WorkingHoursSheet } from '@/components/schedule/WorkingHoursSheet';
 import { ShiftRequestSheet } from '@/components/schedule/ShiftRequestSheet';
 import { ShiftSheet } from '@/features/settings/ShiftSheet';
 import { phoneKey } from '@/domain/phoneDigits';
@@ -68,7 +67,6 @@ import { HistoryView } from '@/components/schedule/HistoryView';
 import { usePatientFlagContext } from '@/components/schedule/usePatientFlagContext';
 import { FlagLegend } from '@/components/schedule/BlockFlagBadges';
 import { usePatientDirectory } from '@/components/usePatientDirectory';
-import { appointmentsOutsideHours } from './hoursConflicts';
 import {
   formatThreeDayTitle,
   historyAppointments,
@@ -616,50 +614,13 @@ export function ScheduleBookingsView({
   // A therapist can't write hours directly (the server rejects it); "My hours"
   // opens the request sheet instead, same as the account menu.
   const [myHoursOpen, setMyHoursOpen] = useState(false);
-  const [assignShiftTherapistId, setAssignShiftTherapistId] = useState<UUID | null>(null);
-  const [pickingFor, setPickingFor] = useState<'shift' | 'hours' | null>(null);
-  function openFor(kind: 'shift' | 'hours', id: UUID) {
-    if (kind === 'shift') setAssignShiftTherapistId(id);
-    else setHoursTherapistId(id);
-  }
-  function chooseTherapist(kind: 'shift' | 'hours') {
+  const [picking, setPicking] = useState(false);
+  function chooseTherapist() {
     const active = bookableRoster.filter((t) => t.active !== false);
-    if (active.length === 1) openFor(kind, active[0].id);
-    else if (singleTherapist) openFor(kind, singleTherapist.id);
-    else setPickingFor(kind);
+    if (active.length === 1) setHoursTherapistId(active[0].id);
+    else if (singleTherapist) setHoursTherapistId(singleTherapist.id);
+    else setPicking(true);
   }
-  const [pendingHoursSave, setPendingHoursSave] = useState<{
-    therapistId: UUID;
-    value: WorkingHours | null;
-    count: number;
-    resolve: () => void;
-    reject: (error: unknown) => void;
-  } | null>(null);
-  const handleHoursSave = useCallback(
-    (value: WorkingHours | null) =>
-      new Promise<void>((resolve, reject) => {
-        const therapistId = hoursTherapistId;
-        if (!therapistId) {
-          reject(new Error('No therapist selected.'));
-          return;
-        }
-        const todayIso = toLocalDateStr(new Date());
-        const conflicts = appointmentsOutsideHours({
-          appointments: scopedAppointments,
-          therapistId,
-          hours: value,
-          clinicHours: hours,
-          slotMinutes,
-          todayIso,
-        });
-        if (conflicts.length === 0) {
-          bookingService.assignCustomHours(therapistId, value).then(() => resolve(), reject);
-          return;
-        }
-        setPendingHoursSave({ therapistId, value, count: conflicts.length, resolve, reject });
-      }),
-    [hoursTherapistId, scopedAppointments, hours, slotMinutes]
-  );
   const [startNoteFor, setStartNoteFor] = useState<Appointment | null>(null);
   const [pendingMove, setPendingMove] = useState<{
     appointment: Appointment;
@@ -1057,8 +1018,7 @@ export function ScheduleBookingsView({
           : []),
         { id: 'waitlist', label: 'New enquiry', hint: 'Someone who asked for a time or a question', icon: 'waitlist', group: 'actions', onSelect: () => setAddWaitlistOpen(true) },
         { id: 'closed-days', label: 'Set closed days', hint: 'Clinic holidays', icon: 'closed', group: 'manage', onSelect: () => setClosedSheetOpen(true) },
-        { id: 'assign-shift', label: 'Assign shift…', hint: 'Per therapist', icon: 'shift', group: 'manage', onSelect: () => chooseTherapist('shift') },
-        { id: 'working-hours', label: 'Working hours…', hint: 'Hours and breaks', icon: 'hours', group: 'manage', onSelect: () => chooseTherapist('hours') },
+        { id: 'shifts', label: 'Shifts and hours…', hint: 'Per therapist', icon: 'shift', group: 'manage', onSelect: chooseTherapist },
       ] satisfies ScheduleMenuItem[])
       : []),
     // Phones: "My hours" lives here so the tab row stays just Schedule · History.
@@ -1651,38 +1611,26 @@ export function ScheduleBookingsView({
         onClose={() => setReminderOpen(false)}
       />
 
-      <WorkingHoursSheet
-        open={hoursTherapistId !== null}
-        therapistName={hoursTherapistId ? rosterById.get(hoursTherapistId)?.name ?? '' : ''}
-        value={hoursTherapistId ? rosterById.get(hoursTherapistId)?.workingHours : null}
-        clinic={{ ...hours, closedWeekdays }}
-        onSave={handleHoursSave}
-        onClose={() => setHoursTherapistId(null)}
-      />
-
       {myTherapistId && (
         <ShiftRequestSheet
           open={myHoursOpen}
           therapistId={myTherapistId}
-          therapistName={rosterById.get(myTherapistId)?.name ?? ''}
-          clinicId={clinic.id}
           currentWorkingHours={rosterById.get(myTherapistId)?.workingHours ?? null}
-          clinic={{ ...hours, closedWeekdays }}
           onClose={() => setMyHoursOpen(false)}
         />
       )}
 
-      {/* The same sheet as Team: it opens on their current shift, takes a removed day off and warns about bookings. */}
-      {assignShiftTherapistId && <ShiftSheet open therapistId={assignShiftTherapistId} onClose={() => setAssignShiftTherapistId(null)} />}
+      {/* The same sheet as Team › Shifts: it opens on their current week and warns about bookings. */}
+      {hoursTherapistId && <ShiftSheet open therapistId={hoursTherapistId} onClose={() => setHoursTherapistId(null)} />}
 
-      <Panel open={pickingFor !== null} onClose={() => setPickingFor(null)} title={pickingFor === 'shift' ? 'Choose therapist' : 'Choose therapist'}>
+      <Panel open={picking} onClose={() => setPicking(false)} title="Choose therapist">
         <ul className="divide-y divide-[var(--border)]">
           {bookableRoster.filter((t) => t.active !== false).map((t) => (
             <li key={t.id}>
               <button
                 type="button"
                 className="flex min-h-11 w-full items-center gap-2 px-1 text-left text-sm text-[var(--ink)] hover:bg-[var(--paper)]"
-                onClick={() => { const kind = pickingFor; setPickingFor(null); if (kind) openFor(kind, t.id); }}
+                onClick={() => { setPicking(false); setHoursTherapistId(t.id); }}
               >
                 <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: t.color }} />
                 {t.name}
@@ -1760,27 +1708,6 @@ export function ScheduleBookingsView({
       />
 
       {enquiryActions.sheets}
-
-      <ConfirmDialog
-        open={pendingHoursSave !== null}
-        title="Save hours anyway?"
-        message={
-          pendingHoursSave
-            ? `${pendingHoursSave.count} upcoming appointment${pendingHoursSave.count === 1 ? '' : 's'} fall outside them.`
-            : ''
-        }
-        confirmLabel="Save anyway"
-        onCancel={() => {
-          const pending = pendingHoursSave;
-          setPendingHoursSave(null);
-          pending?.reject(new Error('Not saved — adjust the hours or save again to confirm.'));
-        }}
-        onConfirm={() => {
-          const pending = pendingHoursSave;
-          setPendingHoursSave(null);
-          if (pending) void bookingService.assignCustomHours(pending.therapistId, pending.value).then(() => pending.resolve(), pending.reject);
-        }}
-      />
 
       <ConfirmDialog
         open={removing !== null}

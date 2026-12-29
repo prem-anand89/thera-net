@@ -117,7 +117,7 @@ export const SETTINGS_CARDS: SettingsCard[] = [
   { id: 'settings-card-after-visit', title: 'After a visit', tab: 'notes', keywords: ['clinical notes', 'notes', 'clinical', 'soap', 'documentation', 'consultation', 'feedback', 'patient feedback', 'google review', 'review link', 'rating'] },
   { id: REFERRALS_CARD_ID, title: 'Referral sources', tab: 'notes', keywords: ['referral', 'referrals', 'referral sources', 'how patients found you', 'found you', 'referred by', 'source', 'doctor', 'word of mouth', 'walk-in'] },
   { id: 'settings-card-team-therapists', title: 'Team members', tab: 'team', teamTab: 'people', keywords: ['therapist', 'roster', 'invite', 'login', 'linked login', 'role', 'working hours', 'photo', 'staff'] },
-  { id: 'settings-card-team-shifts', title: 'Working hours', tab: 'team', teamTab: 'hours', keywords: ['shift', 'shift type', 'shift template', 'coverage', 'weekly shifts', 'own hours', 'roster', 'break', 'shift request', 'swap'] },
+  { id: 'settings-card-team-shifts', title: 'Shifts', tab: 'team', teamTab: 'hours', keywords: ['working hours', 'custom hours', 'shift', 'shift type', 'shift template', 'coverage', 'weekly shifts', 'own hours', 'roster', 'break', 'shift request', 'swap'] },
   { id: 'team-card-attendance-rules', title: 'Leave and attendance rules', tab: 'team', teamTab: 'attendance', keywords: ['late', 'clock out', 'clocking out', 'clock in', 'comp-off', 'minimum therapists'], module: 'hr' },
   { id: 'settings-card-services-packages', title: 'Services and prices', tab: 'services', catalogView: 'packages', keywords: ['services', 'service', 'prices', 'price', 'price list', 'package', 'session', 'catalog', 'group', 'fees'] },
   { id: 'settings-card-services-treatments', title: 'Treatments', tab: 'services', catalogView: 'treatments', keywords: ['treatments', 'treatment', 'manual therapy', 'exercise', 'taping', 'checklist', 'quick picks'] },
@@ -153,7 +153,7 @@ export function matchSettingsCards(query: string): SettingsCard[] {
 
 /**
  * T2: True when the clinic already has custom shifts or per-therapist working hours,
- * so hiding Team → Working hours on solo clinics never locks anyone out of hours they set.
+ * so hiding Team → Shifts on solo clinics never locks anyone out of hours they set.
  */
 export function hasCustomShifts(opts: {
   therapists?: readonly { active?: boolean; workingHours?: Record<string, unknown> | null }[];
@@ -170,7 +170,7 @@ export function hasCustomShifts(opts: {
   return hasOwnHours || hasAssignment || hasTemplate;
 }
 
-/** T2: Team → Working hours shows when there are 2+ active therapists or custom shifts already exist. */
+/** T2: Team → Shifts shows when there are 2+ active therapists or custom shifts already exist. */
 export function shouldShowWorkingHours(activeTherapistCount: number, customShifts: boolean): boolean {
   return activeTherapistCount >= 2 || customShifts;
 }

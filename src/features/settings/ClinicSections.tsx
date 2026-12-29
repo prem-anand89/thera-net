@@ -978,7 +978,7 @@ export function ClinicHoursSection({
                 onClick={onOpenWorkingHours}
                 className={linkChip}
               >
-                Team → Working hours
+                Team → Shifts
               </button>
               .
             </>

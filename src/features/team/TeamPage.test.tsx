@@ -21,18 +21,14 @@ vi.mock('@tanstack/react-router', () => ({
 vi.mock('@/components/useMediaQuery', () => ({ useMediaQuery: () => wide() }));
 vi.mock('./useTeamHours', () => ({ useTeamHours: () => hours() }));
 vi.mock('@/features/settings/TeamSection', () => ({ Therapists: ({ canAdmin }: { canAdmin?: boolean }) => <p>{canAdmin ? 'PEOPLE (admin)' : 'PEOPLE (read-only)'}</p> }));
-vi.mock('@/features/settings/ShiftAssignmentsSection', () => ({
-  ShiftAssignmentsSection: ({ folding, reveal }: { folding?: boolean; reveal?: boolean }) => <p>HOURS BODY{folding ? ' folding' : ''}{reveal ? ' reveal' : ''}</p>,
-}));
-vi.mock('@/features/settings/ShiftTemplatesSection', () => ({ ShiftTemplatesSection: () => null }));
+vi.mock('@/features/settings/ShiftsTab', () => ({ ShiftsTab: () => <p>HOURS BODY</p> }));
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1', name: 'Clinic' }) }));
 vi.mock('@/app/usePermissions', () => ({ usePermissions: () => perms() }));
 vi.mock('@/domain/clinicRegion', () => ({ clinicToday: () => '2026-12-17', clinicCountryCode: () => '+91', clinicTimezone: () => 'UTC' }));
 vi.mock('./attendance/AttendanceTab', () => ({
-  AttendanceTab: ({ shifts, onReady }: { shifts?: React.ReactNode; onReady?: () => void }) => (
+  AttendanceTab: ({ onReady }: { onReady?: () => void }) => (
     <div>
       <p>ATTENDANCE TAB BODY</p>
-      {shifts}
       <button type="button" onClick={onReady}>
         table loaded
       </button>
@@ -93,10 +89,10 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('TeamPage', () => {
-  it('has no Today tab, and lists Attendance, Leave, Staff in that order', () => {
+  it('has no Today tab, and lists Attendance, Leave, Shifts, Staff in that order', () => {
     render(<TeamPage tab="people" onTabChange={() => {}} />);
     expect(screen.queryByRole('tab', { name: /Today/ })).toBeNull();
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Attendance', 'Leave', 'Staff']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Attendance', 'Leave', 'Shifts', 'Staff']);
   });
 
   it('a link with no tab opens Leave while requests wait; an old ?tab=today opens Staff', () => {
@@ -157,24 +153,20 @@ describe('TeamPage', () => {
     expect(await screen.findByText('PEOPLE (admin)')).toBeTruthy();
   });
 
-  it('the weekly shifts are under today’s table in Attendance, and an older link to Shifts brings them into view', () => {
+  it('Shifts is a tab of its own with HR on, and Attendance has none under it', () => {
     const { unmount } = render(<TeamPage tab="attendance" onTabChange={() => {}} />);
     expect(screen.getByText('ATTENDANCE TAB BODY')).toBeTruthy();
-    expect(screen.getByText('HOURS BODY folding')).toBeTruthy();
+    expect(screen.queryByText(/HOURS BODY/)).toBeNull();
     unmount();
-    const old = render(<TeamPage tab="hours" onTabChange={() => {}} />);
-    expect(screen.getByRole('tab', { name: 'Attendance', selected: true })).toBeTruthy();
-    expect(screen.getByText('HOURS BODY folding reveal')).toBeTruthy();
-    old.unmount();
-    // The Schedule's link is about the requests in Approvals: the page stays at the top behind them.
-    render(<TeamPage tab="hours" openApprovals onTabChange={() => {}} />);
-    expect(screen.getByText('HOURS BODY folding')).toBeTruthy();
+    render(<TeamPage tab="hours" onTabChange={() => {}} />);
+    expect(screen.getByRole('tab', { name: 'Shifts', selected: true })).toBeTruthy();
+    expect(screen.getByText('HOURS BODY')).toBeTruthy();
   });
 
-  it('a clinic with one set of hours has no shifts under Attendance; without HR they are a tab of their own', () => {
+  it('a clinic with one set of hours has no Shifts tab; without HR it is Shifts and Staff', () => {
     hours.mockReturnValue({ showHours: false, pendingShifts: 0 });
     const { unmount } = render(<TeamPage tab="attendance" onTabChange={() => {}} />);
-    expect(screen.queryByText(/HOURS BODY/)).toBeNull();
+    expect(screen.queryByRole('tab', { name: /Shifts/ })).toBeNull();
     unmount();
     hours.mockReturnValue({ showHours: true, pendingShifts: 0 });
     perms.mockReturnValue({ canManageHr: false, isAdmin: true, role: 'admin', entitlementsLoading: false });

@@ -6,8 +6,7 @@ import { useMediaQuery } from '@/components/useMediaQuery';
 import { usePermissions } from '@/app/usePermissions';
 import { TeamLeavePage } from '@/features/leave/TeamLeavePage';
 import { useTeamLeaveNav } from '@/features/leave/useTeamLeaveNav';
-import { ShiftAssignmentsSection } from '@/features/settings/ShiftAssignmentsSection';
-import { ShiftTemplatesSection } from '@/features/settings/ShiftTemplatesSection';
+import { ShiftsTab } from '@/features/settings/ShiftsTab';
 import { Therapists } from '@/features/settings/TeamSection';
 import type { PeopleFilter } from '@/features/team/people/peopleRows';
 import { ApprovalsButton, ApprovalsPanel, ApprovalsSide } from './approvals/ApprovalsPanel';
@@ -31,8 +30,8 @@ const readHidden = () => {
 /**
  * Team: one page for the clinic's people. Everything waiting on a decision is in one Approvals list (leave, clock times,
  * comp-off, shift requests), so no tab carries its own count: open beside the tabs on a wide screen while something waits,
- * behind the Approvals button otherwise. Tabs with HR on: Attendance (today, with the weekly shifts under it), Leave and Staff
- * (the directory of people, logins and support staff). Without HR: Shifts (when the clinic has more than one set of hours) and Staff. Guarded by permission, typed URLs
+ * behind the Approvals button otherwise. Tabs: Attendance and Leave with HR on, Shifts (the usual week and the shift
+ * types, when the clinic has more than one set of hours) and Staff (the directory of people, logins and support staff). Guarded by permission, typed URLs
  * included: any admin may open it; a manager only with HR on; everyone else goes to the Workspace. Inviting, roles and
  * removing people stay admin-only: a manager sees the list and works with hours.
  */
@@ -72,10 +71,6 @@ export function TeamPage({
     if (openApprovals) setApprovalsOpen(true);
   }, [openApprovals]);
 
-  // An older link to the Shifts tab: they are under today's table now, so bring them into view (once).
-  const [toShifts, setToShifts] = useState(tab === 'hours' && !openApprovals);
-  const onRevealed = useCallback(() => setToShifts(false), []);
-
   // The rules card is at the foot of Attendance, so wait for what is above it before bringing it into view.
   const [attendanceReady, setAttendanceReady] = useState(false);
   const onAttendanceReady = useCallback(() => setAttendanceReady(true), []);
@@ -113,19 +108,6 @@ export function TeamPage({
     setApprovalsOpen(false);
     if (openApprovals) onApprovalsClosed?.();
   };
-  /** The usual week and its shift types: under today's table (`folding`), or a tab of their own without HR. */
-  const shifts = (folding: boolean) => (
-    <>
-      {/* Settings is admin-only, so a manager gets the clinic-hours line as plain text. */}
-      <ShiftAssignmentsSection
-        folding={folding}
-        reveal={folding && toShifts}
-        onRevealed={onRevealed}
-        onOpenClinicHours={isAdmin ? () => void navigate({ to: '/settings', search: { tab: 'booking' } }) : undefined}
-      />
-      <ShiftTemplatesSection folding={folding} />
-    </>
-  );
   return (
     <div className="space-y-4">
       {/* The header's Team item is the visible title, as on Ledger; the heading stays for screen readers. */}
@@ -174,21 +156,21 @@ export function TeamPage({
         <div className="min-w-0 space-y-4">
           {active === 'attendance' && (
             <>
-              <AttendanceTab onOpenStaff={() => onTabChange('people')} shifts={showHours ? shifts(true) : undefined} onReady={onAttendanceReady} />
+              <AttendanceTab onOpenStaff={() => onTabChange('people')} onReady={onAttendanceReady} />
               {/* Outside the tab, so switching between Today and Month keeps what is typed in it. */}
               {isAdmin && <AttendanceRulesCard startClosed reveal={Boolean(openRules) && attendanceReady} onRevealed={onRulesOpened} />}
             </>
           )}
           {active === 'leave' && <TeamLeavePage />}
           {active === 'people' && <Therapists canAdmin={isAdmin} canManageHr={canManageHr} filter={filter} onFilterChange={onFilterChange} />}
-          {active === 'hours' && shifts(false)}
+          {/* Settings is admin-only, so a manager gets the clinic-hours line as plain text. */}
+          {active === 'hours' && <ShiftsTab onOpenClinicHours={isAdmin ? () => void navigate({ to: '/settings', search: { tab: 'booking' } }) : undefined} />}
         </div>
         {beside && (
           <ApprovalsSide
             clinic={clinic}
             hr={canManageHr}
             count={waitingTotal}
-            boxed={active === 'hours'}
             onEmpty={onListEmpty}
             onHide={() => {
               remember(true);

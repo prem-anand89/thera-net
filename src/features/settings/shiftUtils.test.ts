@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildCoverage,
-  calculateDailyCoverage,
-  calculateWeeklyTotal,
   format12h,
   formatRange12h,
   formatShiftSummary,
@@ -23,7 +20,6 @@ import {
 import type {
   Clinic,
   ShiftTemplate,
-  Therapist,
   TherapistShiftAssignment,
 } from '@/domain/types';
 
@@ -130,133 +126,8 @@ describe('shiftUtils', () => {
     });
   });
 
-  describe('coverage matrix calculation', () => {
-    const clinic: Pick<Clinic, 'bookingStartHour' | 'bookingEndHour' | 'closedWeekdays'> = {
-      bookingStartHour: 9,
-      bookingEndHour: 18,
-      closedWeekdays: [0], // Sunday closed
-    };
-
-    const templates: ShiftTemplate[] = [
-      {
-        id: 'tmpl-morning',
-        clinicId: 'c1',
-        name: 'Morning Shift',
-        startMinute: 540,
-        endMinute: 840,
-        breakDurationMinutes: 0,
-        defaultBreakStartMinute: null,
-        active: true,
-        updatedAt: '',
-      },
-    ];
-
-    const therapists: Therapist[] = [
-      {
-        id: 'th-1',
-        clinicId: 'c1',
-        name: 'Dr Prem',
-        active: true,
-        updatedAt: '',
-      },
-      {
-        id: 'th-2',
-        clinicId: 'c1',
-        name: 'Dr Kiran',
-        active: true,
-        workingHours: {
-          '1': [[540, 780]], // Mon custom: 9 to 13
-          '2': [], // Tue off
-        },
-        updatedAt: '',
-      },
-    ];
-
-    const assignments: TherapistShiftAssignment[] = [
-      {
-        id: 'a1',
-        clinicId: 'c1',
-        therapistId: 'th-1',
-        shiftTemplateId: 'tmpl-morning',
-        customHours: null,
-        weekdays: [1, 3, 5], // Mon, Wed, Fri
-        breakStartMinute: null,
-        status: 'approved',
-        note: null,
-        decisionNote: null,
-        requestedBy: null,
-        decidedBy: null,
-        decidedAt: null,
-        createdAt: '',
-        updatedAt: '',
-      },
-    ];
-
-    it('builds weekly coverage cell accurately for templates, custom hours, and defaults', () => {
-      const coverage = buildCoverage(therapists, assignments, templates, clinic);
-
-      // Dr Prem Mon: Template
-      const premMon = coverage.get('th-1')!.get(1)!;
-      expect(premMon.type).toBe('template');
-      expect(premMon.label).toBe('Morning Shift');
-      expect(premMon.workingMinutes).toBe(300);
-
-      // Dr Prem Tue: Clinic Default
-      const premTue = coverage.get('th-1')!.get(2)!;
-      expect(premTue.type).toBe('clinic_default');
-      expect(premTue.workingMinutes).toBe(540); // 9h
-
-      // Dr Kiran Wed: has stored hours that omit Wednesday → a day off, not clinic default
-      const kiranWed = coverage.get('th-2')!.get(3)!;
-      expect(kiranWed.type).toBe('off');
-      expect(kiranWed.workingMinutes).toBe(0);
-
-      // Dr Prem Sun: Clinic Closed
-      const premSun = coverage.get('th-1')!.get(0)!;
-      expect(premSun.type).toBe('clinic_closed');
-      expect(premSun.workingMinutes).toBe(0);
-
-      // Dr Kiran Mon: Custom
-      const kiranMon = coverage.get('th-2')!.get(1)!;
-      expect(kiranMon.type).toBe('custom');
-      expect(kiranMon.label).toBe('9–1');
-      expect(kiranMon.workingMinutes).toBe(240);
-
-      // Dr Kiran Tue: Off
-      const kiranTue = coverage.get('th-2')!.get(2)!;
-      expect(kiranTue.type).toBe('off');
-      expect(kiranTue.workingMinutes).toBe(0);
-    });
-
-    it('calculates weekly total hours correctly', () => {
-      const coverage = buildCoverage(therapists, assignments, templates, clinic);
-
-      const premTotal = calculateWeeklyTotal('th-1', coverage);
-      // Mon (300) + Tue (540) + Wed (300) + Thu (540) + Fri (300) + Sat (540) + Sun (0) = 2520 mins = 42h
-      expect(premTotal.totalHours).toBe(42);
-      expect(premTotal.shiftsCount).toBe(6);
-      expect(premTotal.isAllDefault).toBe(false);
-    });
-
-    it('calculates daily clinic coverage across therapists', () => {
-      const coverage = buildCoverage(therapists, assignments, templates, clinic);
-
-      // Monday: Dr Prem (Morning) + Dr Kiran (Custom) = 2 on duty
-      const monCoverage = calculateDailyCoverage(1, coverage, false);
-      expect(monCoverage.staffCount).toBe(2);
-      expect(monCoverage.capacityHours).toBe(9); // 5h + 4h = 9h
-      expect(monCoverage.label).toBe('2 on duty · 9h capacity');
-
-      // Sunday: Clinic closed
-      const sunCoverage = calculateDailyCoverage(0, coverage, true);
-      expect(sunCoverage.staffCount).toBe(0);
-      expect(sunCoverage.label).toBe('Clinic closed');
-    });
-
-    it('computes template usage accurately', () => {
-      const usage = templateUsage('tmpl-morning', assignments);
-      expect(usage).toEqual(['th-1']);
-    });
+  it('templateUsage lists the therapists on a type', () => {
+    expect(templateUsage('m', [{ id: 'a1', therapistId: 'th-1', shiftTemplateId: 'm', weekdays: [1], status: 'approved' } as TherapistShiftAssignment])).toEqual(['th-1']);
   });
 
   describe('compact formatting & day ranges', () => {
@@ -366,7 +237,7 @@ describe('shiftUtils', () => {
       );
 
       expect(desc.type).toBe('custom');
-      expect(desc.headline).toBe('Own hours');
+      expect(desc.headline).toBe('Custom hours');
       expect(desc.groups).toEqual([
         { days: [2, 6], label: '10–1' },
       ]);
