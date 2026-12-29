@@ -16,18 +16,21 @@ const clinic = (id: string, name: string) => ({ id, name }) as Clinic;
 describe('ClinicSwitcher (header clinic pill)', () => {
   afterEach(cleanup);
 
-  it('is a static pill with first word and initials when there is only one clinic (including admins)', () => {
+  it('is a static pill with first word and initials for a non-admin with only one clinic', () => {
     render(<ClinicSwitcher clinic={clinic('a', 'Apex Physio')} clinics={[clinic('a', 'Apex Physio')]} logoUrl={null} isAdmin={false} />);
     expect(screen.getByText('Apex')).toBeInTheDocument();
     expect(screen.queryByText('Apex Physio')).not.toBeInTheDocument();
     expect(screen.getByText('AP')).toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
 
-    cleanup();
+  it('lets an admin with only one clinic add another', () => {
     render(<ClinicSwitcher clinic={clinic('a', 'Physio Clinic')} clinics={[clinic('a', 'Physio Clinic')]} logoUrl={null} isAdmin />);
-    expect(screen.getByText('Physio')).toBeInTheDocument();
     expect(screen.getByText('PC')).toBeInTheDocument();
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clinic: Physio Clinic. Clinic menu' }));
+    expect(screen.queryByText('Switch clinic')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('menuitem', { name: /Add another clinic/ }));
+    expect(screen.getByText('Add clinic dialog')).toBeInTheDocument();
   });
 
   it('offers Add another clinic inside the dropdown when an admin has multiple clinics', () => {
