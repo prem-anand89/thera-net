@@ -619,6 +619,9 @@ export interface AssessmentPayloadV14 {
   version: typeof PAYLOAD_VERSION_V14;
   noteMode: 'initial' | 'followup';
   enrollmentId: string;
+  /** The day of the assessment (YYYY-MM-DD, clinic's zone), stamped when it is started; the therapist can correct it. A linked
+   *  visit's date wins over it (`clinicalDateFor`). Absent on older notes. */
+  clinicalDate?: string;
   lenses?: { msk: boolean; neuro: boolean; cardio: boolean; internal?: boolean };
   /** Sports / ACL (additive, optional): the attached pathway, the packs the physio removed, and "No problem: check-up". */
   pathway?: import('../sports/pathway').PathwayRecord;

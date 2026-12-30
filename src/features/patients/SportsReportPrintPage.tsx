@@ -62,7 +62,8 @@ function Stepper({ report }: { report: PhaseReport }) {
   );
 }
 
-function TestsTable({ rows, target, side }: { rows: ReportTestRow[]; target: number; side: 'R' | 'L' }) {
+function TestsTable({ rows, target, side, nonOperative }: { rows: ReportTestRow[]; target: number; side: 'R' | 'L'; nonOperative?: boolean }) {
+  const word = nonOperative ? 'Injured' : 'Operated';
   const other = side === 'R' ? 'L' : 'R';
   return (
     <>
@@ -70,7 +71,7 @@ function TestsTable({ rows, target, side }: { rows: ReportTestRow[]; target: num
         <thead>
           <tr>
             <th className={TH}>Test</th>
-            <th className={TH}>Operated ({side})</th>
+            <th className={TH}>{word} ({side})</th>
             <th className={TH}>Other ({other})</th>
             <th className={TH}>Symmetry</th>
             <th className={TH}>vs healthy baseline</th>
@@ -102,7 +103,7 @@ function TestsTable({ rows, target, side }: { rows: ReportTestRow[]; target: num
         </tbody>
       </table>
       <p className="mt-1 text-[10.5px] text-[var(--muted)]" data-testid="report-basis">
-        Operated and other are the values compared: the best trial for strength, the mean of the trials for everything else. Symmetry is operated ÷ other; ▼ is below the {target}% target; the line under it is the last readings, oldest first.
+        {word} and other are the values compared: the best trial for strength, the mean of the trials for everything else. Symmetry is {word.toLowerCase()} ÷ other; ▼ is below the {target}% target; the line under it is the last readings, oldest first.
       </p>
     </>
   );
@@ -145,7 +146,7 @@ export function SportsReportDocument({ report, clinic, patient, patientLine, tar
           {h.graft ? ` · ${h.graft} graft` : ''}
         </p>
         <p className="text-[var(--ink)]">
-          {h.surgeryDate ? `Surgery ${h.surgeryApproximate ? '~' : ''}${reportDate(h.surgeryDate)}` : 'No surgery date'}
+          {h.surgeryDate ? `Surgery ${h.surgeryApproximate ? '~' : ''}${reportDate(h.surgeryDate)}` : h.nonOperative ? 'No surgery' : 'No surgery date'}
           {h.weeks !== null ? ` · ${h.weeks} weeks since surgery` : ''}
           {h.surgeon ? ` · Surgeon: ${h.surgeon}` : ''}
         </p>
@@ -226,7 +227,7 @@ export function SportsReportDocument({ report, clinic, patient, patientLine, tar
       {report.tests.length > 0 && (
         <section className="mt-4" data-testid="report-test-section">
           <h2 className={H2}>Test results</h2>
-          <TestsTable rows={report.tests} target={h.lsiTarget} side={h.sideCode} />
+          <TestsTable rows={report.tests} target={h.lsiTarget} side={h.sideCode} nonOperative={h.nonOperative} />
         </section>
       )}
 

@@ -9,6 +9,7 @@ import {
   type OutcomeScale,
 } from '@/domain/assessment/outcomes';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
+import { askConfirm } from '@/lib/notify';
 import { toneClasses } from './assessmentColours';
 import {
   assessmentInputCls,
@@ -158,7 +159,7 @@ export function OutcomeMeasuresBlock({
     });
   }
 
-  function commitTotal(scale: OutcomeScale) {
+  async function commitTotal(scale: OutcomeScale) {
     const raw = (totalDrafts[scale.id] ?? '').trim();
     if (!raw) {
       setTotalErrors((prev) => ({
@@ -175,12 +176,22 @@ export function OutcomeMeasuresBlock({
       }));
       return;
     }
-    // Sets score + entered: 'total', clears nothing else (brief requirement)
-    upsertEntry(scale.id, (cur) => ({
-      ...cur,
-      score: n,
-      entered: 'total',
-    }));
+    // One score per scale: a typed total replaces the answers, so ask before clearing them.
+    const filled = Object.keys(outcomes.find((e) => e.id === scale.id)?.answers ?? {}).length;
+    if (filled > 0) {
+      const ok = await askConfirm({
+        title: `Use ${n} as the ${scale.short} total?`,
+        message: `This clears the ${filled} answer${filled === 1 ? '' : 's'} already filled in.`,
+        confirmLabel: 'Use this total',
+      });
+      if (!ok) return;
+    }
+    upsertEntry(scale.id, (cur) => {
+      const { answers: _a, subscores: _s, ...rest } = cur;
+      void _a;
+      void _s;
+      return { ...rest, score: n, entered: 'total' };
+    });
     setTotalOpenIds((prev) => {
       const next = new Set(prev);
       next.delete(scale.id);
@@ -547,14 +558,14 @@ export function OutcomeMeasuresBlock({
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') {
                             e.preventDefault();
-                            commitTotal(scale);
+                            void commitTotal(scale);
                           }
                         }}
                         className={`${assessmentInputCls} ${noSpinnerCls} font-num w-24 !py-1 !text-xs tabular-nums`}
                       />
                       <Button
                         type="button"
-                        onClick={() => commitTotal(scale)}
+                        onClick={() => void commitTotal(scale)}
                         className="rounded-lg bg-[var(--teal)] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[var(--teal-strong)]"
                       >
                         Save total

@@ -149,3 +149,18 @@ describe('NoteContent print line (Part 5)', () => {
     );
   });
 });
+
+describe('the printed date', () => {
+  it('is the day of the assessment; a later save gets its own line', () => {
+    const payload = { ...emptyPayloadV14('enr-1', 'initial'), clinicalDate: '2026-10-05' };
+    const note = { id: 'n', clinicId: 'c1', patientId: 'p1', therapistId: 'th-1', visitId: null, noteMode: 'initial', status: 'completed', assessmentPayload: payload, updatedAt: '2026-12-20T15:00:00Z', editedAfterCompletionAt: null } as unknown as ConsultationNote;
+    const show = (visitDate?: string) =>
+      render(<NoteContent note={note} patient={patient} therapist={therapist} clinic={nyClinic} logoUrl={null} partnerLogoUrl={null} visitDate={visitDate} />);
+    show();
+    expect(screen.getByTestId('print-signature-block')).toHaveTextContent('Dated 5 Oct 2026');
+    expect(screen.getByTestId('note-edited-after-completion')).toHaveTextContent('Last saved on 20 Dec 2026');
+    cleanup();
+    show('2026-10-03');
+    expect(screen.getByTestId('print-signature-block')).toHaveTextContent('Dated 3 Oct 2026');
+  });
+});

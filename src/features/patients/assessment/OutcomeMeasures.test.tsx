@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { useState } from 'react';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import { getOutcomeScale, type OutcomeScale } from '@/domain/assessment/outcomes';
@@ -11,6 +11,12 @@ import { ChiefComplaintSection } from './ChiefComplaintSection';
 import { ObjectiveSection } from './ObjectiveSection';
 import { OutcomeMeasuresBlock } from './OutcomeMeasuresBlock';
 import { QuestionnaireSheet } from './QuestionnaireSheet';
+
+const askConfirmMock = vi.fn(async (..._args: unknown[]) => true);
+vi.mock('@/lib/notify', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/notify')>()),
+  askConfirm: (...args: unknown[]) => askConfirmMock(...args),
+}));
 
 function BlockHarness({
   initial,
@@ -425,5 +431,38 @@ describe('Outcome measures UI (Slice Q2)', () => {
     render(<BlockHarness initial={p3} />);
     expect((screen.getByLabelText('PSFS activity 1') as HTMLInputElement).value).toBe('Stairs');
     expect(screen.queryByLabelText('PSFS activity 2')).toBeNull();
+  });
+
+  it('a typed total replaces the answers, after asking', async () => {
+    const p = emptyPayloadV14('enr-1', 'initial');
+    p.outcomes = [{ id: 'rmdq', answers: { q1: true, q2: true }, score: 2, entered: 'items' }];
+    render(<BlockHarness initial={p} includeUnverified />);
+    const typeTotal = () => {
+      if (!screen.queryByLabelText('RMDQ total score')) fireEvent.click(screen.getByRole('button', { name: 'Enter total' }));
+      fireEvent.change(screen.getByLabelText('RMDQ total score'), { target: { value: '9' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save total' }));
+    };
+    const outcomes = () => (JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14).outcomes;
+    askConfirmMock.mockResolvedValueOnce(false);
+    typeTotal();
+    await waitFor(() => expect(askConfirmMock).toHaveBeenCalledTimes(1));
+    expect(outcomes()![0]!.score).toBe(2);
+    typeTotal();
+    await waitFor(() => expect(outcomes()).toEqual([{ id: 'rmdq', score: 9, entered: 'total' }]));
+    expect(screen.getByTestId('outcome-row-rmdq').textContent).toContain('RMDQ 9/24');
+  });
+
+  it('an untouched Roland-Morris has no score until "None of these apply"', () => {
+    const p = emptyPayloadV14('enr-1', 'initial');
+    p.outcomes = [{ id: 'rmdq' }];
+    render(<BlockHarness initial={p} includeUnverified />);
+    const row = () => screen.getByTestId('outcome-row-rmdq');
+    fireEvent.click(within(row()).getByRole('button', { name: 'Fill in' }));
+    fireEvent.click(screen.getByTestId('sheet-save-btn'));
+    expect(row().textContent).toContain('Not scored');
+    fireEvent.click(within(row()).getByRole('button', { name: 'Fill in' }));
+    fireEvent.click(screen.getByTestId('sheet-none-apply-btn'));
+    fireEvent.click(screen.getByTestId('sheet-save-btn'));
+    expect(row().textContent).toContain('RMDQ 0/24');
   });
 });

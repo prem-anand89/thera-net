@@ -5,7 +5,7 @@ import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { useWorkspaceScope } from '@/app/useWorkspaceScope';
 import { clinicTimezone } from '@/domain/clinicRegion';
-import { clinicalDateFor } from '@/domain/assessment/clinicalPicture';
+import { clinicalDateFor, stampedDate } from '@/domain/assessment/clinicalPicture';
 import { episodeFmVisits } from '@/domain/fm/fmEpisode';
 import type { EarlierVisit } from '@/domain/fm/fmGrid';
 import { computeDerivedFieldsV14, emptyPayloadV14 } from '@/domain/assessment/catalogs';
@@ -16,7 +16,7 @@ import { unlockedPacks } from '@/domain/sports/packs';
 import { upcastToV14 } from '@/domain/assessment/upcast';
 import { attendingSourceLabel, defaultAttendingTherapist, type AttendingSource } from '@/domain/assessment/attendingTherapist';
 import { safetyHistory, type SafetyHistory } from '@/domain/assessment/safetyHistory';
-import { buildFreshAssessment, latestCompletedAssessment, latestPathwayNote } from '@/domain/assessment/freshAssessment';
+import { buildFreshAssessment, isBefore, latestCompletedAssessment, latestPathwayNote } from '@/domain/assessment/freshAssessment';
 import type { Appointment, ConsultationNote, Patient, Therapist } from '@/domain/types';
 import { syncFailureHeadline } from '@/domain/syncCopy';
 import { db } from '@/lib/db';
@@ -60,7 +60,7 @@ export interface AssessmentEditorState {
   noteMode: 'initial' | 'followup';
   payload: AssessmentPayloadV14;
   previous: AssessmentPayloadV14 | null;
-  /** Date (YYYY-MM-DD) the previous assessment was last saved; null when there is none. */
+  /** Clinical date (YYYY-MM-DD) of the previous assessment; null when there is none. */
   previousDate: string | null;
   /** The last answer to each medical precaution in the patient's other completed assessments. */
   lastSafety: SafetyHistory;
@@ -68,6 +68,9 @@ export interface AssessmentEditorState {
   earlierFmVisits: EarlierVisit[];
   /** This note's clinical date (YYYY-MM-DD), for the PV grid's "Today" heading. */
   fmVisitDate: string;
+  /** The date is the note's own stamp and can be corrected: no visit is linked and the note is open for editing. */
+  canSetAssessmentDate?: boolean;
+  setAssessmentDate?: (date: string) => void;
   /** Other completed notes of this enrollment (the open note excluded), oldest first: "last", healthy baseline and weights for the battery. */
   episodeBatteryNotes: EpisodeNote[];
   canCollectPayment: boolean;
@@ -204,6 +207,8 @@ export function useAssessmentEditor({
   const saveChainRef = useRef<Promise<unknown>>(Promise.resolve());
   const [saveTick, setSaveTick] = useState(0);
   const episodeRef = useRef<string | null>(null);
+  // The patient's notes and visit dates as they were when this note opened, to look "last time" up again if its date changes.
+  const priorRef = useRef<{ notes: ConsultationNote[]; visitDates: Map<string, string> }>({ notes: [], visitDates: new Map() });
   const [episodeLinked, setEpisodeLinked] = useState(false);
   const userEditedTherapistRef = useRef(false);
   const latestPayloadRef = useRef(payload);
@@ -316,12 +321,11 @@ export function useAssessmentEditor({
   const canChangeTherapist = isAdmin && !readOnly;
   const canStartOwnDraft = !noteId && readOnlyReason === 'colleague' && Boolean(myTherapistId);
 
-  const payloadJson = JSON.stringify(payload);
   const currentSnapshot = JSON.stringify({ payload, therapistId });
   const isDirty = ready && !readOnly && currentSnapshot !== savedSnapshotRef.current;
   const isEmpty =
     !persistedNoteId &&
-    payloadJson === JSON.stringify(emptyPayloadV14(enrollmentId ?? '', noteMode));
+    JSON.stringify({ ...payload, clinicalDate: undefined }) === JSON.stringify(emptyPayloadV14(enrollmentId ?? '', noteMode));
 
   const syncError: string | null = failedOutbox?.error
     ? failedOutbox.errorCode === '42501' || /42501|row-level security/i.test(failedOutbox.error)
@@ -359,12 +363,35 @@ export function useAssessmentEditor({
     enableBeforeUnload: () => isDirtyRef.current,
   });
 
+  // All the patient's notes with their visits' dates: the clinical order needs both.
+  const loadPrior = useCallback(async () => {
+    const [notes, visits] = await Promise.all([
+      repos.consultationNotes.listByPatient(clinic.id, patientId),
+      repos.visits.list ? repos.visits.list({ clinicId: clinic.id, patientId }) : Promise.resolve([]),
+    ]);
+    const visitDates = new Map<string, string>();
+    for (const v of visits ?? []) if (v.id && v.visitDate) visitDates.set(v.id, v.visitDate);
+    priorRef.current = { notes, visitDates };
+    return priorRef.current;
+  }, [clinic.id, patientId]);
+
+  // The day of a note being started: its visit's date, or today.
+  const startingDate = useCallback(async () => {
+    const visit = visitId ? await repos.visits.get(visitId) : undefined;
+    return visit?.visitDate || clinicToday({ timezone: clinic.timezone });
+  }, [visitId, clinic.timezone]);
+
   // Loads a stored note into the editor (shared by opening by id, resuming an open draft and "Start my own").
   const hydrateFromNote = useCallback(
     async (note: ConsultationNote, isCancelled: () => boolean): Promise<boolean> => {
-      const priorAll = await repos.consultationNotes.listByPatient(clinic.id, patientId);
+      const { notes: priorAll, visitDates } = await loadPrior();
       if (isCancelled()) return false;
-      const latestPrior = latestCompletedAssessment(priorAll, note.id);
+      const timeZone = clinicTimezone({ timezone: clinic.timezone });
+      const date = clinicalDateFor(note, visitDates, timeZone);
+      const completed = note.status === 'completed';
+      // "Last time" is always before this note: an October assessment never compares with December's.
+      const before = { date, ...(completed ? { updatedAt: note.updatedAt } : {}) };
+      const latestPrior = latestCompletedAssessment(priorAll, { exceptId: note.id, visitDates, timeZone, before });
       hydratedNoteIdRef.current = note.id;
       noteIdRef.current = note.id;
       episodeRef.current = note.enrollmentId;
@@ -377,11 +404,15 @@ export function useAssessmentEditor({
       setTherapistIdState(note.therapistId);
       setPersistedNoteId(note.id);
       setPrevious(latestPrior?.assessmentPayload ? upcastToV14(latestPrior.assessmentPayload) : null);
-      setPreviousDate(latestPrior?.assessmentPayload ? latestPrior.updatedAt.slice(0, 10) : null);
-      setLastSafety(safetyHistory(priorAll, { exceptId: note.id, timeZone: clinicTimezone({ timezone: clinic.timezone }) }));
-      const stored = note.assessmentPayload
+      setPreviousDate(latestPrior?.assessmentPayload ? clinicalDateFor(latestPrior, visitDates, timeZone) : null);
+      // An open draft shows every known precaution, also one learned since it was started.
+      const safetyNotes = completed ? priorAll.filter((n) => isBefore(n, before, visitDates, timeZone)) : priorAll;
+      setLastSafety(safetyHistory(safetyNotes, { exceptId: note.id, visitDates, timeZone }));
+      const loaded = note.assessmentPayload
         ? upcastToV14(note.assessmentPayload)
         : emptyPayloadV14(note.enrollmentId ?? '', mode);
+      // An older note with no visit gets the date it shows now, so the next save no longer moves it.
+      const stored = note.visitId || stampedDate(note) ? loaded : { ...loaded, clinicalDate: date };
       // An open draft asks red flags for every region; a completed note keeps the rule it was completed with.
       const hydrated: AssessmentPayloadV14 =
         note.status === 'completed' ? stored : { ...stored, screening: { ...stored.screening, redFlagScope: 'all' } };
@@ -392,7 +423,7 @@ export function useAssessmentEditor({
       setReady(true);
       return true;
     },
-    [clinic.id, clinic.timezone, patientId]
+    [clinic.timezone, loadPrior]
   );
 
   // The open assessment draft to resume. A non-admin gets their OWN newest open draft when they have one (never a
@@ -449,14 +480,18 @@ export function useAssessmentEditor({
 
       // Carry forward History only from the patient's latest signed assessment.
       // Red flags are NEVER carried forward (plan section 0 / spec rule 3).
-      const priorAll = await repos.consultationNotes.listByPatient(clinic.id, patientId);
-      const latestSigned = latestCompletedAssessment(priorAll);
-      const safety = safetyHistory(priorAll, { timeZone: clinicTimezone({ timezone: clinic.timezone }) });
+      const { notes: priorAll, visitDates } = await loadPrior();
+      const clinicalDate = await startingDate();
+      const timeZone = clinicTimezone({ timezone: clinic.timezone });
+      const latestSigned = latestCompletedAssessment(priorAll, { visitDates, timeZone, before: { date: clinicalDate } });
+      const safety = safetyHistory(priorAll, { visitDates, timeZone });
 
       const { payload: fresh, previous: prevPayload, previousDate: prevDate } = buildFreshAssessment({
         enrollmentId: enrollment.id,
         mode,
         latestSigned,
+        latestSignedOn: latestSigned && clinicalDateFor(latestSigned, visitDates, timeZone),
+        clinicalDate,
         pathwayFrom: latestPathwayNote(priorAll, enrollment.id),
         today: clinicToday({ timezone: clinic.timezone }),
         safety,
@@ -479,7 +514,7 @@ export function useAssessmentEditor({
     return () => {
       cancelled = true;
     };
-  }, [noteId, existingNote, clinic.id, clinic.timezone, patientId, notifyNoteId, isAdmin, myTherapistId, hydrateFromNote, findOpenDraft]);
+  }, [noteId, existingNote, clinic.id, clinic.timezone, patientId, notifyNoteId, isAdmin, myTherapistId, hydrateFromNote, findOpenDraft, loadPrior, startingDate]);
 
   const startOwnDraft = useCallback(async () => {
     if (!myTherapistId) return;
@@ -514,12 +549,17 @@ export function useAssessmentEditor({
       patientId
     );
     const mode = await consultationNoteService.heavyModeFor(enrollment.id);
-    const priorAll = await repos.consultationNotes.listByPatient(clinic.id, patientId);
-    const safety = safetyHistory(priorAll, { timeZone: clinicTimezone({ timezone: clinic.timezone }) });
+    const { notes: priorAll, visitDates } = await loadPrior();
+    const clinicalDate = await startingDate();
+    const timeZone = clinicTimezone({ timezone: clinic.timezone });
+    const latestSigned = latestCompletedAssessment(priorAll, { visitDates, timeZone, before: { date: clinicalDate } });
+    const safety = safetyHistory(priorAll, { visitDates, timeZone });
     const { payload: fresh, previous: prevPayload, previousDate: prevDate } = buildFreshAssessment({
       enrollmentId: enrollment.id,
       mode,
-      latestSigned: latestCompletedAssessment(priorAll),
+      latestSigned,
+      latestSignedOn: latestSigned && clinicalDateFor(latestSigned, visitDates, timeZone),
+      clinicalDate,
       pathwayFrom: latestPathwayNote(priorAll, enrollment.id),
       today: clinicToday({ timezone: clinic.timezone }),
       safety,
@@ -536,7 +576,7 @@ export function useAssessmentEditor({
     setLastSavedAt(null);
     setSaveIndicator('saved');
     setReady(true);
-  }, [clinic.id, clinic.timezone, patientId, myTherapistId, hydrateFromNote, notifyNoteId]);
+  }, [clinic.id, clinic.timezone, patientId, myTherapistId, hydrateFromNote, notifyNoteId, loadPrior, startingDate]);
 
   useEffect(() => {
     if (!therapistId) {
@@ -757,6 +797,21 @@ export function useAssessmentEditor({
     []
   );
 
+  // The therapist corrects the day (a note written up late). "Last time" is looked up again for the new day.
+  const setAssessmentDate = useCallback(
+    (date: string) => {
+      // A half-typed year ("0202-…") is not a date yet.
+      if (!/^20\d{2}-\d{2}-\d{2}$/.test(date) || date > clinicToday({ timezone: clinic.timezone })) return;
+      const { notes, visitDates } = priorRef.current;
+      const timeZone = clinicTimezone({ timezone: clinic.timezone });
+      const last = latestCompletedAssessment(notes, { exceptId: noteIdRef.current, visitDates, timeZone, before: { date } });
+      setPayload((prev) => ({ ...prev, clinicalDate: date }));
+      setPrevious(last?.assessmentPayload ? upcastToV14(last.assessmentPayload) : null);
+      setPreviousDate(last?.assessmentPayload ? clinicalDateFor(last, visitDates, timeZone) : null);
+    },
+    [clinic.timezone]
+  );
+
   const save = useCallback(
     async (
       nextStatus: 'draft' | 'completed',
@@ -807,7 +862,9 @@ export function useAssessmentEditor({
     const zone = clinicTimezone(clinic ?? {});
     const visitDates = new Map<string, string>();
     for (const v of episodeVisits ?? []) if (v.id && v.visitDate) visitDates.set(v.id, v.visitDate);
-    const date = linkedVisit?.visitDate ?? (existingNote ? clinicalDateFor(existingNote, visitDates, zone) : clinicToday(clinic ?? {}));
+    const date = linkedVisit?.visitDate ??
+      (existingNote?.visitId ? visitDates.get(existingNote.visitId) : undefined) ??
+      (payload.clinicalDate || (existingNote ? clinicalDateFor(existingNote, visitDates, zone) : clinicToday(clinic ?? {})));
     const visits = episodeFmVisits(episodeNotes ?? [], {
       enrollmentId,
       exceptId: persistedNoteId,
@@ -816,7 +873,7 @@ export function useAssessmentEditor({
       zone,
     });
     return { earlierFmVisits: visits, fmVisitDate: date };
-  }, [episodeNotes, episodeVisits, enrollmentId, persistedNoteId, existingNote, linkedVisit, clinic]);
+  }, [episodeNotes, episodeVisits, enrollmentId, persistedNoteId, existingNote, linkedVisit, clinic, payload.clinicalDate]);
 
   const pathway = payload.pathway;
   const episodeBatteryNotes = useMemo(() => {
@@ -849,6 +906,8 @@ export function useAssessmentEditor({
     lastSafety,
     earlierFmVisits,
     fmVisitDate,
+    canSetAssessmentDate: ready && !readOnly && !linkedVisitId,
+    setAssessmentDate,
     episodeBatteryNotes,
     canCollectPayment,
     canUseExercises,

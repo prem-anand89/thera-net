@@ -8,7 +8,7 @@
  * A therapist's edited wording (`narrativeOverrides`) wins: the section prints that text as its lead and drops the
  * generated rows it replaces.
  */
-import { activitiesOf } from './catalogs';
+import { activitiesOf, emptyPayloadV14 } from './catalogs';
 import { homeExercises } from './homeExercises';
 import { outcomeLine } from './outcomes';
 import { jointMobilityText, mobilityTone, type FindingTone } from './jointMobilityScale';
@@ -128,7 +128,7 @@ export interface PrintSection {
 export type SafetyPill = SafetyAlert;
 export interface AssessmentPrintModel {
   /** Title line ("INITIAL ASSESSMENT"). */
-  kind: 'Initial Assessment' | 'Re-assessment' | 'Discharge Summary';
+  kind: 'Initial Assessment' | 'Re-assessment' | 'Discharge Summary' | 'Check-up';
   /** "A-3F9A2C" — from the note id; notes have no stored number. */
   ref: string;
   /** Side of the main complaint, for the dot in the exam table header. */
@@ -191,7 +191,7 @@ function override(
 
 /* ---------------------------------------------------------------- summary */
 
-function summaryOf(p: AssessmentPayloadV14): AssessmentPrintModel['summary'] {
+function summaryOf(p: AssessmentPayloadV14, full: AssessmentPayloadV14): AssessmentPrintModel['summary'] {
   const imp = p.impression;
   const qualifiers = [
     imp?.irritability ? `${imp.irritability.toLowerCase()} irritability` : '',
@@ -200,7 +200,7 @@ function summaryOf(p: AssessmentPayloadV14): AssessmentPrintModel['summary'] {
       : '',
   ].filter(Boolean);
 
-  const safety: SafetyPill[] = safetyAlerts(p);
+  const safety: SafetyPill[] = safetyAlerts(full);
 
   // Examination findings only; the subjective pill repeats the Chief complaint (owner: movement faults stay out too).
   const keyFindings = collectKeyFindings(p)
@@ -713,8 +713,20 @@ export function condenseNormalExam(groups: readonly ExamGroup[]): ExamGroup[] {
     for (const kind of ['rom', 'strength'] as const) {
       const idx = [...normalIdx].filter((i) => g.rows[i]!.kind === kind);
       if (idx.length < 2) continue;
-      const names = idx.map((i) => g.rows[i]!.test).join(', ');
-      normal[kind] = kind === 'rom' ? `Full range: ${names}` : `5/5, symmetrical: ${names}`;
+      // A side that was not tested is never implied: one-sided rows name their side, and only two sides are symmetrical.
+      const rows = idx.map((i) => g.rows[i]!);
+      const both = (r: ExamRow) => Boolean(r.r && r.l);
+      const named = (r: ExamRow) => (both(r) || (!r.r && !r.l) ? r.test : `${r.test} (${r.r ? 'R' : 'L'} only)`);
+      const list = (rs: ExamRow[]) => rs.map(named).join(', ');
+      normal[kind] =
+        kind === 'rom'
+          ? `Full range: ${list(rows)}`
+          : [
+              rows.some(both) ? `5/5, symmetrical: ${list(rows.filter(both))}` : '',
+              rows.some((r) => !both(r)) ? `5/5: ${list(rows.filter((r) => !both(r)))}` : '',
+            ]
+              .filter(Boolean)
+              .join(' · ');
       idx.forEach((i) => drop.add(i));
     }
     if (!drop.size) return g;
@@ -761,6 +773,7 @@ const namedSide = (r: NamedFindingV14): string => (r.side && r.side !== 'Value' 
 
 function namedLine(r: NamedFindingV14, flagPositive = false): Span[] {
   const value = trimmed(r.value);
+  if (!value) return [t(`${r.name.trim()}${namedSide(r)}: ${trimmed(r.note)}`)];
   const positive = flagPositive && /^pos/i.test(value);
   return [
     t(`${r.name.trim()}${namedSide(r)} `),
@@ -902,10 +915,13 @@ function objectiveSection(p: AssessmentPayloadV14, ctx: PrintContext): PrintSect
     const items = list.map((s) => {
       const sideTag = s.side && !hoistedSide ? ` ${s.side}` : '';
       const res = s.result.toLowerCase();
+      // Lachman's "positive (grade 2+)", pivot shift "positive (clunk)"; the therapist's note after it.
+      const grade = trimmed(s.grade);
+      const extra = [grade && (/^\d/.test(grade) ? `grade ${grade}` : grade.toLowerCase()), trimmed(s.note)].filter(Boolean).join(', ');
       return [
         t(`${splitRegionPrefix(s.test.trim()).display}${sideTag} `),
         t(res, s.result === 'Positive' ? { flag: 'concern', strong: true } : {}),
-        ...(trimmed(s.note) ? [t(` (${trimmed(s.note)})`)] : []),
+        ...(extra ? [t(` (${extra})`)] : []),
       ];
     });
     const first = items[0];
@@ -916,7 +932,8 @@ function objectiveSection(p: AssessmentPayloadV14, ctx: PrintContext): PrintSect
   if (testLines.length) rows.push({ label: 'Special tests', lines: testLines });
 
   const named = (label: string, list: NamedFindingV14[] | undefined, flagPositive = false) => {
-    const withValue = (list ?? []).filter((r) => trimmed(r.name) && trimmed(r.value));
+    // A note on its own prints too: what was seen counts even when no rating was picked.
+    const withValue = (list ?? []).filter((r) => trimmed(r.name) && (trimmed(r.value) || trimmed(r.note)));
     if (withValue.length)
       rows.push({
         label,
@@ -924,17 +941,21 @@ function objectiveSection(p: AssessmentPayloadV14, ctx: PrintContext): PrintSect
       });
   };
   // Joint mobility: "grade 2 — slight hypomobility"; considerable 1 / 5 amber, 0 / 6 rust (review 2026-11-28, H4).
-  const mobility = (obj.jointMobility ?? []).filter((r) => trimmed(r.name) && trimmed(r.value));
+  const mobility = (obj.jointMobility ?? []).filter((r) => trimmed(r.name) && (trimmed(r.value) || trimmed(r.note)));
   if (mobility.length)
     rows.push({
       label: 'Joint mobility',
       lines: one(
         ...joinLines(
-          mobility.map((r) => [
-            t(`${r.name.trim()}${namedSide(r)} `),
-            toneSpan(jointMobilityText(r.value), mobilityTone(r.value)),
-            ...(trimmed(r.note) ? [t(` (${trimmed(r.note)})`)] : []),
-          ])
+          mobility.map((r) =>
+            trimmed(r.value)
+              ? [
+                  t(`${r.name.trim()}${namedSide(r)} `),
+                  toneSpan(jointMobilityText(r.value), mobilityTone(r.value)),
+                  ...(trimmed(r.note) ? [t(` (${trimmed(r.note)})`)] : []),
+                ]
+              : namedLine(r)
+          )
         )
       ),
     });
@@ -1097,6 +1118,8 @@ function fmSection(p: AssessmentPayloadV14): PrintSection | null {
   const rows: PrintRow[] = [];
   if (block.sinceLast) rows.push({ label: 'Since last treatment', lines: [[t(block.sinceLast)]] });
   if (block.hypothesis) rows.push({ label: 'Hypothesis', lines: [[t(block.hypothesis, { strong: true })]] });
+  if (block.direction) rows.push({ label: 'Direction', lines: [[t(block.direction)]] });
+  if (block.internal?.length) rows.push({ label: 'Internal', lines: [[t(block.internal.join(' · '))]] });
   if (block.sequence.length) {
     rows.push({ label: 'Sequence', lines: block.sequence.map((s) => [t(s.replace(/^\d+\. /, ''))]), list: 'number' });
   }
@@ -1288,22 +1311,74 @@ function planSection(p: AssessmentPayloadV14): PrintSection | null {
 
 /* ---------------------------------------------------------------- model */
 
+/**
+ * What may print of this note. In a check-up the complaint entered before switching stays in the note but is folded away,
+ * so it does not print anywhere: not in the text, the exam table's order or the body map. Work and sport stay.
+ */
+export function printablePayload(p: AssessmentPayloadV14): AssessmentPayloadV14 {
+  if (!p.checkup) return p;
+  const { occupation, activity, activities, sportLevel, specificDemands } = p.chiefComplaint;
+  return {
+    ...p,
+    chiefComplaint: {
+      ...emptyPayloadV14().chiefComplaint,
+      ...(occupation ? { occupation } : {}),
+      ...(activity ? { activity } : {}),
+      ...(activities ? { activities } : {}),
+      ...(sportLevel ? { sportLevel } : {}),
+      ...(specificDemands ? { specificDemands } : {}),
+    },
+    ...(p.notes ? { notes: { ...p.notes, subjective: undefined } } : {}),
+  };
+}
+
+/** "Knee (R), pain 3/10, affects training". */
+function niggleLine(n: NonNullable<AssessmentPayloadV14['niggles']>[number]): string {
+  const side = n.side === 'Both' ? ' (both sides)' : n.side ? ` (${n.side.charAt(0)})` : '';
+  return [
+    `${regionLabel(n.region as RegionKey)}${side}`,
+    n.nrs !== undefined ? `pain ${n.nrs}/10` : '',
+    n.affectsTraining === undefined ? '' : n.affectsTraining ? 'affects training' : 'does not affect training',
+  ]
+    .filter(Boolean)
+    .join(', ');
+}
+
+function checkupSection(p: AssessmentPayloadV14, ctx: PrintContext): PrintSection {
+  const rows = chiefComplaintSection({ ...p, narrativeOverrides: undefined }, ctx)?.rows ?? [];
+  const niggles = (p.niggles ?? []).map((n) => [t(niggleLine(n))]);
+  return {
+    id: 'chief-complaint',
+    title: 'Check-up',
+    lead: [t(niggles.length ? 'No problem today, apart from the niggles below.' : 'No problem today. No niggles recorded.')],
+    rows: [
+      ...(niggles.length
+        ? [{ label: niggles.length > 1 ? 'Niggles' : 'Niggle', lines: niggles, ...(niggles.length > 1 ? { list: 'bullet' as const } : {}) }]
+        : []),
+      ...rows,
+    ],
+  };
+}
+
 export function assessmentPrintModel(
-  p: AssessmentPayloadV14,
+  full: AssessmentPayloadV14,
   ctx: PrintContext
 ): AssessmentPrintModel {
+  const p = printablePayload(full);
   const side = p.chiefComplaint.side;
   const sections = [
-    chiefComplaintSection(p, ctx),
-    historySafetySection(p, ctx),
+    p.checkup ? checkupSection(p, ctx) : chiefComplaintSection(p, ctx),
+    // Safety reads the whole note: a red flag answered before switching to a check-up still counts.
+    historySafetySection(full, ctx),
     objectiveSection(p, ctx),
     fmSection(p),
     treatmentSection(p),
     planSection(p),
   ].filter((s): s is PrintSection => s !== null);
   return {
-    kind:
-      p.plan.phase === 'Discharge'
+    kind: p.checkup
+      ? 'Check-up'
+      : p.plan.phase === 'Discharge'
         ? 'Discharge Summary'
         : p.noteMode === 'followup'
           ? 'Re-assessment'
@@ -1314,7 +1389,7 @@ export function assessmentPrintModel(
       : side === 'Left'
         ? { complaintSide: 'L' as const }
         : {}),
-    summary: summaryOf(p),
+    summary: summaryOf(p, full),
     sections,
   };
 }

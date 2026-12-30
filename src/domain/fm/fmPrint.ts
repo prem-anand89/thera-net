@@ -67,6 +67,10 @@ export function fmTreatmentLine(fm: FmModuleV1 | undefined): string {
 export interface FmPrintBlock {
   heading: string;
   hypothesis: string | null;
+  /** Ascending / Descending when there is no sequence for it to ride on. */
+  direction?: string;
+  /** Internal segments: "LU R, VRS 4, painful: flexion". */
+  internal?: string[];
   sequence: string[];
   /** Graded points grouped by segment, e.g. { segment: 'GE', points: ['R La 2+ ✓ → 1'] }. */
   points: { segment: string; points: string[] }[];
@@ -81,11 +85,23 @@ export interface FmPrintBlock {
 export function fmPrintBlock(fm: FmModuleV1 | undefined, painNow?: number): FmPrintBlock | null {
   if (!fm) return null;
   const cells = sortedCells(fm);
+  const internal = (fm.segments ?? [])
+    .filter((e) => e.role === 'Int')
+    .map((e) =>
+      [
+        `${e.segment}${e.side ? ` ${e.side === 'Bilateral' ? 'both sides' : sideLetter(e.side)}` : ''}`,
+        ...(e.vrs !== undefined ? [`VRS ${e.vrs}`] : []),
+        ...(e.painful?.length ? [`painful: ${e.painful.join(', ')}`] : []),
+      ].join(', ')
+    );
+  const hypothesis = withDirection(hypothesisLabel(fm.sequence), fm.direction);
   const hasAny = Boolean(
     cells.length ||
       fm.sequence?.length ||
       fm.moVe?.length ||
       fm.symptomTests?.length ||
+      internal.length ||
+      fm.direction ||
       fm.notes ||
       fm.reasoning ||
       fm.postVrs !== undefined ||
@@ -110,7 +126,9 @@ export function fmPrintBlock(fm: FmModuleV1 | undefined, painNow?: number): FmPr
   );
   return {
     heading: 'Fascial Manipulation (FM)',
-    hypothesis: withDirection(hypothesisLabel(fm.sequence), fm.direction),
+    hypothesis,
+    ...(!hypothesis && fm.direction ? { direction: fm.direction } : {}),
+    ...(internal.length ? { internal } : {}),
     sequence: (fm.sequence ?? []).map((p, i) => `${i + 1}. ${p.segment} ${sideLetter(p.side)} ${p.plane}`),
     points: [...groups].map(([segment, points]) => ({ segment, points })),
     moVe: (fm.moVe ?? []).map(moVeLine),

@@ -64,4 +64,15 @@ describe('SportsReportDocument', () => {
     doc({ ...base, impression: undefined, gates: [], tests: [], questionnaires: [], limits: null, clearance: undefined, milestones: [], next: [] });
     for (const id of ['report-impression', 'report-gates', 'report-test-section', 'report-questionnaires', 'report-clearance', 'report-next']) expect(screen.queryByTestId(id)).toBeNull();
   });
+
+  it('says "Injured", never "Operated", when there was no surgery', () => {
+    const { surgeryDate: _s, graft: _g, ...header } = base.header;
+    void _s;
+    void _g;
+    doc({ ...base, header: { ...header, weeks: null, kindLabel: 'Non-operative ACL', nonOperative: true } });
+    expect(screen.getByTestId('report-tests')).toHaveTextContent('Injured (R)');
+    expect(screen.getByTestId('report-basis')).toHaveTextContent('Symmetry is injured ÷ other');
+    expect(screen.getByTestId('sports-report-page')).not.toHaveTextContent(/operated/i);
+    expect(screen.getByTestId('report-header')).toHaveTextContent('No surgery');
+  });
 });

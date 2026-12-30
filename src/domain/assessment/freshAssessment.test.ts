@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ConsultationNote } from '../types';
+import { noteClinicalDate } from '../sports/readMeasure';
 import { emptyPayloadV14 } from './catalogs';
+import { clinicalDateFor } from './clinicalPicture';
 import { buildFreshAssessment, latestCompletedAssessment, latestPathwayNote } from './freshAssessment';
 import type { AssessmentPayloadV14 } from './payload';
 
@@ -29,7 +31,7 @@ describe('latestCompletedAssessment', () => {
       note('sess', '2026-11-25T00:00:00Z', withHistory(), { noteMode: 'session' }),
     ];
     expect(latestCompletedAssessment(notes)?.id).toBe('new');
-    expect(latestCompletedAssessment(notes, 'new')?.id).toBe('old');
+    expect(latestCompletedAssessment(notes, { exceptId: 'new' })?.id).toBe('old');
   });
 });
 
@@ -165,5 +167,45 @@ describe('buildFreshAssessment — lenses (C6)', () => {
     prev.phaseCheck = { phase: 2, startedOn: '2026-11-01', by: 'AK' };
     const r = buildFreshAssessment({ enrollmentId: 'enr', mode: 'followup', latestSigned: note('a', '2026-11-01T09:00:00Z', prev) });
     expect(r.payload.phaseCheck).toBeUndefined();
+  });
+});
+
+describe('clinical date order', () => {
+  const stamped = (d: string) => ({ ...withHistory(), clinicalDate: d });
+  const visits = new Map([['v-oct', '2026-10-05']]);
+
+  it('takes the latest by clinical date, not by last save', () => {
+    const notes = [
+      note('oct', '2026-12-20T00:00:00Z', stamped('2026-12-01'), { visitId: 'v-oct' }), // edited late; the visit's date wins over the stamp
+      note('nov', '2026-11-10T00:00:00Z', stamped('2026-11-10')),
+    ];
+    expect(latestCompletedAssessment(notes, { visitDates: visits })?.id).toBe('nov');
+  });
+
+  it('an October note never shows a December result as "last"', () => {
+    const notes = [
+      note('sep', '2026-09-01T00:00:00Z', withHistory()),
+      note('oct', '2026-10-10T00:00:00Z', stamped('2026-10-10')),
+      note('dec', '2026-12-10T00:00:00Z', stamped('2026-12-10')),
+    ];
+    expect(latestCompletedAssessment(notes, { exceptId: 'oct', before: { date: '2026-10-10' } })?.id).toBe('sep');
+  });
+
+  it('stamps the new note and labels what it carries with the clinical date', () => {
+    const last = note('nov', '2026-12-20T00:00:00Z', stamped('2026-11-10'));
+    const r = buildFreshAssessment({ enrollmentId: 'e', mode: 'followup', latestSigned: last, clinicalDate: '2026-12-30' });
+    expect(r.payload.clinicalDate).toBe('2026-12-30');
+    expect(r.previousDate).toBe('2026-11-10');
+    expect(r.payload.historyCarried?.from).toBe('2026-11-10');
+  });
+
+  it('both date helpers agree: visit, then stamp, then last save', () => {
+    const a = note('a', '2026-12-20T20:00:00Z', stamped('2026-11-10'));
+    const v = { ...a, visitId: 'v-oct' };
+    const old = note('o', '2026-12-20T20:00:00Z', withHistory());
+    for (const [n, want] of [[a, '2026-11-10'], [v, '2026-10-05'], [old, '2026-12-21']] as const) {
+      expect(clinicalDateFor(n, visits, 'Asia/Kolkata')).toBe(want);
+      expect(noteClinicalDate(n, visits, 'Asia/Kolkata')).toBe(want);
+    }
   });
 });

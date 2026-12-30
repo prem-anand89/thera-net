@@ -952,6 +952,7 @@ export function PatientProfilePage() {
               therapistName={nameOfTherapist}
               needsNoteVisitIds={missingNotes.recentIds}
               olderNeedsNoteVisitIds={missingNotes.olderIds}
+              visitDates={visitDates}
               timezone={clinicTimezone(clinic)}
               canWriteNotes={canViewClinicalNotes && visitRows.length > 0}
               noteAction={noteAction}

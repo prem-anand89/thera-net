@@ -154,17 +154,17 @@ export function clinicDayOf(iso: string, timezone?: string | null): string {
 }
 
 /**
- * Clinical date of a note: payload `clinicalDate` / `date` if present, else the visit's date, else the CLINIC day it was
+ * Clinical date of a note, the same order as `clinicalDateFor`: the visit's date, else the date stamped in the payload, else the CLINIC day it was
  * last saved (not the UTC day: a note saved 00:30 in India belongs to that day, not the day before). `timezone` is the
  * clinic's; the clinic default applies when it is not passed.
  */
 export function noteClinicalDate(note: NoteLike, visitDates?: ReadonlyMap<string, string>, timezone?: string | null): string {
+  if (note.visitId && visitDates?.has(note.visitId)) return visitDates.get(note.visitId)!.slice(0, 10);
   const p = note.assessmentPayload;
   if (isRec(p)) {
     const d = str(p.clinicalDate) ?? str(p.assessedOn) ?? str(p.date);
     if (d && /^\d{4}-\d{2}-\d{2}/.test(d)) return d.slice(0, 10);
   }
-  if (note.visitId && visitDates?.has(note.visitId)) return visitDates.get(note.visitId)!.slice(0, 10);
   return clinicDayOf(note.updatedAt, timezone);
 }
 
@@ -359,6 +359,7 @@ function readOutcome(payload: Rec, measureId: string, date: string): MeasureRead
   for (const raw of arr(payload.outcomes)) {
     if (!isRec(raw)) continue;
     const id = (str(raw.id) ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    // `score` is always the one the form shows: computed from the answers, or a typed total that cleared them.
     const score = num(raw.score);
     if (ids.includes(id) && score !== undefined) {
       return { measureId, date, value: score, unit: 'points', source: 'card' };

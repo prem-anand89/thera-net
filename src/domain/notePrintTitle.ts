@@ -17,6 +17,23 @@ export function editedAfterCompletionLine(
   return `Edited after completion on ${dmy(dateInZone(parsed, timeZone))}`;
 }
 
+/**
+ * The line under the note's own date: when it was edited after completion, or when it was last saved if that was another
+ * day (written up late). Null when the note was saved on its own day.
+ */
+export function savedLine(
+  note: { updatedAt: string; editedAfterCompletionAt?: string | null },
+  clinicalDate: string,
+  timeZone: string
+): string | null {
+  const edited = editedAfterCompletionLine(note.editedAfterCompletionAt, timeZone);
+  if (edited) return edited;
+  const at = new Date(note.updatedAt);
+  if (Number.isNaN(at.getTime())) return null;
+  const saved = dateInZone(at, timeZone);
+  return saved === clinicalDate ? null : `Last saved on ${dmy(saved)}`;
+}
+
 export function notePrintTitle(opts: {
   patientName: string;
   mrno?: string | null;
@@ -24,11 +41,14 @@ export function notePrintTitle(opts: {
   isV14: boolean;
   /** v1.4 plan phase: "Discharge" names the file "Discharge Summary". */
   phase?: string | null;
+  checkup?: boolean;
   /** The note's date in the clinic's zone, `YYYY-MM-DD`. */
   date?: string | null;
 }): string {
   const kind = opts.isV14
-    ? opts.phase === 'Discharge'
+    ? opts.checkup
+      ? 'Check-up'
+      : opts.phase === 'Discharge'
       ? 'Discharge Summary'
       : opts.noteMode === 'followup'
         ? 'Re-assessment'

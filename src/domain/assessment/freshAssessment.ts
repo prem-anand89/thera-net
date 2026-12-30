@@ -13,19 +13,40 @@ import type { PathwayRecord } from '../sports/pathway';
 import type { ConsultationNote } from '../types';
 import { emptyPayloadV14 } from './catalogs';
 import { carryChiefComplaint, hasCarriableComplaint } from './carryForward';
+import { clinicalDateFor, compareNotesByClinicalDateDesc } from './clinicalPicture';
 import { carryOutcomes } from './outcomes';
 import type { AssessmentPayloadV14 } from './payload';
 import type { SafetyHistory } from './safetyHistory';
 import { upcastToV14 } from './upcast';
 
-/** The patient's latest completed assessment (never a session note), optionally ignoring one note id. */
+export interface NoteOrder {
+  exceptId?: string;
+  visitDates?: ReadonlyMap<string, string>;
+  timeZone?: string;
+  /** Only assessments before this one: an earlier day, or the same day and saved earlier. */
+  before?: { date: string; updatedAt?: string };
+}
+
+/** The patient's latest completed assessment by clinical date (never a session note); the last save only settles a tie. */
 export function latestCompletedAssessment(
   notes: readonly ConsultationNote[],
-  exceptId?: string
+  { exceptId, visitDates, timeZone, before }: NoteOrder = {}
 ): ConsultationNote | undefined {
-  return [...notes]
+  return notes
     .filter((n) => n.id !== exceptId && n.status === 'completed' && n.noteMode !== 'session' && n.assessmentPayload)
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+    .filter((n) => !before || isBefore(n, before, visitDates, timeZone))
+    .sort((a, b) => compareNotesByClinicalDateDesc(a, b, visitDates, timeZone))[0];
+}
+
+/** Whether a note comes before another in clinical order. Without `updatedAt` everything on the same day counts. */
+export function isBefore(
+  note: ConsultationNote,
+  before: NonNullable<NoteOrder['before']>,
+  visitDates?: ReadonlyMap<string, string>,
+  timeZone?: string
+): boolean {
+  const date = clinicalDateFor(note, visitDates, timeZone);
+  return date < before.date || (date === before.date && note.updatedAt < (before.updatedAt ?? '\uffff'));
 }
 
 /** The patient left or was referred back: that pathway stays with its own episode and is not brought into a new one. */
@@ -66,7 +87,7 @@ export interface FreshAssessment {
   payload: AssessmentPayloadV14;
   /** The latest completed assessment's payload, for the "last:" values; null when there is none. */
   previous: AssessmentPayloadV14 | null;
-  /** Date (YYYY-MM-DD) that assessment was last saved; null when there is none. */
+  /** Clinical date (YYYY-MM-DD) of that assessment; null when there is none. */
   previousDate: string | null;
 }
 
@@ -74,6 +95,10 @@ export function buildFreshAssessment(opts: {
   enrollmentId: string;
   mode: 'initial' | 'followup';
   latestSigned: ConsultationNote | undefined;
+  /** Clinical date of `latestSigned`, when the caller knows the visits' dates. */
+  latestSignedOn?: string;
+  /** The day of the new assessment (YYYY-MM-DD), stamped on it. */
+  clinicalDate?: string;
   /** Where the pathway comes from (`latestPathwayNote`). */
   pathwayFrom?: ConsultationNote;
   /** Clinic today (YYYY-MM-DD) used when re-deriving Since on carry-forward (C12). */
@@ -81,8 +106,9 @@ export function buildFreshAssessment(opts: {
   /** The last answers to the medical precautions (`safetyHistory`, completed assessments only). */
   safety?: SafetyHistory;
 }): FreshAssessment {
-  const { enrollmentId, mode, latestSigned, pathwayFrom, today, safety } = opts;
+  const { enrollmentId, mode, latestSigned, latestSignedOn, clinicalDate, pathwayFrom, today, safety } = opts;
   const payload = emptyPayloadV14(enrollmentId, mode);
+  if (clinicalDate) payload.clinicalDate = clinicalDate;
   // The attached pathway (attachedAt, milestones, events, last confirmed phase) continues into the new visit, also into a
   // new treatment episode.
   const pathway = pathwayFrom ? pathwayIn(pathwayFrom) : undefined;
@@ -98,7 +124,7 @@ export function buildFreshAssessment(opts: {
   }
   const previous = latestSigned?.assessmentPayload ? upcastToV14(latestSigned.assessmentPayload) : null;
   if (latestSigned && previous) {
-    const from = latestSigned.updatedAt.slice(0, 10);
+    const from = latestSignedOn ?? clinicalDateFor(latestSigned);
     const hasHistory = Boolean(
       previous.history.surgeries?.length ||
         previous.history.traumas?.length ||
@@ -136,5 +162,5 @@ export function buildFreshAssessment(opts: {
       if (segments.length) payload.modules = withFm(payload, { version: '1.0', segments }).modules;
     }
   }
-  return { payload, previous, previousDate: previous && latestSigned ? latestSigned.updatedAt.slice(0, 10) : null };
+  return { payload, previous, previousDate: previous && latestSigned ? (latestSignedOn ?? clinicalDateFor(latestSigned)) : null };
 }
