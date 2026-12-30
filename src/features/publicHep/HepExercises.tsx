@@ -32,6 +32,8 @@ export interface HepExercisesProps {
   home: HepHomeData | null;
 }
 
+const logKey = (itemId: string, date: string, session: number) => `${itemId}:${date}:${session}`;
+
 interface Toast { text: string; undo?: () => void }
 
 export function HepExercises({ token, data, credential, onPinNeeded, onForget, onSwitchProgram, onImageError, tab, onTab, home }: HepExercisesProps) {
@@ -75,24 +77,50 @@ export function HepExercises({ token, data, credential, onPinNeeded, onForget, o
   }, [toast]);
 
   // ---- saving a tap ---------------------------------------------------------------------------------------------
+  // What the server holds for each exercise and session today, and how many of its taps are still on their way. When a tap
+  // fails only its own row goes back, to what was really saved, so another tap made at the same moment keeps its tick.
+  const saved = useRef(new Map(data.logs.map((l) => [logKey(l.programItemId, l.logDate, l.sessionIndex), l] as [string, PublicLog | null])));
+  const inFlight = useRef(new Map<string, { count: number; failed: boolean }>());
+
   const run = useCallback(
-    async (next: (l: PublicLog[]) => PublicLog[], requests: Array<() => Promise<PublicResult<object>>>) => {
-      const before = logsRef.current;
-      setLogs(next(before));
+    async (changes: Array<{ itemId: string; date: string; session: number; log: PublicLog | null; request: () => Promise<PublicResult<object>> }>) => {
+      const put = (l: PublicLog[], key: string, log: PublicLog | null) => {
+        const rest = l.filter((x) => logKey(x.programItemId, x.logDate, x.sessionIndex) !== key);
+        return log ? [...rest, log] : rest;
+      };
+      const keyed = changes.map((c) => ({ ...c, key: logKey(c.itemId, c.date, c.session) }));
+      setLogs((l) => keyed.reduce((acc, c) => put(acc, c.key, c.log), l));
       setNotice(null);
-      try {
-        const results = await Promise.all(requests.map((r) => r()));
-        const failed = results.find((r) => !r.ok);
-        if (failed && !failed.ok) {
-          setLogs(before);
-          if (failed.reason === 'pin_needed') onPinNeeded();
-          else if (failed.reason === 'busy') setNotice('Please wait a minute and try again.');
-          else setNotice("That didn't save. Please try again.");
-        }
-      } catch {
-        setLogs(before);
-        setNotice('No connection, so that was not saved. Try again when you are back online.');
+      for (const { key } of keyed) {
+        const cur = inFlight.current.get(key);
+        inFlight.current.set(key, { count: (cur?.count ?? 0) + 1, failed: cur?.failed ?? false });
       }
+      const reasons = await Promise.all(
+        keyed.map(async (c) => {
+          let reason: string | null = null;
+          try {
+            const res = await c.request();
+            if (!res.ok) reason = res.reason;
+          } catch {
+            reason = 'offline';
+          }
+          if (reason === null) saved.current.set(c.key, c.log);
+          const cur = inFlight.current.get(c.key);
+          const left = { count: (cur?.count ?? 1) - 1, failed: (cur?.failed ?? false) || reason !== null };
+          if (left.count > 0) inFlight.current.set(c.key, left);
+          else {
+            inFlight.current.delete(c.key);
+            if (left.failed) setLogs((l) => put(l, c.key, saved.current.get(c.key) ?? null));
+          }
+          return reason;
+        }),
+      );
+      const failed = reasons.filter((r): r is string => r !== null);
+      if (failed.length === 0) return;
+      if (failed.includes('pin_needed')) onPinNeeded();
+      else if (failed.includes('offline')) setNotice('No connection, so that was not saved. Try again when you are back online.');
+      else if (failed.includes('busy')) setNotice('Please wait a minute and try again.');
+      else setNotice("That didn't save. Please try again.");
     },
     [onPinNeeded],
   );
@@ -100,14 +128,14 @@ export function HepExercises({ token, data, credential, onPinNeeded, onForget, o
   const logOf = (item: PublicHepItem, s: number, skipped: boolean, reason: SkipReason | null): PublicLog => ({
     programItemId: item.id, logDate: today, sessionIndex: s as SessionsPerDay, skipped, skipReason: reason, completedAt: new Date().toISOString(),
   });
-  const without = (l: PublicLog[], item: PublicHepItem, s: number) => l.filter((x) => !(x.programItemId === item.id && x.logDate === today && x.sessionIndex === s));
   const submit = (item: PublicHepItem, s: number, skipped: boolean, reason: SkipReason | null) => () =>
     publicHepService.submitExerciseLog({ ...credential(), itemId: item.id, sessionIndex: s as SessionsPerDay, logDate: today, skipped, skipReason: reason });
   const undoCall = (item: PublicHepItem, s: number) => () => publicHepService.undoExerciseLog({ ...credential(), itemId: item.id, sessionIndex: s as SessionsPerDay, logDate: today });
 
-  const markDone = (item: PublicHepItem, s: number) => run((l) => [...without(l, item, s), logOf(item, s, false, null)], [submit(item, s, false, null)]);
-  const skip = (item: PublicHepItem, s: number, reason: SkipReason) => run((l) => [...without(l, item, s), logOf(item, s, true, reason)], [submit(item, s, true, reason)]);
-  const undo = (item: PublicHepItem, s: number) => run((l) => without(l, item, s), [undoCall(item, s)]);
+  const logChange = (item: PublicHepItem, s: number, skipped: boolean, reason: SkipReason | null) => ({ itemId: item.id, date: today, session: s, log: logOf(item, s, skipped, reason), request: submit(item, s, skipped, reason) });
+  const markDone = (item: PublicHepItem, s: number) => run([logChange(item, s, false, null)]);
+  const skip = (item: PublicHepItem, s: number, reason: SkipReason) => run([logChange(item, s, true, reason)]);
+  const undo = (item: PublicHepItem, s: number) => run([{ itemId: item.id, date: today, session: s, log: null, request: undoCall(item, s) }]);
 
   function toggle(item: PublicHepItem) {
     const status = statusOf(item, logsRef.current, today, activeSession);
@@ -118,16 +146,10 @@ export function HepExercises({ token, data, credential, onPinNeeded, onForget, o
   }
 
   function sectionDone(list: PublicHepItem[]) {
-    void run(
-      (l) => list.reduce((acc, item) => [...without(acc, item, activeSession), logOf(item, activeSession, false, null)], l),
-      list.map((item) => submit(item, activeSession, false, null)),
-    );
+    void run(list.map((item) => logChange(item, activeSession, false, null)));
   }
   function sectionSkip(list: PublicHepItem[], reason: SkipReason) {
-    void run(
-      (l) => list.reduce((acc, item) => [...without(acc, item, activeSession), logOf(item, activeSession, true, reason)], l),
-      list.map((item) => submit(item, activeSession, true, reason)),
-    );
+    void run(list.map((item) => logChange(item, activeSession, true, reason)));
   }
 
   // ---- the one-exercise screen ----------------------------------------------------------------------------------

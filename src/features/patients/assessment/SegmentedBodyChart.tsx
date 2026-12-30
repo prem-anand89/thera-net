@@ -865,7 +865,7 @@ export function SegmentedBodyChart({
                       onRemoveMark?.(normalizedMarkSegment);
                       setMarkMenuOpen(false);
                     }}
-                    className="inline-flex items-center rounded-md border border-[var(--rust)]/40 bg-[var(--rust-light)] px-2 py-0.5 text-[11px] font-medium text-[var(--rust)] transition-colors hover:border-[var(--rust)] disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex items-center rounded-md border border-[var(--rust)]/40 bg-[var(--rust-light)] px-2 py-0.5 text-[11px] font-medium text-[var(--rust-text)] transition-colors hover:border-[var(--rust)] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     Remove mark
                   </Button>

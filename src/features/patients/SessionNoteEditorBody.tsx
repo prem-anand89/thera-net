@@ -581,7 +581,7 @@ export function SessionNoteEditorView({
           )}
 
           {error && (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--rust)]/40 bg-[var(--rust-light)] px-3.5 py-2 text-sm text-[var(--rust)]">
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--rust)]/40 bg-[var(--rust-light)] px-3.5 py-2 text-sm text-[var(--rust-text)]">
               <span>{error}</span>
               <Button type="button" onClick={() => setError(null)} aria-label="Dismiss error">
                 ✕
@@ -593,7 +593,7 @@ export function SessionNoteEditorView({
             <div
               role="alert"
               data-testid="session-sync-failed-banner"
-              className="rounded-xl border border-[var(--rust)]/40 bg-[var(--rust-light)] px-3.5 py-2 text-sm text-[var(--rust)]"
+              className="rounded-xl border border-[var(--rust)]/40 bg-[var(--rust-light)] px-3.5 py-2 text-sm text-[var(--rust-text)]"
             >
               <strong>Not synced — your changes are only on this device.</strong>
               {syncError ? ` ${syncError}` : ''}

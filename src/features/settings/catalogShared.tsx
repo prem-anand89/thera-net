@@ -47,7 +47,7 @@ export function NameCheckNote<T extends NamedItem>({
     <div
       role={block ? 'alert' : 'status'}
       className={`mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-md px-3 py-2 text-xs ${
-        block ? 'bg-[var(--rust-light)] text-[var(--rust)]' : 'bg-[var(--amber-light)] text-[var(--amber-strong)]'
+        block ? 'bg-[var(--rust-light)] text-[var(--rust-text)]' : 'bg-[var(--amber-light)] text-[var(--amber-strong)]'
       }`}
     >
       <span>{text}</span>

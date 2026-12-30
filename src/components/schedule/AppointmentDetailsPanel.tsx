@@ -45,7 +45,7 @@ export function AttendanceNote({ attendance }: { attendance: Attendance | null }
       : `${attendance.noShows} no-show${attendance.noShows === 1 ? '' : 's'}`;
   const advice = level === 'high' ? ' Call to confirm.' : level === 'low' ? ' Consider calling to confirm.' : '';
   return (
-    <p className={`rounded-lg px-3 py-2 text-xs ${level === 'high' ? 'bg-[var(--rust-light)] text-[var(--rust)]' : 'bg-[var(--amber-light)] text-[var(--amber-strong)]'}`}>
+    <p className={`rounded-lg px-3 py-2 text-xs ${level === 'high' ? 'bg-[var(--rust-light)] text-[var(--rust-text)]' : 'bg-[var(--amber-light)] text-[var(--amber-strong)]'}`}>
       ! {what} in the last 6 months{attendance.attended ? ` · attended ${attendance.attended}` : ''}.{advice}
     </p>
   );
@@ -481,7 +481,7 @@ export function AppointmentDetailsPanel({
           )}
         </div>
         {active && canManage && !therapistPhone && (
-          <p className="text-[11px] text-[var(--muted)]">Add {therapistName}'s phone in Settings → Team to message them.</p>
+          <p className="text-[11px] text-[var(--muted)]">Add {therapistName}'s phone in Team → Staff to message them.</p>
         )}
       </aside>
       <ConfirmDialog
@@ -489,7 +489,7 @@ export function AppointmentDetailsPanel({
         title={walkIn ? `Remove ${appointment.patientName} from today's queue?` : 'Cancel this appointment?'}
         message={
           walkIn ? (
-            'If they come back later, add them again with Add to queue.'
+            'If they come back later, add them again with + Check in on the Workspace.'
           ) : (
           <>
             {appointment.patientName} · {dateLabel}, {minutesLabel(start)}. The time becomes free again.

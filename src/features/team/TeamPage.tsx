@@ -12,6 +12,7 @@ import type { PeopleFilter } from '@/features/team/people/peopleRows';
 import { ApprovalsButton, ApprovalsPanel, ApprovalsSide } from './approvals/ApprovalsPanel';
 import { AttendanceRulesCard } from './attendance/AttendanceRulesCard';
 import { AttendanceTab } from './attendance/AttendanceTab';
+import { TabStrip, tapBand5 } from '@/components/ui';
 import { TEAM_TAB_LABELS, clinicOpenNow, resolveTeamTab, teamTabsFor, type TeamTab } from './teamTabs';
 import { useTeamHours } from './useTeamHours';
 
@@ -127,7 +128,7 @@ export function TeamPage({
         <div className="flex items-center justify-between gap-2">
           {tabs.length > 1 ? (
             // The same pill tabs as Ledger.
-            <div role="tablist" aria-label="Team sections" className="hide-scrollbar flex w-fit min-w-0 gap-0.5 overflow-x-auto rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5 sm:gap-1 sm:p-1">
+            <TabStrip look="rounded-full bg-[var(--surface)]" role="tablist" aria-label="Team sections">
               {tabs.map((t) => {
                 const selected = active === t;
                 return (
@@ -136,14 +137,14 @@ export function TeamPage({
                     type="button"
                     role="tab"
                     aria-selected={selected}
-                    className={`whitespace-nowrap rounded-full px-1.5 py-1 text-xs font-medium transition-colors min-[380px]:px-2.5 sm:px-4 sm:py-1.5 sm:text-sm ${selected ? 'bg-[var(--teal)] text-white shadow-sm' : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'}`}
+                    className={`${tapBand5} whitespace-nowrap rounded-full px-1.5 py-1 text-xs font-medium transition-colors min-[380px]:px-2.5 sm:px-4 sm:py-1.5 sm:text-sm ${selected ? 'bg-[var(--teal)] text-white shadow-sm' : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'}`}
                     onClick={() => onTabChange(t)}
                   >
                     {TEAM_TAB_LABELS[t]}
                   </button>
                 );
               })}
-            </div>
+            </TabStrip>
           ) : (
             <span />
           )}

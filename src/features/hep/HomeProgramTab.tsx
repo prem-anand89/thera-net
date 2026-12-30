@@ -169,7 +169,7 @@ export function HomeProgramTab({ patientId }: { patientId: string }) {
           {(attention.length > 0 || pain || painSeen[prog.id]) && (
             <section aria-label="Alerts" className="space-y-2">
               {(pain || painSeen[prog.id]) && (
-                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-xl bg-[var(--rust-light)] px-3.5 py-2.5 text-sm text-[var(--rust)]">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-xl bg-[var(--rust-light)] px-3.5 py-2.5 text-sm text-[var(--rust-text)]">
                   <span><span className="font-semibold">{painSeen[prog.id] ?? pain?.label}</span>{painSeen[prog.id] && <span className="text-[var(--muted)]"> · Reviewed ✓ just now</span>}</span>
                   <span className="flex flex-wrap gap-1.5">
                     {tel && <a href={tel} className={`${pillSmNeutral} inline-flex items-center`}>Call</a>}

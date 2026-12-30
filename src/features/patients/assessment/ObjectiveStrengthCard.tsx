@@ -1008,7 +1008,7 @@ export function ObjectiveStrengthCard({
                           }
                           className={`rounded-full border px-1.5 py-0.5 text-hint font-medium transition-colors disabled:opacity-50 ${
                             sideRow?.painful
-                              ? 'border-[var(--rust)] bg-[var(--rust-light)] text-[var(--rust)]'
+                              ? 'border-[var(--rust)] bg-[var(--rust-light)] text-[var(--rust-text)]'
                               : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--rust)] hover:text-[var(--rust)]'
                           }`}
                         >

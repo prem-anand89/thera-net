@@ -25,7 +25,7 @@ const FILTERS: Array<{ key: ProgramBucket; label: string }> = [
   { key: 'attention', label: 'Needs attention' }, { key: 'active', label: 'Active' }, { key: 'ending', label: 'Ending this week' }, { key: 'ended', label: 'Recently ended' }, { key: 'past', label: 'Archived' },
 ];
 const TONE_CLASS: Record<SignalTone, string> = {
-  red: 'bg-[var(--rust-light)] text-[var(--rust)]',
+  red: 'bg-[var(--rust-light)] text-[var(--rust-text)]',
   amber: 'bg-[var(--amber-light)] text-[var(--amber-strong)]',
   blue: 'bg-[var(--sky-light,var(--teal-light))] text-[var(--sky,var(--teal-strong))]',
   green: 'bg-[var(--moss-light,var(--teal-light))] text-[var(--moss,var(--teal-strong))]',

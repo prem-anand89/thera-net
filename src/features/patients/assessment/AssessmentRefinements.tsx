@@ -277,7 +277,7 @@ export function CompleteReminderSheet({
                 }}
                 className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs font-medium transition-colors ${
                   item.tone === 'concern'
-                    ? 'border-[var(--rust)]/40 bg-[var(--rust-light)] font-semibold text-[var(--rust)] hover:border-[var(--rust)]'
+                    ? 'border-[var(--rust)]/40 bg-[var(--rust-light)] font-semibold text-[var(--rust-text)] hover:border-[var(--rust)]'
                     : 'border-[var(--border)] bg-[var(--paper)] text-[var(--ink)] hover:border-[var(--teal)] hover:text-[var(--teal-strong)]'
                 }`}
               >

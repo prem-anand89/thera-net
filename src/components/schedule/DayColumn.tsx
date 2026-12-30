@@ -376,19 +376,19 @@ export function DayColumn({
               />
             ) : multi ? (
               tinyLane ? (
-                <span className="block truncate text-center text-[10px] font-semibold leading-tight">
+                <span className="block truncate text-center text-[11px] font-semibold leading-tight">
                   {style.mark && <span aria-hidden>{style.mark}</span>}
                   {initials(appointment.patientName)}
                 </span>
               ) : narrowLane ? (
                 // Two or three lanes in a narrow column: the first name still fits, and the therapist below it.
                 <>
-                  <span className="block truncate text-[10px] tracking-tight font-semibold leading-tight">
+                  <span className="block truncate text-[11px] tracking-tight font-semibold leading-tight">
                     {style.mark && <span aria-hidden>{style.mark}</span>}
                     {appointment.patientName.trim().split(/\s+/)[0]}
                   </span>
                   {pill && geometry.height >= 34 && (
-                    <span className="block truncate text-[9px] leading-tight opacity-70" data-lane-therapist>
+                    <span className="block truncate text-[11px] leading-tight opacity-80" data-lane-therapist>
                       {pill.name}
                     </span>
                   )}
@@ -397,7 +397,7 @@ export function DayColumn({
                 <>
                   {pill && (
                     <span
-                      className="mb-px inline-block max-w-full truncate rounded px-1 text-[10px] font-medium leading-4 text-[var(--ink)]"
+                      className="mb-px inline-block max-w-full truncate rounded px-1 text-[11px] font-medium leading-4 text-[var(--ink)]"
                       style={{ background: `color-mix(in srgb, ${colorFor(appointment)} 28%, var(--surface))` }}
                       data-therapist-pill
                     >
@@ -446,7 +446,7 @@ export function DayColumn({
             ) : (
               <div className="flex h-full w-full flex-col justify-start overflow-hidden px-1 py-0.5 leading-tight text-left">
                 <div className="flex items-center justify-between gap-0.5 w-full">
-                  <span className="truncate text-[10px] font-semibold text-[var(--ink)]">
+                  <span className="truncate text-[11px] font-semibold text-[var(--ink)]">
                     {appointment.patientName}
                   </span>
                   {flags.length > 0 && (
@@ -454,7 +454,7 @@ export function DayColumn({
                   )}
                 </div>
                 {geometry.height >= 26 && (
-                  <span className="truncate text-[9px] font-medium opacity-75">
+                  <span className="truncate text-[11px] font-medium opacity-80">
                     {minutesLabel(start)}
                   </span>
                 )}
@@ -497,7 +497,7 @@ export function DayColumn({
       {drag?.ghost && drag.ghost.columnKey === drag.columnKey && (
         <div
           className={`pointer-events-none absolute inset-x-1 z-[4] rounded-md border-2 border-dashed px-1.5 py-0.5 text-[11px] font-medium ${
-            drag.ghost.valid ? 'border-[var(--teal)] bg-[var(--teal-light)]/70 text-[var(--teal)]' : 'border-[var(--rust)] bg-[var(--rust-light)]/70 text-[var(--rust)]'
+            drag.ghost.valid ? 'border-[var(--teal)] bg-[var(--teal-light)]/70 text-[var(--teal)]' : 'border-[var(--rust)] bg-[var(--rust-light)]/70 text-[var(--rust-text)]'
           }`}
           style={{
             top: (drag.ghost.start - hours.startHour * 60) * pxPerMinute,

@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { Navigate, useNavigate, useSearch } from '@tanstack/react-router';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
-import { ChipCount, LoadingRows } from '@/components/ui';
+import { ChipCount, LoadingRows, TabStrip, tapBand5 } from '@/components/ui';
 import { addDaysISO, type ExerciseTemplate } from '@/domain/hep';
 import type { ProgramBundle } from '@/services/hepService';
 import { HEP_TABS, type HepSearch, type HepTab } from './hepSearch';
@@ -51,14 +51,14 @@ export function HepPage() {
   return (
     <div className="space-y-5">
       <h1 className="font-display text-lg font-semibold text-[var(--ink)] sm:sr-only">HEP</h1>
-      <div className="hide-scrollbar flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5 sm:gap-1 sm:p-1" role="tablist" aria-label="HEP sections">
+      <TabStrip look="rounded-full bg-[var(--surface)]" role="tablist" aria-label="HEP sections">
         {HEP_TABS.map((t) => (
-          <button key={t} type="button" role="tab" aria-selected={tab === t} className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition-colors sm:px-4 sm:py-1.5 sm:text-sm ${tab === t ? 'bg-[var(--teal)] text-white shadow-sm' : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'}`} onClick={() => void navigate({ to: '/hep', search: { tab: t } })}>
+          <button key={t} type="button" role="tab" aria-selected={tab === t} className={`${tapBand5} whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition-colors sm:px-4 sm:py-1.5 sm:text-sm ${tab === t ? 'bg-[var(--teal)] text-white shadow-sm' : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'}`} onClick={() => void navigate({ to: '/hep', search: { tab: t } })}>
             {LABELS[t]}
             {t === 'programs' && attentionCount != null && attentionCount > 0 && <ChipCount n={attentionCount} />}
           </button>
         ))}
-      </div>
+      </TabStrip>
       {tab === 'library' && <LibraryTab onStarter={() => setStarterOpen(true)} />}
       {tab === 'templates' && <TemplatesTab reloadKey={reloadKey} onUse={(template) => setSheet({ template })} />}
       {tab === 'programs' && (

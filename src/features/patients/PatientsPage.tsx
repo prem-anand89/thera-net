@@ -45,6 +45,7 @@ import {
   pillSmAttention,
   pillSmAccent,
   pillSmNeutral,
+  tapBand5,
 } from '@/components/ui';
 import { Pager, usePagination } from '@/components/Pager';
 import { EmptyState } from '@/components/EmptyState';
@@ -461,7 +462,7 @@ export function PatientsList() {
                 key={c.key}
                 type="button"
                 aria-pressed={chip === c.key}
-                className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                className={`${tapBand5} shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
                   chip === c.key
                     ? 'bg-[var(--teal)] text-white shadow-sm'
                     : 'text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)]'

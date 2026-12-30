@@ -134,7 +134,7 @@ export function SingleVisitPatientsCard({
       );
     }
     return (
-      <span className="font-num rounded-md bg-[var(--rust-light)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--rust)]">
+      <span className="font-num rounded-md bg-[var(--rust-light)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--rust-text)]">
         {days}d ago
       </span>
     );
@@ -176,7 +176,7 @@ export function SingleVisitPatientsCard({
                   setFilter('needs_review');
                   setIsExpanded(true);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--rust)]/30 bg-[var(--rust-light)] px-3 py-1 text-xs font-semibold text-[var(--rust)] shadow-2xs hover:bg-[var(--rust)] hover:text-white transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--rust)]/30 bg-[var(--rust-light)] px-3 py-1 text-xs font-semibold text-[var(--rust-text)] shadow-2xs hover:bg-[var(--rust)] hover:text-white transition-colors cursor-pointer"
                 title="Filter to patients needing review"
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-[var(--rust)]" aria-hidden="true" />

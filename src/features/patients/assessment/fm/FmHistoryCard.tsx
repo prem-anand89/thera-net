@@ -34,7 +34,7 @@ import { FmCardHeader } from './FmCardHeader';
 const TONE: Readonly<Record<FmHistoryRow['tone'], { stripe: string; pill: string }>> = {
   rust: {
     stripe: 'shadow-[inset_4px_0_0_var(--rust)]',
-    pill: 'bg-[var(--rust-light)] text-[var(--rust)]',
+    pill: 'bg-[var(--rust-light)] text-[var(--rust-text)]',
   },
   amber: {
     stripe: 'shadow-[inset_4px_0_0_var(--amber)]',

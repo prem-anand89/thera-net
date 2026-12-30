@@ -41,7 +41,7 @@ import {
   type UUID,
   type Visit,
 } from '@/domain/types';
-import { btnPrimary, pillPrimary, th, thNum, td, tdNum, SectionCard, StatTile, KebabMenu, menuItem, chipSelectChevron, pillSmPrimary, pillSmNeutral, pillSmDanger } from '@/components/ui';
+import { btnPrimary, pillPrimary, th, thNum, td, tdNum, SectionCard, StatTile, KebabMenu, menuItem, chipSelectChevron, pillSmPrimary, pillSmNeutral, pillSmDanger, TabStrip, tapBand5 } from '@/components/ui';
 import { Pager, usePagination } from '@/components/Pager';
 import { EmptyState } from '@/components/EmptyState';
 import { loadLedgerPrefs, presetRange, saveLedgerPrefs } from './ledgerPrefs';
@@ -317,7 +317,7 @@ function DueToggle({
       title={active ? 'Showing unpaid visits only. Tap to show all.' : 'Show only unpaid visits'}
       className={`min-h-8 rounded-md px-2.5 py-1 font-num font-bold transition-colors ${active
         ? 'bg-[var(--rust)] text-white hover:bg-[var(--rust)]/90'
-        : 'bg-[var(--rust-light)] text-[var(--rust)] hover:bg-[var(--rust-light)]/80'
+        : 'bg-[var(--rust-light)] text-[var(--rust-text)] hover:bg-[var(--rust-light)]/80'
         }`}
       onClick={onToggle}
     >
@@ -363,6 +363,8 @@ export function LedgerPage() {
   const recordsView: RecordsView = search.tab ?? 'visits';
   // Keep the open tab in view when the strip scrolls (five tabs do not fit a 360px phone): on first show and on every
   // change, centre it inside the strip. Only the strip scrolls, never the page.
+  /** The unpaid bills list on a phone or iPad, closed until tapped. */
+  const [unpaidOpen, setUnpaidOpen] = useState(false);
   const tabStripRef = useRef<HTMLDivElement>(null);
   const firstTabScroll = useRef(true);
   useEffect(() => {
@@ -920,14 +922,14 @@ export function LedgerPage() {
           phone bar's + is Log visit). */}
       <h1 className="sr-only">Ledger</h1>
       <div className="flex flex-wrap items-center gap-2">
-        <div ref={tabStripRef} role="tablist" aria-label="Ledger sections" className="hide-scrollbar flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5 sm:gap-1 sm:p-1">
+        <TabStrip look="rounded-full bg-[var(--surface)]" ref={tabStripRef} role="tablist" aria-label="Ledger sections">
           {filterLedgerTabs({ canBill, canViewPastInvoices, canCollectPayment, canViewCredits, entitlementsLoading, hideBillingTabs }).map((v) => (
             <button
               key={v.key}
               type="button"
               role="tab"
               aria-selected={recordsView === v.key}
-              className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition-colors last:mr-1.5 sm:px-4 sm:py-1.5 sm:text-sm sm:last:mr-0 ${recordsView === v.key
+              className={`${tapBand5} whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition-colors last:mr-1.5 sm:px-4 sm:py-1.5 sm:text-sm sm:last:mr-0 ${recordsView === v.key
                 ? 'bg-[var(--teal)] text-white shadow-sm'
                 : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
                 }`}
@@ -936,7 +938,7 @@ export function LedgerPage() {
               {v.label}
             </button>
           ))}
-        </div>
+        </TabStrip>
         {filteredPatient && recordsView === 'visits' && (
           <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--teal-light)] py-1 pl-3 pr-1.5 text-xs text-[var(--teal-strong)]">
             <span>
@@ -1109,6 +1111,25 @@ export function LedgerPage() {
         department !== 'ward' &&
         outstanding &&
         outstanding.rows.length > 0 && (
+          <>
+          {/* Phone and iPad: one line, so twenty bills don't push today's visits off the screen. Desktop shows the card. */}
+          <button
+            type="button"
+            aria-expanded={unpaidOpen}
+            aria-controls="ledger-unpaid"
+            className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-left text-sm text-[var(--ink)] desktop:hidden"
+            onClick={() => setUnpaidOpen((v) => !v)}
+          >
+            <span>
+              <span className="font-semibold">{outstanding.count} unpaid {outstanding.count === 1 ? 'bill' : 'bills'}</span>{' '}
+              <span className="text-xs text-[var(--muted)]">· all dates</span>
+            </span>
+            <span className="flex shrink-0 items-center gap-2">
+              <span className="font-num font-semibold">{formatAmount(outstanding.totalPaise)}</span>
+              <span aria-hidden className={`text-[var(--muted)] transition-transform motion-reduce:transition-none ${unpaidOpen ? 'rotate-180' : ''}`}>▾</span>
+            </span>
+          </button>
+          <div id="ledger-unpaid" className={unpaidOpen ? '' : 'hidden desktop:block'}>
           <SectionCard title="Unpaid invoices">
             <div className="mb-4 flex gap-4">
               <StatTile label="Invoiced, unpaid" value={formatAmount(outstanding.totalPaise)} />
@@ -1218,6 +1239,8 @@ export function LedgerPage() {
               </table>
             </div>
           </SectionCard>
+          </div>
+          </>
         )}
 
       {recordsView === 'visits' && assistedVisits.length > 0 && (

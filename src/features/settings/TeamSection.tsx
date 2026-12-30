@@ -1123,7 +1123,7 @@ export function Therapists({
       {/* Over the limit is said in Needs attention instead. */}
       {canAdmin && therapistsFull && !therapistsOver && <LockedInviteRow tier={entitlements.tier} />}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div ref={chipRowRef} className="-mx-4 flex flex-nowrap gap-2 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 [&::-webkit-scrollbar]:hidden">
+        <div ref={chipRowRef} className="-mx-4 flex flex-nowrap gap-2 overflow-x-auto px-4 pointer-coarse:-my-1 pointer-coarse:py-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 [&::-webkit-scrollbar]:hidden">
           {visibleFilters.map(({ key, label }) => (
             <button
               key={key}

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Pill, chipSelect, chipSelectChevron as chevron, segTrack, segOption } from '@/components/ui';
+import { Pill, chipSelect, chipSelectChevron as chevron, segTrack, segOption, tapBand4 } from '@/components/ui';
 import { addDays, filterHistory, minutesLabel, minutesOfDay, toLocalDateStr } from '@/domain/schedule';
 import { APPOINTMENT_STATUS_LABEL, APPOINTMENT_STATUS_TONE } from '@/domain/appointmentStatus';
 import { appointmentReason, patientFlags, type PatientFlagContext } from '@/domain/patientFlags';
@@ -110,7 +110,7 @@ export function HistoryView({
   const counters = (
     [
       ['arrived', `${counts.arrived} attended`, 'bg-[var(--moss-light)] text-[var(--moss-strong)]', counts.arrived],
-      ['no_show', `${counts.no_show} no-show${counts.no_show === 1 ? '' : 's'}`, 'bg-[var(--rust-light)] text-[var(--rust)]', counts.no_show],
+      ['no_show', `${counts.no_show} no-show${counts.no_show === 1 ? '' : 's'}`, 'bg-[var(--rust-light)] text-[var(--rust-text)]', counts.no_show],
       ['cancelled', `${counts.cancelled} cancelled`, 'bg-[var(--slate-light)] text-[var(--slate)]', counts.cancelled],
     ] as const
   ).filter(([key, , , count]) => count > 0 || status === key);
@@ -189,7 +189,7 @@ export function HistoryView({
                 type="button"
                 aria-pressed={status === key}
                 onClick={() => setStatus((current) => (current === key ? '' : key))}
-                className={`inline-flex min-h-[26px] shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs ${tone} ${status === key ? 'font-semibold ring-1 ring-current' : 'font-medium'}`}
+                className={`${tapBand4} inline-flex min-h-[26px] shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs ${tone} ${status === key ? 'font-semibold ring-1 ring-current' : 'font-medium'}`}
               >
                 {label}
               </button>
