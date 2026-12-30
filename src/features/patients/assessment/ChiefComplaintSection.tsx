@@ -1620,6 +1620,15 @@ export function ChiefComplaintSection({
                       last: {prevNrs.current}/10
                     </span>
                   )}
+                  {!bestWorstOpen && (prevNrs?.best !== undefined || prevNrs?.worst !== undefined) && (
+                    <span data-testid="nrs-last-range" className="font-num text-xs text-[var(--muted)] tabular-nums">
+                      last{' '}
+                      {[
+                        prevNrs.best !== undefined ? `best: ${prevNrs.best}/10` : '',
+                        prevNrs.worst !== undefined ? `worst: ${prevNrs.worst}/10` : '',
+                      ].filter(Boolean).join(', ')}
+                    </span>
+                  )}
                 </div>
 
                 {bestWorstOpen && (
@@ -2507,6 +2516,19 @@ export function ChiefComplaintSection({
                                       });
                                     }}
                                   />
+                                  {(() => {
+                                    const was = previous?.chiefComplaint.secondaryComplaints?.find((x) => x.id === row.id);
+                                    const text = [
+                                      was?.nrs?.current !== undefined ? `${was.nrs.current}/10` : '',
+                                      was?.nrs?.worst !== undefined ? `worst ${was.nrs.worst}/10` : '',
+                                      was?.severity && !was.nrs ? was.severity : '',
+                                    ].filter(Boolean).join(', ');
+                                    return text ? (
+                                      <span data-testid="sec-nrs-last" className="font-num block text-xs text-[var(--muted)] tabular-nums">
+                                        last: {text}
+                                      </span>
+                                    ) : null;
+                                  })()}
                                   {openSecWorstIds.has(row.id) || row.nrs?.worst !== undefined ? (
                                     <div className="space-y-1">
                                       <span className="block text-hint font-medium text-[var(--muted)]">

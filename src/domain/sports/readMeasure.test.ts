@@ -238,6 +238,14 @@ describe('readMeasure: session pins and robustness', () => {
     expect(readMeasure(n, 'acl.hop.single')).toBeNull();
   });
 
+  it('a repeated value stays an earlier result after the note is completed', () => {
+    const n = note('s', '2026-03-05', {
+      kind: 'session', objective: 'x',
+      measures: [{ name: 'Hop', measureId: 'acl.hop.single', unit: 'cm', value: '151', right: '151', left: '168', carried: false, measuredOn: '2026-02-20' }],
+    }, { noteMode: 'session' });
+    expect(readMeasure(n, 'acl.hop.single')).toBeNull();
+  });
+
   it('gives a landing-only leg no number, so LSI treats it as one leg missing', () => {
     const n = note('a', '2026-03-01', tests({
       measureId: 'acl.hop.single', right: { trials: [160] }, left: {}, landing: { R: { quality: 'good' }, L: { quality: 'fair' } },

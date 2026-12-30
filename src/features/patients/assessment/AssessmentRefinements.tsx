@@ -10,6 +10,7 @@ import {
   useState,
 } from 'react';
 import { Button } from '@/components/Button';
+import { safetyParts } from '@/domain/assessment/sentences/safety';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import type { AssessmentSectionKey } from './useAssessmentEditor';
 
@@ -142,10 +143,15 @@ export function getCompleteReminders(
       payload.screening.redFlagBulkNegative ||
       Object.keys(redFlags).length > 0,
   );
-  if (!safetyScreened) {
+  // One answer is not a screening: remind while any red flag that applies is open. Notes completed before that rule keep theirs.
+  const open = payload.screening.redFlagScope ? safetyParts(payload, 'fold') : null;
+  const partly = open !== null && open.answered > 0 && open.unansweredShort.length > 0;
+  if (open ? open.unansweredShort.length > 0 : !safetyScreened) {
     items.push({
       key: 'safety',
-      label: 'Safety not screened',
+      label: partly
+        ? `${open.unansweredShort.length} of ${open.applicable} red flags not answered`
+        : 'Safety not screened',
       section: 'safety',
       tone: 'neutral',
     });

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { formatDateDMY } from '@/domain/fiscalYear';
 import { Button } from '@/components/Button';
 import { pillAccent, pillSmDanger } from '@/components/ui';
 import { carryOutcomes, type OutcomeEntryV14 } from '@/domain/assessment/outcomes';
@@ -36,14 +37,38 @@ function formatDelta(current: string, last: string, unit?: string): string | nul
   return `${sign}${unit ?? ''}`;
 }
 
-/** A carried value stays carried until its value or post-treatment value actually changes ("Painful" / "Same" do not clear it). */
-function carriedAfter(existing: SessionMeasureEntry | undefined, patch: Partial<SessionMeasureEntry>): boolean {
+/**
+ * A repeated value stays repeated, with the day it was measured, until its value actually changes ("Painful" and an
+ * after-treatment value do not change it).
+ */
+function carriedAfter(existing: SessionMeasureEntry | undefined, patch: Partial<SessionMeasureEntry>): Pick<SessionMeasureEntry, 'carried' | 'measuredOn'> {
   const changed =
     (patch.value !== undefined && patch.value !== existing?.value) ||
-    (patch.afterValue !== undefined && patch.afterValue !== existing?.afterValue) ||
     (patch.right !== undefined && patch.right !== existing?.right) ||
     (patch.left !== undefined && patch.left !== existing?.left);
-  return changed ? false : Boolean(existing?.carried);
+  if (changed) return { carried: false, measuredOn: undefined };
+  return { carried: Boolean(existing?.carried), ...(existing?.measuredOn ? { measuredOn: existing.measuredOn } : {}) };
+}
+
+/** "Same today": the figure is today's own result now. */
+const testedToday = (patch: Partial<SessionMeasureEntry>) => (patch.carried === false ? { carried: false, measuredOn: undefined } : {});
+
+const isRepeated = (e: SessionMeasureEntry | undefined): boolean => Boolean(e && (e.carried || e.measuredOn));
+
+/** "From 12/12/26": this figure is an earlier one. "Same today" is for when it was tested again and came out the same. */
+function RepeatedTag({ entry, readOnly, onTested }: { entry: SessionMeasureEntry; readOnly: boolean; onTested: () => void }) {
+  return (
+    <>
+      <span className="rounded bg-[var(--teal-light)] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[var(--teal-strong)]">
+        {entry.measuredOn ? `From ${formatDateDMY(entry.measuredOn)}` : 'Carried'}
+      </span>
+      {!readOnly && (
+        <Button type="button" aria-label={`${entry.name}: tested today, same result`} className={revealChipCls} onClick={onTested}>
+          Same today
+        </Button>
+      )}
+    </>
+  );
 }
 
 /** Sports tests in the session card (beta): present only when the patient has a pathway, or a sport pack with sports switched on. */
@@ -182,6 +207,8 @@ function valuePlaceholder(m: SessionMeasureEntry): string {
 export function SessionMeasuresCard({
   pins,
   previousMeasures,
+  previousDate,
+  assessmentDate,
   measures,
   objectiveText,
   outcomes,
@@ -197,6 +224,9 @@ export function SessionMeasuresCard({
 }: {
   pins: readonly PinnedMeasure[];
   previousMeasures?: readonly SessionMeasureEntry[];
+  /** Clinical dates of the note `previousMeasures` comes from and of the assessment the pins come from. */
+  previousDate?: string;
+  assessmentDate?: string;
   measures: readonly SessionMeasureEntry[];
   objectiveText: string;
   outcomes: readonly OutcomeEntryV14[];
@@ -255,7 +285,8 @@ export function SessionMeasuresCard({
       value: existing?.value ?? '',
       ...existing,
       ...patch,
-      carried: patch.carried ?? carriedAfter(existing, patch),
+      ...carriedAfter(existing, patch),
+      ...testedToday(patch),
     };
     const next = measures.filter((m) => (m.findingId ?? m.name) !== key);
     // Blank rows are not stored unless painful/afterValue is present
@@ -315,6 +346,11 @@ export function SessionMeasuresCard({
 
   /** Fills only what today has no value for: an entered value, a post-treatment value, a painful flag or an ad-hoc measure is never overwritten. */
   function repeatLastValues() {
+    /** When the last note only repeated it, the day it was really measured goes along. */
+    const dateOf = (prev: SessionMeasureEntry | undefined) => {
+      const on = prev ? prev.measuredOn ?? previousDate : assessmentDate;
+      return on ? { measuredOn: on } : {};
+    };
     const next = [...measures];
     const indexOf = (key: string) => next.findIndex((m) => (m.findingId ?? m.name) === key);
     const seen = new Set<string>();
@@ -323,6 +359,7 @@ export function SessionMeasuresCard({
       const lastVal = prevByPin.get(pin.id)?.value || pin.value;
       if (!lastVal) continue;
       const prevSided = prevByPin.get(pin.id);
+      const measured = dateOf(prevSided && (prevSided.value || hasSides(prevSided)) ? prevSided : undefined);
       const sides = prevSided && hasSides(prevSided)
         ? {
           ...(prevSided.measureId ? { measureId: prevSided.measureId } : {}),
@@ -334,7 +371,7 @@ export function SessionMeasuresCard({
       const i = indexOf(pin.id);
       if (i >= 0) {
         if (next[i].value.trim() || hasSides(next[i])) continue;
-        next[i] = { ...next[i], value: lastVal, ...sides, carried: true };
+        next[i] = { ...next[i], value: lastVal, ...sides, carried: true, ...measured };
       } else {
         next.push({
           findingId: pin.id,
@@ -343,6 +380,7 @@ export function SessionMeasuresCard({
           value: lastVal,
           ...sides,
           carried: true,
+          ...measured,
         });
       }
     }
@@ -360,7 +398,7 @@ export function SessionMeasuresCard({
       const i = indexOf(key);
       if (i >= 0) {
         if (next[i].value.trim() || hasSides(next[i])) continue;
-        next[i] = { ...next[i], value: prev.value, ...sides, carried: true };
+        next[i] = { ...next[i], value: prev.value, ...sides, carried: true, ...dateOf(prev) };
       } else {
         next.push({
           ...(prev.findingId ? { findingId: prev.findingId } : {}),
@@ -369,6 +407,7 @@ export function SessionMeasuresCard({
           ...(prev.unit ? { unit: prev.unit } : {}),
           value: prev.value,
           carried: true,
+          ...dateOf(prev),
         });
       }
     }
@@ -410,7 +449,7 @@ export function SessionMeasuresCard({
     onChangeMeasures(
       measures.map((m) =>
         m.name === name && (!m.findingId || !pinIds.has(m.findingId))
-          ? { ...m, ...patch, carried: patch.carried ?? carriedAfter(m, patch) }
+          ? { ...m, ...patch, ...carriedAfter(m, patch), ...testedToday(patch) }
           : m
       )
     );
@@ -499,7 +538,7 @@ export function SessionMeasuresCard({
                       <div
                         key={pin.id}
                         className={`rounded-lg border p-3 ${
-                          entry?.carried
+                          isRepeated(entry)
                             ? 'border-dashed border-[var(--teal)] bg-[var(--teal-mist)]/50'
                             : 'border-[var(--border)] bg-[var(--paper)]/60'
                         }`}
@@ -508,11 +547,7 @@ export function SessionMeasuresCard({
                           <div>
                             <div className="mb-1 flex items-center gap-1.5 text-sm font-medium text-[var(--ink)]">
                               <span>★ {pin.name}</span>
-                              {entry?.carried && (
-                                <span className="rounded bg-[var(--teal-light)] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[var(--teal-strong)]">
-                                  Carried
-                                </span>
-                              )}
+                              {entry && isRepeated(entry) && <RepeatedTag entry={entry} readOnly={readOnly} onTested={() => upsertMeasure(pin, { carried: false })} />}
                             </div>
                             <SidedFields
                               name={pin.name}
@@ -564,7 +599,7 @@ export function SessionMeasuresCard({
                     <div
                       key={pin.id}
                       className={`rounded-lg border p-3 ${
-                        entry?.carried
+                        isRepeated(entry)
                           ? 'border-dashed border-[var(--teal)] bg-[var(--teal-mist)]/50'
                           : 'border-[var(--border)] bg-[var(--paper)]/60'
                       }`}
@@ -573,11 +608,7 @@ export function SessionMeasuresCard({
                         <div>
                           <div className="flex items-center gap-1.5 text-sm font-medium text-[var(--ink)]">
                             <span>★ {pin.name}</span>
-                            {entry?.carried && (
-                              <span className="rounded bg-[var(--teal-light)] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[var(--teal-strong)]">
-                                Carried
-                              </span>
-                            )}
+                            {entry && isRepeated(entry) && <RepeatedTag entry={entry} readOnly={readOnly} onTested={() => upsertMeasure(pin, { carried: false })} />}
                           </div>
                           <div className="text-xs text-[var(--muted)]">
                             Last: <strong className="font-num text-[var(--ink)]">{lastStr}</strong>
@@ -787,7 +818,10 @@ export function SessionMeasuresCard({
                       <div key={m.name} className="rounded-lg border border-[var(--border)] bg-[var(--paper)]/60 p-3">
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div>
-                            <div className="mb-1 text-sm font-medium text-[var(--ink)]">{m.name}</div>
+                            <div className="mb-1 flex flex-wrap items-center gap-1.5 text-sm font-medium text-[var(--ink)]">
+                              <span>{m.name}</span>
+                              {isRepeated(m) && <RepeatedTag entry={m} readOnly={readOnly} onTested={() => updateAdHocMeasure(m.name, { carried: false })} />}
+                            </div>
                             <SidedFields
                               name={m.name}
                               entry={m}
@@ -854,7 +888,7 @@ export function SessionMeasuresCard({
                     <div
                       key={m.name}
                       className={`rounded-lg border p-3 ${
-                        m.carried
+                        isRepeated(m)
                           ? 'border-dashed border-[var(--teal)] bg-[var(--teal-mist)]/50'
                           : 'border-[var(--border)] bg-[var(--paper)]/60'
                       }`}
@@ -876,11 +910,7 @@ export function SessionMeasuresCard({
                                 {m.name === 'Balance' ? 'Choose test' : m.name === 'Tone (MAS)' ? 'Choose muscle' : 'Choose region'}
                               </Button>
                             )}
-                            {m.carried && (
-                              <span className="rounded bg-[var(--teal-light)] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[var(--teal-strong)]">
-                                Carried
-                              </span>
-                            )}
+                            {isRepeated(m) && <RepeatedTag entry={m} readOnly={readOnly} onTested={() => updateAdHocMeasure(m.name, { carried: false })} />}
                           </div>
                           {lastStr && (
                             <div className="text-xs text-[var(--muted)]">

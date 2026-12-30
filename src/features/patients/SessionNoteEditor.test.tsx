@@ -351,7 +351,7 @@ describe('SessionNoteEditor (Step 2)', () => {
         subjective: { painNrs: null, oneLiner: '' },
         safety: { ok: true, flags: [] },
         objective: '',
-        measures: [{ findingId: 'f1', name: 'Knee flexion', value: '112°', carried: true }],
+        measures: [{ findingId: 'f1', name: 'Knee flexion', value: '112°', carried: true, measuredOn: '2026-11-12' }],
         intervention: { treatments: [], note: 'Exercise only' },
         assessment: '',
         plan: '',
@@ -370,7 +370,7 @@ describe('SessionNoteEditor (Step 2)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Complete' }));
     await waitFor(() => expect(saveSessionNoteMock).toHaveBeenCalled());
     const savedPayload = saveSessionNoteMock.mock.calls[0][1];
-    expect(savedPayload.measures?.[0]?.carried).toBe(false);
+    expect(savedPayload.measures?.[0]).toMatchObject({ carried: false, measuredOn: '2026-11-12' });
   });
 
   it('renders A — Progress review directly below O — Objective and before I — Intervention', async () => {

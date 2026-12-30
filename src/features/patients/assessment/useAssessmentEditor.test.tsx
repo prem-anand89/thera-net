@@ -663,6 +663,36 @@ describe('useAssessmentEditor review fixes', () => {
     await waitFor(() => expect(lastEditor!.episodeBatteryNotes.map((e) => e.note.id)).toEqual(['n-old']));
   });
 
+  it('an older draft asks red flags for every region; an older completed note keeps the rule it was completed with', async () => {
+    const stored = { ...emptyPayloadV14(), screening: { redFlags: { 'cancer-weight': 'No' } } };
+    const base = {
+      id: 'n1', clinicId: 'c1', patientId: 'p1', therapistId: 'th-1', visitId: null, enrollmentId: 'enr-1', noteMode: 'initial',
+      assessmentPayload: stored, updatedAt: '2026-06-01T00:00:00Z',
+    };
+    mockExistingNote = { ...base, status: 'draft' } as unknown as ConsultationNote;
+    render(<Harness noteId="n1" />);
+    await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
+    expect(lastEditor!.payload.screening).toEqual({ redFlags: { 'cancer-weight': 'No' }, redFlagScope: 'all' });
+    expect(saveAssessmentV14Mock).not.toHaveBeenCalled();
+    cleanup();
+    mockExistingNote = { ...base, status: 'completed' } as unknown as ConsultationNote;
+    render(<Harness noteId="n1" />);
+    await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
+    expect(lastEditor!.payload.screening).toEqual({ redFlags: { 'cancer-weight': 'No' } });
+  });
+
+  it('a new assessment brings in a blood thinner from an earlier one, to confirm', async () => {
+    mockPatientNotes = [{
+      id: 'old', clinicId: 'c1', patientId: 'p1', therapistId: 'th-1', visitId: null, enrollmentId: 'enr-1', noteMode: 'initial', status: 'completed',
+      assessmentPayload: { ...emptyPayloadV14(), screening: { bloodThinner: { yes: true, details: 'Warfarin' }, pregnancy: 'Yes' } }, updatedAt: '2026-03-12T06:00:00Z',
+    } as unknown as ConsultationNote];
+    render(<Harness />);
+    await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
+    expect(lastEditor!.payload.screening).toMatchObject({ bloodThinner: { yes: true, details: 'Warfarin' }, unconfirmed: { bloodThinner: '2026-03-12' } });
+    expect(lastEditor!.payload.screening.pregnancy).toBeUndefined();
+    expect(lastEditor!.lastSafety.pregnancy).toEqual({ answer: 'Yes', on: '2026-03-12' });
+  });
+
   it('completing stores the athlete profile as athleteSnapshot in the note', async () => {
     mockPatientRow = { athleteProfile: { sport: 'Football', level: 'state', legDominance: 'left' } };
     render(<Harness />);

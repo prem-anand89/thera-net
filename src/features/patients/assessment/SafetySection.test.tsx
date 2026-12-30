@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { useState } from 'react';
@@ -7,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import { PORT_DEVIATIONS } from '@/domain/assessment/golden/deviations';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
+import type { SafetyHistory } from '@/domain/assessment/safetyHistory';
 import { safetySentence } from '@/domain/assessment/sentences/safety';
 import { SafetySection } from './SafetySection';
 
@@ -15,9 +17,11 @@ afterEach(cleanup);
 function Harness({
   initial,
   patientSex,
+  last,
 }: {
   initial?: AssessmentPayloadV14;
   patientSex?: 'M' | 'F' | 'Other' | null;
+  last?: SafetyHistory;
 }) {
   const [payload, setPayload] = useState<AssessmentPayloadV14>(() => initial ?? emptyPayloadV14());
   return (
@@ -27,6 +31,7 @@ function Harness({
         onChange={(updater) => setPayload(updater)}
         readOnly={false}
         patientSex={patientSex}
+        last={last}
       />
       <output data-testid="sf-fold">{safetySentence(payload, 'fold')}</output>
       <output data-testid="sf-print">{safetySentence(payload, 'print')}</output>
@@ -359,5 +364,46 @@ describe('SafetySection (P3 slice 2)', { timeout: 60_000 }, () => {
     } finally {
       window.requestAnimationFrame = origRaf;
     }
+  });
+});
+
+describe('every complaint, and last time\'s answers', () => {
+  const json = () => JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+
+  it('a low back added after "No red flags" asks cauda equina and says it is not asked yet', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.anatomicalRegion = 'Knee';
+    p.chiefComplaint.secondaryComplaints = [{ id: 's1', region: 'Lumbar Spine' }];
+    p.screening = { ...p.screening, redFlagBulkNegative: true, redFlags: { 'cancer-weight': 'No', 'fever-infection': 'No', 'constant-night-pain': 'No', 'fracture-risk': 'No', 'worsening-neuro': 'No', dvt: 'No' } };
+    p.statements = { noRedFlagsReviewed: true };
+    render(<Harness initial={p} />);
+    expect(screen.getByRole('button', { name: /No red flags/ })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('safety-not-asked')).toHaveTextContent('Not asked yet: Saddle numbness / bladder or bowel change');
+    fireEvent.click(screen.getByRole('button', { name: /No red flags/ }));
+    expect(json().screening.redFlags!['cauda-equina']).toBe('No');
+    expect(screen.queryByTestId('safety-not-asked')).toBeNull();
+  });
+
+  it('a blood thinner from last time waits for a confirmation; pregnancy is only shown beside', () => {
+    const p = emptyPayloadV14();
+    p.screening = { ...p.screening, bloodThinner: { yes: true, details: 'Warfarin' }, unconfirmed: { bloodThinner: '2026-03-12' } };
+    render(<Harness initial={p} patientSex="F" last={{ pregnancy: { answer: 'Yes', on: '2026-03-12' }, implants: { answer: 'No', on: '2026-03-12' } }} />);
+    expect(screen.getByTestId('precaution-unconfirmed')).toHaveTextContent('From 12/03/26, not confirmed yet');
+    expect(screen.getByTestId('sf-print')).toHaveTextContent('recorded 12/03/26, not confirmed again');
+    expect(screen.getAllByTestId('precaution-last').map((x) => x.textContent)).toEqual(['last: No, 12/03/26', 'last: Yes, 12/03/26']);
+    expect(json().screening.pregnancy).toBeUndefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Blood thinner: still the same' }));
+    expect(json().screening).toMatchObject({ bloodThinner: { yes: true, details: 'Warfarin' } });
+    expect(json().screening.unconfirmed).toBeUndefined();
+    expect(screen.getByTestId('sf-print')).not.toHaveTextContent('not confirmed');
+  });
+
+  it('pregnancy N/A counts as answered for "None apply"', () => {
+    const p = emptyPayloadV14();
+    p.screening = { ...p.screening, pregnancy: 'N/A' };
+    render(<Harness initial={p} patientSex="F" />);
+    fireEvent.click(screen.getByRole('button', { name: /None apply/ }));
+    expect(screen.getByRole('button', { name: /None apply/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(json().screening.pregnancy).toBe('N/A');
   });
 });

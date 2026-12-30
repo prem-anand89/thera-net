@@ -13,7 +13,7 @@ import { impressionSentence } from '@/domain/assessment/sentences/impression';
 import { interventionSentence } from '@/domain/assessment/sentences/intervention';
 import { objectiveSentence } from '@/domain/assessment/sentences/objective';
 import { planSentence } from '@/domain/assessment/sentences/plan';
-import { safetySentence } from '@/domain/assessment/sentences/safety';
+import { safetyHeaderState, safetySentence } from '@/domain/assessment/sentences/safety';
 import { secondarySentence } from '@/domain/assessment/sentences/secondary';
 import { formatDateDM } from '@/domain/fiscalYear';
 import { FollowUpDialog } from '@/features/followUp/FollowUpDialog';
@@ -590,17 +590,7 @@ function AssessmentEditorInner({ onNoteIdTaken }: { onNoteIdTaken?: (noteId: str
     return [...all.filter((a) => a.tone === 'concern'), ...all.filter((a) => a.tone !== 'concern')];
   }, [editor.payload, editor.fmVisitDate]);
 
-  const safetyHeaderState = useMemo<'concern' | 'clear' | undefined>(() => {
-    const rf = editor.payload.screening.redFlags;
-    if (rf && Object.values(rf).includes('Yes')) return 'concern';
-    if (
-      editor.payload.statements?.noRedFlagsReviewed ||
-      editor.payload.screening.redFlagBulkNegative
-    ) {
-      return 'clear';
-    }
-    return undefined;
-  }, [editor.payload.screening, editor.payload.statements]);
+  const headerState = useMemo(() => safetyHeaderState(editor.payload), [editor.payload]);
 
   const touchedCount = useMemo(
     () =>
@@ -2069,6 +2059,7 @@ function AssessmentEditorInner({ onNoteIdTaken }: { onNoteIdTaken?: (noteId: str
             }) : undefined}
             followUpOn={editor.patient?.followUpOn ?? null}
             onSuggestFollowUp={(s) => setFollowUpSuggestion(s)}
+            ageYears={patientAge(editor.patient, editor.fmVisitDate)}
           />
           {patientId && followUpSuggestion && (
             <FollowUpDialog
@@ -2202,7 +2193,7 @@ function AssessmentEditorInner({ onNoteIdTaken }: { onNoteIdTaken?: (noteId: str
               folded={!openSections.has('safety')}
               summary={summaries.safety}
               emptyText={editor.readOnly ? 'Not recorded' : 'Tap to screen red flags and precautions'}
-              headerState={safetyHeaderState}
+              headerState={headerState}
               onToggleFold={() => toggleSection('safety')}
               nextLabel={!editor.readOnly ? 'Objective' : undefined}
               onNext={!editor.readOnly ? () => goToNextSection('objective') : undefined}
@@ -2212,6 +2203,7 @@ function AssessmentEditorInner({ onNoteIdTaken }: { onNoteIdTaken?: (noteId: str
                 onChange={editor.updatePayload}
                 readOnly={editor.readOnly}
                 patientSex={editor.patient.sex}
+                last={editor.lastSafety}
               />
             </SectionShell>
 

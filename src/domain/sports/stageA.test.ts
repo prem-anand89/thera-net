@@ -49,6 +49,16 @@ describe('which results count', () => {
     expect(gate(s, 'quad').status).toBe('met');
   });
 
+  it('a repeated strength value keeps its old date, so it cannot refresh a result that is too old', () => {
+    const first = note('n', '2026-09-01', tests(quad(330, 340)));
+    const m = { name: 'Quadriceps', measureId: 'strength.quad', unit: 'N', value: '330', right: '330', left: '340', carried: false };
+    const session = (extra: object) => note('s', '2026-11-01', { kind: 'session', measures: [{ ...m, ...extra }] }, { noteMode: 'session' });
+    const repeated = gate(status(pathway(), '2026-11-02', epi(first, session({ measuredOn: '2026-09-01' }))), 'quad');
+    expect(repeated).toMatchObject({ status: 'not_tested', retest: true });
+    expect(repeated.reason).toContain('01/09/26');
+    expect(gate(status(pathway(), '2026-11-02', epi(first, session({}))), 'quad').status).not.toBe('not_tested');
+  });
+
   it('phase 4 counts the last 6 weeks only; day 42 still counts, day 43 asks for a re-test; tiles keep the value', () => {
     const e = epi(note('n', '2026-10-01', tests(quad(330, 340))));
     expect(gate(status(pathway(), '2026-11-12', e), 'quad').status).toBe('met');
@@ -130,7 +140,7 @@ describe('pathway in a new treatment episode', () => {
 describe('re-injury', () => {
   function cleared(): PathwayRecord {
     const r = recordClearance(pathway({ events: [{ type: 'phase_confirmed', date: '2026-09-01', phase: 4 }] }), {
-      outcome: 'cleared_with_limits', level: 'sport', limits: 'no pivoting', results: [], by: 'AK', at: '2026-10-01T09:00:00Z', onDate: '2026-10-01',
+      outcome: 'cleared_with_limits', level: 'sport', limits: 'no pivoting', results: [], earlyCode: 'surgeon_agreed', by: 'AK', at: '2026-10-01T09:00:00Z', onDate: '2026-10-01',
     });
     if (!r.ok) throw new Error(r.error);
     return r.pathway;

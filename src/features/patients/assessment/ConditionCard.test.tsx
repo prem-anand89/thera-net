@@ -387,6 +387,42 @@ describe('ConditionCard due lines', () => {
 });
 
 describe('ConditionCard clearance', () => {
+  /** Both reasons: the goals not met, and the time before the usual 9 months. */
+  const giveReasons = () => {
+    fireEvent.click(within(screen.getByTestId('clearance-reasons')).getByRole('button', { name: 'Surgeon agreed' }));
+    fireEvent.click(within(screen.getByTestId('clearance-early')).getByRole('button', { name: 'Surgeon agreed' }));
+  };
+
+  it('shows the time since surgery and asks why when it is early, but not for participation', () => {
+    render(<Harness initial={payloadWith(record({ phase: 4 }))} />);
+    fireEvent.click(screen.getByTestId('open-clearance'));
+    expect(screen.getByTestId('clearance-time')).toHaveTextContent('months since surgery');
+    fireEvent.click(screen.getByTestId('clearance-cleared'));
+    fireEvent.click(screen.getByTestId('clearance-level-participation'));
+    expect(screen.queryByTestId('clearance-early')).toBeNull();
+    fireEvent.click(screen.getByTestId('clearance-level-sport'));
+    expect(screen.getByTestId('clearance-early')).toHaveTextContent('before the usual 9 months');
+    fireEvent.click(within(screen.getByTestId('clearance-reasons')).getByRole('button', { name: 'Surgeon agreed' }));
+    fireEvent.click(screen.getByTestId('clearance-save'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Say why it is before the usual time');
+    fireEvent.click(screen.getByRole('button', { name: 'Athlete knows the higher risk and chooses to return' }));
+    fireEvent.click(screen.getByTestId('clearance-save'));
+    expect(saved().clearance!.early).toMatchObject({ floorMonths: 9, reasonCode: 'risk_explained' });
+    expect(screen.getByTestId('clearance-line')).toHaveTextContent('before the usual 9');
+    fireEvent.click(screen.getByTestId('open-clearance'));
+    fireEvent.click(screen.getByTestId('clearance-not_yet'));
+    expect(screen.queryByTestId('clearance-early')).toBeNull();
+  });
+
+  it('says so when no surgery date is recorded, and asks no time reason', () => {
+    render(<Harness initial={payloadWith(record({ phase: 4, surgeryDate: undefined }))} />);
+    fireEvent.click(screen.getByTestId('open-clearance'));
+    expect(screen.getByTestId('clearance-time')).toHaveTextContent('Surgery date not recorded');
+    fireEvent.click(screen.getByTestId('clearance-cleared'));
+    fireEvent.click(screen.getByTestId('clearance-level-sport'));
+    expect(screen.queryByTestId('clearance-early')).toBeNull();
+  });
+
   it('phase 4: record "cleared with limits" and land in phase 5', () => {
     render(<Harness initial={payloadWith(record({ phase: 4 }))} />);
     fireEvent.click(screen.getByTestId('open-clearance'));
@@ -397,7 +433,7 @@ describe('ConditionCard clearance', () => {
     fireEvent.click(screen.getByTestId('clearance-save'));
     expect(screen.getByRole('alert')).toHaveTextContent('Say what the limits are');
     fireEvent.change(screen.getByLabelText('Limits'), { target: { value: 'no pivoting until 20 Jan' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Surgeon agreed' }));
+    giveReasons();
     fireEvent.click(screen.getByTestId('clearance-save'));
     expect(screen.queryByTestId('clearance-sheet')).toBeNull();
     const p = saved();
@@ -421,7 +457,7 @@ describe('ConditionCard clearance', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Pick a reason');
     expect(saved()).toMatchObject({ status: 'active', phase: 4 });
     expect(screen.getByTestId('clearance-reasons')).toHaveTextContent('11 of 11 goals are not met');
-    fireEvent.click(screen.getByRole('button', { name: 'Surgeon agreed' }));
+    giveReasons();
     fireEvent.click(screen.getByTestId('clearance-save'));
     expect(saved()).toMatchObject({ status: 'cleared', phase: 5, clearance: { outcome: 'cleared', reasonCode: 'surgeon_agreed', goalsOpen: 11 } });
     expect(screen.getByTestId('clearance-line')).toHaveTextContent('11 goals not met (surgeon agreed)');
@@ -431,12 +467,12 @@ describe('ConditionCard clearance', () => {
     render(<Harness initial={payloadWith(record({ phase: 4 }))} />);
     const before = saved();
     clear();
-    fireEvent.click(screen.getByRole('button', { name: 'Surgeon agreed' }));
+    giveReasons();
     fireEvent.click(screen.getByTestId('clearance-save'));
     fireEvent.click(screen.getByTestId('undo-clearance'));
     expect(saved()).toEqual(before);
     clear();
-    fireEvent.click(screen.getByRole('button', { name: 'Surgeon agreed' }));
+    giveReasons();
     fireEvent.click(screen.getByTestId('clearance-save'));
     fireEvent.click(screen.getByTestId('open-clearance'));
     fireEvent.click(screen.getByTestId('clearance-not_yet'));

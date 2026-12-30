@@ -1,4 +1,6 @@
-import type { AssessmentPayloadV14, HeadFaceProblem, RegionKey } from '../payload';
+import { cleanAreas, regionsForAreas } from '../complaintAreas';
+import { REGION_KEYS, type AssessmentPayloadV14, type HeadFaceProblem, type RegionKey } from '../payload';
+import { formatDateDMY } from '../../fiscalYear';
 import { sentence } from './secondary';
 
 export interface RedFlagDef {
@@ -112,9 +114,40 @@ export function lookupRedFlagAnswer(
   return redFlags[def.id] ?? redFlags[def.label] ?? '';
 }
 
+const isRegion = (r: unknown): r is RegionKey => (REGION_KEYS as readonly unknown[]).includes(r);
+
+/** Every region this note is about: the main one and its extra areas, each secondary complaint and check-up niggle. */
+export function redFlagRegions(p: AssessmentPayloadV14): RegionKey[] {
+  const cc = p.chiefComplaint;
+  const all: unknown[] = [cc.anatomicalRegion, ...regionsForAreas(cc.complaintAreas)];
+  for (const c of cc.secondaryComplaints ?? []) all.push(c.region, ...regionsForAreas(c.complaintAreas));
+  if (p.checkup) for (const n of p.niggles ?? []) all.push(n.region);
+  return [...new Set(all.filter(isRegion))];
+}
+
+/** Head pain that is not the main complaint: only the main one can say "Headache", so a second head complaint counts as one. */
+function otherHeadPain(p: AssessmentPayloadV14): boolean {
+  const second = (p.chiefComplaint.secondaryComplaints ?? []).some((c) => {
+    const areas = cleanAreas(c.complaintAreas);
+    return areas.length ? areas.includes('head') : c.region === 'Head / Face';
+  });
+  return second || Boolean(p.checkup && p.niggles?.some((n) => n.region === 'Head / Face'));
+}
+
+/** Whether a red flag is asked in this note. One rule for the form, the header, the reminders and the print. */
 export function isRedFlagActive(p: AssessmentPayloadV14, def: RedFlagDef, answer: string): boolean {
   if (answer) return true;
   const cc = p.chiefComplaint;
+  if (p.screening.redFlagScope === 'all') {
+    const regions = redFlagRegions(p);
+    if (def.problem) {
+      return (regions.includes('Head / Face') && Boolean(cc.headFaceProblems?.includes(def.problem))) || otherHeadPain(p);
+    }
+    if (!def.regions || def.regions.some((r) => regions.includes(r))) return true;
+    return Boolean(
+      def.postOp && (cc.onset === 'Post-Surgical' || cc.secondaryComplaints?.some((c) => c.onset === 'Post-Surgical')),
+    );
+  }
   if (def.problem) {
     return cc.anatomicalRegion === 'Head / Face' && Boolean(cc.headFaceProblems?.includes(def.problem));
   }
@@ -136,6 +169,8 @@ export interface SafetyParts {
   positives: string[];
   /** The same flags' short names ("Night / constant pain"), for a compact pill. */
   positivesShort: string[];
+  /** Short names of the flags that apply and are not answered. */
+  unansweredShort: string[];
   /** Answered, every active flag answered, none Yes. */
   allClear: boolean;
   /** Where red-flag screening stands: a Yes, all No, partly answered, not answered (but other safety items are),
@@ -152,6 +187,15 @@ export interface SafetyParts {
   bloodThinner: string;
   implants: string;
   pregnancy: string;
+}
+
+/** The Safety card's header: a Yes, or green only once every red flag that applies is answered No. */
+export function safetyHeaderState(p: AssessmentPayloadV14): 'concern' | 'clear' | undefined {
+  const s = p.screening;
+  if (Object.values(s.redFlags ?? {}).includes('Yes')) return 'concern';
+  if (s.redFlagScope) return safetyParts(p, 'fold').allClear ? 'clear' : undefined;
+  // Notes completed before that rule keep the tick alone.
+  return p.statements?.noRedFlagsReviewed || s.redFlagBulkNegative ? 'clear' : undefined;
 }
 
 export function safetySentence(p: AssessmentPayloadV14, mode: 'fold' | 'print'): string {
@@ -172,6 +216,7 @@ export function safetyParts(p: AssessmentPayloadV14, mode: 'fold' | 'print'): Sa
   const s = p.screening;
   const rfMap = s.redFlags as Record<string, string> | undefined;
 
+  const notConfirmed = (on: string | undefined) => (on ? `, recorded ${formatDateDMY(on)}, not confirmed again` : '');
   const active = RED_FLAGS.map((def) => {
     const val = lookupRedFlagAnswer(rfMap, def);
     return { def, val };
@@ -213,6 +258,7 @@ export function safetyParts(p: AssessmentPayloadV14, mode: 'fold' | 'print'): Sa
     red,
     positives: yes.map((x) => x.def.label),
     positivesShort: yes.map((x) => x.def.short),
+    unansweredShort: active.filter((x) => !x.val).map((x) => x.def.short),
     allClear: !yes.length && active.length > 0 && answered === active.length,
     state: yes.length
       ? 'positive'
@@ -231,11 +277,11 @@ export function safetyParts(p: AssessmentPayloadV14, mode: 'fold' | 'print'): Sa
     advice,
     unableToAssess: unk.length ? `${unk.length} unable to assess` : '',
     bloodThinner:
-      bt !== undefined ? (bt.yes ? `on a blood thinner${btNote ? ` (${btNote})` : ''}` : 'not on a blood thinner') : '',
+      bt !== undefined ? (bt.yes ? `on a blood thinner${btNote ? ` (${btNote})` : ''}${notConfirmed(s.unconfirmed?.bloodThinner)}` : 'not on a blood thinner') : '',
     implants:
       imp !== undefined
         ? imp.yes
-          ? `has an implant or pacemaker${impNote ? ` (${impNote})` : ''}`
+          ? `has an implant or pacemaker${impNote ? ` (${impNote})` : ''}${notConfirmed(s.unconfirmed?.implants)}`
           : 'no implants or pacemaker'
         : '',
     pregnancy: preg === 'Yes' ? 'currently pregnant' : '',

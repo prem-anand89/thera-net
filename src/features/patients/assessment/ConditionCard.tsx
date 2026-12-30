@@ -3,7 +3,7 @@ import { Button } from '@/components/Button';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { formatDateDM, formatDateDMY } from '@/domain/fiscalYear';
 import { BASE_PHASES, CONFIGS, rtsTargetsTrack } from '@/domain/sports/aclTemplate';
-import { canRecordClearance, canUndoClearance, clearanceLevelLabel, clearanceOutcomeLabel, clearedWithGoalsOpen, recordClearance, undoClearance } from '@/domain/sports/clearance';
+import { canRecordClearance, canUndoClearance, clearanceLevelLabel, clearanceOutcomeLabel, clearedEarly, clearedWithGoalsOpen, recordClearance, undoClearance } from '@/domain/sports/clearance';
 import type { EpisodeNote } from '@/domain/sports/episode';
 import { noteReading, testRowOf, type EntryPlace } from '@/domain/sports/goalEntry';
 import { goalCount, goalRows, testsLeft, type TestRef } from '@/domain/sports/goals';
@@ -44,7 +44,7 @@ const PROCEDURE: Record<OtherProcedure, string> = {
  * straight into them, and the way on to the next phase. The same card sits in an assessment and in a session note.
  */
 export function ConditionCard({
-  payload, onChange, readOnly, place = 'assessment', inherited, onAttachPathway, episode = [], today, by, followUpOn, onSuggestFollowUp, onOpenReport, onExercises,
+  payload, onChange, readOnly, place = 'assessment', inherited, onAttachPathway, episode = [], today, by, followUpOn, onSuggestFollowUp, onOpenReport, onExercises, ageYears = null,
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
@@ -67,6 +67,8 @@ export function ConditionCard({
   onOpenReport?: () => void;
   /** Session note: opens the exercises for a goal. */
   onExercises?: (gateId: string) => void;
+  /** Under 20 gets a stronger note about returning early. */
+  ageYears?: number | null;
 }) {
   const status = usePathwayStatus(payload, episode, today);
   const [steppingBack, setSteppingBack] = useState(false);
@@ -333,6 +335,7 @@ export function ConditionCard({
           {pathway.clearance.level ? ` · ${clearanceLevelLabel(pathway.clearance.level).toLowerCase()}` : ''}
           {pathway.clearance.limits ? ` · limits: ${pathway.clearance.limits}` : ''}
           {clearedWithGoalsOpen(pathway.clearance) ? ` · ${clearedWithGoalsOpen(pathway.clearance)}` : ''}
+          {clearedEarly(pathway.clearance) ? ` · ${clearedEarly(pathway.clearance)}` : ''}
           {pathway.clearance.note ? ` · ${pathway.clearance.note}` : ''}
           {pathway.clearance.reviewOn ? ` · ${pathway.clearance.outcome === 'not_yet' ? 'test again' : 'review'} ${formatDateDM(pathway.clearance.reviewOn)}` : ''}
           <span className="text-[var(--muted)]"> · {pathway.clearance.by}, {formatDateDMY(pathway.clearance.date)}</span>
@@ -361,6 +364,8 @@ export function ConditionCard({
           {...(pathway.clearance ? { existing: pathway.clearance } : {})}
           goals={{ met: count.met, total: count.total }}
           canTakeBack={canTakeBack}
+          pathway={{ ...pathway, injuryDate: pathway.injuryDate ?? payload.chiefComplaint.injuryDate }}
+          ageYears={ageYears}
           today={today}
           onSubmit={saveClearance}
           onClose={() => setShowClearance(false)}

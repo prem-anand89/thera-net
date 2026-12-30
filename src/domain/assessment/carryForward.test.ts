@@ -21,7 +21,7 @@ describe('carryChiefComplaint', () => {
     const prev = base();
     const out = carryChiefComplaint(prev);
     expect(out.trend).toBeUndefined();
-    expect(out.painProfile?.nrs).toEqual({ worst: 7 });
+    expect(out.painProfile?.nrs).toEqual({});
     expect(out.painProfile?.aggravating).toEqual(['Stairs']);
     expect(out.presentingProblem).toBe('Right knee pain on stairs');
     expect(out.episodePattern).toBe('First');

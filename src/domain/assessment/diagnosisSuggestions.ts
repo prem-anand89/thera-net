@@ -61,6 +61,7 @@ export const REGION_DIAGNOSES: Readonly<Record<RegionKey, readonly string[]>> = 
   'Ankle / Foot': [
     'Lateral ankle sprain',
     'Achilles tendinopathy',
+    'Achilles tendon rupture',
     'Plantar heel pain',
     'Chronic ankle instability',
   ],
@@ -83,7 +84,7 @@ const TEST_TO_DIAGNOSIS: ReadonlyArray<{ test: string; region: RegionKey; diagno
   { test: 'slump', region: 'Lumbar Spine', diagnosis: 'Lumbar radiculopathy' },
   { test: 'straight leg', region: 'Lumbar Spine', diagnosis: 'Lumbar radiculopathy' },
   { test: 'spurling', region: 'Cervical Spine', diagnosis: 'Cervical radiculopathy' },
-  { test: 'thompson', region: 'Ankle / Foot', diagnosis: 'Achilles tendinopathy' },
+  { test: 'thompson', region: 'Ankle / Foot', diagnosis: 'Achilles tendon rupture' },
 ];
 
 /** "After ACL reconstruction" once the pathway or the complaint says it has been done; null otherwise. */

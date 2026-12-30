@@ -265,3 +265,44 @@ describe('SessionMeasuresCard', () => {
     });
   });
 });
+
+describe('Repeat last values keeps the day a value was measured', () => {
+  const press = () => fireEvent.click(screen.getByRole('button', { name: 'Repeat last values' }));
+  const last = (fn: ReturnType<typeof setup>) => fn.mock.calls.at(-1)![0] as SessionMeasureEntry[];
+
+  it('the last note\'s day, the first day when that note only repeated it, or the assessment\'s', () => {
+    const onChange = setup({
+      previousMeasures: [
+        { findingId: romPin.id, name: romPin.name, value: '110°' },
+        { ...hopEntry, measuredOn: '2026-11-20' },
+      ],
+      previousDate: '2026-12-01',
+      assessmentDate: '2026-11-10',
+    });
+    press();
+    const next = last(onChange);
+    expect(next.find((m) => m.findingId === romPin.id)).toMatchObject({ value: '110°', carried: true, measuredOn: '2026-12-01' });
+    expect(next.find((m) => m.findingId === mmtPin.id)).toMatchObject({ value: '4/5', measuredOn: '2026-11-10' });
+    expect(next.find((m) => m.measureId === 'acl.hop.single')).toMatchObject({ right: '151', measuredOn: '2026-11-20' });
+  });
+
+  const repeated: SessionMeasureEntry = { findingId: romPin.id, name: romPin.name, value: '110°', carried: true, measuredOn: '2026-12-01' };
+
+  it('shows the day, and an after-treatment value does not make it new', () => {
+    const onChange = setup({ pins: [romPin], measures: [repeated] });
+    expect(screen.getByText('From 01/12/26')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '+ Post-treatment' }));
+    fireEvent.change(screen.getByLabelText('Knee flexion post-treatment'), { target: { value: '120°' } });
+    expect(last(onChange)[0]).toMatchObject({ value: '110°', afterValue: '120°', measuredOn: '2026-12-01' });
+  });
+
+  it('a changed value, or "Same today", is today\'s own result', () => {
+    const onChange = setup({ measures: [repeated] });
+    fireEvent.change(screen.getByLabelText('Knee flexion'), { target: { value: '115°' } });
+    expect(last(onChange)[0]).toMatchObject({ value: '115°', carried: false });
+    expect(last(onChange)[0].measuredOn).toBeUndefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Knee flexion: tested today, same result' }));
+    expect(last(onChange)[0]).toMatchObject({ value: '110°', carried: false });
+    expect(last(onChange)[0].measuredOn).toBeUndefined();
+  });
+});

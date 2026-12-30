@@ -355,6 +355,22 @@ describe('Patient profile header card', () => {
     expect(newVisit.className).not.toContain('bg-[var(--teal)]');
   });
 
+  it('contraindications come from the last assessment that answered each, with its date; a session note clears none', () => {
+    const n = (id: string, day: string, noteMode: string, assessmentPayload: object) => ({
+      id, patientId: 'p1', therapistId: 'th-1', noteMode, status: 'completed', visitId: null, updatedAt: `${day}T10:00:00Z`, assessmentPayload,
+    });
+    const core = { version: '1.4', chiefComplaint: { anatomicalRegion: '' }, history: {} };
+    const session = n('s', '2026-11-20', 'session', { version: '1.1', kind: 'session' });
+    const first = n('a', '2026-03-12', 'initial', { ...core, screening: { bloodThinner: { yes: true }, pregnancy: 'Yes' } });
+    liveNotes = [session, first];
+    const { rerender } = render(<PatientProfilePage />);
+    expect(screen.getByText(/On blood thinner.*recorded 12\/03\/26/)).toBeInTheDocument();
+    expect(screen.getByText(/Pregnant.*recorded 12\/03\/26, ask again/)).toBeInTheDocument();
+    liveNotes = [session, n('b', '2026-08-01', 'followup', { ...core, screening: { bloodThinner: { yes: false }, pregnancy: 'No' } }), first];
+    rerender(<PatientProfilePage />);
+    expect(screen.queryByText('Contraindications')).toBeNull();
+  });
+
   it('renders Clinical picture for clinical roles with a completed assessment and hides it for front desk', () => {
     liveNotes = [
       {

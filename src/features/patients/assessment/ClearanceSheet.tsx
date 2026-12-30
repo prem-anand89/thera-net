@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '@/components/Button';
 import { useDialogBehavior } from '@/components/dialogBehavior';
-import { CLEARANCE_LEVELS, CLEARANCE_OUTCOMES, CLEAR_ANYWAY_REASONS } from '@/domain/sports/clearance';
+import { CLEARANCE_LEVELS, CLEARANCE_OUTCOMES, CLEAR_ANYWAY_REASONS, EARLY_REASONS, asksEarlyReason, clearanceTime } from '@/domain/sports/clearance';
+import type { PathwayRecord } from '@/domain/sports/pathway';
+import { rtsTimeNote, weeksSinceSurgery } from '@/domain/sports/time';
 import type { ClearanceLevel, ClearanceOutcome, ClearanceRecord } from '@/domain/sports/types';
 import { assessmentInputCls } from './AssessmentControls';
 
@@ -19,16 +21,22 @@ export interface ClearanceFields {
   /** Why the athlete is cleared with goals not met. */
   reasonCode?: string;
   reason?: string;
+  /** Why the athlete is cleared before the usual earliest time after surgery. */
+  earlyCode?: string;
+  earlyReason?: string;
 }
 
 /** The return-to-sport decision: cleared, cleared with limits or not yet, with the level, limits and a review date. */
-export function ClearanceSheet({ existing, goals, canTakeBack = false, today, onSubmit, onClose }: {
+export function ClearanceSheet({ existing, goals, canTakeBack = false, pathway, ageYears = null, today, onSubmit, onClose }: {
   /** The saved clearance when editing one. */
   existing?: ClearanceRecord;
   /** The goals that decide it: how many there are and how many are met. */
   goals?: { met: number; total: number };
   /** The clearance was made in this note, so it can still become "Not yet". */
   canTakeBack?: boolean;
+  /** For the time since surgery and the usual earliest time. */
+  pathway: Pick<PathwayRecord, 'kind' | 'surgeryDate' | 'injuryDate'>;
+  ageYears?: number | null;
   today: string;
   /** Returns an error message to show, or null when it was saved. */
   onSubmit: (f: ClearanceFields) => string | null;
@@ -43,10 +51,21 @@ export function ClearanceSheet({ existing, goals, canTakeBack = false, today, on
   const [note, setNote] = useState(existing?.note ?? '');
   const [reasonCode, setReasonCode] = useState('');
   const [reason, setReason] = useState('');
+  const [earlyCode, setEarlyCode] = useState('');
+  const [earlyReason, setEarlyReason] = useState('');
   const [error, setError] = useState('');
 
   const open = goals && !editing ? goals.total - goals.met : 0;
   const cleared = outcome === 'cleared' || outcome === 'cleared_with_limits';
+  const time = clearanceTime(pathway, today);
+  const keptEarly = editing && level !== 'participation' && existing?.early;
+  const askEarly = cleared && !keptEarly && asksEarlyReason(time, level || undefined);
+  const sinceInjury = pathway.kind === 'nonop' ? weeksSinceSurgery(pathway.injuryDate, today) : null;
+  const timeLine = pathway.kind === 'nonop'
+    ? sinceInjury ? `${sinceInjury.approximate ? 'About ' : ''}${sinceInjury.months} months since the injury` : 'Injury date not recorded'
+    : time.months === null ? 'Surgery date not recorded' : `${time.approximate ? 'About ' : ''}${time.months} months since surgery`;
+  const timeNote = rtsTimeNote(ageYears, time.months, time.floorMonths);
+  const showNote = pathway.kind === 'nonop' || (time.months !== null && time.early);
   function save() {
     if (!outcome) { setError('Pick a decision'); return; }
     const err = onSubmit({
@@ -56,6 +75,7 @@ export function ClearanceSheet({ existing, goals, canTakeBack = false, today, on
       ...(reviewOn ? { reviewOn } : {}),
       ...(outcome === 'not_yet' ? { note } : {}),
       ...(cleared && open > 0 && reasonCode ? { reasonCode, ...(reasonCode === 'other' ? { reason } : {}) } : {}),
+      ...(askEarly && earlyCode ? { earlyCode, ...(earlyCode === 'other' ? { earlyReason } : {}) } : {}),
     });
     if (err) setError(err);
   }
@@ -69,6 +89,11 @@ export function ClearanceSheet({ existing, goals, canTakeBack = false, today, on
             {goals && !editing && goals.total > 0 && <p className="text-sm text-[var(--muted)]">{goals.met} of {goals.total} goals met</p>}
           </div>
           <Button type="button" onClick={onClose} aria-label="Close" className="inline-flex h-11 w-11 items-center justify-center rounded-full text-xl">×</Button>
+        </div>
+
+        <div data-testid="clearance-time" className={`rounded-xl px-3 py-2 ${time.early ? 'bg-[var(--amber-light)]' : 'bg-[var(--paper)]'}`}>
+          <p className="text-sm font-semibold text-[var(--ink)]">{timeLine}</p>
+          {showNote && <p className="text-caption text-[var(--ink)]">{timeNote.text}</p>}
         </div>
 
         <div role="group" aria-label="Decision" className="flex flex-wrap gap-2">
@@ -104,6 +129,23 @@ export function ClearanceSheet({ existing, goals, canTakeBack = false, today, on
             </div>
             {reasonCode === 'other' && (
               <input aria-label="Reason in your words" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} className={`${assessmentInputCls} !min-h-11`} />
+            )}
+            <p className="text-caption text-[var(--muted)]">Saved with the decision and printed on the report.</p>
+          </div>
+        )}
+
+        {askEarly && (
+          <div data-testid="clearance-early" className="space-y-2 rounded-xl bg-[var(--amber-light)] px-3 py-3">
+            <p className="text-sm font-semibold text-[var(--ink)]">This is before the usual {time.floorMonths} months. Why now?</p>
+            <div role="group" aria-label="Reason for the early time" className="flex flex-wrap gap-2">
+              {EARLY_REASONS.map((r) => (
+                <Button key={r.code} type="button" aria-pressed={earlyCode === r.code} onClick={() => { setEarlyCode(r.code); setError(''); }} className={`${chip} py-1 text-left ${earlyCode === r.code ? on : off}`}>
+                  {r.label}
+                </Button>
+              ))}
+            </div>
+            {earlyCode === 'other' && (
+              <input aria-label="Why it is early, in your words" maxLength={200} value={earlyReason} onChange={(e) => setEarlyReason(e.target.value)} className={`${assessmentInputCls} !min-h-11`} />
             )}
             <p className="text-caption text-[var(--muted)]">Saved with the decision and printed on the report.</p>
           </div>

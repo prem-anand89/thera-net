@@ -89,7 +89,7 @@ export function rtsTimeNote(
   floorMonths: number | null,
 ): TimeNote {
   if (floorMonths === null) {
-    return { level: 'none', text: 'No time floor for a non-operative pathway; criteria decide.' };
+    return { level: 'none', text: 'Managed without surgery: rehab usually takes more than 6 months, and longer for pivoting and cutting sports. The criteria decide.' };
   }
   const early = monthsSinceSurgery !== null && monthsSinceSurgery < floorMonths;
   const young = typeof ageYears === 'number' && ageYears < 20;

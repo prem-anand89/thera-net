@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import { Button } from '@/components/Button';
 import { SYSTEMIC_GROUPS } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14, ScreeningV14 } from '@/domain/assessment/payload';
+import { formatDateDMY } from '@/domain/fiscalYear';
+import type { PrecautionAnswer, SafetyHistory } from '@/domain/assessment/safetyHistory';
 import { isRedFlagActive, RED_FLAGS } from '@/domain/assessment/sentences/safety';
 import {
   assessmentInputCls,
@@ -43,17 +45,50 @@ const RED_FLAG_SYSTEMIC_LABELS: ReadonlySet<string> = new Set(
   SYSTEMIC_GROUPS.flatMap((g) => g.items.filter((i) => i.redFlag).map((i) => i.label))
 );
 
+/** Last time's answer beside today's question; a Yes brought in from it waits here for a confirmation. */
+function LastAnswer({ last, unconfirmedOn, readOnly, name, onConfirm }: {
+  last?: PrecautionAnswer;
+  /** Set while the answer shown is last time's and not confirmed. */
+  unconfirmedOn?: string;
+  readOnly: boolean;
+  name: string;
+  onConfirm?: () => void;
+}) {
+  if (unconfirmedOn) {
+    return (
+      <p data-testid="precaution-unconfirmed" className="flex flex-wrap items-center gap-2 text-xs text-[var(--amber-strong)]">
+        From {formatDateDMY(unconfirmedOn)}, not confirmed yet
+        {!readOnly && onConfirm && (
+          <ChipButton selected={false} ariaLabel={`${name}: still the same`} onClick={onConfirm}>
+            Still the same
+          </ChipButton>
+        )}
+      </p>
+    );
+  }
+  if (!last || readOnly) return null;
+  return (
+    <p data-testid="precaution-last" className="text-xs text-[var(--muted)]">
+      last: {last.answer}
+      {last.details ? ` (${last.details})` : ''}, {formatDateDMY(last.on)}
+    </p>
+  );
+}
+
 export function SafetySection({
   payload,
   onChange,
   readOnly,
   patientSex,
+  last,
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   readOnly: boolean;
   /** Patient sex from patient record ('M' hides Pregnancy status). */
   patientSex?: 'M' | 'F' | 'Other' | null;
+  /** The last answers to the precautions in earlier assessments. */
+  last?: SafetyHistory;
 }) {
   const s = payload.screening;
   const rfMap = s.redFlags;
@@ -187,9 +222,18 @@ export function SafetySection({
     s.bloodThinner?.yes || s.implants?.yes || (showPregnancy && s.pregnancy === 'Yes')
   );
   const precautionsAllNo =
-    btVal === 'no' && impVal === 'no' && (!showPregnancy || s.pregnancy === 'No');
+    btVal === 'no' && impVal === 'no' && (!showPregnancy || s.pregnancy === 'No' || s.pregnancy === 'N/A');
   const precautionsGateOn =
     !precautionsHasYes && precautionsAllNo && Boolean(payload.statements?.noPrecautionsReviewed);
+
+  /** The answer is today's now: confirmed as it was, or changed. */
+  function own(cur: ScreeningV14, key: 'bloodThinner' | 'implants'): ScreeningV14 {
+    if (!cur.unconfirmed?.[key]) return cur;
+    const next = { ...cur, unconfirmed: { ...cur.unconfirmed } };
+    delete next.unconfirmed[key];
+    if (Object.keys(next.unconfirmed).length) return next;
+    return { ...next, unconfirmed: undefined };
+  }
 
   function handlePrecautionsGateToggle() {
     if (readOnly || precautionsHasYes) return;
@@ -264,6 +308,11 @@ export function SafetySection({
               )}
             </div>
 
+            {!hasYes && hasUnanswered && activeDefs.some((def) => rfMap?.[def.id]) && (
+              <p data-testid="safety-not-asked" className="text-xs text-[var(--amber-strong)]">
+                Not asked yet: {activeDefs.filter((def) => !rfMap?.[def.id]).map((def) => def.short).join('; ')}
+              </p>
+            )}
             {pillsVisible && (
               <div className="flex flex-wrap gap-1.5" role="group" aria-label="Red flags">
                 {activeDefs.map((def) => {
@@ -402,7 +451,7 @@ export function SafetySection({
                     onChange={(val) =>
                       updateScreening(
                         (cur) => ({
-                          ...cur,
+                          ...own(cur, 'bloodThinner'),
                           bloodThinner:
                             val === undefined
                               ? undefined
@@ -418,6 +467,13 @@ export function SafetySection({
                     }
                   />
                 </div>
+                <LastAnswer
+                  name="Blood thinner"
+                  last={last?.bloodThinner}
+                  unconfirmedOn={s.unconfirmed?.bloodThinner}
+                  readOnly={readOnly}
+                  onConfirm={() => updateScreening((cur) => own(cur, 'bloodThinner'))}
+                />
                 {s.bloodThinner?.yes && (
                   <input
                     type="text"
@@ -426,7 +482,7 @@ export function SafetySection({
                     value={s.bloodThinner.details ?? ''}
                     onChange={(e) =>
                       updateScreening((cur) => ({
-                        ...cur,
+                        ...own(cur, 'bloodThinner'),
                         bloodThinner: {
                           yes: true,
                           details: e.target.value || undefined,
@@ -452,7 +508,7 @@ export function SafetySection({
                     onChange={(val) =>
                       updateScreening(
                         (cur) => ({
-                          ...cur,
+                          ...own(cur, 'implants'),
                           implants:
                             val === undefined
                               ? undefined
@@ -468,6 +524,13 @@ export function SafetySection({
                     }
                   />
                 </div>
+                <LastAnswer
+                  name="Implants / pacemaker"
+                  last={last?.implants}
+                  unconfirmedOn={s.unconfirmed?.implants}
+                  readOnly={readOnly}
+                  onConfirm={() => updateScreening((cur) => own(cur, 'implants'))}
+                />
                 {s.implants?.yes && (
                   <input
                     type="text"
@@ -476,7 +539,7 @@ export function SafetySection({
                     value={s.implants.details ?? ''}
                     onChange={(e) =>
                       updateScreening((cur) => ({
-                        ...cur,
+                        ...own(cur, 'implants'),
                         implants: {
                           yes: true,
                           details: e.target.value || undefined,
@@ -507,6 +570,7 @@ export function SafetySection({
                       }
                     />
                   </div>
+                  <LastAnswer name="Pregnancy" last={last?.pregnancy} readOnly={readOnly} />
                 </div>
               )}
             </div>

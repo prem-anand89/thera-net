@@ -6,9 +6,11 @@
  * does, and a clearance can be taken back in the note that made it. Pure: the caller passes the clock and the user.
  */
 import { formatDateDMY } from '../fiscalYear';
+import { CONFIGS } from './aclTemplate';
 import { confirmationSnapshot, type GateResult } from './gates';
-import { heldElsewhere, openGoals, OVERRIDE_REASONS, reasonError, reasonLabel } from './overrides';
+import { heldElsewhere, openGoals, OVERRIDE_REASONS, reasonError, reasonLabel, type ReasonChip } from './overrides';
 import type { PathwayRecord } from './pathway';
+import { weeksSinceSurgery } from './time';
 import type { ClearanceLevel, ClearanceOutcome, ClearanceRecord, ConfirmationSnapshot } from './types';
 
 export const CLEARANCE_OUTCOMES: readonly { outcome: ClearanceOutcome; label: string }[] = [
@@ -34,6 +36,9 @@ export interface ClearanceInput {
   /** Needed to clear with goals not met (one of `CLEAR_ANYWAY_REASONS`; "other" needs `reason`). */
   reasonCode?: string;
   reason?: string;
+  /** Needed to clear for sport or performance before the usual earliest time (one of `EARLY_REASONS`; "other" needs `earlyReason`). */
+  earlyCode?: string;
+  earlyReason?: string;
   /** The current phase's gate results (from `usePathwayStatus`). */
   results: readonly GateResult[];
   by: string;
@@ -60,6 +65,44 @@ export function isCleared(p: Pick<PathwayRecord, 'status' | 'clearance'> | undef
 /** The reasons offered for clearing with goals not met: the same ones as for moving on with goals not met. */
 export const CLEAR_ANYWAY_REASONS = OVERRIDE_REASONS.move_anyway;
 
+/** Why an athlete is cleared before the usual earliest time. Its own list: the goal reasons ("No device") do not fit a date. */
+export const EARLY_REASONS: readonly ReasonChip[] = [
+  { code: 'surgeon_agreed', label: 'Surgeon agreed' },
+  { code: 'risk_explained', label: 'Athlete knows the higher risk and chooses to return' },
+  { code: 'low_risk_sport', label: 'Sport puts little load on the knee' },
+  { code: 'other', label: 'Other (say why)' },
+];
+
+export interface ClearanceTime {
+  /** Months since surgery on the day; null when no surgery date is recorded or there was no surgery. */
+  months: number | null;
+  approximate: boolean;
+  /** The usual earliest time for this pathway; null without surgery. */
+  floorMonths: number | null;
+  /** Before that time. False when the time is not known: then nothing is asked. */
+  early: boolean;
+}
+
+/** Time since surgery against the pathway's usual earliest time (`CONFIGS`). Informs and asks why; never blocks. */
+export function clearanceTime(p: Pick<PathwayRecord, 'kind' | 'surgeryDate'>, onDate: string): ClearanceTime {
+  const { floorMonths } = CONFIGS[p.kind];
+  const since = floorMonths === null ? null : weeksSinceSurgery(p.surgeryDate, onDate);
+  const months = since ? since.months : null;
+  return { months, approximate: since?.approximate ?? false, floorMonths, early: floorMonths !== null && months !== null && months < floorMonths };
+}
+
+/** Return to participation shows the time only; sport and performance also ask why when it is early. */
+export const asksEarlyReason = (t: ClearanceTime, level: ClearanceLevel | undefined): boolean =>
+  t.early && (level === 'sport' || level === 'performance');
+
+/** "7.5 months after surgery, before the usual 9 (surgeon agreed)"; null when the decision was not early. */
+export function clearedEarly(r: Pick<ClearanceRecord, 'early'>): string | null {
+  const e = r.early;
+  if (!e) return null;
+  const why = e.reasonCode === 'other' ? e.reason : EARLY_REASONS.find((x) => x.code === e.reasonCode)?.label.toLowerCase();
+  return `${e.months} months after surgery, before the usual ${e.floorMonths}${why ? ` (${why})` : ''}`;
+}
+
 /** "11 goals not met (surgeon agreed)"; null when every goal was met, or on a decision from before this was asked. */
 export function clearedWithGoalsOpen(r: Pick<ClearanceRecord, 'goalsOpen' | 'reasonCode' | 'reason'>): string | null {
   if (!r.goalsOpen) return null;
@@ -73,6 +116,8 @@ function summary(r: ClearanceRecord): string {
   if (r.limits) parts.push(`limits: ${r.limits}`);
   const open = clearedWithGoalsOpen(r);
   if (open) parts.push(open);
+  const early = clearedEarly(r);
+  if (early) parts.push(early);
   return parts.join(' · ');
 }
 
@@ -101,6 +146,16 @@ export function recordClearance(pathway: PathwayRecord, i: ClearanceInput): Clea
     if (err) return { ok: false, error: err };
   }
   const before = pathway.clearance;
+  // The time: a reason given for sport or performance stays with an edit; a level raised to one of them while still early asks.
+  const time = clearanceTime(pathway, i.onDate);
+  const kept = editing && i.level !== 'participation' ? before?.early : undefined;
+  let early = kept;
+  if (cleared && !kept && asksEarlyReason(time, i.level)) {
+    if (!EARLY_REASONS.some((r) => r.code === i.earlyCode)) return { ok: false, error: 'Say why it is before the usual time' };
+    const words = i.earlyReason?.trim();
+    if (i.earlyCode === 'other' && !words) return { ok: false, error: 'Say why it is before the usual time, in a few words' };
+    early = { months: time.months!, floorMonths: time.floorMonths!, reasonCode: i.earlyCode!, ...(i.earlyCode === 'other' ? { reason: words! } : {}) };
+  }
   const why = open > 0
     ? { goalsOpen: open, reasonCode: i.reasonCode!, ...(i.reasonCode === 'other' ? { reason: i.reason!.trim() } : {}) }
     : editing && before?.goalsOpen
@@ -114,6 +169,7 @@ export function recordClearance(pathway: PathwayRecord, i: ClearanceInput): Clea
     ...(i.reviewOn ? { reviewOn: i.reviewOn } : {}),
     ...(note ? { note } : {}),
     ...why,
+    ...(cleared && early ? { early } : {}),
     date: editing && pathway.clearance ? pathway.clearance.date : i.onDate,
     by: i.by,
     at: i.at,

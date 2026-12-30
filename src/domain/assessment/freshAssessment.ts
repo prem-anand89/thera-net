@@ -2,6 +2,8 @@
  * The starting payload of a NEW assessment (a first assessment or a re-assessment), built in one place so every way of
  * starting one (opening /notes/new, and "Start my own assessment" after a colleague's draft) behaves identically.
  *  - History is carried forward from the patient's latest completed assessment, marked unconfirmed (red flags are never carried).
+ *  - A blood thinner or implant answered Yes before is brought in, marked unconfirmed. A No, and pregnancy, are only shown
+ *    beside the question ("last time"), never filled in.
  *  - A re-assessment ('followup') also starts from last time's complaint (pain now and course asked fresh) and empty outcome
  *    rows with "last:" beside them, plus last time's goals (each with its status) marked unconfirmed.
  * Pure. (Claude, 2026-11-30)
@@ -13,6 +15,7 @@ import { emptyPayloadV14 } from './catalogs';
 import { carryChiefComplaint, hasCarriableComplaint } from './carryForward';
 import { carryOutcomes } from './outcomes';
 import type { AssessmentPayloadV14 } from './payload';
+import type { SafetyHistory } from './safetyHistory';
 import { upcastToV14 } from './upcast';
 
 /** The patient's latest completed assessment (never a session note), optionally ignoring one note id. */
@@ -75,13 +78,24 @@ export function buildFreshAssessment(opts: {
   pathwayFrom?: ConsultationNote;
   /** Clinic today (YYYY-MM-DD) used when re-deriving Since on carry-forward (C12). */
   today?: string;
+  /** The last answers to the medical precautions (`safetyHistory`, completed assessments only). */
+  safety?: SafetyHistory;
 }): FreshAssessment {
-  const { enrollmentId, mode, latestSigned, pathwayFrom, today } = opts;
+  const { enrollmentId, mode, latestSigned, pathwayFrom, today, safety } = opts;
   const payload = emptyPayloadV14(enrollmentId, mode);
   // The attached pathway (attachedAt, milestones, events, last confirmed phase) continues into the new visit, also into a
   // new treatment episode.
   const pathway = pathwayFrom ? pathwayIn(pathwayFrom) : undefined;
   if (pathway) payload.pathway = structuredClone(pathway);
+  for (const key of ['bloodThinner', 'implants'] as const) {
+    const was = safety?.[key];
+    if (was?.answer !== 'Yes') continue;
+    payload.screening = {
+      ...payload.screening,
+      [key]: { yes: true, ...(was.details ? { details: was.details } : {}) },
+      unconfirmed: { ...payload.screening.unconfirmed, [key]: was.on },
+    };
+  }
   const previous = latestSigned?.assessmentPayload ? upcastToV14(latestSigned.assessmentPayload) : null;
   if (latestSigned && previous) {
     const from = latestSigned.updatedAt.slice(0, 10);

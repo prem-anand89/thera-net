@@ -100,6 +100,8 @@ export interface ClearanceRecord {
   goalsOpen?: number;
   reasonCode?: string;
   reason?: string;
+  /** Cleared before the usual earliest time after surgery (9 months, 12 after a revision): how long after, and why. */
+  early?: { months: number; floorMonths: number; reasonCode: string; reason?: string };
   /** Clinic date the decision was made (YYYY-MM-DD). */
   date: string;
   by: string;

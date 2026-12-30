@@ -824,7 +824,7 @@ export function emptyPayloadV14(
     lenses: { msk: true, neuro: false, cardio: false, internal: false },
     chiefComplaint: { anatomicalRegion: '' },
     history: {},
-    screening: {},
+    screening: { redFlagScope: 'all' },
     objective: {},
     treatment: {},
     hep: {},
