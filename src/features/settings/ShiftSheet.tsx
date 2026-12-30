@@ -2,7 +2,10 @@ import { useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { bookingService, clinicStaffService, repos } from '@/services';
 import { useClinic } from '@/app/clinicContext';
+import { usePermissions } from '@/app/usePermissions';
+import { useSession } from '@/app/useSession';
 import { SheetDialog, btnPrimary, linkChip, btnSecondary } from '@/components/ui';
+import { clinicToday } from '@/domain/clinicRegion';
 import { departmentHours } from '@/domain/departmentHours';
 import type { ClinicStaff } from '@/domain/clinicStaff';
 import { staffWorkingOn, therapistWorkingOn } from '@/domain/leave';
@@ -10,6 +13,8 @@ import type { HoursChange } from '@/features/leave/leaveRecountCheck';
 import { useLeaveRecountPrompt } from '@/features/leave/useLeaveRecountPrompt';
 import { toFriendlyMessage } from '@/lib/errors';
 import type { Appointment, Clinic, ShiftTemplate, Therapist, TherapistShiftAssignment } from '@/domain/types';
+import { hoursHistoryService, type HoursStart } from '@/services/hoursHistoryService';
+import { HoursStartField, hoursStartOk, saveHoursStart, useAsksHoursStart } from './HoursStartField';
 import { WeekEditor, type Picked } from './WeekEditor';
 import { shiftLook } from './WeekStrip';
 import { bookingsLeftOutside, bookingsText } from './weekImpact';
@@ -36,7 +41,8 @@ import {
  * The one sheet for changing the usual week: a therapist (`therapistId`), a support-staff member (`staffId`, with `staff`),
  * or several people at once (neither). Pick a shift, tap the days; it says what changes, and how many booked patients fall
  * outside, before Save. Opened from Team › Shifts, a person's page, Staff and Schedule. After saving, leave the new hours
- * no longer match is offered for a recount (`useLeaveRecountPrompt`).
+ * no longer match is offered for a recount (`useLeaveRecountPrompt`). With attendance on it also asks from which day the new
+ * hours count (`HoursStartField`).
  */
 export function ShiftSheet({
   open,
@@ -140,6 +146,15 @@ function ShiftSheetForm({
   /** Asked to make a week saved before mixed weeks followed their shift types follow them. */
   const [follow, setFollow] = useState(false);
   const recount = useLeaveRecountPrompt();
+  const { isAdmin } = usePermissions();
+  const { session } = useSession();
+  const asksStart = useAsksHoursStart();
+  const today = clinicToday(clinic);
+  const [from, setFrom] = useState(today);
+  /** Hours saved whose start date did not get through: Save sends just that again. */
+  const [startLeft, setStartLeft] = useState<HoursStart[]>([]);
+  /** Only the start day of the hours as they are is being put right. */
+  const [startOnly, setStartOnly] = useState(false);
   // Everyone saved so far: a retry after a part failure still offers the recount for those saved the first time.
   const saved = useRef<HoursChange[]>([]);
 
@@ -170,7 +185,13 @@ function ShiftSheetForm({
   const outside = toSave.reduce((n, c) => n + c.outside, 0);
   const waiting = toSave.filter((c) => c.person.therapist && assignments.some((a) => a.status === 'pending' && a.therapistId === c.person.therapist!.id)).map((c) => c.person.name);
   const badLunch = Object.entries(moved).some(([id, at]) => at !== null && templates.some((t) => t.id === id && !lunchFits(t, at)));
-  const canSave = !saving && toSave.length > 0 && !badLunch;
+  // A manager's own past days are an admin's to change, as with fixing times.
+  const isOwn = (p: Person) => !isAdmin && Boolean(session?.user?.id) && (p.therapist ?? p.staff)?.userId === session?.user?.id;
+  const canStartOnly = asksStart && person !== null && !isOwn(person) && toSave.length === 0 && startLeft.length === 0;
+  const moving = canStartOnly && startOnly;
+  const canStart = moving || (asksStart && (startLeft.length > 0 || toSave.some((c) => !isOwn(c.person))));
+  const startOk = !canStart || hoursStartOk(from, today);
+  const canSave = !saving && (toSave.length > 0 || startLeft.length > 0 || moving) && !badLunch && startOk;
 
   const lines = person
     ? changes[0].changed
@@ -204,26 +225,44 @@ function ShiftSheetForm({
     }
   }
 
+  const startOf = (p: Person): HoursStart => (p.therapist ? { kind: 'therapist', id: p.therapist.id } : { kind: 'staff', id: p.staff!.id });
+
+  /** The hours stay as they are; only the day they count from moves. */
+  async function moveStart(p: Person) {
+    try {
+      if (await hoursHistoryService.setStart(clinic.id, [startOf(p)], from)) return onClose();
+      setError(`No earlier hours are kept for ${p.name}, so there is no start day to change.`);
+    } catch (e) {
+      setError(toFriendlyMessage(e));
+    }
+    setSaving(false);
+  }
+
   async function save() {
     if (!canSave) return;
     setSaving(true);
     setError(null);
+    if (moving && person) return moveStart(person);
     const failed: string[] = [];
     let lastError = '';
     let inPart = 0;
+    const started = [...startLeft];
     for (const c of toSave) {
       let steps = 0;
       try {
         await saveOne(c, () => (steps += 1));
         saved.current.push(hoursChange(c));
+        if (canStart && !isOwn(c.person)) started.push(startOf(c.person));
       } catch (e) {
         failed.push(c.person.key);
         lastError = toFriendlyMessage(e);
         if (steps > 0) inPart += 1;
       }
     }
+    const startError = await saveHoursStart(clinic, started, from);
+    setStartLeft(startError ? started : []);
     if (toSave.some((c) => c.person.therapist)) await bookingService.readBack();
-    if (failed.length === 0) {
+    if (failed.length === 0 && !startError) {
       await recount.offer(saved.current, () => {
         onSaved?.();
         onClose();
@@ -231,10 +270,14 @@ function ShiftSheetForm({
       return;
     }
     setSaving(false);
+    if (failed.length === 0) {
+      setError(startError);
+      return;
+    }
     if (several) setWho(failed);
     // The picked days stay picked, so what is left shows under "What changes" and Save sends just that.
     const said = failed.length === 1 ? `Not saved: ${lastError}` : `Not saved for ${failed.length} people. Try again.`;
-    setError(inPart > 0 ? `Only part of this was saved. Check the week, then save again. ${lastError}` : said);
+    setError([inPart > 0 ? `Only part of this was saved. Check the week, then save again. ${lastError}` : said, startError].filter(Boolean).join(' '));
   }
 
   if (recount.dialog) return recount.dialog;
@@ -308,6 +351,13 @@ function ShiftSheetForm({
             </ul>
           </div>
         )}
+        {canStart && <HoursStartField value={from} onChange={setFrom} disabled={saving} />}
+        {canStartOnly && !startOnly && (
+          <button type="button" className={linkChip} disabled={saving} onClick={() => setStartOnly(true)}>
+            Change the day these hours count from
+          </button>
+        )}
+        {asksStart && toSave.some((c) => isOwn(c.person)) && <Note>Your own new hours count from today in attendance. An admin can set an earlier day.</Note>}
         {badLunch && <Note>A lunch time you typed doesn&apos;t fit its shift. Change it before saving.</Note>}
         {several && withStaff && WEEKDAY_ORDER.some((d) => picked[d]?.kind === 'custom' && (picked[d] as { spans: unknown[] }).spans.length > 1) && (
           <Note>Support staff have no break in Custom times, so theirs run from the start to the end.</Note>

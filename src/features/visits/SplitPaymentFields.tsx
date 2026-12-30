@@ -4,7 +4,10 @@ import { currencySymbol, formatAmount, paiseToRupees, type Paise } from '@/domai
 import { paymentReferenceField } from '@/domain/paymentMethods';
 import { splitTotals, type SplitMethod, type SplitRow } from '@/domain/splitPayment';
 
-/** Amount and method per part. With two rows, typing the first fills an untouched second with the rest of the bill. */
+/**
+ * Amount and method per part. Paid in full by two methods: typing the first fills an untouched second with the rest of
+ * the bill. A part payment (`partial`) starts with one box and never fills anything in: only what was received is recorded.
+ */
 export function SplitPaymentFields({
   rows,
   onChange,
@@ -12,6 +15,7 @@ export function SplitPaymentFields({
   options,
   billPaise,
   disabled,
+  partial = false,
 }: {
   rows: SplitRow[];
   onChange: (rows: SplitRow[]) => void;
@@ -19,6 +23,7 @@ export function SplitPaymentFields({
   options: { value: SplitMethod; label: string }[];
   billPaise: Paise;
   disabled?: boolean;
+  partial?: boolean;
 }) {
   const { totalPaise, duePaise } = splitTotals(rows, billPaise);
   const over = totalPaise > billPaise;
@@ -26,7 +31,7 @@ export function SplitPaymentFields({
 
   function setAmount(i: number, amountRupees: string) {
     const next = rows.map((r, idx) => (idx === i ? { ...r, amountRupees } : r));
-    if (rows.length === 2 && i === 0) {
+    if (!partial && rows.length === 2 && i === 0) {
       const restBefore = splitTotals([rows[0]], billPaise).duePaise;
       const second = rows[1].amountRupees;
       // Only ever overwrite the figure this field filled in itself.
@@ -49,8 +54,8 @@ export function SplitPaymentFields({
               inputMode="decimal"
               min="0"
               step="0.01"
-              aria-label={`Amount ${i + 1}`}
-              placeholder={`${currencySymbol()} amount`}
+              aria-label={partial && i === 0 ? 'Received now' : `Amount ${i + 1}`}
+              placeholder={partial && i === 0 ? `${currencySymbol()} received` : `${currencySymbol()} amount`}
               className={`${inputCls} !w-28`}
               value={r.amountRupees}
               disabled={disabled}
@@ -92,16 +97,18 @@ export function SplitPaymentFields({
         {over
           ? ` · ${formatAmount(totalPaise - billPaise)} too much`
           : duePaise > 0
-            ? ` · ${formatAmount(duePaise)} stays due`
+            ? ` · ${formatAmount(duePaise)} ${partial ? 'stays due' : 'still to enter'}`
             : ' · paid in full'}
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" className={linkChip} disabled={disabled} onClick={() => onChange([...rows, { method: options.find((o) => !rows.some((r) => r.method === o.value))?.value ?? 'cash', amountRupees: '', reference: '' }])}>
           + Add another method
         </Button>
-        <Button type="button" className={pillSmNeutral} disabled={disabled} onClick={onClose}>
-          Use one method
-        </Button>
+        {!partial && (
+          <Button type="button" className={pillSmNeutral} disabled={disabled} onClick={onClose}>
+            Use one method
+          </Button>
+        )}
       </div>
     </div>
   );

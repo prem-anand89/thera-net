@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { PendingShiftRequestsStrip } from './PendingShiftRequestsStrip';
 import type { Appointment, Clinic, ShiftTemplate, Therapist, TherapistShiftAssignment } from '@/domain/types';
 
@@ -12,6 +12,11 @@ let clinic: Clinic;
 let appointments: Appointment[] | undefined = [];
 
 vi.mock('dexie-react-hooks', () => ({ useLiveQuery: (query: () => unknown) => query() }));
+const perms = { canManageHr: false, isAdmin: true };
+vi.mock('@/app/usePermissions', () => ({ usePermissions: () => perms }));
+vi.mock('@/app/useSession', () => ({ useSession: () => ({ session: { user: { id: 'me' } } }) }));
+const setStart = vi.fn();
+vi.mock('@/services/hoursHistoryService', () => ({ hoursHistoryService: { setStart: (...a: unknown[]) => setStart(...a) } }));
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => clinic }));
 vi.mock('@tanstack/react-router', () => ({ Link: ({ children, search }: { children: React.ReactNode; search: Record<string, string> }) => <a href={`?${new URLSearchParams(search)}`}>{children}</a> }));
 vi.mock('@/lib/supabase', () => ({ publicTherapistPhotoUrl: () => null, getSupabase: () => null }));
@@ -230,5 +235,23 @@ describe('PendingShiftRequestsStrip — what approving changes', () => {
     appointments = undefined;
     show(row({ id: 'p', status: 'pending' }));
     expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
+  });
+});
+
+describe('PendingShiftRequestsStrip — from which day the hours count', () => {
+  it('sends an earlier day once the request is approved', async () => {
+    perms.canManageHr = true;
+    clinic = { id: 'c1', name: 'Physio Clinic', bookingStartHour: 9, bookingEndHour: 18, closedWeekdays: [0] } as Clinic;
+    therapists = [{ id: 'th1', clinicId: 'c1', name: 'Priya', active: true, userId: null, updatedAt: '' } as Therapist];
+    templates = [];
+    assignments = [{ id: 'a9', clinicId: 'c1', therapistId: 'th1', shiftTemplateId: null, customHours: { '1': [[540, 780]] }, weekdays: null, status: 'pending', note: null, createdAt: '', updatedAt: '' } as unknown as TherapistShiftAssignment];
+    approveShiftAssignment.mockResolvedValue(undefined);
+    renderRequests();
+    const from = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() - 4 * 86_400_000));
+    fireEvent.change(screen.getByLabelText(/These hours count from/), { target: { value: from } });
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(setStart).toHaveBeenCalledWith('c1', [{ kind: 'therapist', id: 'th1' }], from));
+    expect(approveShiftAssignment).toHaveBeenCalledWith('a9');
+    perms.canManageHr = false;
   });
 });

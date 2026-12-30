@@ -32,7 +32,7 @@ export interface LeaveCalendarData {
  * absences out quietly; a failed leave read is an error.
  */
 export function useLeaveCalendarData(clinic: Clinic, days: readonly string[]): LeaveCalendarData {
-  const people = useLeavePeople(clinic, true);
+  const people = useLeavePeople(clinic, true, { pastHours: true });
   const [rows, setRows] = useState<LeaveRequest[]>([]);
   const [sessions, setSessions] = useState<AttendanceSession[] | null>(null);
   const [tracking, setTracking] = useState<TrackingEntry[]>([]);

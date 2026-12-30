@@ -488,6 +488,7 @@ export function PatientProfilePage() {
           invoiceId: v.invoiceId ?? null,
           invoiceNo: showInvoicesTab && v.invoiceId ? (invoiceNoById.get(v.invoiceId) ?? null) : null,
           collectedPaise: directPaymentByVisitId.get(v.id) ?? 0,
+          paymentNote: v.pendingPaymentNote ?? null,
           partnerCollectedPaise: partnerPaymentByVisitId.get(v.id) ?? 0,
           issuedAt: v.invoiceId ? (issuedAtByInvoiceId.get(v.invoiceId) ?? null) : null,
           canCollect: canCollectPayment && inDepartment(department, v) && !isInpatientVisit(v),

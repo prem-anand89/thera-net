@@ -32,7 +32,7 @@ export function MyLeavePage() {
   const { session } = useSession();
   const { hrOn, isAdmin } = usePermissions();
   const india = clinicCountryCode(clinic) === '+91';
-  const people = useLeavePeople(clinic, false, { includeOwnStaff: true });
+  const people = useLeavePeople(clinic, false, { includeOwnStaff: true, pastHours: true });
   const me = (people ?? []).filter((p) => p.userId && p.userId === session?.user?.id);
   /** Only the person who asked can change or withdraw a request; leave a manager recorded for you cannot be. */
   const askedByMe = (r: LeaveRequest) => Boolean(session?.user?.id) && r.requestedBy === session?.user?.id;

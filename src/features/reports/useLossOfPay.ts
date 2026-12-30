@@ -3,6 +3,7 @@ import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { clinicTimezone } from '@/domain/clinicRegion';
 import { monthDateRange, type FyMonth } from '@/domain/fiscalYear';
+import { pastHoursState } from '@/domain/hoursHistory';
 import type { LeaveRequest } from '@/domain/leave';
 import type { PayAdjustment } from '@/domain/payAdjustments';
 import { zonedInstant } from '@/domain/shiftTimes';
@@ -17,7 +18,7 @@ import { monthDates } from '@/features/team/attendance/monthRegister';
 export interface LossOfPay {
   /** `off` = HR is off, or the person does not manage it: nothing is read. */
   status: 'off' | 'loading' | 'ready' | 'error';
-  /** False when attendance could not be read (leave still could). */
+  /** False when attendance, or the hours that applied then, could not be read (leave still could). */
   absencesRead: boolean;
   /** Approved leave of the month and the month before it. */
   leave: LeaveRequest[];
@@ -46,7 +47,8 @@ export function useLossOfPay({ year, month }: FyMonth): LossOfPay {
   const clinic = useClinic();
   const { canManageHr } = usePermissions();
   const on = Boolean(canManageHr);
-  const people = useLeavePeople(clinic, false);
+  const people = useLeavePeople(clinic, false, { pastHours: on });
+  const pastHours = pastHoursState(people ?? []);
   const [data, setData] = useState<Loaded | null>(null);
   const seq = useRef(0);
   const zone = clinicTimezone(clinic);
@@ -97,15 +99,15 @@ export function useLossOfPay({ year, month }: FyMonth): LossOfPay {
   const attendance = now?.attendance ?? null;
   const leave = now?.leave;
   const absent = useMemo(() => {
-    if (!attendance || !people) return null;
+    if (!attendance || !people || pastHours !== 'ready') return null;
     const out = new Map<string, string[]>(people.map((p) => [p.key, []]));
     for (const a of absencesFor({ clinic, days: monthDates(year, month), people, sessions: attendance.sessions, tracking: attendance.tracking, leave: leave ?? [] })) out.get(a.personKey)?.push(a.date);
     return out;
-  }, [attendance, leave, people, clinic, year, month]);
+  }, [attendance, leave, people, pastHours, clinic, year, month]);
 
   return {
-    status: !on ? 'off' : !now || !people ? 'loading' : now.failed ? 'error' : 'ready',
-    absencesRead: attendance !== null,
+    status: !on ? 'off' : !now || !people || pastHours === 'loading' ? 'loading' : now.failed ? 'error' : 'ready',
+    absencesRead: attendance !== null && pastHours === 'ready',
     leave: leave ?? [],
     absentDates: (therapistId) => absent?.get(`t:${therapistId}`) ?? null,
     taken: now?.taken ?? [],

@@ -251,6 +251,8 @@ export interface TodayVisitRow {
   collectedPaise: Paise;
   /** The part of `collectedPaise` the partner collected. */
   partnerCollectedPaise?: Paise;
+  /** What was said about the money still owed; see `VisitCardData.paymentNote`. */
+  paymentNote?: string | null;
   /** This visit's invoice's `issuedAt`, or null — see
    *  `VisitCardData.issuedAt` in `VisitCard.tsx`. */
   issuedAt: string | null;
@@ -1234,6 +1236,7 @@ export function createDashboardService(repos: Repos) {
             needsNote: v.clinicalStatus === 'pending',
             consultationNoteId: v.consultationNoteId ?? null,
             collectedPaise: directPaymentAmount,
+            paymentNote: v.pendingPaymentNote ?? null,
             partnerCollectedPaise: partnerByVisitId.get(v.id) ?? 0,
             issuedAt: v.invoiceId ? (issuedAtByInvoiceId.get(v.invoiceId) ?? null) : null,
           };

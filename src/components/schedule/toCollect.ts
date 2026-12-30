@@ -20,6 +20,8 @@ export interface ToCollectRow {
   /** The part of `collectedPaise` the partner collected. */
   partnerCollectedPaise: Paise;
   duePaise: Paise;
+  /** "Will pay next Monday": about the money, never clinical. */
+  paymentNote?: string | null;
   invoiceId: UUID | null;
 }
 
@@ -47,6 +49,7 @@ export function buildToCollect(rows: readonly TodayVisitRow[]): ToCollectRow[] {
       collectedPaise: row.collectedPaise,
       partnerCollectedPaise: row.partnerCollectedPaise ?? 0,
       duePaise,
+      paymentNote: row.paymentNote?.trim() || null,
       invoiceId: row.invoiceId,
     });
   }

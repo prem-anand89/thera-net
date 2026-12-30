@@ -13,6 +13,7 @@ import { validateEmail } from '@/domain/publicBookingDays';
 import { noteRemindersOf, type NoteReminders } from '@/domain/noteReminders';
 import { ConfirmDialog, Field, inputCls, SectionCard, Segmented, InfoTip, linkChip, pillAccent, pillNeutral, pillSmAccent, pillSmDanger } from '@/components/ui';
 import { OpenDaysStrip } from './OpenDaysStrip';
+import { useAsksHoursStart } from './HoursStartField';
 import { withOpenDays } from '@/domain/operatingHours';
 import { LetterheadPreview } from './LetterheadPreview';
 import { clampBufferHours } from './shiftUtils';
@@ -863,6 +864,7 @@ export function ClinicHoursSection({
   onDirtyChange: (dirty: boolean) => void;
   onOpenWorkingHours?: () => void;
 }) {
+  const asksStart = useAsksHoursStart();
   const { form, set, save, cancel, dirty, saved, busy, error, setError, showSaveBar } =
     useClinicSectionForm<ClinicHoursFields>(
       (c) => ({
@@ -970,6 +972,7 @@ export function ClinicHoursSection({
         <p className="mt-3 text-xs text-[var(--muted)]">
           Holidays and one-off closures are set on the{' '}
           <span className="font-medium text-[var(--ink)]">Schedule</span>.
+          {asksStart && ' In attendance, changed hours and open days count from the day you save them; days before keep the old ones.'}
           {onOpenWorkingHours && (
             <>
               {' '}Your own working hours are in{' '}

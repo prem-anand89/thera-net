@@ -10,7 +10,7 @@ import { therapistsInDepartment } from '@/domain/departments';
 import { usePermissions } from '@/app/usePermissions';
 import { formatAmount } from '@/domain/money';
 import { inpatientVisitBillingMode } from '@/domain/departmentMoney';
-import { computeVisitPaymentState, paymentActions, visitDuePaise } from '@/domain/paymentState';
+import { canGiveBill, computeVisitPaymentState, visitDuePaise } from '@/domain/paymentState';
 import { EditPatientModal } from './EditPatientModal';
 import { AddPatientSheet } from './AddPatientSheet';
 import { BookSlotSheet } from '@/components/BookSlotSheet';
@@ -578,9 +578,10 @@ export function PatientsList() {
                     visitStatsByPatient.get(p.id) &&
                       canBill &&
                       !isInpatientVisit(visitStatsByPatient.get(p.id)!.latestVisit) &&
-                      paymentActions(
-                        latestState(visitStatsByPatient.get(p.id)!.latestVisit)
-                      ).includes('issue_invoice')
+                      canGiveBill(
+                        latestState(visitStatsByPatient.get(p.id)!.latestVisit),
+                        visitStatsByPatient.get(p.id)!.latestVisit.invoiceId
+                      )
                       ? 'invoice'
                       : 'visit'
                   }

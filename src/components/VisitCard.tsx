@@ -12,7 +12,7 @@ import { treatmentsDisplayText, patientIdentityLine } from './visit/formatters';
 import { PatientNameBlock } from './visit/VisitPatientBlock';
 import { SharedSplitLine, SharesRing } from './visit/VisitSharedSplit';
 import { VisitServicesList, VisitSharesLine, VisitPlacePill, hasServiceDetails } from './visit/VisitServiceDetails';
-import { PAYMENT_CHIP, PartnerCollectedPill, VisitBillLink } from './visit/VisitPaymentDisplay';
+import { PAYMENT_CHIP, PartnerCollectedPill, PaymentNote, VisitBillLink } from './visit/VisitPaymentDisplay';
 import { isFullyPartnerCollected } from '@/domain/paymentMethods';
 import { VisitNoteLink, VisitFeedbackLink } from './visit/VisitNotesFeedback';
 import { RowActionsMenu } from './visit/VisitRowActions';
@@ -256,6 +256,7 @@ export function SharedVisitCard({
       </div>
 
       <VisitCardDetails data={data} onSplit={onSplit} />
+      <PaymentNote data={data} />
 
       <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-2.5">
         {showCollect ? (

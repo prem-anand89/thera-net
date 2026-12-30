@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router';
 import { Pill, pillSmDue, pillSmOverdue } from '@/components/ui';
 import { formatAmount } from '@/domain/money';
 import type { PaymentBadgeKind } from '@/domain/paymentState';
-import { isPackageContinuation, paymentActions, paymentBadge } from '@/domain/paymentState';
+import { hasDue, isPackageContinuation, paymentActions, paymentBadge } from '@/domain/paymentState';
 import { useClinic } from '@/app/clinicContext';
 import { isFullyPartnerCollected, paymentMethodLabel } from '@/domain/paymentMethods';
 import type { VisitCardData } from './types';
@@ -150,7 +150,19 @@ export function PaymentStatusDisplay({
           )}
         </div>
       )}
+      <PaymentNote data={data} />
     </div>
+  );
+}
+
+/** "Will pay next Monday", for as long as the visit owes something. */
+export function PaymentNote({ data }: { data: VisitCardData }) {
+  const note = data.paymentNote?.trim();
+  if (!note || data.inpatientBilling || !hasDue(data.paymentState)) return null;
+  return (
+    <p className="max-w-[14rem] break-words text-[11px] text-[var(--muted)]" data-testid="payment-note">
+      Payment note: {note}
+    </p>
   );
 }
 

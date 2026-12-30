@@ -2,13 +2,18 @@ import { useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Link } from '@tanstack/react-router';
 import { useClinic } from '@/app/clinicContext';
+import { usePermissions } from '@/app/usePermissions';
+import { useSession } from '@/app/useSession';
 import { bookingService, repos } from '@/services';
+import { clinicToday } from '@/domain/clinicRegion';
 import { toLocalDateStr } from '@/domain/schedule';
 import { ErrorNote, inputCls, pillDanger, pillNeutral, pillPrimary } from '@/components/ui';
 import { therapistColor } from '@/components/schedule/scheduleColors';
 import { ApprovalGroup, ApprovalRow } from '@/features/team/approvals/ApprovalRow';
 import { toFriendlyMessage } from '@/lib/errors';
 import { formatScheduleDate } from '@/features/me/useMySchedule';
+import { notify } from '@/lib/notify';
+import { HoursStartField, hoursStartOk, saveHoursStart, useAsksHoursStart } from './HoursStartField';
 import { formatDayRanges, WEEKDAY_ORDER } from './shiftUtils';
 import { changeLines, daySpans, isClosed, lunchesOf, weekOfRequest, weekOfTherapist, weekToHours, type WeekContext } from './shiftWeek';
 import { ShiftKey, WeekHeader, WeekStrip, shiftLook } from './WeekStrip';
@@ -36,6 +41,13 @@ export function PendingShiftRequestsStrip({
   const [declineOpenId, setDeclineOpenId] = useState<string | null>(null);
   const [declineReason, setDeclineReason] = useState('');
   const [error, setError] = useState<string | null>(null);
+
+  const { isAdmin } = usePermissions();
+  const { session } = useSession();
+  const asksStart = useAsksHoursStart();
+  const today = clinicToday(clinic);
+  /** From which day approved hours count, by request; today unless changed. */
+  const [starts, setStarts] = useState<Record<string, string>>({});
 
   if (requests.length === 0) return null;
 
@@ -71,13 +83,16 @@ export function PendingShiftRequestsStrip({
     return { now, lunches, asked, alone, outside, lines: changeLines({ week: now, lunches }, asked, ctx) };
   }
 
-  async function handleApprove(requestId: string) {
+  async function handleApprove(requestId: string, therapistId: string) {
     if (decidingRef.current) return;
     decidingRef.current = true;
     setDecidingId(requestId);
     setError(null);
     try {
       await bookingService.approveShiftAssignment(requestId);
+      // The request leaves the list once approved, so what went wrong with the date is said on its own.
+      const said = await saveHoursStart(clinic, [{ kind: 'therapist', id: therapistId }], starts[requestId] ?? today, 'open their week under Shifts to change the day');
+      if (said) notify.error(said);
       await bookingService.readBack();
     } catch (err) {
       setError(toFriendlyMessage(err));
@@ -171,7 +186,7 @@ export function PendingShiftRequestsStrip({
                     </div>
                   ) : (
                     <>
-                      <button type="button" className={pillPrimary} disabled={isDeciding || !ready} onClick={() => void handleApprove(req.id)}>
+                      <button type="button" className={pillPrimary} disabled={isDeciding || !ready || (starts[req.id] !== undefined && !hoursStartOk(starts[req.id], today))} onClick={() => void handleApprove(req.id, req.therapistId)}>
                         Approve
                       </button>
                       <button
@@ -207,6 +222,9 @@ export function PendingShiftRequestsStrip({
                   </div>
                 ) : (
                   ready && <p>This asks for a shift type that no longer exists.</p>
+                )}
+                {asksStart && effect && effect.lines.length > 0 && (isAdmin || !therapist?.userId || therapist.userId !== session?.user?.id) && (
+                  <HoursStartField value={starts[req.id] ?? today} onChange={(date) => setStarts((cur) => ({ ...cur, [req.id]: date }))} disabled={isDeciding} />
                 )}
                 {req.note && <p>&ldquo;{req.note}&rdquo;</p>}
               </ApprovalRow>

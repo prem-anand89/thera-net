@@ -63,6 +63,10 @@ describe('buildToCollect', () => {
       ])
     ).toHaveLength(0);
   });
+  it('carries the note about the payment, and nothing for a blank one', () => {
+    expect(buildToCollect([row({ paymentNote: ' will pay Monday ' })])[0].paymentNote).toBe('will pay Monday');
+    expect(buildToCollect([row({ paymentNote: '  ' })])[0].paymentNote).toBeNull();
+  });
   it('carries no clinical fields', () => {
     const [r] = buildToCollect([row({})]);
     expect(Object.keys(r)).not.toContain('condition');

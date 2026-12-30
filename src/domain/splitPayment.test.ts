@@ -27,3 +27,12 @@ describe('splitParts', () => {
     expect('error' in r && r.error).toMatch(msg as RegExp);
   });
 });
+
+describe('splitParts for "Paid in full"', () => {
+  it('refuses a shortfall and accepts the exact bill', () => {
+    expect(splitParts([row('cash', '500')], 120000, 0, true)).toEqual({
+      error: 'The payments add up to ₹500 of the ₹1,200 bill. Choose "Part paid" to leave ₹700 due.',
+    });
+    expect(splitParts([row('cash', '500'), row('upi', '700')], 120000, 0, true)).toHaveProperty('parts');
+  });
+});

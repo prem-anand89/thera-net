@@ -32,3 +32,19 @@ describe('PaymentStatusDisplay', () => {
     expect(screen.getByText('Ask billing')).toBeInTheDocument();
   });
 });
+
+describe('the payment note', () => {
+  const show = (over: Partial<VisitCardData>) =>
+    render(<PaymentStatusDisplay data={{ ...unpaid, paymentNote: 'will pay Monday', ...over }} canInvoice canCollect onTakePayment={() => {}} />);
+  it('shows while the visit owes something, part-paid included', () => {
+    show({});
+    expect(screen.getByTestId('payment-note')).toHaveTextContent('Payment note: will pay Monday');
+    cleanup();
+    show({ paymentState: 'partially_collected', collectedPaise: 20000 });
+    expect(screen.getByTestId('payment-note')).toBeInTheDocument();
+  });
+  it('goes once the visit is paid', () => {
+    show({ paymentState: 'collected_no_receipt', collectedPaise: 50000 });
+    expect(screen.queryByTestId('payment-note')).toBeNull();
+  });
+});

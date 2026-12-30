@@ -112,6 +112,7 @@ export function BillTotals({
   adjustmentPaise,
   totalPaise,
   ledger,
+  asOf,
   compact = false,
 }: {
   subtotalPaise: number;
@@ -119,6 +120,8 @@ export function BillTotals({
   totalPaise: number;
   /** Undefined while payments are still loading. */
   ledger?: InvoiceLedger;
+  /** The day the balance is true for (YYYY-MM-DD): a printed bill can't change when the rest is paid later. */
+  asOf?: string;
   compact?: boolean;
 }) {
   const body = compact ? 'text-[10.5px]' : 'text-[11.5px]';
@@ -206,6 +209,11 @@ export function BillTotals({
                 <span>Balance Due</span>
                 <span>{formatAmount(ledger.balancePaise)}</span>
               </div>
+              {asOf && ledger.balancePaise > 0 && (
+                <p className={`text-[var(--muted)] ${fine}`} data-testid="balance-as-of">
+                  as on {formatDateDMY(asOf)}
+                </p>
+              )}
             </div>
           </div>
         </section>

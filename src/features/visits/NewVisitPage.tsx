@@ -100,7 +100,7 @@ import { paiseToRupees, formatAmount, currencySymbol } from '@/domain/money';
 import { treatmentsDisplayText } from '@/components/visit/formatters';
 import { Button } from '@/components/Button';
 import { SplitPaymentFields } from './SplitPaymentFields';
-import { splitParts, type PaymentPart, type SplitMethod, type SplitRow } from '@/domain/splitPayment';
+import { splitParts, splitTotals, type PaymentPart, type SplitMethod, type SplitRow } from '@/domain/splitPayment';
 import { PaymentMethodChips, type PaymentChipValue } from './PaymentMethodChips';
 import { VisitLoggedCard, type SavedVisitInfo } from './VisitLoggedCard';
 import { RepeatOnDates, type RepeatEntry } from './RepeatOnDates';
@@ -379,7 +379,7 @@ export function NewVisitPage() {
   // below, so a value about to be saved is never hidden. Treatments stay behind the button:
   // reception does not see or fill them.
   const [showAllTreatments, setShowAllTreatments] = useState(false);
-  const [paymentChoice, setPaymentChoice] = useState<'paid' | 'pending'>('paid');
+  const [paymentChoice, setPaymentChoice] = useState<'paid' | 'part' | 'pending'>('paid');
   // Optional: a UTR, cheque number or receipt number for the payment, saved as its note and printed on the bill.
   const [paymentRef, setPaymentRef] = useState('');
   const paymentMethods = paymentMethodOptions(clinic);
@@ -545,7 +545,16 @@ export function NewVisitPage() {
     ...paymentMethods,
   ];
   // An advance belongs to one patient and place: a split drawn up for another must not carry over.
-  useEffect(() => setSplitRows(null), [patient?.id, visitDept]);
+  useEffect(() => {
+    setSplitRows(null);
+    setPaymentChoice((c) => (c === 'part' ? 'paid' : c));
+  }, [patient?.id, visitDept]);
+  /** A part payment starts as one empty box: only what was typed is recorded, the rest stays due. */
+  function choosePayment(choice: 'paid' | 'part' | 'pending') {
+    if (choice === paymentChoice) return;
+    setPaymentChoice(choice);
+    setSplitRows(choice === 'part' ? [{ method: paymentMethod, amountRupees: '', reference: paymentRef }] : null);
+  }
   useEffect(() => {
     paymentMethodTouchedRef.current = false;
   }, [patient?.id, visitDept]);
@@ -1186,6 +1195,13 @@ export function NewVisitPage() {
   // Every repeated day draws on the same advance.
   const advanceWantedPaise = partPaise('advance') * visitsToSave;
   const advanceUsedPaise = Math.min(advanceWantedPaise, advanceBalancePaise);
+  // What this save will record as received, and what it leaves due, over every visit being saved.
+  const enteredPaise = paymentChoice === 'pending' ? 0 : splitRows ? splitTotals(splitRows, billPaise).totalPaise : billPaise;
+  const receivingPaise = Math.max(0, enteredPaise * visitsToSave - (advanceWantedPaise - advanceUsedPaise));
+  const leavingDuePaise = Math.max(0, billPaise * visitsToSave - receivingPaise);
+  /** The "will pay Monday" note: kept only when this save leaves something due. */
+  const noteForDues =
+    billPaise > 0 && canCollectPayment && paymentChoice !== 'paid' && leavingDuePaise > 0 ? pendingNote.trim() || null : null;
 
   /**
    * Back to a blank visit after "Visit logged". Date and therapist stay (back-to-back entry);
@@ -1247,6 +1263,7 @@ export function NewVisitPage() {
     const typed =
       pendingNote.trim() !== '' ||
       paymentRef.trim() !== '' ||
+      (splitRows ?? []).some((r) => r.amountRupees.trim() !== '') ||
       adjustmentMode !== 'none' ||
       repeatWouldOverwrite({
         servicesChosen: 0,
@@ -1324,7 +1341,7 @@ export function NewVisitPage() {
     let paymentError: string | undefined;
     let paidFromAdvancePaise = 0;
     let missedPaise = 0;
-    if (!(billPaise > 0 && canCollectPayment && paymentChoice === 'paid')) return { paymentError, paidFromAdvancePaise, missedPaise };
+    if (!(billPaise > 0 && canCollectPayment && paymentChoice !== 'pending')) return { paymentError, paidFromAdvancePaise, missedPaise };
     // Cash taken at the visit; a future-dated visit can't have been paid yet.
     const received = receivedDateAtVisit(onDate, today);
     // One failing part must not lose the others: each is recorded on its own and the first problem is reported.
@@ -1387,9 +1404,7 @@ export function NewVisitPage() {
           treatmentIds: e.treatmentIds ?? treatmentIds,
           actualBillPaise: adjustmentPaise !== 0 ? billPaise : undefined,
           adjustmentReason: adjustmentPaise !== 0 ? adjustmentReason : undefined,
-          ...(billPaise > 0 && canCollectPayment && paymentChoice === 'pending'
-            ? { pendingPaymentNote: pendingNote || null }
-            : {}),
+          ...(noteForDues ? { pendingPaymentNote: noteForDues } : {}),
         });
         saved += 1;
         const { missedPaise } = await collectPayment(copy, e.date, false);
@@ -1427,9 +1442,9 @@ export function NewVisitPage() {
     if (adjustmentPaise !== 0 && !adjustmentReason.trim()) {
       return setError('Add a reason for the discount or extra.');
     }
-    const collecting = billPaise > 0 && canCollectPayment && paymentChoice === 'paid';
+    const collecting = billPaise > 0 && canCollectPayment && paymentChoice !== 'pending';
     if (collecting && splitRows) {
-      const split = splitParts(splitRows, billPaise, advanceBalancePaise);
+      const split = splitParts(splitRows, billPaise, advanceBalancePaise, paymentChoice === 'paid');
       if ('error' in split) return setError(split.error);
     }
     if (visitDept === 'ward' && !activeAdmission) {
@@ -1469,9 +1484,7 @@ export function NewVisitPage() {
         treatmentIds,
         actualBillPaise: adjustmentPaise !== 0 ? billPaise : undefined,
         adjustmentReason: adjustmentPaise !== 0 ? adjustmentReason : undefined,
-        ...(billPaise > 0 && canCollectPayment && paymentChoice === 'pending'
-          ? { pendingPaymentNote: pendingNote || null }
-          : {}),
+        ...(noteForDues ? { pendingPaymentNote: noteForDues } : {}),
       });
 
       // Billed and marked paid on the spot — log the cash/UPI/etc payment
@@ -2523,13 +2536,14 @@ export function NewVisitPage() {
                 <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4 sm:gap-y-2.5">
                   <SegmentedToggle
                     value={paymentChoice}
-                    onChange={setPaymentChoice}
+                    onChange={choosePayment}
                     options={[
-                      { value: 'paid', label: 'Collected now' },
-                      { value: 'pending', label: 'Take payment later' },
+                      { value: 'paid', label: 'Paid in full' },
+                      { value: 'part', label: 'Part paid' },
+                      { value: 'pending', label: 'Pay later' },
                     ]}
                   />
-                  {paymentChoice === 'paid' && splitRows ? null : paymentChoice === 'paid' ? (
+                  {paymentChoice !== 'pending' && splitRows ? null : paymentChoice === 'paid' ? (
                     <PaymentMethodChips
                       value={paymentMethod}
                       onChange={(method) => {
@@ -2550,7 +2564,7 @@ export function NewVisitPage() {
                   )}
                 </div>
 
-                {paymentChoice === 'paid' && splitRows && (
+                {paymentChoice !== 'pending' && splitRows && (
                   <SplitPaymentFields
                     rows={splitRows}
                     onChange={setSplitRows}
@@ -2558,10 +2572,21 @@ export function NewVisitPage() {
                     options={splitOptions}
                     billPaise={billPaise}
                     disabled={busy}
+                    partial={paymentChoice === 'part'}
+                  />
+                )}
+                {paymentChoice === 'part' && (
+                  <input
+                    className={`${inputCls} w-full`}
+                    aria-label="Note about the rest"
+                    placeholder="Optional note about the rest, e.g. will pay next Monday"
+                    value={pendingNote}
+                    disabled={busy}
+                    onChange={(e) => setPendingNote(e.target.value)}
                   />
                 )}
 
-                {showAdvancePayment && paymentChoice === 'paid' && (
+                {showAdvancePayment && paymentChoice !== 'pending' && (
                   <p className="text-xs text-[var(--muted)]" data-testid="advance-line">
                     {formatAmount(advanceBalancePaise)} advance on file
                     {advanceUsedPaise > 0
@@ -2602,11 +2627,11 @@ export function NewVisitPage() {
                       ]);
                     }}
                   >
-                    Split or part payment
+                    Split between methods
                   </Button>
                 )}
 
-                {paymentChoice === 'paid' && upiPaise > 0 && patient && (
+                {paymentChoice !== 'pending' && upiPaise > 0 && patient && (
                   <div className="flex items-center gap-2.5 pt-0.5">
                     <ShowUpiQrButton
                       amountPaise={upiPaise}
@@ -2683,8 +2708,10 @@ export function NewVisitPage() {
             {visitsToSave > 1 && billPaise > 0 && canCollectPayment && (
               <p className="text-xs text-[var(--muted)]" data-testid="repeat-payment-note">
                 {paymentChoice === 'paid'
-                  ? `Collected now applies to all ${visitsToSave} visits: ${splitRows ? 'the same amounts for each' : 'one payment each'}, dated on its own day.`
-                  : `Each of the ${visitsToSave} visits will be left to collect later.`}
+                  ? `Paid in full applies to all ${visitsToSave} visits: ${splitRows ? 'the same amounts for each' : 'one payment each'}, dated on its own day.`
+                  : paymentChoice === 'part'
+                    ? `Part paid applies to all ${visitsToSave} visits: the same amount received for each, dated on its own day.`
+                    : `Each of the ${visitsToSave} visits will be left to collect later.`}
               </p>
             )}
 
@@ -2719,6 +2746,16 @@ export function NewVisitPage() {
                   </span>
                 </p>
               ) : null}
+
+              {servicesChosen > 0 && billPaise > 0 && canCollectPayment && !activeAdmission && (
+                <p className="font-num text-xs text-[var(--muted)]" data-testid="payment-footer">
+                  Received <span className="font-semibold text-[var(--ink)]">{formatAmount(receivingPaise)}</span>
+                  {' · '}Due{' '}
+                  <span className={`font-semibold ${leavingDuePaise > 0 ? 'text-[var(--amber-strong)]' : 'text-[var(--ink)]'}`}>
+                    {formatAmount(leavingDuePaise)}
+                  </span>
+                </p>
+              )}
 
               {/* Execution row: Big price BEFORE label so numbers left-align cleanly, and actions on right */}
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pt-0.5">
