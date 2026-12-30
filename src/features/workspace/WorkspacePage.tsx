@@ -506,6 +506,7 @@ export function WorkspacePage() {
     onBook: setConfirmingRequest,
     onMessage: messageEnquiry,
     canMessage: canMessageEnquiry,
+    bookedNoteFor: (r) => bookedNoteFor(r, workspaceAppointments ?? [], new Date(), clinicTimezone(clinic), clinicCountryCode(clinic)),
     // Only a request for an appointment offers the "tell them" message; a question has nothing to cancel.
     onClosed: (request) => {
       if (enquiryKind(request) !== 'appointment') return;

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { settleViewport } from '@/lib/viewportSettle';
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -56,6 +57,8 @@ export function useDialogBehavior<T extends HTMLElement = HTMLDivElement>(
   useEffect(() => {
     if (!open) return;
     const id = Symbol('dialog');
+    // A page left shifted by the keyboard would draw this dialog and its backdrop too high.
+    settleViewport();
     stack.push(id);
     const opener = openerRef.current;
     const panel = ref.current;

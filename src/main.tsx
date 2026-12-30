@@ -7,6 +7,7 @@ import { installAppUpdateHandling } from './app/appUpdate';
 import { registerServiceWorker } from './app/registerServiceWorker';
 import { captureSignupLink } from './features/auth/chosenPlan';
 import { NoticeHost } from './components/NoticeHost';
+import { installViewportSettle } from './lib/viewportSettle';
 import { installGlobalErrorReporting } from './lib/errorReporting';
 import { startPlanNumbers } from './services/planNumbersService';
 import './index.css';
@@ -14,6 +15,7 @@ import { db } from './lib/db';
 import { repos } from './services';
 
 installGlobalErrorReporting();
+installViewportSettle();
 // Before the router starts: it redirects `/` and drops the query.
 captureSignupLink();
 installAppUpdateHandling(router);

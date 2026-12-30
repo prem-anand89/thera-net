@@ -647,6 +647,7 @@ export function ScheduleBookingsView({
     },
     onMessage: (request) => messageAwaiting(request),
     canMessage: (request) => canMessageRequest(request),
+    bookedNoteFor: (request) => bookedNoteFor(request, allAppointments ?? [], new Date(), clinicTimezone(clinic), clinicCountryCode(clinic)),
     // Only a request for an appointment offers the "tell them" message; a question has nothing to cancel.
     onClosed: (request) => {
       if (!isAppointmentRequest(request)) return;
