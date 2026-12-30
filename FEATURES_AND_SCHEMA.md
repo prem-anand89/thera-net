@@ -2403,7 +2403,7 @@ tagline                   text (NULLABLE, max 60) — optional line under the cl
 partner_hospital_name, partner_hospital_logo_path  text (NULLABLE)
 invoice_prefix              text NOT NULL (e.g., "BM") — the Clinic code (invoice half); made from the clinic name at sign-up
 ip_invoice_prefix           text (NULLABLE) — custom prefix for IP invoices (e.g. "BMIP"); defaults to {invoicePrefix}IP
-clinic_split_pct            numeric NOT NULL (default 75)  — the Partner card keeps it and tax_pct within 0 to 100
+clinic_split_pct            numeric NOT NULL (default 75)  — it and tax_pct are 0 to 100: the Partner card clamps them and a check refuses anything else (20270208100000)
 tax_pct                     numeric NOT NULL (default 10)
 tds_basis                   text NOT NULL CHECK (IN 'gross_bill', 'bm_share')
 fy_start_month              int NOT NULL (default 4 = April) — edited in Settings → General → Region and daily email
@@ -3385,7 +3385,7 @@ Created by `20261113200000_hep_module.sql` (tables, RPCs, RLS), `20261113200100_
 **RPCs (staff, authenticated)**
 - `save_exercise` (create, edit, archive, restore, delete; 27 parameters including `p_positions`, `p_picture_consent` and `p_hide_pictures_in_lists`; refuses a save that brings in new pictures without consent), `toggle_exercise_favorite`, `exercise_use_counts(clinic)` (program items per source exercise).
 - `save_template`, `duplicate_template`, `copy_template_to_program`, `save_program_as_template`.
-- `create_program` (also creates or revives the patient's link and PIN; a revoked link stays dead and a new one is issued), `update_program`, `duplicate_program`, `set_program_status`, `extend_program`, `mark_pain_reviewed`.
+- `create_program` (also creates or revives the patient's link and PIN; a revoked link stays dead and a new one is issued), `update_program`, `duplicate_program`, `set_program_status`, `extend_program`, `mark_pain_reviewed`. Since `20270208100000_home_program_and_share_fixes.sql`: `duplicate_program` and `save_program_as_template` copy the chosen times a day (the last `sessions_schedule` entry), and a duplicate keeps the note to the patient (a template does not); `extend_program` counts from the last day while a program runs and from today once it has ended, and refuses a length that goes past 90 days from the start, saying how much room is left. The Extend dialogs show the new last day for each length by the same rule (`extendChoices`, `ExtendChoices`). SQL checks (rolled back, 19): `supabase/tests/home_program_fix_checks.sql`.
 - `hep_link_status`, `revoke_hep_link`, `reset_hep_pin`, `rotate_hep_token`.
 - Helpers: `is_hep_staff`, `clinic_has_unlimited_hep`, `hep_tier_limits`, `hep_item_keys_ok` (item picture keys must sit in the clinic's own `clinics/<id>/exercises/` folder).
 

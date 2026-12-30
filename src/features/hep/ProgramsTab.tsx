@@ -13,7 +13,8 @@ import {
 import { clinicCountryCode } from '@/domain/clinicRegion';
 import { addDaysISO } from '@/domain/hep';
 import { hepService, type ProgramBundle } from '@/services/hepService';
-import { EXTEND_DAYS, buildProgramRow, countBuckets, filterRows, matchesProgramSearch, sortRows, telHref, type ProgramBucket, type ProgramRow, type SignalTone } from './programRows';
+import { ExtendChoices } from './ExtendChoices';
+import { buildProgramRow, countBuckets, filterRows, matchesProgramSearch, sortRows, telHref, type ProgramBucket, type ProgramRow, type SignalTone } from './programRows';
 import { DayStrip } from './DayStrip';
 import { HomeProgramTab } from './HomeProgramTab';
 import { clinicToday, useOnline } from './useHepData';
@@ -256,12 +257,10 @@ export function ProgramsTab({ onMessage, onPrescribeNext, onNewProgram, reloadKe
         onClose={() => setExtending(null)}
         footer={<Button type="button" className={btnSecondary} onClick={() => setExtending(null)}>Cancel</Button>}
       >
-        <p className="mb-3 text-sm text-[var(--muted)]">Keep “{extending?.title}” going for {extending?.patientName}. Add:</p>
-        <div className="flex flex-wrap gap-2">
-          {EXTEND_DAYS.map((n) => (
-            <Button key={n} type="button" className={btnPrimary} disabled={busy} onClick={() => { const r = extending; setExtending(null); if (r) void act(() => hepService.extendProgram(r.id, n)); }}>{n} days</Button>
-          ))}
-        </div>
+        <p className="mb-3 text-sm text-[var(--muted)]">Keep “{extending?.title}” going for {extending?.patientName}. {extending?.ended ? 'It has ended, so the days count from today.' : 'Add:'}</p>
+        {extending?.durationDays != null && (
+          <ExtendChoices startDate={extending.startDate} durationDays={extending.durationDays} today={today} disabled={busy} onPick={(n) => { const r = extending; setExtending(null); void act(() => hepService.extendProgram(r.id, n)); }} />
+        )}
       </SheetDialog>
       <SheetDialog
         open={openProgram !== null}

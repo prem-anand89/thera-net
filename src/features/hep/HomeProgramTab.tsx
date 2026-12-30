@@ -23,7 +23,8 @@ import { ProgramDays } from './ProgramDays';
 import { SESSION_LABEL } from './ProgramItemsEditor';
 import { ProgramLinkLine } from './ProgramLinkLine';
 import { ProgramSheet } from './ProgramSheet';
-import { EXTEND_DAYS, buildProgramRow, telHref } from './programRows';
+import { ExtendChoices } from './ExtendChoices';
+import { buildProgramRow, telHref } from './programRows';
 import { clinicToday, useOnline } from './useHepData';
 import { notifyPainReviewed } from './useHomeProgramDot';
 
@@ -304,8 +305,8 @@ export function HomeProgramTab({ patientId }: { patientId: string }) {
       <ConfirmDialog open={confirmReset} title="Reset the PIN?" message="The old PIN stops working and remembered phones will ask for the new one. You will see the new PIN once." confirmLabel="Reset PIN" onConfirm={() => { setConfirmReset(false); void act(async () => { const pin = await hepService.resetPin(patientId); setHandOver({ pin }); }); }} onCancel={() => setConfirmReset(false)} />
       <ConfirmDialog open={confirmStop} title="Stop sharing?" message="The patient's link stops working at once. You can start sharing again later with a new link." confirmLabel="Stop sharing" destructive onConfirm={() => { setConfirmStop(false); void act(() => hepService.revokeLink(patientId)); }} onCancel={() => setConfirmStop(false)} />
       <SheetDialog open={extending} title="Extend this program" onClose={() => setExtending(false)} footer={<Button type="button" className={btnSecondary} onClick={() => setExtending(false)}>Cancel</Button>}>
-        <p className="mb-3 text-sm text-[var(--muted)]">Keep “{prog?.title}” going. Add:</p>
-        <div className="flex flex-wrap gap-2">{EXTEND_DAYS.map((n) => <Button key={n} type="button" className={btnPrimary} onClick={() => { setExtending(false); if (prog) void act(() => hepService.extendProgram(prog.id, n)); }}>{n} days</Button>)}</div>
+        <p className="mb-3 text-sm text-[var(--muted)]">Keep “{prog?.title}” going. {row?.ended ? 'It has ended, so the days count from today.' : 'Add:'}</p>
+        {prog?.durationDays != null && <ExtendChoices startDate={prog.startDate} durationDays={prog.durationDays} today={today} onPick={(n) => { setExtending(false); void act(() => hepService.extendProgram(prog.id, n)); }} />}
       </SheetDialog>
       <SheetDialog open={templateName !== null} title="Save as template" onClose={() => setTemplateName(null)} footer={<><Button type="button" className={btnSecondary} onClick={() => setTemplateName(null)}>Cancel</Button><Button type="button" className={btnPrimary} onClick={() => { const name = (templateName ?? '').trim(); setTemplateName(null); if (prog && name) void act(() => hepService.saveProgramAsTemplate(prog.id, name)); }}>Save</Button></>}>
         <label className="block text-sm text-[var(--ink)]">Template name (staff only)<input className={`${inputCls} mt-1`} value={templateName ?? ''} maxLength={80} onChange={(e) => setTemplateName(e.target.value)} /></label>
