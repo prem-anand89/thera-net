@@ -14,6 +14,8 @@ import { certainPatientMatch, findSimilarPatients, patientSummary } from '@/doma
 import { SearchableSelect } from '@/components/SearchableSelect';
 import { useClinic } from '@/app/clinicContext';
 import { clinicCountryCode } from '@/domain/clinicRegion';
+import { zoneQuestion } from '@/domain/deviceZone';
+import { TimeZoneNotice } from '@/components/schedule/TimeZoneNotice';
 import { linkableEnquiry } from '@/domain/enquiry';
 import { useWorkspaceScope } from '@/app/useWorkspaceScope';
 import { useDepartment } from '@/app/DepartmentContext';
@@ -507,7 +509,8 @@ export function BookSlotSheet({
     setRowOverrides((current) => ({ ...current, [date]: found ? { time: found.time } : { skipped: true } }));
   }
 
-  async function submit() {
+  /** `zoneChecked`: the person has confirmed the time although this device is in another time zone than the clinic. */
+  async function submit(zoneChecked = false) {
     if (!therapistId) return setError('Choose a therapist first.');
     if (!selectedTime) return setError('Choose a time.');
 
@@ -530,6 +533,13 @@ export function BookSlotSheet({
         if (activeRows.length < 2) return setError('Repeat bookings need 2 or more sessions.');
         if (unresolved > 0) return setError('Some sessions clash. Change their time or skip them.');
       }
+    }
+
+    const zone = zoneChecked ? null : zoneQuestion(clinic, new Date(localDateTimeToIso(selectedDate, selectedTime)));
+    if (zone) {
+      setError(null);
+      setConfirmPrompt({ ...zone, confirmLabel: 'Yes, save it', run: () => void submit(true) });
+      return;
     }
 
     const scheduledMinutes = Number(selectedTime.slice(0, 2)) * 60 + Number(selectedTime.slice(3, 5));
@@ -747,6 +757,7 @@ export function BookSlotSheet({
         </div>
 
         <div className="flex-1 space-y-6 overflow-y-auto px-4 py-4 sm:px-6">
+          <TimeZoneNotice clinic={clinic} />
           {requestId && (requestNotes || requestPreferredTimeText || requestAsked) && (
             <div className="rounded-xl bg-[var(--amber-light)] px-3 py-2.5 text-sm text-[var(--ink)]">
               {requestAsked && (

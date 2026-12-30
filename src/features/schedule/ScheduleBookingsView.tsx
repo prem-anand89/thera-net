@@ -1,4 +1,6 @@
-import { notify } from '@/lib/notify';
+import { askConfirm, notify } from '@/lib/notify';
+import { zoneQuestion } from '@/domain/deviceZone';
+import { TimeZoneNotice } from '@/components/schedule/TimeZoneNotice';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -849,6 +851,9 @@ export function ScheduleBookingsView({
   const canBookFor = (therapistId: string) => canManageAll || therapistId === myTherapistId;
 
   async function commitMove(appointment: Appointment, target: MoveTarget) {
+    const scheduledAt = localDateTimeToIso(target.date, minutesToTime(target.start));
+    const zone = zoneQuestion(clinic, new Date(scheduledAt));
+    if (zone && !(await askConfirm({ ...zone, confirmLabel: 'Yes, move it' }))) return;
     // Everything Undo needs to put back exactly (canDrag only allows
     // confirmed / rescheduled, so the status narrows safely).
     const previous = {
@@ -862,7 +867,7 @@ export function ScheduleBookingsView({
     };
     const reassign = target.therapistId && target.therapistId !== appointment.therapistId ? target.therapistId : undefined;
     try {
-      await bookingService.rescheduleAppointment(appointment.id, localDateTimeToIso(target.date, minutesToTime(target.start)), target.duration, reassign);
+      await bookingService.rescheduleAppointment(appointment.id, scheduledAt, target.duration, reassign);
       const resized = target.start === minutesOfDay(appointment.scheduledAt) && target.date === dateForAppointment(appointment) && !reassign;
       if (!resized) awaitingOpening.freed(previous);
       setUndo({
@@ -1059,6 +1064,7 @@ export function ScheduleBookingsView({
           </>
         }
       />
+      <TimeZoneNotice clinic={clinic} />
       {shortcutsOpen && (
         <div role="note" className="flex items-start justify-between gap-3 rounded-lg bg-[var(--paper)] px-3 py-2 text-xs text-[var(--muted)]">
           <span>

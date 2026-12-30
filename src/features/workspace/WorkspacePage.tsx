@@ -22,6 +22,7 @@ import {
   type AppointmentRequest,
   type Visit,
 } from '@/domain/types';
+import { useToday } from '@/lib/useToday';
 import { appointmentStartsOnDate, minutesOfDay, patientAttendance, requestedSlotTime, toLocalDateStr } from '@/domain/schedule';
 import { TodayAppointments } from '@/components/schedule/TodayAppointments';
 import { usePatientFlagContext } from '@/components/schedule/usePatientFlagContext';
@@ -399,8 +400,10 @@ export function WorkspacePage() {
     ? workspaceView.viewTherapistId
     : scopedTherapistSelectId || workspaceView.viewTherapistId;
 
+  // The page is left open on front-desk screens: everything below that means "today" follows this through midnight.
+  const todayKey = useToday();
   const expectedToday = useMemo(() => {
-    const todayStr = toLocalDateStr(new Date());
+    const todayStr = todayKey;
     const filterTherapistId = viewTherapistId;
     return (workspaceAppointments ?? [])
       .filter(
@@ -408,12 +411,12 @@ export function WorkspacePage() {
           appointmentStartsOnDate(a, todayStr) && matchesTherapistFilter(a, filterTherapistId)
       )
       .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
-  }, [workspaceAppointments, viewTherapistId]);
+  }, [workspaceAppointments, viewTherapistId, todayKey]);
   // Visits started (arrived / walk-in) but not completed with a service yet —
   // today's plus any left open in the last week, so none are forgotten.
   const todayAppointments = useMemo(() => {
     const weekAgo = toLocalDateStr(new Date(Date.now() - 7 * 86_400_000));
-    const todayStr = toLocalDateStr(new Date());
+    const todayStr = todayKey;
     const filterTherapistId = viewTherapistId;
     const olderOpen = (workspaceAppointments ?? []).filter((a) => {
       const day = toLocalDateStr(new Date(a.scheduledAt));
@@ -423,7 +426,7 @@ export function WorkspacePage() {
       );
     });
     return [...olderOpen, ...expectedToday];
-  }, [workspaceAppointments, expectedToday, viewTherapistId]);
+  }, [workspaceAppointments, expectedToday, viewTherapistId, todayKey]);
   // "Next up": the first still-to-come appointment (15 minutes' grace for late arrivals).
   const nextUpId = expectedToday.find(
     (a) =>
@@ -579,7 +582,7 @@ export function WorkspacePage() {
   const effectiveVisitsTherapistId = viewTherapistId;
   const today = useLiveQuery(
     () => dashboardService.todayWorklist(clinic.id, new Date(), effectiveVisitsTherapistId),
-    [clinic.id, effectiveVisitsTherapistId]
+    [clinic.id, effectiveVisitsTherapistId, todayKey]
   );
   // Counter collection (billing-staff clinics, viewers who can collect): every therapist's dues, whatever the
   // therapist filter says, dated by the clinic's own today.
@@ -596,7 +599,7 @@ export function WorkspacePage() {
   // Monthly counts scoped to match today's chosen view and active department.
   const monthlyNew = useLiveQuery(
     () => dashboardService.monthlyNewCounts(clinic.id, new Date(), effectiveVisitsTherapistId, department),
-    [clinic.id, effectiveVisitsTherapistId, department]
+    [clinic.id, effectiveVisitsTherapistId, department, todayKey]
   );
   // Department-scoped open-packages list — feeds the Packages panel below.
   const openPackages = useLiveQuery(() => dashboardService.openPackages(clinic.id, department), [clinic.id, department]);
@@ -661,13 +664,13 @@ export function WorkspacePage() {
   // "Collected" = money received today (the Daybook's figure), scoped to the
   // therapist's own visits for a therapist login.
   const receivedToday = useLiveQuery(
-    () => dashboardService.receivedOnDate(clinic.id, toLocalDateStr(new Date()), scope.scopeTherapistId, department),
-    [clinic.id, scope.scopeTherapistId, department]
+    () => dashboardService.receivedOnDate(clinic.id, todayKey, scope.scopeTherapistId, department),
+    [clinic.id, scope.scopeTherapistId, department, todayKey]
   );
   // Front desk (and Manager while HR is off): what came in today by cash / UPI / card, in place of clinic net revenue.
   const receivedByMethod = useLiveQuery(
-    () => (treatAsFrontDesk ? dashboardService.receivedByMethodOnDate(clinic.id, toLocalDateStr(new Date()), department) : undefined),
-    [clinic.id, treatAsFrontDesk, department]
+    () => (treatAsFrontDesk ? dashboardService.receivedByMethodOnDate(clinic.id, todayKey, department) : undefined),
+    [clinic.id, treatAsFrontDesk, department, todayKey]
   );
   // Dues: what's still owed — the whole clinic for admin/front desk, a
   // therapist's own visits for them (when billing is open to them). Per visit,
@@ -716,7 +719,7 @@ export function WorkspacePage() {
   const todayDetails = useVisitDetails(todayDetailIds, nameOfTherapist, therapistSplit, colorOfTherapist);
   // Visits a colleague billed where this therapist delivered a service: listed for them, never counted
   // in their Dues, Collected or visit count (those stay with the primary).
-  const todayStr = toLocalDateStr(new Date());
+  const todayStr = todayKey;
   const assistedToday = useAssistedVisits(
     clinic.id,
     scope.isClinicWideView ? undefined : scope.myTherapistId,
@@ -1069,12 +1072,12 @@ export function WorkspacePage() {
         (a) =>
           a.visitId &&
           todayVisitIds.has(a.visitId) &&
-          toLocalDateStr(new Date(a.scheduledAt)) < toLocalDateStr(new Date()) &&
+          toLocalDateStr(new Date(a.scheduledAt)) < todayKey &&
           matchesTherapistFilter(a, filterAppointmentsTherapistId)
       ),
       ...todayAppointments,
     ];
-  }, [workspaceAppointments, visitsInDept, filterAppointmentsTherapistId, todayAppointments]);
+  }, [workspaceAppointments, visitsInDept, filterAppointmentsTherapistId, todayAppointments, todayKey]);
   const clinicAppointments = useMemo(
     () => appointmentsForList.filter((a) => inDepartment('clinic', a)),
     [appointmentsForList]

@@ -134,6 +134,8 @@ const lastVisit: Visit = {
   updatedAt: '2026-10-01T10:00:00Z',
 } as unknown as Visit;
 
+const secondPatient = { ...mockPatient, id: 'p2', name: 'Bala Iyer', mrno: '102', primaryCondition: null } as unknown as Patient;
+let mockFound: Patient[] = [mockPatient];
 let mockVisits: Visit[] = [lastVisit];
 let mockEpisodes: unknown[] = [];
 const createVisitMock = vi.fn().mockResolvedValue({ id: 'v-new', billPaise: 100000 });
@@ -146,7 +148,7 @@ vi.mock('@/services', () => ({
   repos: {
     therapists: { list: () => mockTherapists },
     patients: {
-      search: () => [mockPatient],
+      search: () => mockFound,
       get: (id: string) => (id === 'p1' ? mockPatient : undefined),
       list: () => [mockPatient],
     },
@@ -235,6 +237,7 @@ beforeEach(() => {
   mockPlan = {};
   mockRole = 'admin';
   mockCanWriteNotes = true;
+  mockFound = [mockPatient];
   mockVisits = [lastVisit];
   mockEpisodes = [];
   delete (mockClinic as { clinicalDocsEnabled?: boolean }).clinicalDocsEnabled;
@@ -677,5 +680,59 @@ describe('NewVisitPage — repeating a package session', () => {
     } finally {
       mockCatalog.pop();
     }
+  });
+});
+
+describe('NewVisitPage — changing the patient', () => {
+  const notesBox = () => screen.getByPlaceholderText('Anything not in the list…') as HTMLTextAreaElement;
+  async function pickSecond() {
+    mockFound = [secondPatient];
+    fireEvent.change(await screen.findByPlaceholderText('Search ID, name or phone…'), { target: { value: 'Bala' } });
+    fireEvent.click(await screen.findByText('Bala Iyer'));
+  }
+
+  it("never saves the first patient's condition, notes or treatments on the second", async () => {
+    render(<NewVisitPage />);
+    await selectPatient();
+    await pickExerciseTherapy();
+    fireEvent.click(screen.getByRole('button', { name: 'Treatment C' }));
+    fireEvent.change(notesBox(), { target: { value: 'Swelling after stairs' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    const ask = await screen.findByRole('dialog', { name: 'Change patient?' });
+    expect(ask).toHaveTextContent('Anita Roy');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear and change' }));
+    await pickSecond();
+
+    expect(notesBox().value).toBe('');
+    expect(screen.getByRole('button', { name: 'Treatment C' })).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(screen.getByRole('button', { name: /^Therapist/ }));
+    fireEvent.click(await screen.findByRole('option', { name: /Dr Prem/ }));
+    fireEvent.click(screen.getByText('+ Exercise Therapy'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
+    await waitFor(() => expect(createVisitMock).toHaveBeenCalledTimes(1));
+    const saved = createVisitMock.mock.calls[0][0] as { patientId: string; condition?: string | null; treatmentNotes?: string | null; treatmentIds?: string[] };
+    expect(saved.patientId).toBe('p2');
+    expect(saved.condition || null).toBeNull();
+    expect(saved.treatmentNotes || null).toBeNull();
+    expect(saved.treatmentIds ?? []).toEqual([]);
+  });
+
+  it('keeps everything when the answer is Keep this patient', async () => {
+    render(<NewVisitPage />);
+    await selectPatient();
+    fireEvent.change(notesBox(), { target: { value: 'Swelling after stairs' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep this patient' }));
+    expect(notesBox().value).toBe('Swelling after stairs');
+    expect(screen.getByText('Anita Roy')).toBeInTheDocument();
+  });
+
+  it('changes at once, without asking, when only the condition on file had been filled in', async () => {
+    render(<NewVisitPage />);
+    await selectPatient();
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    expect(await screen.findByPlaceholderText('Search ID, name or phone…')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Change patient?' })).toBeNull();
   });
 });

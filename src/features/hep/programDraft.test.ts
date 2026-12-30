@@ -28,6 +28,14 @@ describe('starting points', () => {
     expect(copy.items[0].id).toBeUndefined();
     expect(copy).toMatchObject({ checkinOn: null, checkinDays: 7, targetPct: 90, title: 'Knee week 1' });
   });
+  it('loads the times a day last chosen, not the number from before the change, whether or not it has started', () => {
+    // As the server stores it after 1 → 3: the row keeps 1, the schedule says 3 from the day after.
+    const changed = pi('a', { sessionsPerDay: 1, sessionsSchedule: [{ from: '2026-11-01', sessionsPerDay: 1 }, { from: '2026-11-05', sessionsPerDay: 3 }] });
+    const startsLater = pi('b', { sessionsPerDay: 1, sessionsSchedule: [{ from: '2026-11-01', sessionsPerDay: 1 }, { from: '2999-01-01', sessionsPerDay: 2 }] });
+    const b = bundle({ items: [changed, startsLater] });
+    expect(draftFromBundle(b, 'edit').items.map((i) => i.sessionsPerDay)).toEqual([3, 2]);
+    expect(draftFromBundle(b, 'copy').items.map((i) => i.sessionsPerDay)).toEqual([3, 2]);
+  });
   it('"Same as last time" is the most recent completed program, or an active one past its last day', () => {
     const old = bundle({ id: 'old', status: 'completed', startDate: '2026-09-01' });
     const recent = bundle({ id: 'recent', status: 'completed', startDate: '2026-10-10' });

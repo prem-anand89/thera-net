@@ -57,6 +57,12 @@ export function locationArg(location: CareLocation | undefined): { p_location?: 
   return location && location !== 'clinic' ? { p_location: location } : {};
 }
 
+/** The server's own answer that a clinic's booking page is closed, as opposed to not having reached the server at all. */
+export class BookingClosedError extends Error {
+  override name = 'BookingClosedError';
+}
+const isBookingClosed = (error: { code?: string; message: string }) => error.code === 'P0001' && /booking page is not available/i.test(error.message);
+
 function supabaseOrThrow() {
   const supabase = getSupabase();
   if (!supabase) throw new Error('Supabase is not configured');
@@ -75,7 +81,7 @@ export const bookingService = {
     const supabase = getSupabase();
     if (!supabase) throw new Error('Supabase is not configured');
     const { data, error } = await supabase.rpc('get_booking_clinic_info', { p_slug: slug });
-    if (error) throw new Error(error.message);
+    if (error) throw isBookingClosed(error) ? new BookingClosedError(error.message) : new Error(error.message);
     return data as { name: string; logoPath: string | null; slotDurationMinutes: number; bookingStartHour: number; bookingEndHour: number; timezone?: string; operatingHours?: WorkingHours | null };
   },
 
@@ -83,7 +89,7 @@ export const bookingService = {
     const supabase = getSupabase();
     if (!supabase) throw new Error('Supabase is not configured');
     const { data, error } = await supabase.rpc('list_booking_therapists', { p_slug: slug });
-    if (error) throw new Error(error.message);
+    if (error) throw isBookingClosed(error) ? new BookingClosedError(error.message) : new Error(error.message);
     return (data as { id: UUID; name: string }[] | null) ?? [];
   },
 

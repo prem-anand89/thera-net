@@ -13,6 +13,9 @@ import { defaultPaymentMethod, paymentMethodOptions, paymentReferenceField, read
 import { departmentOf, invoiceDepartment } from '@/domain/departments';
 import { advancesForDepartment } from '@/domain/departmentMoney';
 
+/** How long Save waits for the latest payments before going on with what this device has. */
+const SYNC_WAIT_MS = 8000;
+
 export function TakePaymentDialog({
   clinicId,
   visitId,
@@ -159,7 +162,12 @@ export function TakePaymentDialog({
       // Another collector may have taken this payment since the dialog opened: pull the latest first
       // (online only; offline we go on with what this device has), then check what is still owed.
       // Loaded on demand so the many pages that render this dialog don't pull the sync engine in with it.
-      await import('@/sync/engine').then(({ syncEngine }) => syncEngine.sync()).catch(() => undefined);
+      // It must be a sync that starts now: one already running may have read the payments before the other collector's
+      // arrived, and `sync()` returns at once then. Capped, so a bad connection can't hold up taking the money.
+      await Promise.race([
+        import('@/sync/engine').then(({ syncEngine }) => syncEngine.syncAndWait()).catch(() => undefined),
+        new Promise((resolve) => setTimeout(resolve, SYNC_WAIT_MS)),
+      ]);
       const freshInvoice = invoiceId ? await repos.invoices.get(invoiceId) : undefined;
       const freshPaid = freshInvoice
         ? (await paymentService.invoiceBalance(clinicId, freshInvoice)).paidPaise

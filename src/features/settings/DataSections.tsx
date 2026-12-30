@@ -229,6 +229,8 @@ export function DangerZone() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmingReset, setConfirmingReset] = useState(false);
+  /** Changes that could not be sent when a reset was asked for: above 0 the second question shows. */
+  const [unsentCount, setUnsentCount] = useState(0);
   const [confirmingWipe, setConfirmingWipe] = useState(false);
   const [confirmingDeleteClinic, setConfirmingDeleteClinic] = useState(false);
   const [wipeResult, setWipeResult] = useState<{
@@ -237,11 +239,26 @@ export function DangerZone() {
     invoices: number;
   } | null>(null);
 
-  async function doResetLocalCache() {
+  /**
+   * Clearing this device also clears the list of changes still waiting to be sent, so those are sent first. When some
+   * can't be, it stops and asks, naming how many would be lost; it never drops them silently.
+   */
+  async function doResetLocalCache(discardUnsent = false) {
     setConfirmingReset(false);
+    setUnsentCount(0);
     setError(null);
     setBusy(true);
     try {
+      if (!discardUnsent && (await db.outbox.count()) > 0) {
+        const { syncEngine } = await import('@/sync/engine');
+        await Promise.race([syncEngine.syncAndWait().catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 15_000))]);
+        const left = new Set((await db.outbox.toArray()).map((e) => `${e.table}:${e.rowId}`)).size;
+        if (left > 0) {
+          setUnsentCount(left);
+          setBusy(false);
+          return;
+        }
+      }
       // db.delete() can hang indefinitely if another connection (another open
       // tab, or this page's own live queries) is holding the database — in
       // which case the browser silently "blocks" the delete. Race it against a
@@ -396,10 +413,22 @@ export function DangerZone() {
       <ConfirmDialog
         open={confirmingReset}
         title="Reset local cache?"
-        message="Clear this device's local copy of the data?\n\nNothing on the server is affected — the app reloads and downloads everything fresh. Use this after a wipe, or if this device is showing stale data."
+        message={
+          "Clear this device's local copy of the data?\n\nAnything not sent yet is sent first. Nothing on the server is affected: the app reloads and downloads everything fresh. Use this after a wipe, or if this device is showing stale data."
+        }
         confirmLabel="Clear local data"
         onCancel={() => setConfirmingReset(false)}
         onConfirm={() => void doResetLocalCache()}
+      />
+      <ConfirmDialog
+        open={unsentCount > 0}
+        title={`${unsentCount} ${unsentCount === 1 ? 'change has' : 'changes have'} not been sent`}
+        message={`${unsentCount === 1 ? 'It is' : 'They are'} only on this device and could not be sent to the server. Clearing now deletes ${unsentCount === 1 ? 'it' : 'them'} for good.\n\nCheck the connection and try again, or export a backup first.`}
+        confirmLabel="Clear and lose them"
+        cancelLabel="Keep my changes"
+        destructive
+        onCancel={() => setUnsentCount(0)}
+        onConfirm={() => void doResetLocalCache(true)}
       />
       <ConfirmDialog
         open={confirmingWipe}

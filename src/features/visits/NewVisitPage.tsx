@@ -35,7 +35,7 @@ import { VisitCapNotice, VisitsUsedUp, nextMonthStart, useVisitsUsedUp } from '@
 import { packageSessionShares } from '@/domain/payBase';
 import { packageMoveNote as buildPackageMoveNote } from './packageMoveNote';
 import { homeCareOn, locationOf } from '@/domain/careLocations';
-import { appointmentSetsTherapist, toLocalDateStr, visitPrefillFromAppointment } from '@/domain/schedule';
+import { appointmentSetsTherapist, visitPrefillFromAppointment } from '@/domain/schedule';
 import { receivedDateAtVisit } from '@/domain/paymentDates';
 import { syncEngine } from '@/sync/engine';
 import { formatDateDMY } from '@/domain/fiscalYear';
@@ -54,6 +54,7 @@ import {
 import type { VisitLineInput } from '@/services/visitService';
 import type { ServiceUsageCountRow, TreatmentUsageRow } from '@/services/dashboardService';
 import { toFriendlyMessage } from '@/lib/errors';
+import { useToday } from '@/lib/useToday';
 import { inputCls, btnPrimary, btnSecondary, ErrorNote, SectionCard, Pill, ConfirmDialog, linkChip, pillSmAccent } from '@/components/ui';
 import { EditPatientModal } from '@/features/patients/EditPatientModal';
 import { IssueInvoiceDialog, type IssueInvoiceTarget } from '@/components/IssueInvoiceDialog';
@@ -313,7 +314,7 @@ export function NewVisitPage() {
   // Visit fields
   // The local calendar day — the UTC date is yesterday from midnight to 5:30 AM in
   // India, which dated an early-morning visit (and its payment) a day back.
-  const today = toLocalDateStr(new Date());
+  const today = useToday();
   const [visitDate, setVisitDate] = useState(today);
   const [therapistId, setTherapistId] = useState('');
   const { department } = useDepartment();
@@ -419,6 +420,14 @@ export function NewVisitPage() {
     repeatDates: repeatEntries.filter((e) => e.included).map((e) => e.date),
   });
   const touchedRef = useRef(false);
+  // Left open past midnight: a form nobody has touched moves to the new day. One already being filled in keeps its date
+  // (its "Yesterday" hint shows), and so does a date taken from an appointment.
+  const lastTodayRef = useRef(today);
+  useEffect(() => {
+    const previous = lastTodayRef.current;
+    lastTodayRef.current = today;
+    if (previous !== today && !touchedRef.current && !search.appointmentId) setVisitDate((d) => (d === previous ? today : d));
+  }, [today, search.appointmentId]);
   const baselineRef = useRef(signature);
   if (!touchedRef.current) baselineRef.current = signature;
   const isDirty = isNewVisitDirty({
@@ -437,6 +446,7 @@ export function NewVisitPage() {
   });
   const [discardOpen, setDiscardOpen] = useState(false);
   const [repeatConfirmOpen, setRepeatConfirmOpen] = useState(false);
+  const [changePatientOpen, setChangePatientOpen] = useState(false);
   const [invoicing, setInvoicing] = useState(false);
   const [takingPayment, setTakingPayment] = useState(false);
   const [editingVisit, setEditingVisit] = useState(false);
@@ -1211,6 +1221,44 @@ export function NewVisitPage() {
     setJustSaved(null);
   }
 
+  /**
+   * "Change" patient: what was entered for the first patient must never reach the next one's record, so their
+   * condition, notes, treatments, discount, payment notes and repeat days go. Date, therapist and service stay.
+   */
+  function clearPatient() {
+    setPatient(null);
+    setQuery('');
+    setCondition('');
+    setCustomConditionOpen(false);
+    setNotes('');
+    setTreatmentIds([]);
+    setPaymentChoice('paid');
+    setPendingNote('');
+    setPaymentRef('');
+    setSplitRows(null);
+    setRepeatEntries([]);
+    setError(null);
+    resetBillAdjustment();
+    touchedRef.current = false;
+  }
+
+  /** Asks first when something was typed or picked for this patient; a prefilled condition alone doesn't count. */
+  function requestChangePatient() {
+    const typed =
+      pendingNote.trim() !== '' ||
+      paymentRef.trim() !== '' ||
+      adjustmentMode !== 'none' ||
+      repeatWouldOverwrite({
+        servicesChosen: 0,
+        treatmentCount: treatmentIds.length,
+        notes,
+        condition,
+        defaultCondition: patient?.primaryCondition,
+      });
+    if (typed) setChangePatientOpen(true);
+    else clearPatient();
+  }
+
   function resetBillAdjustment() {
     setAdjustmentMode('none');
     setAdjustmentValueType('amount');
@@ -1829,11 +1877,7 @@ export function NewVisitPage() {
               <button
                 type="button"
                 className="inline-flex h-8 shrink-0 items-center rounded-lg border border-[var(--border)] bg-[var(--paper)] px-3 text-xs font-medium text-[var(--ink)] hover:bg-[var(--surface)] hover:text-[var(--teal)] transition-colors"
-                onClick={() => {
-                  setPatient(null);
-                  setQuery('');
-                  touchedRef.current = false;
-                }}
+                onClick={requestChangePatient}
               >
                 Change
               </button>
@@ -2848,6 +2892,18 @@ export function NewVisitPage() {
         />
       )}
 
+      <ConfirmDialog
+        open={changePatientOpen}
+        title="Change patient?"
+        message={`The condition, notes, treatments, discount and payment details you entered for ${patient?.name ?? 'this patient'} will be cleared. The date, therapist and service stay.`}
+        confirmLabel="Clear and change"
+        cancelLabel="Keep this patient"
+        onConfirm={() => {
+          setChangePatientOpen(false);
+          clearPatient();
+        }}
+        onCancel={() => setChangePatientOpen(false)}
+      />
       <ConfirmDialog
         open={repeatConfirmOpen}
         title="Replace what you've entered?"

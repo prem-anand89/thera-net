@@ -190,7 +190,7 @@ export function paymentActions(state: VisitPaymentState): VisitPaymentAction[] {
  *  than just Due. Exported so it's changeable in one place later. */
 export const OVERDUE_AFTER_DAYS = 30;
 
-export type PaymentBadgeKind = 'paid' | 'partial' | 'due' | 'overdue' | 'none';
+export type PaymentBadgeKind = 'paid' | 'overpaid' | 'partial' | 'due' | 'overdue' | 'none';
 
 /**
  * The 4-state collapse of `VisitPaymentState` for display (Billing & Notes
@@ -220,6 +220,17 @@ export function paymentBadge(input: {
   if (state === 'zero_session') {
     const label = paymentStatusShortPhrase(state, isPackageSession);
     return { kind: 'none', label, shortLabel: label, title: fullLabel };
+  }
+  // More came in than was billed: two people collected it, or the bill was lowered later. A warning, never a block, since
+  // the cash may really have been taken twice.
+  if ((state === 'paid' || state === 'collected_no_receipt') && collectedPaise > billPaise) {
+    const extra = formatAmount(collectedPaise - billPaise);
+    return {
+      kind: 'overpaid',
+      label: `Paid ${extra} extra`,
+      shortLabel: `Paid ${extra} extra`,
+      title: `${formatAmount(collectedPaise)} received for a bill of ${formatAmount(billPaise)}. Check whether it was collected twice.`,
+    };
   }
   if (state === 'paid' || state === 'collected_no_receipt') {
     return { kind: 'paid', label: 'Paid', shortLabel: 'Paid', title: fullLabel };

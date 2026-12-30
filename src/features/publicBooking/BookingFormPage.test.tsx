@@ -175,5 +175,20 @@ describe('BookingFormPage', () => {
     expect(todayBtn).toBeDisabled();
     expect(todayBtn).toHaveAttribute('aria-label', expect.stringContaining('hours ended for today'));
   });
-});
 
+  it('a dropped connection offers Try again and never says the page is closed', async () => {
+    vi.mocked(bookingService.getBookingClinicInfo).mockRejectedValueOnce(new Error('TypeError: Failed to fetch'));
+    render(<BookingFormPage />);
+    expect(await screen.findByText('Couldn’t load the booking page')).toBeInTheDocument();
+    expect(screen.queryByText(/not active or has been disabled/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Sunrise Wellness')).toBeInTheDocument();
+  });
+
+  it("the clinic's own closed answer still says so", async () => {
+    vi.mocked(bookingService.getBookingClinicInfo).mockRejectedValueOnce(Object.assign(new Error('This booking page is not available.'), { name: 'BookingClosedError' }));
+    render(<BookingFormPage />);
+    expect(await screen.findByText(/not active or has been disabled/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+});

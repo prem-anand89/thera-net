@@ -4,7 +4,7 @@ import { getSupabase, publicLogoUrl } from '@/lib/supabase';
 import { clinicShareLabels, type Clinic } from '@/domain/types';
 import type { TdsBasis } from '@/domain/split';
 import { clinicCareLocations } from '@/domain/careLocations';
-import { PlaceSplitFields, cleanPlaceSplits } from './PlaceSplitFields';
+import { PlaceSplitFields, cleanPlaceSplits, pct0to100 } from './PlaceSplitFields';
 import { btnSecondary, ConfirmDialog, ErrorNote, Field, inputCls, SectionCard, InfoTip, pillAccent, pillSmAccent } from '@/components/ui';
 import { PlanLock } from '@/components/PlanLock';
 import { planAndAbove } from '@/domain/plans';
@@ -456,9 +456,11 @@ export function PartnerSection({ onDirtyChange, allowed }: { onDirtyChange: (dir
             <Field label={`Your share % (${labels.own} split)`}>
               <input
                 type="number"
+                min={0}
+                max={100}
                 className={inputCls}
                 value={form.clinicSplitPct}
-                onChange={(e) => set({ clinicSplitPct: Number(e.target.value) })}
+                onChange={(e) => set({ clinicSplitPct: pct0to100(e.target.value) })}
               />
             </Field>
             <Field
@@ -471,10 +473,12 @@ export function PartnerSection({ onDirtyChange, allowed }: { onDirtyChange: (dir
             >
               <input
                 type="number"
+                min={0}
+                max={100}
                 className={inputCls}
                 placeholder="0"
                 value={form.taxPct ?? ''}
-                onChange={(e) => set({ taxPct: e.target.value === '' ? 0 : Number(e.target.value) })}
+                onChange={(e) => set({ taxPct: pct0to100(e.target.value) })}
               />
             </Field>
             <div className="sm:col-span-2">

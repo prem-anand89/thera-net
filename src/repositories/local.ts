@@ -1,4 +1,5 @@
 import { db, type SyncedTable } from '@/lib/db';
+import { getSupabase } from '@/lib/supabase';
 import { remotePayMonths, remoteTherapistPayPayments, remoteTherapistPayRules } from './payRemote';
 import { listPendingLinks, withPendingLinks } from '@/sync/pendingLinks';
 import type {
@@ -401,18 +402,26 @@ const therapistPayRules = remoteTherapistPayRules;
 const therapistPayPayments = remoteTherapistPayPayments;
 const payMonths = remotePayMonths;
 
+const DELETE_NEEDS_CONNECTION = 'Removing a payment needs a connection. Nothing was removed. Reconnect and try again.';
+
 const settlementPayments: SettlementPaymentRepo = {
   listByPeriod: (clinicId, year, month) =>
     db.settlement_payments.where('[clinicId+year+month]').equals([clinicId, year, month]).toArray(),
   list: (clinicId) => db.settlement_payments.where('clinicId').equals(clinicId).toArray(),
   put: (payment) => putWithOutbox('settlement_payments', payment),
-  // Local-only, same as payments.delete below — a hard delete here isn't
-  // pushed to Supabase (no outbox tombstone mechanism exists for this
-  // model), so a payment deleted on one device can still reappear from a
-  // later pull if another device's copy is still live server-side. Existing
-  // limitation shared with payments.delete, not something new to this table.
+  // Deleted on the server first, then here: the outbox carries only saves, so a delete made on this device alone would
+  // leave the payment on every other one and let it come back. The table's tombstone trigger clears the other devices.
+  // Online only for that reason; on a failure nothing changes anywhere.
   delete: async (id) => {
-    await db.settlement_payments.delete(id);
+    const supabase = getSupabase();
+    if (!supabase || !navigator.onLine) throw new Error(DELETE_NEEDS_CONNECTION);
+    const { error } = await supabase.from('settlement_payments').delete().eq('id', id);
+    if (error) throw navigator.onLine && error.code ? error : new Error(DELETE_NEEDS_CONNECTION);
+    await db.transaction('rw', db.settlement_payments, db.outbox, async () => {
+      await db.settlement_payments.delete(id);
+      // A save of it still waiting (added or edited offline) must not put it back.
+      await db.outbox.where('table').equals('settlement_payments').and((e) => e.rowId === id).delete();
+    });
   },
 };
 

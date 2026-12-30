@@ -15,6 +15,7 @@ import {
   type PublicDayStatus,
 } from '@/domain/publicBookingDays';
 import { PoweredBy } from '@/components/BrandMark';
+import { btnPrimary } from '@/components/ui';
 import { leaveLookup, type LeaveDayRow } from '@/domain/leave';
 
 type AvailabilityData = {
@@ -298,6 +299,10 @@ export function BookingFormPage() {
     phone?: string;
     email?: string;
   }>({});
+  /** The page could not be loaded (no connection, server busy): offers Try again, unlike `invalid`. */
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const loadedOnce = useRef(false);
   const [done, setDone] = useState(false);
   const [joinedWaitlist, setJoinedWaitlist] = useState(false);
 
@@ -333,12 +338,16 @@ export function BookingFormPage() {
         setAvailability(avail.a);
         setAvailabilityFailed(!avail.ok);
         availabilityFetchedAt.current = Date.now();
-      } catch {
-        setInvalid(true);
+        setLoadFailed(false);
+        loadedOnce.current = true;
+      } catch (e) {
+        // Only the server saying so means the page is closed. A dropped connection must never tell a patient that.
+        if (e instanceof Error && e.name === 'BookingClosedError') setInvalid(true);
+        else if (!loadedOnce.current) setLoadFailed(true);
       }
       setChecking(false);
     })();
-  }, [clinicSlug, todayIso]);
+  }, [clinicSlug, todayIso, attempt]);
 
   const refreshAvailability = useCallback(async () => {
     try {
@@ -555,6 +564,28 @@ export function BookingFormPage() {
         <div className="flex flex-col items-center gap-3">
           <div className="h-9 w-9 animate-spin rounded-full border-2 border-slate-200 border-t-[var(--teal)]" />
           <p className="text-sm font-medium text-[var(--muted)]">Loading clinic availability…</p>
+        </div>
+      </Centered>
+    );
+  }
+
+  if (loadFailed) {
+    return (
+      <Centered>
+        <div className="flex flex-col items-center gap-3 max-w-sm text-center" role="alert">
+          <h2 className="font-display text-lg font-bold text-[var(--ink)]">Couldn’t load the booking page</h2>
+          <p className="text-sm text-[var(--muted)]">Check your internet connection and try again.</p>
+          <button
+            type="button"
+            className={btnPrimary}
+            onClick={() => {
+              setLoadFailed(false);
+              setChecking(true);
+              setAttempt((n) => n + 1);
+            }}
+          >
+            Try again
+          </button>
         </div>
       </Centered>
     );

@@ -50,6 +50,8 @@ vi.mock('@/app/clinicContext', () => ({
     bookingStartHour: 9,
     bookingEndHour: 12,
     closedWeekdays: [0],
+    // The device's own zone, so these tests pass wherever they run; the zone tests below set another.
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     ...data.clinic,
   }),
 }));
@@ -644,5 +646,29 @@ describe('BookSlotSheet', () => {
       fireEvent.click(screen.getByRole('radio', { name: 'Dr Ravi' }));
       expect(slot('10:00 AM')).toHaveAttribute('aria-pressed', 'false');
     });
+  });
+});
+
+describe('BookSlotSheet on a device in another time zone', () => {
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    data.clinic = {};
+  });
+
+  it('warns, and saves only after the time at the clinic has been confirmed', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 8, 30, 10, 0));
+    // Any zone with another time than this machine's.
+    data.clinic = { timezone: new Date().getTimezoneOffset() === -330 ? 'America/New_York' : 'Asia/Kolkata' };
+    rescheduleAppointment.mockClear();
+    render(<BookSlotSheet isOpen onClose={() => { }} rescheduleAppointment={appointment({})} />);
+    expect(screen.getByRole('note')).toHaveTextContent(/Your clinic is on (Kolkata|New York) time/);
+    fireEvent.click(slot('10:00 AM'));
+    fireEvent.click(screen.getByRole('button', { name: 'Move appointment' }));
+    expect(await screen.findByText('Is this the right time?')).toBeInTheDocument();
+    expect(rescheduleAppointment).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, save it' }));
+    await waitFor(() => expect(rescheduleAppointment).toHaveBeenCalledTimes(1));
   });
 });
