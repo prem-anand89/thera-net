@@ -2739,7 +2739,7 @@ admin or the visit's own therapist (the therapist before the update), or there i
 
 Triggers:
 - `visits_enforce_package_limit` (`enforce_package_session_limit()`): ensures a package cannot exceed its total session limit. Since `20261028210000`, excludes the row itself (`id != new.id`) so upserts (`INSERT ... ON CONFLICT DO UPDATE`) when editing an existing visit session never falsely count the row being updated.
-- `visits_enforce_plan` (`enforce_clinic_plan_on_visit_insert()`): checks monthly visit quotas per clinic plan; also excludes `id != new.id` so editing existing visits does not count against new-visit quotas.
+- `visits_enforce_plan` (`enforce_clinic_plan_on_visit_insert()`): checks monthly visit quotas per clinic plan; also excludes `id != new.id` so editing existing visits does not count against new-visit quotas. Since `20270209100000_plan_limits_allow_corrections.sql` a visit already there is let through (same month, or being removed), also on a past due or read-only plan; bringing back a removed visit counts as new, and a move into a month with no visits left is refused. SQL checks (rolled back, 19): `supabase/tests/plan_corrections_checks.sql`.
 
 #### `admissions` (inpatient stays; migration `20261108120000`)
 
@@ -4104,6 +4104,8 @@ No UI reads this yet — Phase 1 only builds the read path. Enforcement
 - **New patients** — `enforce_clinic_plan_on_patient_insert()`, a
   `BEFORE INSERT` trigger on `patients`, blocks while `status <> 'active'`.
   Edits to existing patients are unaffected — only new rows are gated.
+  Edits of a patient or visit that already exists always pass, whatever the plan's status (the sync's upsert fires this
+  trigger for them too; `20270209100000`).
 - **New visits** — `enforce_clinic_plan_on_visit_insert()`, a
   `BEFORE INSERT` trigger on `visits`, blocks while `status <> 'active'`,
   and separately enforces `visit_cap_per_month` **with a +20 buffer**
