@@ -654,6 +654,9 @@ export interface AssessmentPayloadV14 {
     noPsychosocialConcerns?: boolean;
   };
   notes?: { subjective?: string; objective?: string };
+  /** The patient agreed to go ahead (a record, not a signature): the day, and who ticked it. Asked fresh at every
+   *  assessment: never carried forward. Absent = not recorded. */
+  consent?: { on: string; by?: string };
   historyCarried?: { from: string; confirmed: boolean };
   /** Re-assessment only: the Chief complaint was copied from the last assessment of `from` (see carryForward.ts). */
   chiefComplaintCarried?: { from: string; confirmed: boolean };

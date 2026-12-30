@@ -466,3 +466,46 @@ describe('Outcome measures UI (Slice Q2)', () => {
     expect(row().textContent).toContain('RMDQ 0/24');
   });
 });
+
+describe('closing a questionnaire with unsaved answers (fix 28)', () => {
+  const scale = getOutcomeScale('lefs')!;
+  const first = scale.items![0].id;
+  function open(initialAnswers?: Record<string, number | boolean>) {
+    const onClose = vi.fn();
+    render(<QuestionnaireSheet open scale={scale} initialAnswers={initialAnswers} onSave={vi.fn()} onClose={onClose} />);
+    return onClose;
+  }
+  const answer = () => fireEvent.click(within(screen.getByTestId(`sheet-item-${first}`)).getByRole('button', { name: 'Moderate Difficulty' }));
+
+  it('Escape, ✕, Cancel and an outside tap all ask, and "Keep answering" keeps every answer', async () => {
+    askConfirmMock.mockClear();
+    askConfirmMock.mockResolvedValue(false);
+    const onClose = open();
+    answer();
+    const sheet = screen.getByTestId('questionnaire-sheet');
+    const ways = [
+      () => fireEvent.keyDown(window, { key: 'Escape' }),
+      () => fireEvent.click(screen.getByRole('button', { name: 'Close questionnaire' })),
+      () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' })),
+      () => fireEvent.click(sheet.firstElementChild!),
+    ];
+    for (const [i, way] of ways.entries()) {
+      way();
+      await waitFor(() => expect(askConfirmMock).toHaveBeenCalledTimes(i + 1));
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('sheet-progress').textContent).toMatch(/^1 /);
+    askConfirmMock.mockResolvedValue(true);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('nothing answered, or nothing changed since it was opened, closes at once', () => {
+    askConfirmMock.mockClear();
+    const onClose = open({ [first]: 2 });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(askConfirmMock).not.toHaveBeenCalled();
+  });
+});

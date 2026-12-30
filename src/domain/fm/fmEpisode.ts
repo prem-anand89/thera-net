@@ -37,7 +37,8 @@ function earlierNotes(notes: readonly ConsultationNote[], o: EpisodeFmOptions): 
   const out: { n: ConsultationNote; date: string; kind: 'assessment' | 'session' }[] = [];
   for (const n of notes) {
     if (n.status !== 'completed' || !n.assessmentPayload || n.id === o.exceptId) continue;
-    if (o.enrollmentId && n.enrollmentId && n.enrollmentId !== o.enrollmentId) continue;
+    // A note with no episode is left out too: nothing says it is about this problem.
+    if (o.enrollmentId && n.enrollmentId !== o.enrollmentId) continue;
     const date = clinicalDateFor(n, o.visitDates, o.zone);
     const kind = kindOf(n);
     const sameDayEarlier =

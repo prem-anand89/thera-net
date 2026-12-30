@@ -1123,3 +1123,14 @@ describe('what was recorded prints as recorded', () => {
     expect(JSON.stringify(assessmentPrintModel({ ...p, checkup: undefined }, { noteId: 'n1' }))).toMatch(/Old knee pain/);
   });
 });
+
+describe('consent on the print', () => {
+  it('prints the statement, the day and who recorded it when ticked, and nothing otherwise', () => {
+    const p = sample();
+    expect(rowText(section(p, 'history-safety'), 'Consent')).toBeUndefined();
+    p.consent = { on: '2026-12-28', by: 'Dr First' };
+    const row = rowText(section(p, 'history-safety'), 'Consent');
+    expect(row).toContain('I agree to go ahead. I can stop at any time.');
+    expect(row).toMatch(/Agreed on 28.12.(20)?26, recorded by Dr First\./);
+  });
+});

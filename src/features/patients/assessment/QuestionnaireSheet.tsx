@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/Button';
 import {
   scoreQuestionnaire,
@@ -7,6 +7,7 @@ import {
   type OutcomeSection,
   type ScoreResult,
 } from '@/domain/assessment/outcomes';
+import { askConfirm } from '@/lib/notify';
 import { toneClasses } from './assessmentColours';
 
 export interface QuestionnaireSheetProps {
@@ -80,6 +81,11 @@ function titleCase(s: string): string {
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 }
 
+const sameAnswers = (a: Record<string, number | boolean>, b: Record<string, number | boolean>): boolean => {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  return [...keys].every((k) => a[k] === b[k]);
+};
+
 interface ItemGroup {
   section?: OutcomeSection;
   fallbackTitle?: string;
@@ -134,17 +140,38 @@ export function QuestionnaireSheet({
     setViewMode(mode);
   }, [open, scale, initialAnswers, mode]);
 
+  // Closing with new or changed answers asks first: a patient may have just answered twenty questions.
+  const askingRef = useRef(false);
+  const requestClose = useCallback(async () => {
+    if (askingRef.current) return;
+    if (!readOnly && !sameAnswers(answers, initialAnswers ?? {})) {
+      askingRef.current = true;
+      const discard = await askConfirm({
+        title: 'Close without saving the answers?',
+        message: 'The answers given here have not been saved. They are lost if you close.',
+        confirmLabel: 'Close without saving',
+        cancelLabel: 'Keep answering',
+        destructive: true,
+      }).finally(() => {
+        askingRef.current = false;
+      });
+      if (!discard) return;
+    }
+    onClose();
+  }, [answers, initialAnswers, readOnly, onClose]);
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      // While the question is up, Escape answers it.
+      if (e.key !== 'Escape' || askingRef.current) return;
       e.preventDefault();
       if (viewMode === 'patient') setViewMode('clinician');
-      else onClose();
+      else void requestClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, viewMode, onClose]);
+  }, [open, viewMode, requestClose]);
 
   const scoreRes = useMemo(
     () =>
@@ -195,7 +222,7 @@ export function QuestionnaireSheet({
       <div
         className="absolute inset-0"
         onClick={() => {
-          if (!isPatient) onClose();
+          if (!isPatient) void requestClose();
         }}
       />
 
@@ -251,7 +278,7 @@ export function QuestionnaireSheet({
               <Button
                 type="button"
                 aria-label="Close questionnaire"
-                onClick={onClose}
+                onClick={() => void requestClose()}
                 className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]"
               >
                 ✕
@@ -478,7 +505,7 @@ export function QuestionnaireSheet({
             <div className="flex items-center justify-end gap-2">
               <Button
                 type="button"
-                onClick={onClose}
+                onClick={() => void requestClose()}
                 className="min-h-10 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 text-xs font-medium text-[var(--ink)] hover:border-[var(--teal)]"
               >
                 Cancel

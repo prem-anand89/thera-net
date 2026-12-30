@@ -96,3 +96,11 @@ describe('latestEpisodePain', () => {
     expect(latestEpisodePain([note({ id: 'a', nrsScore: 5 }, {})], o)).toEqual({ value: 5, date: expect.any(String) });
   });
 });
+
+it('a note with no episode never counts as this episode\'s (fix 30)', () => {
+  const o = { enrollmentId: 'e1', before: { date: '2026-12-09', updatedAt: '\uffff', kind: 'session' as const } };
+  const loose = [assess('a0', '2026-12-02T09:00:00Z', { enrollmentId: null }), session('s0', '2026-12-03T09:00:00Z', { enrollmentId: null, nrsScore: 7 })];
+  expect(episodeFmVisits(loose, o)).toEqual([]);
+  expect(latestEpisodeAssessment(loose, o)).toBeUndefined();
+  expect(latestEpisodePain(loose, o)).toBeUndefined();
+});

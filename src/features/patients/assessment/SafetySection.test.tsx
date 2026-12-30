@@ -18,7 +18,9 @@ function Harness({
   initial,
   patientSex,
   last,
+  readOnly = false,
 }: {
+  readOnly?: boolean;
   initial?: AssessmentPayloadV14;
   patientSex?: 'M' | 'F' | 'Other' | null;
   last?: SafetyHistory;
@@ -29,9 +31,10 @@ function Harness({
       <SafetySection
         payload={payload}
         onChange={(updater) => setPayload(updater)}
-        readOnly={false}
+        readOnly={readOnly}
         patientSex={patientSex}
         last={last}
+        consentDefaults={{ on: '2026-12-28', today: '2026-12-30', by: 'Dr First' }}
       />
       <output data-testid="sf-fold">{safetySentence(payload, 'fold')}</output>
       <output data-testid="sf-print">{safetySentence(payload, 'print')}</output>
@@ -223,7 +226,7 @@ describe('SafetySection (P3 slice 2)', { timeout: 60_000 }, () => {
     const blockTitles = Array.from(container.querySelectorAll('h3')).map((h) =>
       h.textContent?.trim(),
     );
-    expect(blockTitles).toEqual(['Red flags', 'Precautions']);
+    expect(blockTitles).toEqual(['Red flags', 'Precautions', 'Consent']);
     expect(container.querySelectorAll('[class*="rounded-xl border"]').length).toBe(0);
     const hasPaperPanel = Array.from(container.querySelectorAll('[class*="bg-[var(--paper)]"]')).some(
       (el) =>
@@ -405,5 +408,31 @@ describe('every complaint, and last time\'s answers', () => {
     fireEvent.click(screen.getByRole('button', { name: /None apply/ }));
     expect(screen.getByRole('button', { name: /None apply/ })).toHaveAttribute('aria-pressed', 'true');
     expect(json().screening.pregnancy).toBe('N/A');
+  });
+});
+
+describe('the consent line (fix 8)', () => {
+  const read = () => JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+  it('is optional; a tick keeps the day and who ticked it, the day can be corrected, and unticking clears it', () => {
+    render(<Harness />);
+    expect(read().consent).toBeUndefined();
+    const tick = screen.getByRole('checkbox', { name: /explained to me/ });
+    fireEvent.click(tick);
+    expect(read().consent).toEqual({ on: '2026-12-28', by: 'Dr First' });
+    expect(screen.getByTestId('consent-record')).toHaveTextContent('recorded by Dr First');
+    const day = screen.getByLabelText('Agreed on');
+    fireEvent.change(day, { target: { value: '2026-12-31' } });
+    expect(read().consent?.on).toBe('2026-12-28'); // never a day that has not come
+    fireEvent.change(day, { target: { value: '2026-12-27' } });
+    expect(read().consent).toEqual({ on: '2026-12-27', by: 'Dr First' });
+    fireEvent.click(tick);
+    expect(read()).not.toHaveProperty('consent');
+  });
+  it('a completed note shows it and cannot change it', () => {
+    const p = emptyPayloadV14();
+    p.consent = { on: '2026-12-27', by: 'Dr First' };
+    render(<Harness initial={p} readOnly />);
+    expect(screen.getByRole('checkbox', { name: /explained to me/ })).toBeDisabled();
+    expect(screen.getByTestId('consent-record')).toHaveTextContent('Agreed on 27');
   });
 });

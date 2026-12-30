@@ -87,6 +87,10 @@ vi.mock('./useSessionNoteEditor', () => ({
     followUp: { painTrend: [], progressReviewDue: { due: false, reason: null, visitsSince: 0, daysSince: 0 } },
     assessmentMissing: mockAssessmentMissing,
     latestAssessment: null,
+    safetyAssessment: null,
+    newerCopy: null,
+    keepMine: vi.fn(),
+    isDirty: false,
     fmEpisode: {
       earlier: [],
       assessment: null,

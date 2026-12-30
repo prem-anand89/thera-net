@@ -183,7 +183,7 @@ function SidedReadOnly({ entry }: { entry: SessionMeasureEntry }) {
   );
 }
 
-const FUNC_CHIPS = ['Poor', 'Fair', 'Good'] as const;
+const FUNC_CHIPS = ['Good', 'Fair', 'Poor'] as const;
 const MMT_CHIPS = ['0', '1', '2', '3', '4', '5'] as const;
 const QUICK_MEASURE_PILLS: readonly { kind: MeasureKind; name: string }[] = [
   { kind: 'rom', name: 'ROM' },

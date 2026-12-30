@@ -34,7 +34,7 @@ describe('SessionContextCard — post-op load status (C8)', () => {
       <SessionContextCard
         patientId="p1"
         picture={picture}
-        latestAssessment={null}
+        safetyAssessment={null}
         previousSession={null}
         careSetting="clinic"
         progressEvery={{ visits: 6, days: 14 }}
@@ -57,7 +57,7 @@ describe('SessionContextCard — no assessment yet', () => {
       <SessionContextCard
         patientId="p1"
         picture={null}
-        latestAssessment={null}
+        safetyAssessment={null}
         previousSession={null}
         careSetting="clinic"
         progressEvery={{ visits: 6, days: 14 }}

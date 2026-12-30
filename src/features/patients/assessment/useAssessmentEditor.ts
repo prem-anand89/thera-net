@@ -21,7 +21,8 @@ import type { Appointment, ConsultationNote, Patient, Therapist } from '@/domain
 import { syncFailureHeadline } from '@/domain/syncCopy';
 import { db } from '@/lib/db';
 import { toFriendlyMessage } from '@/lib/errors';
-import { askConfirm } from '@/lib/notify';
+import { askConfirm, notify } from '@/lib/notify';
+import { NEWER_COPY_TOAST, NewerCopyError, useNewerCopy } from '../useNewerCopy';
 import { useUnsavedWorkProbe } from '@/lib/unsavedWork';
 import { clinicToday } from '@/features/hep/useHepData';
 import { consultationNoteService, repos } from '@/services';
@@ -49,12 +50,17 @@ export interface AssessmentEditorState {
   notFound: boolean;
   /** This draft had no treatment episode and joined the current one when it was saved. */
   episodeLinked?: boolean;
+  /** The copy of this note that arrived from another device while it was open here; saving waits until one is chosen. */
+  newerCopy?: ConsultationNote | null;
+  keepMine?: () => void;
   patient: Patient | undefined;
   therapists: Therapist[] | undefined;
   canViewClinicalNotes: boolean;
   canPrintNotes: boolean;
   therapistId: string;
   setTherapistId: (id: string) => void;
+  /** The signed-in person's name, for what they record themselves (the consent tick). */
+  myName?: string;
   /** Why the attending therapist has its current value, or '' once a person has chosen / for older notes. */
   therapistSourceLabel: string;
   noteMode: 'initial' | 'followup';
@@ -127,7 +133,7 @@ export function useAssessmentEditor({
 }: UseAssessmentEditorArgs): AssessmentEditorState {
   const clinic = useClinic();
   const { canViewClinicalNotes, canPrintNotes, canCollectPayment, canUseExercises, fmLocked } = usePermissions();
-  const { isAdmin, myTherapistId, isUnlinkedTherapist } = useWorkspaceScope();
+  const { isAdmin, myTherapistId, myName, isUnlinkedTherapist } = useWorkspaceScope();
   const confirmingRedFlagsRef = useRef(false);
 
   const patient = useLiveQuery(() => repos.patients.get(patientId), [patientId]);
@@ -144,6 +150,7 @@ export function useAssessmentEditor({
   // A note that belongs to another patient than the URL's is treated as not found: never shown, never re-assigned.
   const existingNote = foundNote && foundNote.patientId === patientId ? foundNote : undefined;
   const notFound = Boolean(noteId) && !noteLoading && !existingNote;
+  const { newer: newerCopy, markOwn, forget: forgetCopies, guard, keepMine: keepMineCopy } = useNewerCopy(existingNote, Boolean(existingNote));
 
   const linkedVisitId = existingNote?.visitId ?? visitId ?? null;
   const linkedVisit = useLiveQuery(
@@ -394,6 +401,7 @@ export function useAssessmentEditor({
       const latestPrior = latestCompletedAssessment(priorAll, { exceptId: note.id, visitDates, timeZone, before });
       hydratedNoteIdRef.current = note.id;
       noteIdRef.current = note.id;
+      markOwn(note);
       episodeRef.current = note.enrollmentId;
       setEnrollmentId(note.enrollmentId);
       const mode = note.noteMode === 'followup' ? 'followup' : 'initial';
@@ -423,7 +431,7 @@ export function useAssessmentEditor({
       setReady(true);
       return true;
     },
-    [clinic.timezone, loadPrior]
+    [clinic.timezone, loadPrior, markOwn]
   );
 
   // The open assessment draft to resume. A non-admin gets their OWN newest open draft when they have one (never a
@@ -519,6 +527,7 @@ export function useAssessmentEditor({
   const startOwnDraft = useCallback(async () => {
     if (!myTherapistId) return;
     startedOwnRef.current = true;
+    forgetCopies();
     hydratedNoteIdRef.current = null;
     noteIdRef.current = undefined;
     notifiedNoteIdRef.current = null;
@@ -576,7 +585,7 @@ export function useAssessmentEditor({
     setLastSavedAt(null);
     setSaveIndicator('saved');
     setReady(true);
-  }, [clinic.id, clinic.timezone, patientId, myTherapistId, hydrateFromNote, notifyNoteId, loadPrior, startingDate]);
+  }, [clinic.id, clinic.timezone, patientId, myTherapistId, hydrateFromNote, notifyNoteId, loadPrior, startingDate, forgetCopies]);
 
   useEffect(() => {
     if (!therapistId) {
@@ -679,6 +688,13 @@ export function useAssessmentEditor({
             setEnrollmentId(current.id);
             setEpisodeLinked(true);
           }
+          // Notes are saved whole: never over a copy that came from another device and was not seen here.
+          guard(await repos.consultationNotes.get(id));
+          markOwn({
+            assessmentPayload: payloadToSave as unknown as Record<string, unknown>,
+            status: effectiveStatus,
+            therapistId,
+          });
           return consultationNoteService.saveAssessmentV14(
             {
               id,
@@ -723,7 +739,10 @@ export function useAssessmentEditor({
         }
         return true;
       } catch (e) {
-        if (explicit) setError(toFriendlyMessage(e));
+        if (e instanceof NewerCopyError) {
+          setSaveIndicator('unsaved');
+          if (explicit) notify.info(NEWER_COPY_TOAST);
+        } else if (explicit) setError(toFriendlyMessage(e));
         else setSaveIndicator('unsaved');
         return false;
       } finally {
@@ -753,6 +772,8 @@ export function useAssessmentEditor({
       noteMode,
       notifyNoteId,
       onSaved,
+      guard,
+      markOwn,
     ]
   );
 
@@ -826,6 +847,12 @@ export function useAssessmentEditor({
     [persistDraft]
   );
 
+  const keepMine = useCallback(() => {
+    keepMineCopy();
+    // Autosave stood aside while the question was open.
+    setSaveTick((t) => t + 1);
+  }, [keepMineCopy]);
+
   const reopen = useCallback(async (): Promise<boolean> => {
     if (!canReopen || !persistedNoteId) return false;
     setBusy(true);
@@ -891,12 +918,15 @@ export function useAssessmentEditor({
   return {
     ready,
     episodeLinked,
+    newerCopy,
+    keepMine,
     notFound,
     patient,
     therapists,
     canViewClinicalNotes,
     canPrintNotes,
     therapistId,
+    myName,
     setTherapistId,
     therapistSourceLabel: attendingSourceLabel(therapistSource),
     noteMode,

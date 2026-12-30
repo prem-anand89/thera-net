@@ -332,3 +332,111 @@ describe('ObjectiveSection — individual-area pickers (owner, 2026-12-03)', () 
     expect(within(tests).queryByRole('button', { name: '+ Talar tilt' })).toBeNull(); // ankle item behind "+ More tests"
   });
 });
+
+describe('removing an extra region (fix 6)', () => {
+  function withHip(): AssessmentPayloadV14 {
+    const p = kneePayload();
+    p.objective.rom = [
+      { movement: 'Hip — Flexion', region: 'Hip', side: 'R', active: 90, unit: 'deg' },
+      { movement: 'Flexion', region: 'Knee', side: 'R', active: 120, unit: 'deg' },
+      { movement: 'Hip — Abduction', region: 'Hip', side: 'R', active: 30, unit: 'deg' },
+    ];
+    p.objective.strength = [{ muscle: 'Hip — Hip abductors', region: 'Hip', side: 'R', grade: '4' }];
+    p.objective.specialTests = [{ test: 'Hip — FABER', region: 'Hip', side: 'R', result: 'Positive' }];
+    p.objective.jointMobility = [
+      { name: 'Tibiofemoral', side: 'R', value: '3' },
+      { name: 'Hip joint (femoroacetabular)', side: 'R', value: '2' },
+    ];
+    p.objective.muscleLength = [{ name: 'Hip flexors (Thomas test)', side: 'R', value: 'Very tight' }];
+    p.objective.observation = [
+      { finding: 'Muscle bulk', grade: 'Mild atrophy', where: { region: 'Hip', side: 'R', site: 'Glute med' } },
+      { finding: 'Joint effusion', grade: 'Mild', where: { region: 'Knee', side: 'R' } },
+    ];
+    p.pinnedFindingIds = ['rom:hip:flexion', 'rom:knee:flexion', 'mmt:hip:hip-abductors'];
+    return p;
+  }
+  const remove = () =>
+    fireEvent.click(within(screen.getByTestId('objective-block-another-region')).getByRole('button', { name: 'Remove Hip / Pelvis' }));
+
+  it('takes its stars, mobility, muscle length and observation with it, and leaves the main region alone', () => {
+    render(<Harness initial={withHip()} />);
+    remove();
+    const p = readPayload();
+    expect(p.objective.rom?.map((r) => r.movement)).toEqual(['Flexion']);
+    expect(p.objective.strength).toBeUndefined();
+    expect(p.objective.specialTests).toBeUndefined();
+    expect(p.objective.jointMobility?.map((r) => r.name)).toEqual(['Tibiofemoral']);
+    expect(p.objective.muscleLength).toBeUndefined();
+    expect(p.objective.observation?.map((r) => r.finding)).toEqual(['Joint effusion']);
+    expect(p.pinnedFindingIds).toEqual(['rom:knee:flexion']);
+    // No empty row stays behind on the cards either.
+    expect(within(screen.getByTestId('objective-block-joint-mobility')).queryByRole('button', { name: 'Remove Hip joint (femoroacetabular)' })).toBeNull();
+    expect(within(screen.getByTestId('objective-block-muscle-length')).queryByRole('button', { name: /^Remove/ })).toBeNull();
+  });
+
+  it('Undo brings back the tab and every list as it was', () => {
+    render(<Harness initial={withHip()} />);
+    remove();
+    expect(screen.queryByTestId('objective-entering-region')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(readPayload()).toEqual(JSON.parse(JSON.stringify(withHip())));
+    expect(within(screen.getByTestId('objective-entering-region')).getByRole('button', { name: 'Hip / Pelvis' })).toBeTruthy();
+    expect(screen.getByTestId('rom-row-Hip — Flexion')).toBeTruthy();
+    expect(within(screen.getByTestId('objective-block-joint-mobility')).getByRole('button', { name: 'Remove Hip joint (femoroacetabular)' })).toBeTruthy();
+  });
+
+  it('a main-region suggestion whose name points at the removed region stays', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.anatomicalRegion = 'Lumbar Spine';
+    p.objective.rom = [{ movement: 'Hip — Flexion', region: 'Hip', side: 'R', active: 90, unit: 'deg' }];
+    p.objective.muscleLength = [{ name: 'Hip flexors (Thomas test)', side: 'R', value: 'Very tight' }];
+    render(<Harness initial={p} />);
+    remove();
+    expect(readPayload().objective.rom).toBeUndefined();
+    expect(readPayload().objective.muscleLength).toHaveLength(1);
+  });
+});
+
+describe('right and left in a spine region (fix 7)', () => {
+  function lumbar(): AssessmentPayloadV14 {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.anatomicalRegion = 'Lumbar Spine';
+    return p;
+  }
+
+  it('joint mobility and muscle length take a right and a left', () => {
+    render(<Harness initial={lumbar()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Joint mobility/ }));
+    const card = screen.getByTestId('objective-block-joint-mobility');
+    fireEvent.click(within(card).getByRole('button', { name: '+ Sacroiliac joint' }));
+    fireEvent.click(within(within(card).getByRole('group', { name: 'Joint mobility Sacroiliac joint R' })).getByRole('button', { name: '2' }));
+    fireEvent.click(within(within(card).getByRole('group', { name: 'Joint mobility Sacroiliac joint L' })).getByRole('button', { name: '3' }));
+    expect(readPayload().objective.jointMobility).toEqual([
+      { name: 'Sacroiliac joint', side: 'R', value: '2' },
+      { name: 'Sacroiliac joint', side: 'L', value: '3' },
+    ]);
+  });
+
+  it('an older note with one result opens as one result, unchanged', () => {
+    const p = lumbar();
+    p.objective.jointMobility = [{ name: 'Lumbar facets', side: 'Value', value: '2' }];
+    p.objective.specialTests = [{ test: 'SLR', result: 'Positive', region: 'Lumbar Spine' }];
+    render(<Harness initial={p} />);
+    expect(screen.getByRole('group', { name: 'Joint mobility Lumbar facets Value' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'SLR result' })).toBeTruthy();
+    expect(screen.queryByText(/Unassigned/)).toBeNull();
+    expect(readPayload().objective.specialTests).toEqual(p.objective.specialTests);
+  });
+
+  it('a midline test opens as one result and can be switched; spine range keeps one value', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.anatomicalRegion = 'Cervical Spine';
+    render(<Harness initial={p} />);
+    fireEvent.click(screen.getByRole('button', { name: '+ Cervical distraction' }));
+    expect(screen.getByRole('group', { name: 'Cervical distraction result' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cervical distraction: right and left' }));
+    expect(screen.getByRole('group', { name: 'Cervical distraction R result' })).toBeTruthy();
+    fireEvent.click(within(screen.getByTestId('objective-block-rom')).getByRole('button', { name: '+ Flexion' }));
+    expect(screen.getByLabelText('Flexion active degrees')).toBeTruthy();
+  });
+});

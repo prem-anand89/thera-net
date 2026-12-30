@@ -27,6 +27,8 @@ import { upcastToV14 } from '@/domain/assessment/upcast';
 import { episodeFmVisits, latestEpisodeAssessment, latestEpisodePain } from '@/domain/fm/fmEpisode';
 import type { EarlierVisit } from '@/domain/fm/fmGrid';
 import { clinicTimezone } from '@/domain/clinicRegion';
+import { notify } from '@/lib/notify';
+import { NEWER_COPY_TOAST, NewerCopyError, useNewerCopy } from './useNewerCopy';
 import { latestPathwayNote } from '@/domain/assessment/freshAssessment';
 import { loadEpisodeNotes, type EpisodeNote } from '@/domain/sports/episode';
 import type { PathwayRecord } from '@/domain/sports/pathway';
@@ -152,7 +154,15 @@ export interface SessionNoteEditor {
   sinceLastNote: SinceLastNote | null;
   /** The patient has no completed assessment (null = it has one, or notes are loading). */
   assessmentMissing: { started: boolean } | null;
+  /** The latest assessment of this note's own episode, on or before its day. */
+  /** The latest assessment of this note's own episode, on or before its day. */
   latestAssessment: AssessmentPayloadV14 | null;
+  /** The patient's latest completed assessment of any episode: allergies, red flags and precautions come from it. */
+  safetyAssessment: AssessmentPayloadV14 | null;
+  /** The copy that arrived from another device while this one was open; saving waits until one is chosen. */
+  newerCopy: ConsultationNote | null;
+  keepMine: () => void;
+  isDirty: boolean;
   /** FM across this episode: earlier visits (assessments and sessions, by clinical date) and the latest FM assessment's plan. */
   /** `usePermissions().fmLocked`: FM cannot be started on this plan. */
   fmLocked?: boolean;
@@ -241,6 +251,7 @@ export function useSessionNoteEditor({
   // A note that belongs to another patient than the URL's is treated as not found: never shown, never re-assigned.
   const existingNote = foundNote && foundNote.patientId === patientId ? foundNote : undefined;
   const notFound = Boolean(noteId) && !noteLoading && !existingNote;
+  const { newer: newerCopy, markOwn, forget: forgetCopies, guard, keepMine: keepMineCopy } = useNewerCopy(existingNote, Boolean(existingNote));
   const allNotes = useLiveQuery(
     () =>
       consultationNoteService?.listByPatient
@@ -474,6 +485,7 @@ export function useSessionNoteEditor({
         if (!existingNote) return; // still resolving
         hydratedNoteIdRef.current = noteId;
         noteIdRef.current = noteId;
+        markOwn(existingNote);
         episodeRef.current = existingNote.enrollmentId;
         setEnrollmentId(existingNote.enrollmentId);
         setStatus(existingNote.status === 'completed' ? 'completed' : 'draft');
@@ -507,6 +519,7 @@ export function useSessionNoteEditor({
         if (hydratedNoteIdRef.current === openDraft.id) return;
         hydratedNoteIdRef.current = openDraft.id;
         noteIdRef.current = openDraft.id;
+        markOwn(openDraft);
         episodeRef.current = openDraft.enrollmentId;
         setEnrollmentId(openDraft.enrollmentId);
         setStatus(openDraft.status === 'completed' ? 'completed' : 'draft');
@@ -554,11 +567,12 @@ export function useSessionNoteEditor({
     return () => {
       cancelled = true;
     };
-  }, [noteId, existingNote, clinic.id, patientId, visitId, notifyNoteId, isAdmin, myTherapistId, zone, setPayload]);
+  }, [noteId, existingNote, clinic.id, patientId, visitId, notifyNoteId, isAdmin, myTherapistId, zone, setPayload, markOwn]);
 
   const startOwnDraft = useCallback(async () => {
     if (!myTherapistId) return;
     startedOwnRef.current = true;
+    forgetCopies();
     hydratedNoteIdRef.current = null;
     noteIdRef.current = undefined;
     notifiedNoteIdRef.current = null;
@@ -587,7 +601,7 @@ export function useSessionNoteEditor({
     isDirtyRef.current = false;
     setSaveIndicator('saved');
     setReady(true);
-  }, [clinic.id, patientId, visitId, myTherapistId, zone, setPayload]);
+  }, [clinic.id, patientId, visitId, myTherapistId, zone, setPayload, forgetCopies]);
 
   const persistDraft = useCallback(
     async (options: {
@@ -640,9 +654,22 @@ export function useSessionNoteEditor({
             setEnrollmentId(current.id);
             setEpisodeLinked(true);
           }
+          // Notes are saved whole: never over a copy that came from another device and was not seen here.
+          guard(await repos.consultationNotes.get(id));
           if (isCompletionEvent) lockingRef.current = true;
           const sent = latestPayloadRef.current;
           const sentTherapistId = latestTherapistIdRef.current;
+          // What is stored: always the current payload version, and no stale
+          // review fields on a note whose progress review was removed. The editor state itself stays as typed.
+          const stored: SessionNotePayload = {
+            ...(sent.noteDepth === 'progress' ? sent : withoutReviewFields(sent)),
+            version: SESSION_PAYLOAD_VERSION,
+          };
+          markOwn({
+            assessmentPayload: stored as unknown as Record<string, unknown>,
+            status: effectiveStatus,
+            therapistId: sentTherapistId,
+          });
           const saved = await consultationNoteService.saveSessionNote(
             {
               id,
@@ -656,12 +683,7 @@ export function useSessionNoteEditor({
               reopenedAt,
               editedAfterCompletionAt,
             },
-            {
-              // What is stored: always the current payload version, and no stale
-              // review fields on a note whose progress review was removed. The editor state itself stays as typed.
-              ...(sent.noteDepth === 'progress' ? sent : withoutReviewFields(sent)),
-              version: SESSION_PAYLOAD_VERSION,
-            },
+            stored,
             effectiveStatus,
             finishEditing ? { finishEditing: true } : undefined
           );
@@ -697,6 +719,12 @@ export function useSessionNoteEditor({
         }
         return true;
       } catch (e) {
+        if (e instanceof NewerCopyError) {
+          lastSaveErrorRef.current = NEWER_COPY_TOAST;
+          setSaveIndicator('unsaved');
+          if (explicit) notify.info(NEWER_COPY_TOAST);
+          return false;
+        }
         lastSaveErrorRef.current = toFriendlyMessage(e);
         if (explicit) {
           setError(lastSaveErrorRef.current);
@@ -732,6 +760,8 @@ export function useSessionNoteEditor({
       existingNote?.appointmentId,
       notifyNoteId,
       setPayload,
+      guard,
+      markOwn,
     ]
   );
 
@@ -780,6 +810,12 @@ export function useSessionNoteEditor({
     if (!ok) setError(lastSaveErrorRef.current ?? 'This note could not be saved.');
     return ok;
   }, [readOnly, status, persistDraft]);
+
+  const keepMine = useCallback(() => {
+    keepMineCopy();
+    // Autosave stood aside while the question was open.
+    setSaveTick((t) => t + 1);
+  }, [keepMineCopy]);
 
   const reopen = useCallback(async (): Promise<boolean> => {
     if (!canReopen || !persistedNoteId) return false;
@@ -866,20 +902,39 @@ export function useSessionNoteEditor({
     [allNotes, notes]
   );
 
-  const latestAssessment = useMemo(() => {
-    const completedAssess = notes
-      .filter((n) => n.status === 'completed' && n.noteMode !== 'session' && n.assessmentPayload)
-      .slice()
-      .sort((a, b) => compareNotesByClinicalDateDesc(a, b, visitDates, zone))[0];
-    return completedAssess?.assessmentPayload ? upcastToV14(completedAssess.assessmentPayload) : null;
-  }, [notes, visitDates, zone]);
-
   // Where THIS note sits on the clinical timeline: its visit's date, else (a saved note) its own clinical date, else
   // today in the clinic's zone. A brand-new note sorts after everything dated the same day.
   const thisNote = notes.find((n) => n.id === persistedNoteId) ?? existingNote;
   const currentClinicalDate =
     linkedVisit?.visitDate ?? (thisNote ? clinicalDateFor(thisNote, visitDates, zone) : todayIso);
   const currentUpdatedAt = thisNote?.updatedAt ?? '\uffff';
+
+  // The assessment this note builds on (targets, stars, baseline scores, goals): the latest one of the SAME episode, on or
+  // before this note's day. An old shoulder assessment has no targets for today's knee.
+  const latestAssessment = useMemo(() => {
+    const own = notes
+      .filter(
+        (n) =>
+          n.status === 'completed' &&
+          n.noteMode !== 'session' &&
+          n.assessmentPayload &&
+          (!enrollmentId || n.enrollmentId === enrollmentId) &&
+          clinicalDateFor(n, visitDates, zone) <= currentClinicalDate
+      )
+      .slice()
+      .sort((a, b) => compareNotesByClinicalDateDesc(a, b, visitDates, zone))[0];
+    return own?.assessmentPayload ? upcastToV14(own.assessmentPayload) : null;
+  }, [notes, enrollmentId, visitDates, zone, currentClinicalDate]);
+
+  // What must not be missed before touching the patient (allergy, blood thinner, pregnancy, red flags) belongs to the
+  // person, not to an episode: it comes from their latest completed assessment, whichever it is.
+  const safetyAssessment = useMemo(() => {
+    const latest = notes
+      .filter((n) => n.status === 'completed' && n.noteMode !== 'session' && n.assessmentPayload)
+      .slice()
+      .sort((a, b) => compareNotesByClinicalDateDesc(a, b, visitDates, zone))[0];
+    return latest?.assessmentPayload ? upcastToV14(latest.assessmentPayload) : null;
+  }, [notes, visitDates, zone]);
 
   // The sessions "last session / last values / visit number" are read from: this episode's completed session notes that
   // came strictly BEFORE this note (a retrospective or batch note must not read a later session as its "last").
@@ -1041,7 +1096,7 @@ export function useSessionNoteEditor({
         (n) =>
           n.noteMode !== 'session' &&
           n.status === 'draft' &&
-          (!enrollmentId || !n.enrollmentId || n.enrollmentId === enrollmentId)
+          (!enrollmentId || n.enrollmentId === enrollmentId)
       ),
       assessment: assessmentNote?.assessmentPayload ? upcastToV14(assessmentNote.assessmentPayload) : null,
       clinicalDate: currentClinicalDate,
@@ -1088,6 +1143,7 @@ export function useSessionNoteEditor({
     sinceLastNote,
     assessmentMissing,
     latestAssessment,
+    safetyAssessment,
     fmEpisode,
     fmLocked,
     previousSession,
@@ -1123,5 +1179,8 @@ export function useSessionNoteEditor({
     flushDraft,
     notFound,
     episodeLinked,
+    newerCopy,
+    keepMine,
+    isDirty,
   };
 }

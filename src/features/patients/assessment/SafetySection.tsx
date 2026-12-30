@@ -3,6 +3,7 @@ import { Button } from '@/components/Button';
 import { SYSTEMIC_GROUPS } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14, ScreeningV14 } from '@/domain/assessment/payload';
 import { formatDateDMY } from '@/domain/fiscalYear';
+import { CONSENT_STATEMENT } from '@/domain/assessment/consent';
 import type { PrecautionAnswer, SafetyHistory } from '@/domain/assessment/safetyHistory';
 import { isRedFlagActive, RED_FLAGS } from '@/domain/assessment/sentences/safety';
 import {
@@ -81,6 +82,7 @@ export function SafetySection({
   readOnly,
   patientSex,
   last,
+  consentDefaults,
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
@@ -89,6 +91,8 @@ export function SafetySection({
   patientSex?: 'M' | 'F' | 'Other' | null;
   /** The last answers to the precautions in earlier assessments. */
   last?: SafetyHistory;
+  /** What a fresh consent tick records: the note's day, today (no later date) and the signed-in person's name. */
+  consentDefaults?: { on: string; today: string; by?: string };
 }) {
   const s = payload.screening;
   const rfMap = s.redFlags;
@@ -577,6 +581,57 @@ export function SafetySection({
           </div>
         </FieldRow>
       </Block>
+
+      {(consentDefaults || payload.consent) && (
+        <Block title="Consent" testId="safety-block-consent">
+          <FieldRow label="Optional">
+            <div className="flex flex-col gap-2">
+              <label className="flex min-h-8 items-start gap-2 text-sm text-[var(--ink)]">
+                <input
+                  type="checkbox"
+                  disabled={readOnly || !consentDefaults}
+                  checked={Boolean(payload.consent)}
+                  onChange={(e) => {
+                    const ticked = e.target.checked;
+                    onChange((prev) => {
+                      const next = { ...prev };
+                      delete next.consent;
+                      return ticked && consentDefaults
+                        ? { ...next, consent: { on: consentDefaults.on, ...(consentDefaults.by ? { by: consentDefaults.by } : {}) } }
+                        : next;
+                    });
+                  }}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--teal)]"
+                />
+                <span>{CONSENT_STATEMENT}</span>
+              </label>
+              {payload.consent && (
+                <p data-testid="consent-record" className="flex flex-wrap items-center gap-2 pl-6 text-xs text-[var(--muted)]">
+                  {readOnly || !consentDefaults ? (
+                    <span>Agreed on {formatDateDMY(payload.consent.on)}</span>
+                  ) : (
+                    <label className="inline-flex items-center gap-2">
+                      Agreed on
+                      <input
+                        type="date"
+                        value={payload.consent.on}
+                        max={consentDefaults.today}
+                        onChange={(e) => {
+                          const on = e.target.value;
+                          if (!/^20\d{2}-\d{2}-\d{2}$/.test(on) || on > consentDefaults.today) return;
+                          onChange((prev) => (prev.consent ? { ...prev, consent: { ...prev.consent, on } } : prev));
+                        }}
+                        className={`${assessmentInputCls} w-auto !py-1 !text-xs`}
+                      />
+                    </label>
+                  )}
+                  {payload.consent.by && <span>recorded by {payload.consent.by}</span>}
+                </p>
+              )}
+            </div>
+          </FieldRow>
+        </Block>
+      )}
     </div>
   );
 }
