@@ -16,8 +16,9 @@ import { printedRegistrationNo, printedSignature } from '@/domain/documentIdenti
 import { PrintLetterhead } from '@/features/invoices/printChrome';
 import { clinicTimezone } from '@/domain/clinicRegion';
 import { PAYLOAD_VERSION_V14 } from '@/domain/assessment/payload';
-import { editedAfterCompletionLine, notePrintTitle } from '@/domain/notePrintTitle';
-import { clinicToday } from '@/features/hep/useHepData';
+import { notePrintTitle, savedLine } from '@/domain/notePrintTitle';
+import { clinicalDateFor } from '@/domain/assessment/clinicalPicture';
+import { printablePayload } from '@/domain/assessment/printModel';
 import { upcastToV14 } from '@/domain/assessment/upcast';
 import { AssessmentPrintDocument } from './assessment/print/AssessmentPrintDocument';
 import { hasPrintableBodyMarks } from './assessment/print/PrintBodyMap';
@@ -87,6 +88,7 @@ export function NoteContent({
   includePsychosocial = false,
   condenseNormal = true,
   audience = 'clinical',
+  visitDate,
 }: {
   note: ConsultationNote;
   patient: Patient;
@@ -105,6 +107,8 @@ export function NoteContent({
   condenseNormal?: boolean;
   /** v1.4 Assessment only: `insurer` inside the insurer packet. */
   audience?: 'clinical' | 'insurer';
+  /** The linked visit's date (YYYY-MM-DD), when known: the date the note prints. */
+  visitDate?: string;
 }) {
   // A clinical record is signed by the treating therapist: their own signature, or a blank line — never the clinic's
   // (documentIdentity.ts, owner 2026-11-26).
@@ -133,6 +137,7 @@ export function NoteContent({
         includePsychosocial={includePsychosocial}
         condenseNormal={condenseNormal}
         audience={audience}
+        visitDate={visitDate}
       />
     );
   }
@@ -152,7 +157,8 @@ export function NoteContent({
           payload.screening.yellowFlags[f] === 'significant-concern'
       )
     : [];
-  const editedLine = editedAfterCompletionLine(note.editedAfterCompletionAt, clinicTimezone(clinic));
+  const noteDate = visitDate || clinicalDateFor(note, undefined, clinicTimezone(clinic));
+  const editedLine = savedLine(note, noteDate, clinicTimezone(clinic));
 
   return (
     <div className="doc-paper mx-auto max-w-3xl bg-[var(--surface)] p-8 print:max-w-none print:p-0">
@@ -179,7 +185,7 @@ export function NoteContent({
         </div>
         <div className="text-right">
           <p className="text-lg font-bold text-[var(--ink)]">CLINICAL NOTE</p>
-          <p className="text-[var(--muted)]">{formatDateDMY(note.updatedAt)}</p>
+          <p className="text-[var(--muted)]">{formatDateDMY(noteDate)}</p>
           {note.noteMode && (
             <p className="text-[var(--muted)]">
               {note.noteMode === 'initial' ? 'Initial Evaluation' : 'Follow-up'}
@@ -436,7 +442,7 @@ export function NoteContent({
       {/* Footer */}
       <footer className="mt-12 flex items-end justify-between border-t border-[var(--border)] pt-4 text-xs text-[var(--muted)]">
         <div>
-          <p>Issued {formatDateDMY(note.updatedAt)}</p>
+          <p>Dated {formatDateDMY(noteDate)}</p>
         </div>
         <div className="text-center">
           {signatureUrl ? (
@@ -475,6 +481,11 @@ export function NotePrintPage() {
     () => (note ? repos.patients.get(note.patientId) : undefined),
     [note?.patientId]
   );
+  const visit = useLiveQuery(
+    () => (note?.visitId ? repos.visits.get(note.visitId) : undefined),
+    [note?.visitId]
+  );
+  const noteDate = note ? visit?.visitDate || clinicalDateFor(note, undefined, clinicTimezone(clinic)) : '';
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
   const referringSources = useLiveQuery(
     () => repos.referringSourceCatalog.list(clinic.id),
@@ -504,12 +515,13 @@ export function NotePrintPage() {
       noteMode: note.noteMode,
       isV14: note.assessmentPayload?.version === PAYLOAD_VERSION_V14,
       phase: (note.assessmentPayload as { plan?: { phase?: string } } | null)?.plan?.phase,
-      date: clinicToday(clinic, new Date(note.updatedAt)),
+      checkup: Boolean((note.assessmentPayload as { checkup?: boolean } | null)?.checkup),
+      date: noteDate,
     });
     return () => {
       document.title = previousTitle;
     };
-  }, [note, patient, clinic]);
+  }, [note, patient, noteDate]);
 
   if (!canPrintNotes) {
     // Direct URL visits get the same answer as the missing button; while the plan is still loading, show nothing rather than a false lock.
@@ -558,8 +570,8 @@ export function NotePrintPage() {
   const hasBodyMarks =
     isV14 && note.assessmentPayload
       ? hasPrintableBodyMarks(
-          upcastToV14(note.assessmentPayload),
-          clinicToday(clinic, new Date(note.updatedAt))
+          printablePayload(upcastToV14(note.assessmentPayload)),
+          noteDate
         )
       : false;
 
@@ -663,6 +675,7 @@ export function NotePrintPage() {
         includeBodyMap={includeBodyMap}
         includePsychosocial={includePsychosocial}
         condenseNormal={condenseNormal}
+        visitDate={visit?.visitDate}
       />
     </div>
   );

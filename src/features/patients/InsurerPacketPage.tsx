@@ -7,6 +7,7 @@ import { useClinic } from '@/app/clinicContext';
 import { clinicTimezone } from '@/domain/clinicRegion';
 import { usePermissions } from '@/app/usePermissions';
 import { LockedPrintScreen } from '@/features/settings/settingsShared';
+import { compareNotesByClinicalDateDesc } from '@/domain/assessment/clinicalPicture';
 import { formatDateDMY } from '@/domain/fiscalYear';
 import { billMixesPlaces, linePlaceLabel, sessionCountLabel } from '@/domain/invoiceLine';
 import { formatAmount } from '@/domain/money';
@@ -114,15 +115,6 @@ export function InsurerPacketPage() {
     };
   }, [patient]);
 
-  // Most recent completed heavy note in this enrollment — listByEnrollment
-  // is oldest-first, so the last match is the latest.
-  const heavyNote = useMemo(() => {
-    const heavy = (enrollmentNotes ?? []).filter(
-      (n) => n.status === 'completed' && (n.noteMode === 'initial' || n.noteMode === 'followup')
-    );
-    return heavy[heavy.length - 1];
-  }, [enrollmentNotes]);
-
   // The visits this episode's notes actually document — the join the
   // invoice section reads through (visitId → visits.invoiceId → invoice),
   // no new query shape.
@@ -145,6 +137,14 @@ export function InsurerPacketPage() {
     return map;
   }, [visits]);
   const zone = clinicTimezone(clinic);
+  // The latest completed assessment of this episode by its clinical date: editing an old one never brings it back.
+  const heavyNote = useMemo(
+    () =>
+      (enrollmentNotes ?? [])
+        .filter((n) => n.status === 'completed' && (n.noteMode === 'initial' || n.noteMode === 'followup'))
+        .sort((a, b) => compareNotesByClinicalDateDesc(a, b, visitDates, zone))[0],
+    [enrollmentNotes, visitDates, zone]
+  );
   const { sessions, therapistById, treatingTherapists } = useMemo(
     () => buildSessionLog(enrollmentNotes ?? [], therapists ?? [], visitDates, zone),
     [enrollmentNotes, therapists, visitDates, zone]
@@ -222,6 +222,7 @@ export function InsurerPacketPage() {
           partnerLogoUrl={partnerLogoUrl}
           referredBy={resolveReferredBy(patient, referringSources)}
           audience="insurer"
+          visitDate={heavyNote.visitId ? visitDates.get(heavyNote.visitId) : undefined}
         />
       ) : (
         <div className="mx-auto max-w-3xl bg-[var(--surface)] p-8 print:max-w-none print:p-0">

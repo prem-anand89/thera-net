@@ -91,7 +91,9 @@ export function scoreQuestionnaire(
       };
     }
     case 'countYes': {
-      if (!answers) return none;
+      // A blank statement counts as "no" once any is ticked. An untouched form is not a perfect score: with none ticked it
+      // counts only when every statement was answered No ("None of these apply").
+      if (sumOf(allVals) === 0 && answered < total) return { ...none, answered };
       return { score: sumOf(allVals), answered: total, total, complete: true };
     }
   }
@@ -110,11 +112,17 @@ export function psfsMean(entry: OutcomeEntryV14 | undefined): number | null {
 export function entryScore(scale: OutcomeScale, entry: OutcomeEntryV14): number | null {
   if (scale.kind === 'psfs') return psfsMean(entry);
   if (scale.kind === 'groc') return typeof entry.groc === 'number' ? entry.groc : null;
-  if (entry.answers && Object.keys(entry.answers).length) {
+  const typed = typeof entry.score === 'number' && Number.isFinite(entry.score) ? entry.score : null;
+  // A total typed from a paper form is what the therapist chose to record, also beside older answers.
+  if (entry.entered === 'total' && typed !== null) return typed;
+  const answered = Boolean(entry.answers && Object.keys(entry.answers).length);
+  if (answered) {
     const r = scoreQuestionnaire(scale, entry.answers);
     if (r.score !== null) return r.score;
   }
-  return typeof entry.score === 'number' && Number.isFinite(entry.score) ? entry.score : null;
+  // An untouched tick list used to be saved as 0, the best possible result. Nothing was answered, so there is no score.
+  if (scale.scoring?.method === 'countYes' && typed === 0) return null;
+  return typed;
 }
 
 /** Change since last time. Meaningful only when the scale has a threshold and the change reaches it. */

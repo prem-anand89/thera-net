@@ -10,6 +10,8 @@ import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { LockedPrintScreen } from '@/features/settings/settingsShared';
 import { formatDateDMY } from '@/domain/fiscalYear';
+import { clinicalDateFor } from '@/domain/assessment/clinicalPicture';
+import { clinicTimezone } from '@/domain/clinicRegion';
 import { publicLogoUrl } from '@/lib/supabase';
 import { NoSignatureHint } from '@/components/NoSignatureHint';
 import { printedRegistrationNo, printedSignature } from '@/domain/documentIdentity';
@@ -193,6 +195,9 @@ export function PatientSummaryPrintPage() {
   const { from: backTo } = useSearch({ strict: false }) as { from?: PatientProfileBackTarget };
   const note = useLiveQuery(() => repos.consultationNotes.get(noteId), [noteId]);
   const patient = useLiveQuery(() => (note ? repos.patients.get(note.patientId) : undefined), [note?.patientId]);
+  const visit = useLiveQuery(() => (note?.visitId ? repos.visits.get(note.visitId) : undefined), [note?.visitId]);
+  // The day of the assessment: a later edit, or saving this summary, does not move it.
+  const noteDate = note ? visit?.visitDate || clinicalDateFor(note, undefined, clinicTimezone(clinic)) : '';
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
   const library = useLiveQuery(() => hepService.listCachedExercises(clinic.id), [clinic.id]);
 
@@ -348,11 +353,11 @@ export function PatientSummaryPrintPage() {
   useEffect(() => {
     if (!note || !patient) return;
     const previousTitle = document.title;
-    document.title = `Visit Summary ${patient.name} ${clinicToday(clinic, new Date(note.updatedAt))}`;
+    document.title = `Visit Summary ${patient.name} ${noteDate}`;
     return () => {
       document.title = previousTitle;
     };
-  }, [note, patient, clinic]);
+  }, [note, patient, noteDate]);
 
   if (!canPrintNotes) {
     return entitlementsLoading ? null : (
@@ -374,7 +379,7 @@ export function PatientSummaryPrintPage() {
   }
 
   const therapist = therapists?.find((t) => t.id === note.therapistId);
-  const dateLabel = formatDateDMY(clinicToday(clinic, new Date(note.updatedAt)));
+  const dateLabel = formatDateDMY(noteDate);
 
   const setBlock = (key: SummaryBlockKey, patch: { text?: string | null; hidden?: boolean }) =>
     setEdits((prev) => {

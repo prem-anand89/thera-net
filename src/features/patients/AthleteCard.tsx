@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
 import { linkChip } from '@/components/ui';
+import { compareNotesByClinicalDateDesc } from '@/domain/assessment/clinicalPicture';
 import { latestPathwayNote } from '@/domain/assessment/freshAssessment';
 import { upcastToV14 } from '@/domain/assessment/upcast';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
@@ -127,7 +128,7 @@ export function AthleteCard({
     );
     const enrollmentId =
       activeEnrollmentId ??
-      [...completedAssessments].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]?.enrollmentId ??
+      [...completedAssessments].sort((a, b) => compareNotesByClinicalDateDesc(a, b, visitDates, timezone ?? undefined))[0]?.enrollmentId ??
       null;
 
     // The pathway as it stands now: an assessment's, or a later session's that moved it on.

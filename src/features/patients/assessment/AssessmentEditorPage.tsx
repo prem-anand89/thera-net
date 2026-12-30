@@ -20,6 +20,7 @@ import { FollowUpDialog } from '@/features/followUp/FollowUpDialog';
 import { PatientFollowUpLine } from '@/features/followUp/PatientFollowUpLine';
 import { syncStatus } from '@/sync/status';
 import { assessmentSelectCls, SectionShell } from './AssessmentControls';
+import { AssessmentDateLine } from './AssessmentDateLine';
 import { AssessmentBaselineBar } from './AssessmentBaselineBar';
 import { AssessmentCompletedBanner } from './AssessmentCompletedBanner';
 import {
@@ -2087,6 +2088,9 @@ function AssessmentEditorInner({ onNoteIdTaken }: { onNoteIdTaken?: (noteId: str
               setPathwaySheetOpen(false);
             }}
           />
+          {editor.canSetAssessmentDate && editor.setAssessmentDate && (
+            <AssessmentDateLine date={editor.fmVisitDate} today={editor.today} onChange={editor.setAssessmentDate} />
+          )}
           {editor.previous && !baselineDismissed && (
             <AssessmentBaselineBar
               previous={editor.previous}

@@ -1,3 +1,4 @@
+import { withFm } from '../fm/fmPayload';
 import { describe, expect, it } from 'vitest';
 import { emptyPayloadV14 } from './catalogs';
 import { GOLDEN_CASES } from './golden/cases';
@@ -1058,5 +1059,67 @@ describe('advice given', () => {
     expect(rowText(section(p, 'treatment'), 'Advice given')).toBe('Hot pack 10 min twice a day');
     p.treatment = { ...p.treatment, adviceGiven: '  ' };
     expect(rowText(section(p, 'treatment'), 'Advice given')).toBeUndefined();
+  });
+});
+
+describe('what was recorded prints as recorded', () => {
+  const objective = (p: AssessmentPayloadV14) => assessmentPrintModel(p, { noteId: 'n1' }).sections.find((s) => s.id === 'objective')!;
+  const text = (s: { rows: { label: string; lines: { text: string }[][] }[] } | undefined, label: string) =>
+    s?.rows.find((r) => r.label === label)?.lines.map((l) => l.map((x) => x.text).join('')).join(' | ');
+
+  it('names the side when only one was tested, and says symmetrical only for two', () => {
+    const p = emptyPayloadV14('e');
+    p.chiefComplaint.anatomicalRegion = 'Hip';
+    const g = (muscle: string, sides: ('R' | 'L')[]): StrengthRowV14[] => sides.map((side) => ({ region: 'Hip', muscle, side, grade: '5' }));
+    p.objective.strength = [...g('Hip flexors', ['R']), ...g('Hip extensors', ['R'])];
+    p.objective.rom = [
+      { region: 'Hip', movement: 'Flexion', side: 'R', full: true, unit: 'deg' },
+      { region: 'Hip', movement: 'Extension', side: 'R', full: true, unit: 'deg' },
+      { region: 'Hip', movement: 'Extension', side: 'L', full: true, unit: 'deg' },
+    ];
+    const one = objective(p).examTable![0]!.normal!;
+    expect(one.strength).toBe('5/5: Hip flexors (R only), Hip extensors (R only)');
+    expect(one.rom).toBe('Full range: Flexion (R only), Extension');
+    p.objective.strength.push(...g('Hip extensors', ['L']));
+    expect(objective(p).examTable![0]!.normal!.strength).toBe('5/5, symmetrical: Hip extensors · 5/5: Hip flexors (R only)');
+  });
+
+  it('prints Lachman and pivot shift grades, and a movement note with no rating', () => {
+    const p = emptyPayloadV14('e');
+    p.chiefComplaint.anatomicalRegion = 'Knee';
+    p.objective.specialTests = [
+      { test: "Lachman's", side: 'R', result: 'Positive', grade: '2+', region: 'Knee', note: 'soft end-feel' },
+      { test: 'Pivot shift', side: 'R', result: 'Positive', grade: 'Clunk', region: 'Knee' },
+    ];
+    p.objective.functionalScreen = [{ name: 'Squat', note: 'heels lift early' }];
+    const s = objective(p);
+    expect(text(s, 'Special tests')).toContain("Lachman's positive (grade 2+, soft end-feel)");
+    expect(text(s, 'Special tests')).toContain('positive (clunk)');
+    expect(text(s, 'Functional tests')).toBe('Squat: heels lift early');
+  });
+
+  it('prints the FM direction with no sequence, and Internal segments', () => {
+    const p = withFm(emptyPayloadV14('e'), { version: '1.0', direction: 'Ascending', segments: [{ segment: 'LU', role: 'Int', vrs: 4 }] });
+    const fm = assessmentPrintModel(p, { noteId: 'n1' }).sections.find((s) => s.id === 'fm');
+    expect(text(fm, 'Direction')).toBe('Ascending');
+    expect(text(fm, 'Internal')).toBe('LU, VRS 4');
+  });
+
+  it('a check-up prints as a check-up with its niggles, without the complaint folded behind it', () => {
+    const p = emptyPayloadV14('e');
+    p.chiefComplaint = { ...p.chiefComplaint, anatomicalRegion: 'Knee', side: 'Right', presentingProblem: 'Old knee pain', occupation: 'Coach' };
+    p.notes = { subjective: 'Knee hurts on stairs' };
+    p.checkup = true;
+    p.niggles = [{ region: 'Hip', side: 'Left', nrs: 3, affectsTraining: false }];
+    const m = assessmentPrintModel(p, { noteId: 'n1' });
+    expect(m.kind).toBe('Check-up');
+    expect(m.complaintSide).toBeUndefined();
+    const s = m.sections[0]!;
+    expect(s.title).toBe('Check-up');
+    expect(text(s, 'Niggle')).toBe('Hip / Pelvis (L), pain 3/10, does not affect training');
+    expect(text(s, 'Work & sport')).toBe('Coach');
+    expect(JSON.stringify(m)).not.toMatch(/knee pain|stairs/i);
+    // Switched back, the complaint prints again: nothing was removed from the note.
+    expect(JSON.stringify(assessmentPrintModel({ ...p, checkup: undefined }, { noteId: 'n1' }))).toMatch(/Old knee pain/);
   });
 });

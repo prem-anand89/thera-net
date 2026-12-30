@@ -854,4 +854,40 @@ describe('useAssessmentEditor review fixes', () => {
       }
     });
   });
+
+  it('an October assessment opened later compares with what came before it, and keeps its date when edited', async () => {
+    const make = (id: string, clinicalDate: string | undefined, updatedAt: string, over: Partial<ConsultationNote> = {}) =>
+      ({
+        id, clinicId: 'c1', patientId: 'p1', therapistId: 'th-1', visitId: null, enrollmentId: 'enr-1', noteMode: 'initial', status: 'completed',
+        assessmentPayload: { ...emptyPayloadV14('enr-1', 'initial'), ...(clinicalDate ? { clinicalDate } : {}) }, updatedAt, ...over,
+      }) as unknown as ConsultationNote;
+    mockIsAdmin = true;
+    mockTherapists = [{ id: 'th-1', clinicId: 'c1', name: 'A', active: true } as Therapist];
+    const oct = make('oct', undefined, '2026-10-10T06:00:00Z');
+    mockExistingNote = oct;
+    mockPatientNotes = [make('dec', '2026-12-10', '2026-12-10T06:00:00Z'), oct, make('sep', '2026-09-01', '2026-12-20T06:00:00Z')];
+    render(<Harness noteId="oct" />);
+    await waitFor(() => expect(lastEditor?.ready).toBe(true));
+    expect(lastEditor!.previousDate).toBe('2026-09-01');
+    expect(lastEditor!.payload.clinicalDate).toBe('2026-10-10');
+    expect(lastEditor!.fmVisitDate).toBe('2026-10-10');
+    act(() => lastEditor!.setAssessmentDate!('2026-12-15'));
+    await waitFor(() => expect(lastEditor!.previousDate).toBe('2026-12-10'));
+    expect(lastEditor!.fmVisitDate).toBe('2026-12-15');
+    act(() => lastEditor!.setAssessmentDate!('2999-01-01'));
+    expect(lastEditor!.fmVisitDate).toBe('2026-12-15');
+  });
+
+  it('a new assessment is stamped with its visit\'s day', async () => {
+    mockExistingNote = undefined;
+    mockOpenDraft = undefined;
+    mockPatientNotes = [];
+    mockVisit = { id: 'v1', clinicId: 'c1', patientId: 'p1', visitDate: '2026-11-02', therapistId: 'th-1' } as unknown as Visit;
+    render(<Harness visitId="v1" />);
+    await waitFor(() => expect(lastEditor?.ready).toBe(true));
+    expect(lastEditor!.payload.clinicalDate).toBe('2026-11-02');
+    expect(lastEditor!.isEmpty).toBe(true);
+    expect(lastEditor!.isDirty).toBe(false);
+    expect(lastEditor!.canSetAssessmentDate).toBe(false);
+  });
 });

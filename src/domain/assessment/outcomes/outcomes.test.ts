@@ -145,7 +145,12 @@ describe('scoring', () => {
   it('RMDQ: 24 yes/no statements, countYes 0–24', () => {
     const ids = itemIds(rmdq);
     expect(ids).toHaveLength(24);
-    expect(scoreQuestionnaire(rmdq, {})).toMatchObject({ score: 0, complete: true });
+    // Untouched, or only some answered No: not a perfect result.
+    expect(scoreQuestionnaire(rmdq, {})).toMatchObject({ score: null, complete: false });
+    expect(scoreQuestionnaire(rmdq, { q1: false })).toMatchObject({ score: null, complete: false });
+    // Saved as 0 by the old form without a single answer.
+    expect(entryScore(rmdq, { id: 'rmdq', score: 0 })).toBeNull();
+    expect(entryScore(rmdq, { id: 'rmdq', score: 0, entered: 'total' })).toBe(0);
     expect(scoreQuestionnaire(rmdq, allBool(ids, false))).toMatchObject({
       score: 0,
       complete: true,

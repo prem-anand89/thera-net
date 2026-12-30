@@ -169,6 +169,11 @@ export function QuestionnaireSheet({
     });
   }
 
+  function noneApply() {
+    if (readOnly || !scale) return;
+    setAnswers(Object.fromEntries((scale.items ?? []).map((i) => [i.id, false])));
+  }
+
   function handleSave() {
     onSave({
       answers,
@@ -414,6 +419,17 @@ export function QuestionnaireSheet({
             })}
           </div>
 
+          {scale.scoring?.method === 'countYes' && !scoreRes.complete && !readOnly && (
+            <Button
+              type="button"
+              data-testid="sheet-none-apply-btn"
+              onClick={noneApply}
+              className="mt-4 min-h-11 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-medium text-[var(--ink)] hover:border-[var(--teal)]"
+            >
+              None of these apply
+            </Button>
+          )}
+
           {/* Source & copyright credit */}
           <div
             data-testid="sheet-source"
@@ -441,6 +457,15 @@ export function QuestionnaireSheet({
         {/* Footer (clinician mode) */}
         {!isPatient && (
           <div className="shrink-0 space-y-2 border-t border-[var(--border)] bg-[var(--surface)] px-4 py-3 tab:rounded-b-2xl tab:px-6">
+            {scale.scoring?.method === 'countYes' && !scoreRes.complete && (
+              <p
+                role="status"
+                data-testid="sheet-needs-tick"
+                className="rounded-lg border border-[var(--border)] bg-[var(--paper)] px-3 py-1.5 text-xs text-[var(--muted)]"
+              >
+                No score yet: tick a statement, or choose &ldquo;None of these apply&rdquo;
+              </p>
+            )}
             {!scoreRes.complete && needCount > 0 && (
               <p
                 role="status"

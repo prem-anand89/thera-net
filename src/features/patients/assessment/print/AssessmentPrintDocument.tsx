@@ -2,6 +2,7 @@ import { Fragment, useMemo, useState } from 'react';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import {
   assessmentPrintModel,
+  printablePayload,
   type ExamGroup,
   type ExamRow,
   type PrintCell,
@@ -22,9 +23,9 @@ import {
 import { PrintLetterhead } from '@/features/invoices/printChrome';
 import { publicLogoUrl } from '@/lib/supabase';
 import { clinicTimezone } from '@/domain/clinicRegion';
-import { editedAfterCompletionLine } from '@/domain/notePrintTitle';
+import { savedLine } from '@/domain/notePrintTitle';
+import { clinicalDateFor } from '@/domain/assessment/clinicalPicture';
 import { dmy } from '@/domain/assessment/sentences/secondary';
-import { clinicToday } from '@/features/hep/useHepData';
 import { hasPrintableBodyMarks, PrintBodyMap } from './PrintBodyMap';
 import { patientAge } from '@/domain/athleteProfile';
 
@@ -448,6 +449,8 @@ export interface AssessmentPrintDocumentProps {
   condenseNormal?: boolean;
   /** `insurer` inside the insurer packet: leaves out psychosocial, lifestyle, family history, systemic notes. */
   audience?: 'clinical' | 'insurer';
+  /** The linked visit's date (YYYY-MM-DD); without it the note prints its own stamped date, or the day it was last saved. */
+  visitDate?: string;
 }
 
 /**
@@ -468,6 +471,7 @@ export function AssessmentPrintDocument({
   includePsychosocial = false,
   condenseNormal = true,
   audience = 'clinical',
+  visitDate,
 }: AssessmentPrintDocumentProps) {
   const [sigFailed, setSigFailed] = useState(false);
 
@@ -475,15 +479,13 @@ export function AssessmentPrintDocument({
     () => assessmentPrintModel(payload, { noteId: note.id, audience, includePsychosocial, condenseNormal }),
     [payload, note.id, audience, includePsychosocial, condenseNormal]
   );
-  // The note's date in the clinic's own time zone (a UTC slice would print the previous day for a note saved
-  // between midnight and 5:30 am in India).
-  const referenceDate = useMemo(() => {
-    const t = new Date(note.updatedAt);
-    return Number.isNaN(t.getTime()) ? undefined : clinicToday(clinic, t);
-  }, [note.updatedAt, clinic]);
+  // The day of the assessment, in the clinic's own time zone. A later edit never moves it; it gets its own line.
+  const referenceDate = visitDate || clinicalDateFor(note, undefined, clinicTimezone(clinic)) || undefined;
+  const savedText = savedLine(note, referenceDate ?? '', clinicTimezone(clinic));
+  const printed = useMemo(() => printablePayload(payload), [payload]);
   const showBodyMap = useMemo(
-    () => includeBodyMap && hasPrintableBodyMarks(payload, referenceDate),
-    [includeBodyMap, payload, referenceDate]
+    () => includeBodyMap && hasPrintableBodyMarks(printed, referenceDate),
+    [includeBodyMap, printed, referenceDate]
   );
 
   const dateStr = referenceDate ? dmy(referenceDate) : '';
@@ -642,17 +644,11 @@ export function AssessmentPrintDocument({
           </div>
           <span className="text-[10.5px] text-[var(--muted)]">{dateStr}</span>
         </div>
-        {(() => {
-          const editedLine = editedAfterCompletionLine(note.editedAfterCompletionAt, clinicTimezone(clinic));
-          return editedLine ? (
-            <p
-              data-testid="note-edited-after-completion"
-              className="mt-1 text-[10px] text-[var(--muted)]"
-            >
-              {editedLine}
-            </p>
-          ) : null;
-        })()}
+        {savedText && (
+          <p data-testid="note-edited-after-completion" className="mt-1 text-[10px] text-[var(--muted)]">
+            {savedText}
+          </p>
+        )}
 
         {/* 5-column patient strip */}
         <dl className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2 border-y border-[var(--border)] bg-[var(--paper)] px-3.5 py-2.5 text-[11px] sm:grid-cols-5 print:grid-cols-5">
@@ -694,7 +690,7 @@ export function AssessmentPrintDocument({
         <div className="ap-top mt-3.5 flow-root">
           {showBodyMap && (
             <div className="mb-3 w-full sm:float-right sm:ml-3.5 sm:w-[200px] print:float-right print:ml-3.5 print:w-[200px]">
-              <PrintBodyMap payload={payload} referenceDate={referenceDate} />
+              <PrintBodyMap payload={printed} referenceDate={referenceDate} />
             </div>
           )}
           {showSummaryCard && (
@@ -807,7 +803,7 @@ export function AssessmentPrintDocument({
           <div className="space-y-0.5">
             {signer.name && <div className="font-bold text-[var(--ink)]">{signer.name}</div>}
             {signer.detail && <div className="text-[var(--muted)]">{signer.detail}</div>}
-            <div className="text-[10px] text-[var(--muted)]">Issued {dateStr}</div>
+            <div className="text-[10px] text-[var(--muted)]">Dated {dateStr}</div>
           </div>
 
           <div className="flex flex-col items-center">

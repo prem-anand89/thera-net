@@ -105,26 +105,42 @@ export function dateInZone(instant: Date | string, timeZone: string): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 }
 
+/** What a note needs to be dated. A Dexie or server row fits; a bare row without its payload is dated by visit or save. */
+export type DatedNote = Pick<ConsultationNote, 'updatedAt'> & {
+  visitId?: ConsultationNote['visitId'];
+  assessmentPayload?: ConsultationNote['assessmentPayload'];
+};
+
+/** The assessment's own stamped date, when it has a valid one. */
+export function stampedDate(note: Pick<DatedNote, 'assessmentPayload'>): string | undefined {
+  const d = note.assessmentPayload?.clinicalDate;
+  return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : undefined;
+}
+
 /**
- * Clinical date (YYYY-MM-DD) for a note: linked visit's date when known, else the date of the note's updatedAt. With
- * `timeZone` (the clinic's) that date is read in the clinic's zone, not UTC (an early-morning IST save is still "today");
- * without it the UTC date is used, as before.
+ * Clinical date (YYYY-MM-DD) for a note: the linked visit's date when known, else the date stamped on the assessment, else
+ * the day it was last saved (older notes). With `timeZone` (the clinic's) that day is read in the clinic's zone, not UTC (an
+ * early-morning IST save is still "today"); without it the UTC date is used, as before.
  */
 export function clinicalDateFor(
-  note: Pick<ConsultationNote, 'visitId' | 'updatedAt'>,
+  note: DatedNote,
   visitDates?: ReadonlyMap<string, string>,
   timeZone?: string
 ): string {
-  const fromVisit = note.visitId && visitDates?.get(note.visitId);
-  if (fromVisit) return fromVisit;
+  const known = (note.visitId && visitDates?.get(note.visitId)) || stampedDate(note);
+  return known || savedDateFor(note, timeZone);
+}
+
+/** The day a note was last saved, in the clinic's zone. */
+export function savedDateFor(note: Pick<ConsultationNote, 'updatedAt'>, timeZone?: string): string {
   if (timeZone && !Number.isNaN(new Date(note.updatedAt).getTime())) return dateInZone(note.updatedAt, timeZone);
   return note.updatedAt.slice(0, 10);
 }
 
 /** Sort newest clinical date first, breaking same-day ties by updatedAt descending. */
 export function compareNotesByClinicalDateDesc(
-  a: Pick<ConsultationNote, 'visitId' | 'updatedAt'>,
-  b: Pick<ConsultationNote, 'visitId' | 'updatedAt'>,
+  a: DatedNote,
+  b: DatedNote,
   visitDates?: ReadonlyMap<string, string>,
   timeZone?: string
 ): number {
@@ -134,8 +150,8 @@ export function compareNotesByClinicalDateDesc(
 }
 
 function isStrictlyNewerClinical(
-  a: Pick<ConsultationNote, 'visitId' | 'updatedAt'>,
-  b: Pick<ConsultationNote, 'visitId' | 'updatedAt'>,
+  a: DatedNote,
+  b: DatedNote,
   visitDates?: ReadonlyMap<string, string>,
   timeZone?: string
 ): boolean {

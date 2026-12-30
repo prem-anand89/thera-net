@@ -5,6 +5,7 @@ import { Pill, linkChip, pillAccent, pillAttention, pillPrimary } from '@/compon
 import { Pager, usePagination } from '@/components/Pager';
 import { PlanLock } from '@/components/PlanLock';
 import { PLAN_TIER_LABELS, minimumTierFor } from '@/domain/plans';
+import { clinicalDateFor, compareNotesByClinicalDateDesc } from '@/domain/assessment/clinicalPicture';
 import { clinicTimezone } from '@/domain/clinicRegion';
 import { formatDateDM } from '@/domain/fiscalYear';
 import { noteSummary, type HeaderNoteAction } from '@/domain/noteEntry';
@@ -33,6 +34,7 @@ export function PatientNotesTab({
   needsNoteVisitIds,
   olderNeedsNoteVisitIds = [],
   timezone,
+  visitDates,
   canWriteNotes,
   noteAction,
   backTo,
@@ -49,6 +51,8 @@ export function PatientNotesTab({
   olderNeedsNoteVisitIds?: readonly string[];
   /** The clinic's time zone, for the note dates. Defaults to the clinic default zone. */
   timezone?: string;
+  /** Visit id → visit date (YYYY-MM-DD), so a note is listed on its visit's day. */
+  visitDates?: ReadonlyMap<string, string>;
   /** Clinical-notes access and at least one visit (same gate as Needs attention). */
   canWriteNotes: boolean;
   noteAction: HeaderNoteAction | null;
@@ -61,7 +65,9 @@ export function PatientNotesTab({
 }) {
   const [filter, setFilter] = useState<NoteFilter>('all');
   const backSearch = backTo ? { from: backTo } : undefined;
-  const sorted = [...notes].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const zone = timezone ?? clinicTimezone(null);
+  // By the day of the visit or assessment, as printed: editing an old note does not move it to the top.
+  const sorted = [...notes].sort((a, b) => compareNotesByClinicalDateDesc(a, b, visitDates, zone));
   const counts: Record<NoteFilter, number> = {
     all: sorted.length,
     assessment: sorted.filter((n) => !isSession(n)).length,
@@ -71,11 +77,7 @@ export function PatientNotesTab({
   const paged = usePagination(shown, `${patientId}:${filter}`, 'patientNotes', 25);
   const due = canWriteNotes ? needsNoteVisitIds.length : 0;
   const olderDue = canWriteNotes ? olderNeedsNoteVisitIds.length : 0;
-  const zone = timezone ?? clinicTimezone(null);
-  const noteDate = (iso: string) =>
-    formatDateDM(
-      new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso))
-    );
+  const noteDate = (n: ConsultationNote) => formatDateDM(clinicalDateFor(n, visitDates, zone));
 
   const noteButton = (() => {
     if (!noteAction) return null;
@@ -186,7 +188,7 @@ export function PatientNotesTab({
                   search={backSearch}
                   className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm hover:bg-[var(--paper)] tab:grid-cols-[4.5rem_7rem_minmax(0,1fr)_9rem_minmax(6rem,auto)]"
                 >
-                  <span className="font-num text-[var(--ink)]">{noteDate(n.updatedAt)}</span>
+                  <span className="font-num text-[var(--ink)]">{noteDate(n)}</span>
                   <span className="justify-self-start">
                     <Pill tone={isSession(n) ? 'slate' : 'teal'}>{isSession(n) ? 'Session note' : 'Assessment'}</Pill>
                   </span>

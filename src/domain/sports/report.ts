@@ -78,7 +78,9 @@ export interface PhaseReport {
   movedTo?: PhaseNumber;
   header: {
     side: 'Right' | 'Left';
-    /** R or L: the operated side, for the column headings. */
+    /** No surgery on this pathway: the side is "injured", never "operated". */
+    nonOperative?: boolean;
+    /** R or L: the operated (or injured) side, for the column headings. */
     sideCode: 'R' | 'L'; surgeryDate?: string; surgeryApproximate: boolean; weeks: number | null; graft?: string; kindLabel: string;
     noteDate: string; surgeon?: string; injuryDate?: string; mechanism?: string; lsiTarget: number;
     /** The rehab phases 1 to 5 with where the athlete is. */
@@ -240,6 +242,7 @@ export function buildPhaseReport(i: {
     header: {
       side: involved === 'R' ? 'Right' : 'Left',
       sideCode: involved,
+      ...(p.kind === 'nonop' ? { nonOperative: true } : {}),
       ...(p.surgeryDate ? { surgeryDate: p.surgeryDate } : {}),
       surgeryApproximate: Boolean(weeks?.approximate),
       weeks: weeks ? weeks.weeks : null,
