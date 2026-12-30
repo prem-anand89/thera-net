@@ -197,8 +197,16 @@ export interface SessionNoteEditor {
   saveIndicator: 'saved' | 'saving' | 'unsaved' | 'failed';
   syncError: string | null;
   save: (nextStatus: 'draft' | 'completed', overridePayload?: SessionNotePayload) => Promise<void>;
+  /** Saves what is unsaved before leaving the note. False when it could not be saved; `error` then says why. */
   flushDraft: () => Promise<boolean>;
+  /** `noteId` names a note that is not on this device (yet) or belongs to another patient: nothing is shown or saved. */
+  notFound?: boolean;
+  /** This draft had no treatment episode and joined the current one when it was saved. */
+  episodeLinked?: boolean;
 }
+
+/** How often one "Save draft" goes again for words typed while it was running. */
+const MAX_CATCH_UP_SAVES = 5;
 
 /**
  * All the state/effects/persistence behind the light per-session SOAP
@@ -222,10 +230,17 @@ export function useSessionNoteEditor({
 
   const patient = useLiveQuery(() => repos.patients.get(patientId), [patientId]);
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id), [clinic.id]);
-  const existingNote = useLiveQuery(
-    () => (noteId ? repos.consultationNotes.get(noteId) : Promise.resolve(undefined)),
+  // The answer carries its id: when a new note takes its id, the previous answer (no note) stands until the next one
+  // arrives, and must not read as "not found". Same rules as the assessment editor.
+  const existingRaw = useLiveQuery(
+    async () => ({ id: noteId, note: noteId ? await repos.consultationNotes.get(noteId) : undefined }),
     [noteId]
   );
+  const noteLoading = Boolean(noteId) && existingRaw?.id !== noteId;
+  const foundNote = existingRaw && existingRaw.id === noteId ? existingRaw.note : undefined;
+  // A note that belongs to another patient than the URL's is treated as not found: never shown, never re-assigned.
+  const existingNote = foundNote && foundNote.patientId === patientId ? foundNote : undefined;
+  const notFound = Boolean(noteId) && !noteLoading && !existingNote;
   const allNotes = useLiveQuery(
     () =>
       consultationNoteService?.listByPatient
@@ -258,7 +273,15 @@ export function useSessionNoteEditor({
         : Promise.resolve(undefined),
     [enrollmentId]
   );
-  const [payload, setPayload] = useState<SessionNotePayload>(emptySessionPayload(''));
+  const [payload, setPayloadState] = useState<SessionNotePayload>(emptySessionPayload(''));
+  /**
+   * True while the write that completes (locks) the note is under way. The server refuses any later change to a locked
+   * note, so what is typed in that moment is not taken in, rather than shown and then lost.
+   */
+  const lockingRef = useRef(false);
+  const setPayload = useCallback<React.Dispatch<React.SetStateAction<SessionNotePayload>>>((next) => {
+    if (!lockingRef.current) setPayloadState(next);
+  }, []);
   const [status, setStatus] = useState<'draft' | 'completed'>('draft');
   const [reopenedAt, setReopenedAt] = useState<string | null>(null);
   const [editedAfterCompletionAt, setEditedAfterCompletionAt] = useState<string | null>(null);
@@ -269,7 +292,15 @@ export function useSessionNoteEditor({
   const [persistedNoteId, setPersistedNoteId] = useState<string | undefined>(noteId);
   const [saveIndicator, setSaveIndicator] = useState<'saved' | 'saving' | 'unsaved'>('saved');
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const autosavingRef = useRef(false);
+  // The note id for this editing session, allocated once before the first save so overlapping saves never make two notes.
+  const noteIdRef = useRef<string | undefined>(noteId);
+  const saveChainRef = useRef<Promise<unknown>>(Promise.resolve());
+  /** True from the moment Save / Complete is pressed until it is done: no autosave may queue behind it. */
+  const explicitSaveRef = useRef(false);
+  const [saveTick, setSaveTick] = useState(0);
+  const lastSaveErrorRef = useRef<string | null>(null);
+  const episodeRef = useRef<string | null>(null);
+  const [episodeLinked, setEpisodeLinked] = useState(false);
   const startedOwnRef = useRef(false);
   const userEditedTherapistRef = useRef(false);
   const latestPayloadRef = useRef(payload);
@@ -442,6 +473,8 @@ export function useSessionNoteEditor({
         if (hydratedNoteIdRef.current === noteId) return;
         if (!existingNote) return; // still resolving
         hydratedNoteIdRef.current = noteId;
+        noteIdRef.current = noteId;
+        episodeRef.current = existingNote.enrollmentId;
         setEnrollmentId(existingNote.enrollmentId);
         setStatus(existingNote.status === 'completed' ? 'completed' : 'draft');
         setReopenedAt(existingNote.reopenedAt ?? null);
@@ -470,7 +503,11 @@ export function useSessionNoteEditor({
           );
       if (openDraft) {
         if (cancelled) return;
+        // Already loaded (this effect re-runs when the therapist / admin flags resolve late): never reload over typing.
+        if (hydratedNoteIdRef.current === openDraft.id) return;
         hydratedNoteIdRef.current = openDraft.id;
+        noteIdRef.current = openDraft.id;
+        episodeRef.current = openDraft.enrollmentId;
         setEnrollmentId(openDraft.enrollmentId);
         setStatus(openDraft.status === 'completed' ? 'completed' : 'draft');
         setReopenedAt(openDraft.reopenedAt ?? null);
@@ -497,6 +534,7 @@ export function useSessionNoteEditor({
         patientId
       );
       if (cancelled) return;
+      episodeRef.current = enrollment.id;
       setEnrollmentId(enrollment.id);
       const [treatments, problems] = await Promise.all([
         loadVisitTreatments(clinic.id, visitId),
@@ -516,12 +554,13 @@ export function useSessionNoteEditor({
     return () => {
       cancelled = true;
     };
-  }, [noteId, existingNote, clinic.id, patientId, visitId, notifyNoteId, isAdmin, myTherapistId, zone]);
+  }, [noteId, existingNote, clinic.id, patientId, visitId, notifyNoteId, isAdmin, myTherapistId, zone, setPayload]);
 
   const startOwnDraft = useCallback(async () => {
     if (!myTherapistId) return;
     startedOwnRef.current = true;
     hydratedNoteIdRef.current = null;
+    noteIdRef.current = undefined;
     notifiedNoteIdRef.current = null;
     userEditedTherapistRef.current = false;
     setReady(false);
@@ -536,6 +575,7 @@ export function useSessionNoteEditor({
       clinic.id,
       patientId
     );
+    episodeRef.current = enrollment.id;
     setEnrollmentId(enrollment.id);
     const [treatments, problems] = await Promise.all([
       loadVisitTreatments(clinic.id, visitId),
@@ -547,7 +587,7 @@ export function useSessionNoteEditor({
     isDirtyRef.current = false;
     setSaveIndicator('saved');
     setReady(true);
-  }, [clinic.id, patientId, visitId, myTherapistId, zone]);
+  }, [clinic.id, patientId, visitId, myTherapistId, zone, setPayload]);
 
   const persistDraft = useCallback(
     async (options: {
@@ -557,55 +597,97 @@ export function useSessionNoteEditor({
       finishEditing?: boolean;
     }) => {
       const { nextStatus, explicit, overridePayload, finishEditing } = options;
-      if (readOnly || !enrollmentId || !therapistId) return false;
+      if (readOnly || !ready || notFound) return false;
+      // One Save / Complete at a time, and nothing queues behind it: a draft save after Complete would undo it.
+      if (explicitSaveRef.current) return false;
+      if (!therapistId) {
+        lastSaveErrorRef.current = 'Choose the attending therapist before saving.';
+        if (explicit) setError(lastSaveErrorRef.current);
+        return false;
+      }
       // A completed (including reopened) note must never be downgraded back to a draft.
       const effectiveStatus: 'draft' | 'completed' =
         status === 'completed' ? 'completed' : nextStatus;
-      const effectivePayload = overridePayload ?? payload;
-      // What is stored: always the current payload version, and no stale
-      // review fields on a note whose progress review was removed. The editor state itself stays as typed.
-      const toStore: SessionNotePayload = {
-        ...(effectivePayload.noteDepth === 'progress' ? effectivePayload : withoutReviewFields(effectivePayload)),
-        version: SESSION_PAYLOAD_VERSION,
-      };
       if (overridePayload) {
+        latestPayloadRef.current = overridePayload;
         setPayload(overridePayload);
       }
       if (explicit) {
+        explicitSaveRef.current = true;
         setBusy(true);
       } else {
-        autosavingRef.current = true;
         setSaveIndicator('saving');
       }
       setError(null);
+      lastSaveErrorRef.current = null;
+
+      const isCompletionEvent =
+        effectiveStatus === 'completed' && (status !== 'completed' || Boolean(finishEditing));
+      const latestSnapshot = () =>
+        JSON.stringify({ payload: latestPayloadRef.current, therapistId: latestTherapistIdRef.current });
+
+      /** One write: waits for the write before it, then sends what the note holds at that moment under the same id. */
+      const write = () => {
+        const previousSave = saveChainRef.current;
+        const run = (async () => {
+          await previousSave.catch(() => undefined);
+          const id = noteIdRef.current ?? persistedNoteId ?? existingNote?.id ?? crypto.randomUUID();
+          noteIdRef.current = id;
+          // A draft with no episode joins the current one. A completed note keeps none: the server never lets its episode change.
+          if (!episodeRef.current && status !== 'completed') {
+            const current = await consultationNoteService.getOrCreateActiveEnrollment(clinic.id, patientId);
+            episodeRef.current = current.id;
+            setEnrollmentId(current.id);
+            setEpisodeLinked(true);
+          }
+          if (isCompletionEvent) lockingRef.current = true;
+          const sent = latestPayloadRef.current;
+          const sentTherapistId = latestTherapistIdRef.current;
+          const saved = await consultationNoteService.saveSessionNote(
+            {
+              id,
+              clinicId: clinic.id,
+              patientId,
+              therapistId: sentTherapistId,
+              visitId: existingNote?.visitId ?? visitId ?? null,
+              appointmentId: existingNote?.appointmentId ?? appointmentId ?? null,
+              enrollmentId: episodeRef.current,
+              authorizedSessionCount: null,
+              reopenedAt,
+              editedAfterCompletionAt,
+            },
+            {
+              // What is stored: always the current payload version, and no stale
+              // review fields on a note whose progress review was removed. The editor state itself stays as typed.
+              ...(sent.noteDepth === 'progress' ? sent : withoutReviewFields(sent)),
+              version: SESSION_PAYLOAD_VERSION,
+            },
+            effectiveStatus,
+            finishEditing ? { finishEditing: true } : undefined
+          );
+          return { saved, sentSnapshot: JSON.stringify({ payload: sent, therapistId: sentTherapistId }) };
+        })();
+        saveChainRef.current = run;
+        return run;
+      };
+
       try {
-        const saved = await consultationNoteService.saveSessionNote(
-          {
-            id: persistedNoteId ?? existingNote?.id,
-            clinicId: clinic.id,
-            patientId,
-            therapistId,
-            visitId: existingNote?.visitId ?? visitId ?? null,
-            appointmentId: existingNote?.appointmentId ?? appointmentId ?? null,
-            enrollmentId,
-            authorizedSessionCount: null,
-            reopenedAt,
-            editedAfterCompletionAt,
-          },
-          toStore,
-          effectiveStatus,
-          finishEditing ? { finishEditing: true } : undefined
-        );
+        let { saved, sentSnapshot } = await write();
+        // "Save draft" leaves the note, so words typed while it ran are written before it does.
+        for (let i = 0; explicit && !isCompletionEvent && i < MAX_CATCH_UP_SAVES && latestSnapshot() !== sentSnapshot; i++) {
+          ({ saved, sentSnapshot } = await write());
+        }
         setPersistedNoteId(saved.id);
         hydratedNoteIdRef.current = saved.id;
-        savedSnapshotRef.current = JSON.stringify({ payload: effectivePayload, therapistId });
-        isDirtyRef.current = false;
-        setSaveIndicator('saved');
+        savedSnapshotRef.current = sentSnapshot;
+        // Edits typed while an autosave was in flight are not saved yet: stay dirty and let autosave go again.
+        const stillDirty = latestSnapshot() !== sentSnapshot;
+        isDirtyRef.current = stillDirty;
+        setSaveIndicator(stillDirty ? 'unsaved' : 'saved');
+        if (stillDirty) setSaveTick((t) => t + 1);
         setStatus(effectiveStatus);
         setReopenedAt(saved.reopenedAt ?? null);
         setEditedAfterCompletionAt(saved.editedAfterCompletionAt ?? null);
-        const isCompletionEvent =
-          (status !== 'completed' && effectiveStatus === 'completed') || Boolean(finishEditing);
         if (isCompletionEvent) {
           setJustCompleted(true);
         }
@@ -615,28 +697,31 @@ export function useSessionNoteEditor({
         }
         return true;
       } catch (e) {
+        lastSaveErrorRef.current = toFriendlyMessage(e);
         if (explicit) {
-          setError(toFriendlyMessage(e));
+          setError(lastSaveErrorRef.current);
+          // An autosave that came due meanwhile stood aside: let it have its turn.
+          setSaveTick((t) => t + 1);
         } else {
           setSaveIndicator('unsaved');
         }
         return false;
       } finally {
         if (explicit) {
+          explicitSaveRef.current = false;
+          lockingRef.current = false;
           setBusy(false);
-        } else {
-          autosavingRef.current = false;
         }
       }
     },
     [
       readOnly,
-      enrollmentId,
+      ready,
+      notFound,
       therapistId,
       status,
       reopenedAt,
       editedAfterCompletionAt,
-      payload,
       persistedNoteId,
       existingNote?.id,
       existingNote?.visitId,
@@ -646,11 +731,12 @@ export function useSessionNoteEditor({
       appointmentId,
       existingNote?.appointmentId,
       notifyNoteId,
+      setPayload,
     ]
   );
 
   useEffect(() => {
-    if (!ready || readOnly || !enrollmentId || !therapistId) return;
+    if (!ready || readOnly || !therapistId) return;
     if (!isDirtyRef.current) return;
     if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
     autosaveTimerRef.current = setTimeout(() => {
@@ -659,7 +745,27 @@ export function useSessionNoteEditor({
     return () => {
       if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
     };
-  }, [payload, ready, readOnly, enrollmentId, therapistId, status, persistDraft]);
+  }, [payload, ready, readOnly, therapistId, status, persistDraft, saveTick]);
+
+  // Save straight away when the app is backgrounded or the page is closed: iPadOS can drop a hidden tab before the
+  // 2.5 s autosave fires, and it does not reliably show the leave-page warning.
+  const flushRef = useRef<() => void>(() => undefined);
+  flushRef.current = () => {
+    if (!ready || readOnly || !therapistId || !isDirtyRef.current) return;
+    void persistDraft({ nextStatus: status === 'completed' ? 'completed' : 'draft', explicit: false });
+  };
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') flushRef.current();
+    };
+    const onPageHide = () => flushRef.current();
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', onPageHide);
+    };
+  }, []);
 
   const save = useCallback(
     async (nextStatus: 'draft' | 'completed', overridePayload?: SessionNotePayload) => {
@@ -670,7 +776,9 @@ export function useSessionNoteEditor({
 
   const flushDraft = useCallback(async () => {
     if (readOnly || !isDirtyRef.current) return true;
-    return persistDraft({ nextStatus: status === 'completed' ? 'completed' : 'draft', explicit: false });
+    const ok = await persistDraft({ nextStatus: status === 'completed' ? 'completed' : 'draft', explicit: false });
+    if (!ok) setError(lastSaveErrorRef.current ?? 'This note could not be saved.');
+    return ok;
   }, [readOnly, status, persistDraft]);
 
   const reopen = useCallback(async (): Promise<boolean> => {
@@ -1013,5 +1121,7 @@ export function useSessionNoteEditor({
     syncError,
     save,
     flushDraft,
+    notFound,
+    episodeLinked,
   };
 }

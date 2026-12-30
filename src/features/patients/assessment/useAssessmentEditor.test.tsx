@@ -542,6 +542,35 @@ describe('useAssessmentEditor review fixes', () => {
     expect(seen).not.toContain('true');
   });
 
+  it('a draft with no treatment episode joins the current one when it is saved, and says so (part 1a, fix 18)', async () => {
+    mockExistingNote = {
+      id: 'n-none', patientId: 'p1', therapistId: 'th-1', enrollmentId: null, status: 'draft', noteMode: 'initial',
+      updatedAt: '2026-11-01T10:00:00Z', assessmentPayload: emptyPayloadV14(),
+    } as unknown as ConsultationNote;
+    render(<Harness noteId="n-none" />);
+    await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
+    expect(lastEditor!.episodeLinked).toBe(false);
+    await act(async () => {
+      await lastEditor!.save('draft');
+    });
+    expect(saveAssessmentV14Mock.mock.calls[0][0]).toMatchObject({ id: 'n-none', enrollmentId: 'enr-1' });
+    expect(lastEditor!.episodeLinked).toBe(true);
+  });
+
+  it('a reopened completed assessment with no episode is saved without one (part 1a, fix 18)', async () => {
+    mockExistingNote = {
+      id: 'n-none', patientId: 'p1', therapistId: 'th-1', enrollmentId: null, status: 'completed', noteMode: 'initial',
+      reopenedAt: '2026-11-02T10:00:00Z', updatedAt: '2026-11-01T10:00:00Z', assessmentPayload: emptyPayloadV14(),
+    } as unknown as ConsultationNote;
+    render(<Harness noteId="n-none" />);
+    await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
+    await act(async () => {
+      await lastEditor!.save('completed', { stay: true });
+    });
+    expect(saveAssessmentV14Mock.mock.calls[0][0]).toMatchObject({ id: 'n-none', enrollmentId: null });
+    expect(lastEditor!.episodeLinked).toBe(false);
+  });
+
   it("another patient's note under this patient's URL is treated as not found", async () => {
     mockExistingNote = draftNote({ id: 'n-other', patientId: 'p2' });
     render(<Harness noteId="n-other" />);
