@@ -1,6 +1,7 @@
 import { Invoice, Payment, InvoicePayment, Visit, PatientAdvance, PaymentStatus } from './types';
 import { advanceReceiptLabel } from './advanceReceipt';
 import { formatDateDMY } from './fiscalYear';
+import { clinicDateOf } from './clinicRegion';
 import { paymentMethodLabel, type PartnerNames } from './paymentMethods';
 
 export interface LedgerRow {
@@ -130,8 +131,8 @@ export function buildInvoicePaymentLedger(
   invoicePayment?: InvoicePayment,
   /** The advances any payment was drawn from, so its row can name the receipt. */
   advancesById: Map<string, Pick<PatientAdvance, 'receivedDate' | 'id'>> = new Map(),
-  /** Names the partner on a payment it collected. */
-  clinic: PartnerNames = {}
+  /** Names the partner on a payment it collected; its time zone dates the bill. */
+  clinic: PartnerNames & { timezone?: string | null } = {}
 ): InvoiceLedger {
   const grossPaise = invoice.totalPaise;
   let paidPaise = 0;
@@ -157,7 +158,7 @@ export function buildInvoicePaymentLedger(
     paidPaise = grossPaise;
     rows = [
       {
-        date: invoice.issuedAt.split('T')[0] ?? '',
+        date: clinicDateOf(invoice.issuedAt, clinic),
         mode: invoice.paymentMode,
         reference: null,
         amountPaise: grossPaise,

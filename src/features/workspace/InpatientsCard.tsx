@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useClinic } from '@/app/clinicContext';
@@ -7,9 +7,9 @@ import { useEntitlements } from '@/app/useEntitlements';
 import { repos } from '@/services';
 import type { Admission, Patient, Visit } from '@/domain/types';
 import { clinicCareLocations } from '@/domain/careLocations';
-import { dayOfStay, splitWardBed, wardOf } from '@/domain/admissions';
+import { dayOfStay, nextWardRound, splitWardBed, wardOf } from '@/domain/admissions';
 import { canBillInpatientStay } from '@/domain/departmentMoney';
-import { toLocalDateStr } from '@/domain/schedule';
+import { clinicDateOf, clinicTimezone, clinicToday } from '@/domain/clinicRegion';
 import { formatAmount } from '@/domain/money';
 import { formatDateDM } from '@/domain/fiscalYear';
 import { filterChip, LoadingRows, Pill, SectionCard, pillAccent, pillSmAccent, pillSmNeutral } from '@/components/ui';
@@ -18,22 +18,13 @@ import { AddPatientSheet } from '@/features/patients/AddPatientSheet';
 import { AdmissionSheet } from '@/features/patients/AdmissionSheet';
 import { AdmitPatientPicker } from './AdmitPatientPicker';
 
-function formatTimeHHMM(iso: string): string {
-  try {
-    const d = new Date(iso);
-    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  } catch {
-    return '';
-  }
-}
-
 export interface InpatientsCardProps {
   viewTherapistId?: string;
 }
 
 /**
  * Workspace → Inpatients: who is on the ward, grouped by ward, with day of stay, bed pill,
- * timing badges (Seen today / Next round HH:MM / Pending round), and 1-tap inline actions
+ * timing badges (Seen today / Next round HH:MM, the next still to come / Pending round, with its time when it has passed), and 1-tap inline actions
  * (Edit stay, Bill stay, Log session).
  */
 export function InpatientsCard({ viewTherapistId }: InpatientsCardProps = {}) {
@@ -41,7 +32,13 @@ export function InpatientsCard({ viewTherapistId }: InpatientsCardProps = {}) {
   const { canBill } = usePermissions();
   const entitlements = useEntitlements(clinic.id);
   const wardOn = clinicCareLocations(clinic).includes('ward');
-  const today = toLocalDateStr(new Date());
+  // A round moves on while the page stays open.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  const today = clinicToday(clinic, now);
 
   const data = useLiveQuery(async () => {
     if (!wardOn) return null;
@@ -74,8 +71,7 @@ export function InpatientsCard({ viewTherapistId }: InpatientsCardProps = {}) {
 
     const todayWardAppointments = (data.appointments ?? []).filter((apt) => {
       if (apt.location !== 'ward' || apt.status === 'cancelled') return false;
-      const aptDate = toLocalDateStr(new Date(apt.scheduledAt));
-      return aptDate === today;
+      return clinicDateOf(apt.scheduledAt, clinic) === today;
     });
 
     return data.stays
@@ -105,7 +101,9 @@ export function InpatientsCard({ viewTherapistId }: InpatientsCardProps = {}) {
         const patientApts = todayWardAppointments
           .filter((apt) => apt.patientId === stay.patientId || (apt.admissionId && apt.admissionId === stay.id))
           .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
-        const nextRoundTime = patientApts[0] ? formatTimeHHMM(patientApts[0].scheduledAt) : null;
+        const { next, missed } = nextWardRound(patientApts, seenToday, now);
+        const timeAt = (iso: string | null) =>
+          iso && new Intl.DateTimeFormat('en-GB', { timeZone: clinicTimezone(clinic), hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
 
         const ward = wardOf(stay.wardBed);
         const { bed } = splitWardBed(stay.wardBed);
@@ -132,12 +130,13 @@ export function InpatientsCard({ viewTherapistId }: InpatientsCardProps = {}) {
           seenByNames,
           unbilledSessions,
           unbilledPaise,
-          nextRoundTime,
+          nextRoundTime: timeAt(next),
+          missedRoundTime: timeAt(missed),
           matchesMine,
         };
       })
       .filter((r): r is NonNullable<typeof r> => r !== null);
-  }, [data, today, viewTherapistId]);
+  }, [data, today, now, clinic, viewTherapistId]);
 
   const rowsInScope = useMemo(() => {
     return viewTherapistId ? rows.filter((r) => r.matchesMine) : rows;
@@ -306,18 +305,17 @@ export function InpatientsCard({ viewTherapistId }: InpatientsCardProps = {}) {
                             </div>
 
                             {/* Col 3: Rounds Today */}
-                            <div className="col-start-2 row-start-1 justify-self-end shrink-0 tab:col-auto tab:row-auto tab:justify-self-start tab:min-w-0">
+                            <div className="col-start-2 row-start-1 flex flex-col items-end gap-1 justify-self-end shrink-0 tab:items-start tab:col-auto tab:row-auto tab:justify-self-start tab:min-w-0">
                               {row.seenToday > 0 ? (
                                 <Pill tone="green">
                                   Seen today
                                   {row.seenByNames.length > 0 ? ` · ${row.seenByNames.join(', ')}` : ''}
                                   {row.seenToday > 1 ? ` (${row.seenToday})` : ''}
                                 </Pill>
-                              ) : row.nextRoundTime ? (
-                                <Pill tone="teal">Next round {row.nextRoundTime}</Pill>
-                              ) : (
-                                <Pill tone="amber">Pending round</Pill>
-                              )}
+                              ) : !row.nextRoundTime ? (
+                                <Pill tone="amber">Pending round{row.missedRoundTime ? ` ${row.missedRoundTime}` : ''}</Pill>
+                              ) : null}
+                              {row.nextRoundTime && <Pill tone="teal">Next round {row.nextRoundTime}</Pill>}
                             </div>
 
                             {/* Col 4: Unbilled */}

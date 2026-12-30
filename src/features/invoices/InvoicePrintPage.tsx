@@ -11,6 +11,7 @@ import { usePermissions } from '@/app/usePermissions';
 import { formatAmount } from '@/domain/money';
 import { amountInWords } from '@/domain/amountInWords';
 import { formatDateDMY } from '@/domain/fiscalYear';
+import { clinicDateOf } from '@/domain/clinicRegion';
 import { billShareText } from './billShareText';
 import { printedBillStatus, buildInvoicePaymentLedger } from '@/domain/invoicePaymentLedger';
 import { admissionRows, placeOfServiceLabel } from '@/domain/invoiceClinical';
@@ -642,7 +643,7 @@ export function InvoicePrintPage() {
             compact={paper === 'A5'}
             rows={[
               { label: 'Bill No', value: invoice.invoiceNo },
-              { label: 'Billing Date', value: formatDateDMY(invoice.issuedAt) },
+              { label: 'Billing Date', value: formatDateDMY(clinicDateOf(invoice.issuedAt, clinic)) },
               ...(footerTherapists.length > 0
                 ? [
                   {
@@ -723,7 +724,7 @@ export function InvoicePrintPage() {
                   <li>All payments are final and non-refundable.</li>
                 </ul>
                 <p>
-                  {invoice.invoiceNo} · issued {formatDateDMY(invoice.issuedAt)}
+                  {invoice.invoiceNo} · issued {formatDateDMY(clinicDateOf(invoice.issuedAt, clinic))}
                 </p>
               </>
             }

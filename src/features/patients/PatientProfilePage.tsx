@@ -69,7 +69,7 @@ import { formatAmount, currencySymbol } from '@/domain/money';
 import { EditPatientModal } from './EditPatientModal';
 import { AdmissionSheet } from './AdmissionSheet';
 import { partnerPaymentsByVisit } from '@/domain/paymentMethods';
-import { clinicTimezone } from '@/domain/clinicRegion';
+import { clinicDateOf, clinicTimezone } from '@/domain/clinicRegion';
 import { toLocalDateStr } from '@/domain/schedule';
 import { daysSince } from '@/domain/packageTracking';
 import { selectableForBilling, unbilledInRange, type BillingRange } from './billingSelection';
@@ -237,8 +237,8 @@ export function PatientProfilePage() {
   // D2's Overdue anchor (max(visitDate, issuedAt)) — see LedgerPage.tsx's
   // identical map for why statusByInvoiceId alone isn't enough.
   const issuedAtByInvoiceId = useMemo(
-    () => new Map((invoices ?? []).map((inv) => [inv.id, inv.issuedAt])),
-    [invoices]
+    () => new Map((invoices ?? []).map((inv) => [inv.id, clinicDateOf(inv.issuedAt, clinic)])),
+    [invoices, clinic]
   );
   const invoiceNoById = useMemo(() => new Map((invoices ?? []).map((inv) => [inv.id, inv.invoiceNo])), [invoices]);
   // The patient's bills: who may see them, which ones are theirs, and what has been collected on each.

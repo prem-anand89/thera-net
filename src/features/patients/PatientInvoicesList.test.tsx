@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1' }) }));
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, search }: { children: React.ReactNode; search?: unknown }) => (
     <a href="#bill" data-search={JSON.stringify(search)}>

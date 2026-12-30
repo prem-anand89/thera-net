@@ -9,6 +9,7 @@ import { useDepartment } from '@/app/DepartmentContext';
 import { inDepartment, invoiceDepartment } from '@/domain/departments';
 import { formatAmount } from '@/domain/money';
 import { formatDateDM, currentWeekRange } from '@/domain/fiscalYear';
+import { clinicDateOf } from '@/domain/clinicRegion';
 import { invoiceModeLabel } from '@/domain/invoicePaymentLedger';
 import { type Invoice, type Payment, type PaymentStatus } from '@/domain/types';
 
@@ -224,8 +225,8 @@ export function InvoicesPage({ canIssue = true }: { canIssue?: boolean } = {}) {
   const filteredInvoices = useMemo(() => {
     const q = query.trim().toLowerCase();
     let filtered = deptInvoices;
-    if (from) filtered = filtered.filter((i) => i.issuedAt.slice(0, 10) >= from);
-    if (to) filtered = filtered.filter((i) => i.issuedAt.slice(0, 10) <= to);
+    if (from) filtered = filtered.filter((i) => clinicDateOf(i.issuedAt, clinic) >= from);
+    if (to) filtered = filtered.filter((i) => clinicDateOf(i.issuedAt, clinic) <= to);
     if (q) {
       filtered = filtered.filter(
         (i) =>
@@ -238,7 +239,7 @@ export function InvoicesPage({ canIssue = true }: { canIssue?: boolean } = {}) {
       filtered = filtered.filter((i) => invoiceStatus(i.id) === statusFilter);
     }
     return filtered;
-  }, [deptInvoices, from, to, query, statusFilter, invoiceStatus]);
+  }, [deptInvoices, from, to, query, statusFilter, invoiceStatus, clinic]);
 
   const sortedInvoices = useMemo(
     () => applySort(filteredInvoices, INVOICE_COMPARATORS, sort),
@@ -554,7 +555,7 @@ export function InvoicesPage({ canIssue = true }: { canIssue?: boolean } = {}) {
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-1.5">
                     <Pill tone="slate">{inv.invoiceNo}</Pill>
-                    <Pill tone="slate">{formatDateDM(inv.issuedAt)}</Pill>
+                    <Pill tone="slate">{formatDateDM(clinicDateOf(inv.issuedAt, clinic))}</Pill>
                     {!['', '—'].includes(modeOf(inv)) && <Pill tone="slate">{modeOf(inv)}</Pill>}
                   </div>
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
@@ -611,7 +612,7 @@ export function InvoicesPage({ canIssue = true }: { canIssue?: boolean } = {}) {
                   return (
                     <tr key={inv.id} className="hover:bg-[var(--paper)]">
                       <td className={`${td} font-medium`}>{inv.invoiceNo}</td>
-                      <td className={td}>{formatDateDM(inv.issuedAt)}</td>
+                      <td className={td}>{formatDateDM(clinicDateOf(inv.issuedAt, clinic))}</td>
                       <td className={td}>
                         <div className="font-display truncate" title={inv.patientSnapshot.name}>
                           {inv.patientSnapshot.name}

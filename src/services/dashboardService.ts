@@ -1,3 +1,4 @@
+import { clinicDateOf } from '@/domain/clinicRegion';
 import type { SettlementVisit } from '@/domain/partnerSettlement';
 import { toLocalDateStr } from '@/domain/schedule';
 import {
@@ -503,6 +504,7 @@ export function createDashboardService(repos: Repos) {
         repos.visits.list({ clinicId }),
         repos.payments.list(clinicId),
       ]);
+      const clinic = await repos.clinics.get(clinicId);
       // Same balance rule as paymentService.invoiceBalance: money recorded on
       // the invoice's live visits. A partly paid invoice owes only the rest.
       const paidByVisitId = new Map<UUID, Paise>();
@@ -553,7 +555,7 @@ export function createDashboardService(repos: Repos) {
             paidPaise,
             remainingPaise: Math.max(0, inv.totalPaise - paidPaise),
             issuedAt: inv.issuedAt,
-            daysOutstanding: daysSince(inv.issuedAt.slice(0, 10)),
+            daysOutstanding: daysSince(clinicDateOf(inv.issuedAt, clinic)),
             visitId: visitByInvoiceId.get(inv.id)?.id ?? null,
             patientId: visitByInvoiceId.get(inv.id)?.patientId ?? null,
           };
@@ -1181,7 +1183,8 @@ export function createDashboardService(repos: Repos) {
       const therapistNameById = new Map(therapists.map((t) => [t.id, t.name]));
       const serviceNameById = new Map(catalog.map((c) => [c.id, c.name]));
       const statusByInvoiceId = new Map(invoicePayments.map((p) => [p.invoiceId, p.status]));
-      const issuedAtByInvoiceId = new Map(invoices.map((inv) => [inv.id, inv.issuedAt]));
+      const clinic = await repos.clinics.get(clinicId);
+      const issuedAtByInvoiceId = new Map(invoices.map((inv) => [inv.id, clinicDateOf(inv.issuedAt, clinic)]));
 
       // Map visits to their direct payment amounts
       const directPaymentByVisitId = new Map<UUID, Paise>();

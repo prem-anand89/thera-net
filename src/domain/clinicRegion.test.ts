@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { browserTimezone, countryCodeForTimezone, canonicalTimezone, timezoneGroups, clinicCountryCode, clinicCurrencyCode, clinicTaxRegime, clinicTimezone, CURRENCY_CODES, isGstIndia, TAX_REGIMES, isValidTimezone, regionSummary, timezoneHint } from './clinicRegion';
+import { browserTimezone, clinicDateOf, countryCodeForTimezone, canonicalTimezone, timezoneGroups, clinicCountryCode, clinicCurrencyCode, clinicTaxRegime, clinicTimezone, CURRENCY_CODES, isGstIndia, TAX_REGIMES, isValidTimezone, regionSummary, timezoneHint } from './clinicRegion';
 
 describe('clinic region', () => {
   it('defaults to India until set', () => {
@@ -99,5 +99,16 @@ describe('countryCodeForTimezone', () => {
     expect(countryCodeForTimezone('Asia/Kolkata')).toBe('+91');
     expect(countryCodeForTimezone('America/New_York')).toBeNull();
     expect(countryCodeForTimezone(null)).toBeNull();
+  });
+});
+
+describe('clinicDateOf', () => {
+  it('dates a bill by the clinic’s day, not UTC’s', () => {
+    expect(clinicDateOf('2026-12-30T19:30:00Z', {})).toBe('2026-12-31'); // 1:00 AM in India
+    expect(clinicDateOf('2026-12-31T10:00:00+00:00', {})).toBe('2026-12-31');
+    expect(clinicDateOf('2026-12-31T01:00:00Z', { timezone: 'America/New_York' })).toBe('2026-12-30');
+  });
+  it('leaves a plain date as it is', () => {
+    expect(clinicDateOf('2026-12-31', { timezone: 'America/New_York' })).toBe('2026-12-31');
   });
 });
