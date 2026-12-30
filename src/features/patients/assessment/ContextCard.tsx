@@ -134,7 +134,7 @@ export function ContextCard({
                     aria-label="Return-to-sport LSI target 95%"
                     title="Return-to-sport target for hop and strength symmetry"
                     onClick={() => setLsiTarget(payload.pathway?.lsiTarget === 95 ? 90 : 95)}
-                    className={`min-h-6 rounded-full border px-2 text-caption ${
+                    className={`min-h-6 pointer-coarse:min-h-7 rounded-full border px-2 text-caption ${
                       payload.pathway.lsiTarget === 95
                         ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
                         : 'border-[var(--teal)] bg-[var(--surface)] text-[var(--teal-strong)]'

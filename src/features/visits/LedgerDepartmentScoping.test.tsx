@@ -7,6 +7,7 @@ import type { Invoice, Patient, Payment, PaymentStatus, Therapist, Visit } from 
 import type { AttributionEntry } from '@/services/attributionAuditService';
 
 let currentDept: Department = 'clinic';
+let mayChangePayments = false;
 let currentSearch: Record<string, unknown> = { tab: 'visits' };
 vi.mock('@/app/DepartmentContext', () => ({
   useDepartment: () => ({
@@ -35,6 +36,7 @@ vi.mock('@/app/usePermissions', () => ({
     canBill: true,
     canViewPastInvoices: true,
     canCollectPayment: true,
+    canChangePayments: mayChangePayments,
     canShareRevenue: true,
     canViewPayouts: true,
     entitlementsLoading: false,
@@ -564,6 +566,26 @@ describe('Ledger department scoping (G4)', () => {
     expect(await screen.findByText('Net this month')).toBeInTheDocument();
     // In Home, Dr Prem gave a 300 share on Home visit
     expect(screen.getAllByText('−₹300').length).toBeGreaterThan(0);
+  });
+
+  it('DaybookPage shows a refund as its own line, takes it off the total, and offers Change to admin and front desk only', async () => {
+    currentDept = 'clinic';
+    const before = currentPayments;
+    const paid = { ...before.find((p) => p.id === 'pay-op')! };
+    currentPayments = [paid, { ...paid, id: 'back', amountPaise: -20000, refundOf: 'pay-op' }];
+    const { unmount } = render(<DaybookPage />);
+    expect((await screen.findAllByText('-₹200')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('₹300').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: /Change this payment/ })).toBeNull();
+    unmount();
+    mayChangePayments = true;
+    render(<DaybookPage />);
+    // The table and the phone cards each carry one per line.
+    expect(await screen.findAllByRole('button', { name: /Change this payment/ })).toHaveLength(4);
+    fireEvent.change(screen.getByLabelText('Search transactions'), { target: { value: 'refund' } });
+    expect(screen.getAllByRole('button', { name: /Change this payment/ })).toHaveLength(2);
+    mayChangePayments = false;
+    currentPayments = before;
   });
 
   it('DaybookPage Home care excludes partner payments from handovers, separates card, and matches row sum in footer', async () => {

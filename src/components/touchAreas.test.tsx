@@ -6,17 +6,17 @@ import { describe, expect, it } from 'vitest';
 import { TabStrip, filterChip, pillSmPrimary, segOption, tapBand5 } from './ui';
 
 describe('touch areas', () => {
-  it('small controls keep their size and only gain an invisible band on touch', () => {
-    for (const [cls, size, band] of [
-      [pillSmPrimary, 'min-h-6', '-inset-y-1.5'],
-      [segOption(true), 'min-h-6', '-inset-y-[5px]'],
-      [filterChip(false), 'min-h-[26px]', '-inset-y-1'],
+  it('small controls are 4px taller on touch, never more, with an invisible band around them', () => {
+    for (const [cls, size, touch, band] of [
+      [pillSmPrimary, 'min-h-6', 'min-h-7', '-inset-y-1.5'],
+      [segOption(true), 'min-h-6', 'min-h-7', '-inset-y-[5px]'],
+      [filterChip(false), 'min-h-[26px]', 'min-h-[30px]', '-inset-y-1'],
     ] as const) {
       const c = cls.split(/\s+/);
       expect(c).toContain('relative');
       expect(c).toContain(size);
       expect(c).toContain(`pointer-coarse:before:${band}`);
-      expect(c.filter((x) => /^pointer-coarse:(min-)?(h|w|p[xy]?)-/.test(x))).toEqual([]);
+      expect(c.filter((x) => /^pointer-coarse:(min-)?(h|w|p[xy]?)-/.test(x))).toEqual([`pointer-coarse:${touch}`]);
     }
   });
 

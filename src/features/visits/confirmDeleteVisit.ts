@@ -11,9 +11,10 @@ export function deleteVisitMessage(collectedPaise: number): string {
 
 /** "Delete this visit?" confirm + soft delete, shared by the Ledger, Workspace, Patient and Edit-visit screens. Errors become a notice. */
 export async function confirmAndDeleteVisit(visitId: string): Promise<void> {
+  // What came in, also when it was refunded since: both leave the Daybook with the visit.
   let collected = 0;
   try {
-    collected = (await repos.payments.listByVisit(visitId)).reduce((sum, p) => sum + p.amountPaise, 0);
+    collected = (await repos.payments.listByVisit(visitId)).reduce((sum, p) => (p.refundOf ? sum : sum + p.amountPaise), 0);
   } catch {
     // The amount only sharpens the wording; the delete itself does not depend on it.
   }

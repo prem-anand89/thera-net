@@ -285,9 +285,10 @@ export function createBackupService(repos: Repos, restoreAppointments: RestoreAp
       ]);
       // Advances before the payments drawn from them, and modules before the notes filed under them.
       await Promise.all([
-        ...patientAdvances.map((a) => repos.patientAdvances.put(a)),
+        ...patientAdvances.filter((a) => !a.refundOf).map((a) => repos.patientAdvances.put(a)),
         ...(bundle.moduleEnrollments ?? []).map((e) => repos.patientModuleEnrollments.put(e)),
       ]);
+      await Promise.all(patientAdvances.filter((a) => a.refundOf).map((a) => repos.patientAdvances.put(a)));
       // Stays after their patients and before the visits that point at them: the outbox pushes in queue order, and
       // a visit with an admission needs that admission on the server first.
       for (const admission of admissions) await repos.admissions.put(admission);
@@ -295,11 +296,13 @@ export function createBackupService(repos: Repos, restoreAppointments: RestoreAp
         ...visitsToRestore.map((v) => repos.visits.put(v)),
         ...bundle.invoices.map((inv) => repos.invoices.putLocal(inv)),
         ...statusRowsToRestore.map((p) => repos.invoicePayments.put(p)),
-        ...bundle.payments.map((p) => repos.payments.put(p)),
+        ...bundle.payments.filter((p) => !p.refundOf).map((p) => repos.payments.put(p)),
         ...bundle.settlements.map((s) => repos.settlements.put(s)),
         ...settlementPayments.map((p) => repos.settlementPayments.put(p)),
         ...bundle.consultationNotes.map((n) => repos.consultationNotes.put(n)),
       ]);
+      // A refund names the payment it gives back, so that one goes first.
+      await Promise.all(bundle.payments.filter((p) => p.refundOf).map((p) => repos.payments.put(p)));
       // Children after their visits: the outbox pushes in queue order, and a
       // line or share row needs its visit row on the server first.
       await repos.visitItems.bulkPut(visitItems);

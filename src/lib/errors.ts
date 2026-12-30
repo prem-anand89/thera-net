@@ -43,6 +43,16 @@ const MESSAGE_PATTERNS: Array<[RegExp, string]> = [
     /package already has \d+ of \d+ sessions/i,
     "This package has no sessions left, so this visit can't be saved to it. Check the package, or change the visit to a single session.",
   ],
+  // payment_changes (20270211100000)
+  [/payment is not on the server any more/i, 'This payment is not on the server. It may have been removed on another device, or not been sent yet. Close this and open it again.'],
+  [/(payment|advance) was changed by someone else/i, 'Someone else changed this at the same time. Close this and open it again to see how it is now.'],
+  [/amount is more than this visit's bill/i, "That is more than this visit still owes. Check the amount, or change the visit's bill first."],
+  [/amount is more than what is due on that visit/i, 'That visit owes less than this payment. Choose another visit.'],
+  [/payment date cannot be in the future/i, 'The date can’t be in the future.'],
+  [/refund date is before the payment/i, 'The refund can’t be dated before the payment.'],
+  [/refund is more than what is left/i, 'That is more than what is left to refund.'],
+  [/more than this was already refunded/i, 'More than that was already refunded from this payment.'],
+  [/more than this was already used or refunded/i, 'More than that was already used or refunded from this advance.'],
   [
     /draw down more than the advance/i,
     "This payment uses more of the patient's advance than is left. Check the advance on the patient's page and collect this visit another way.",

@@ -1459,7 +1459,7 @@ export function ObjectiveFuncScreenCard({
                             key={fault}
                             type="button"
                             onClick={() => addFault(trimmedName, fault)}
-                            className="inline-flex min-h-6 items-center rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-hint font-medium text-[var(--muted)] transition-colors hover:border-[var(--teal)] hover:text-[var(--ink)]"
+                            className="inline-flex min-h-6 pointer-coarse:min-h-7 items-center rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-hint font-medium text-[var(--muted)] transition-colors hover:border-[var(--teal)] hover:text-[var(--ink)]"
                           >
                             + {fault}
                           </Button>

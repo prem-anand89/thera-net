@@ -17,7 +17,7 @@ function setup(invoiceTotal: number, visitBill: number) {
       listByVisit: async (id: string) => [...payments.values()].filter((p) => p.visitId === id),
       put: async (p: Payment) => void payments.set(p.id, p),
     },
-    patientAdvances: { put: async (a: PatientAdvance) => void advances.set(a.id, a) },
+    patientAdvances: { put: async (a: PatientAdvance) => void advances.set(a.id, a), listByPatient: async () => [...advances.values()] },
     invoices: { get: async (id: string) => (id === invoice.id ? invoice : undefined) },
     invoicePayments: {
       getByInvoiceId: async (id: string) => [...statuses.values()].find((s) => s.invoiceId === id),
@@ -67,5 +67,16 @@ describe('advanceService.recordAdvance', () => {
 
     const advWard = await svc.recordAdvance('c1', 'p1', rs(500), 'upi', '2026-08-01', 'Ward deposit', 'ward');
     expect(advWard.department).toBe('ward');
+  });
+});
+
+describe('refunded advances', () => {
+  it('what was given back is no longer on file', async () => {
+    const { repos, advance } = setup(rs(1000), rs(1000));
+    await repos.patientAdvances.put(advance);
+    await repos.patientAdvances.put({ ...advance, id: 'r', amountPaise: -rs(400), status: 'refunded', refundOf: 'adv-1' });
+    const svc = createAdvanceService(repos);
+    expect(await svc.advanceBalance('c1', advance)).toBe(rs(600));
+    expect((await svc.openAdvancesWithBalance('c1', 'p1')).map((a) => [a.advance.id, a.remainingPaise])).toEqual([['adv-1', rs(600)]]);
   });
 });

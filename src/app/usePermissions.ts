@@ -76,6 +76,8 @@ export interface Permissions {
    * payment on the visit) — there is no billing desk for it to defer to.
    */
   canCollectPayment: boolean;
+  /** Correct, move, remove or refund a payment or an advance (`can_change_payments` on the server). */
+  canChangePayments: boolean;
 }
 
 /**
@@ -143,6 +145,7 @@ export function computePermissions(input: {
       (input.invoicingAccess === 'everyone' || input.isAdmin || input.isFrontDesk || input.isManager),
     invoicingOnPlan: input.canFeature('invoicing'),
     invoiceRoleOk: input.invoicingAccess === 'everyone' || input.isAdmin || input.isFrontDesk || input.isManager,
+    canChangePayments: input.isAdmin || input.isFrontDesk,
     entitlementsLoading: input.entitlementsLoading,
     canPrintNotes: input.canFeature('notePrinting'),
     fmLocked: !input.planPending && !input.canFeature('fascial'),

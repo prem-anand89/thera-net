@@ -7,6 +7,8 @@ import { formatDateDM } from '@/domain/fiscalYear';
 import { canGiveBill, paymentActions } from '@/domain/paymentState';
 import { openPatientWhatsAppChat } from '@/lib/pdfShare';
 import { feedbackService } from '@/services';
+import { PaymentsSheet } from '@/components/PaymentsSheet';
+import { usePermissions } from '@/app/usePermissions';
 import { KebabMenu, menuItem, menuItemDestructive } from '@/components/ui';
 import type { VisitCardData } from './types';
 import { isFullyPartnerCollected } from '@/domain/paymentMethods';
@@ -54,6 +56,8 @@ export function RowActionsMenu({
   const canAskGoogleReview = Boolean(data.googleReviewUrl);
 
   const [followUpOpen, setFollowUpOpen] = useState(false);
+  const { canChangePayments } = usePermissions();
+  const [paymentsOpen, setPaymentsOpen] = useState(false);
   // Anyone in the clinic can set a follow-up (it never touches billing), so the menu is never empty.
 
   const handleAskGoogleReview = () => {
@@ -111,6 +115,18 @@ export function RowActionsMenu({
                 }}
               >
                 Give bill
+              </button>
+            )}
+            {!isInpatient && canChangePayments && data.billPaise > 0 && (
+              <button
+                type="button"
+                className={menuItem}
+                onClick={() => {
+                  close();
+                  setPaymentsOpen(true);
+                }}
+              >
+                Payments and refunds
               </button>
             )}
             {showReminder && (
@@ -187,6 +203,7 @@ export function RowActionsMenu({
         )}
       </KebabMenu>
       <FollowUpDialog open={followUpOpen} patientId={data.patientId} onClose={() => setFollowUpOpen(false)} />
+      {paymentsOpen && <PaymentsSheet of={{ visitId: data.visitId }} patientName={data.patientName} onClose={() => setPaymentsOpen(false)} />}
     </>
   );
 }

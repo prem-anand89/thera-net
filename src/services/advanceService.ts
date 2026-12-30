@@ -8,6 +8,11 @@ import { createPaymentService } from './paymentService';
 
 export { allocateAcrossVisits };
 
+/** What was given back from an advance (its refunds are rows of their own, with a negative amount). */
+export function refundedPaise(advanceId: UUID, advances: readonly PatientAdvance[]): Paise {
+  return advances.reduce((sum, a) => (a.refundOf === advanceId && !a.deleted ? sum - a.amountPaise : sum), 0);
+}
+
 /**
  * Money received ahead of treatment. An advance is not a `Payment` row
  * until drawn down against real visits (`applyAdvance`) — until then it's
@@ -46,10 +51,11 @@ export function createAdvanceService(repos: Repos) {
       return advance;
     },
 
-    /** Remaining balance = amount_paise − sum(payments where advance_id = a.id). */
+    /** Remaining balance = amount_paise − sum(payments where advance_id = a.id) − what was refunded. */
     async advanceBalance(_clinicId: UUID, advance: PatientAdvance): Promise<Paise> {
       const drawnDown = (await repos.payments.listByAdvanceId(advance.id)).reduce((sum, p) => sum + p.amountPaise, 0);
-      return Math.max(0, advance.amountPaise - drawnDown);
+      const refunded = refundedPaise(advance.id, await repos.patientAdvances.listByPatient(advance.clinicId, advance.patientId));
+      return Math.max(0, advance.amountPaise - drawnDown - refunded);
     },
 
     /** Every open advance for a patient, with its live remaining balance. */
@@ -58,9 +64,8 @@ export function createAdvanceService(repos: Repos) {
       patientId: UUID,
       department?: Department
     ): Promise<{ advance: PatientAdvance; remainingPaise: Paise }[]> {
-      const advances = (await repos.patientAdvances.listByPatient(clinicId, patientId)).filter(
-        (a) => a.status === 'open'
-      );
+      const all = await repos.patientAdvances.listByPatient(clinicId, patientId);
+      const advances = all.filter((a) => a.status === 'open' && !a.refundOf);
       const drawnDownByAdvance = new Map<UUID, Paise>();
       for (const advance of advances) {
         const drawn = (await repos.payments.listByAdvanceId(advance.id)).reduce((sum, p) => sum + p.amountPaise, 0);
@@ -71,7 +76,7 @@ export function createAdvanceService(repos: Repos) {
           advance,
           remainingPaise: Math.max(
             0,
-            advance.amountPaise - (drawnDownByAdvance.get(advance.id) ?? 0)
+            advance.amountPaise - (drawnDownByAdvance.get(advance.id) ?? 0) - refundedPaise(advance.id, all)
           ),
         }))
         .filter((a) => a.remainingPaise > 0);

@@ -960,6 +960,8 @@ export interface Payment {
    *  see `advanceService.applyAdvance`. Optional: pre-existing payments and
    *  every non-advance payment lack it. */
   advanceId?: UUID | null;
+  /** Set on a refund: the payment it gives back. Its amount is negative, so every sum of payments is right by itself. */
+  refundOf?: UUID | null;
   updatedAt: string;
 }
 
@@ -1006,8 +1008,36 @@ export interface PatientAdvance {
   status: PatientAdvanceStatus;
   /** Department where the advance was collected ('clinic' = OP, 'home' = Home care, 'ward' = IP). Null/omitted defaults to 'clinic'. */
   department?: CareLocation;
+  /** Set on a refund: the advance it gives back. Its amount is negative and its status `refunded`. */
+  refundOf?: UUID | null;
   deleted: boolean;
   updatedAt: string;
+}
+
+/** One entry in the record of what was changed on a payment or an advance (`payment_changes`): read only, server written. */
+export interface PaymentChange {
+  id: UUID;
+  paymentId: UUID | null;
+  advanceId: UUID | null;
+  visitId: UUID | null;
+  kind: 'corrected' | 'moved' | 'removed' | 'refunded';
+  before: PaymentSnapshot;
+  after: PaymentSnapshot | null;
+  reason: string;
+  byName: string | null;
+  at: string;
+  requestId: UUID;
+}
+
+export interface PaymentSnapshot {
+  amountPaise: Paise;
+  method: PaymentMethod;
+  receivedDate: string;
+  notes: string | null;
+  visitId?: UUID;
+  visitDate?: string;
+  refund?: boolean;
+  advance?: boolean;
 }
 
 export type FeedbackRequestStatus = 'pending' | 'responded' | 'expired';

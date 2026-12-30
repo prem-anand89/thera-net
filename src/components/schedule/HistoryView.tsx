@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Pill, chipSelect, chipSelectChevron as chevron, segTrack, segOption, tapBand4 } from '@/components/ui';
+import { Pill, chipSelect, chipSelectChevron as chevron, segTrack, segOption, tapBand4, chipHeight } from '@/components/ui';
 import { addDays, filterHistory, minutesLabel, minutesOfDay, toLocalDateStr } from '@/domain/schedule';
 import { APPOINTMENT_STATUS_LABEL, APPOINTMENT_STATUS_TONE } from '@/domain/appointmentStatus';
 import { appointmentReason, patientFlags, type PatientFlagContext } from '@/domain/patientFlags';
@@ -189,7 +189,7 @@ export function HistoryView({
                 type="button"
                 aria-pressed={status === key}
                 onClick={() => setStatus((current) => (current === key ? '' : key))}
-                className={`${tapBand4} inline-flex min-h-[26px] shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs ${tone} ${status === key ? 'font-semibold ring-1 ring-current' : 'font-medium'}`}
+                className={`${tapBand4} ${chipHeight} inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs ${tone} ${status === key ? 'font-semibold ring-1 ring-current' : 'font-medium'}`}
               >
                 {label}
               </button>

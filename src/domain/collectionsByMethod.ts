@@ -27,7 +27,7 @@ export function collectionsByMethod(
   return out;
 }
 
-/** "Cash ₹1,000 · UPI ₹500", leaving out methods with nothing; empty text when nothing was collected. */
+/** "Cash ₹1,000 · UPI ₹500", leaving out methods with nothing (a day can end below zero when more was refunded than came in). */
 export function collectionsLine(c: CollectionsByMethod, format: (paise: number) => string): string {
   return (
     [
@@ -37,7 +37,7 @@ export function collectionsLine(c: CollectionsByMethod, format: (paise: number) 
       ['Other', c.other],
     ] as const
   )
-    .filter(([, n]) => n > 0)
+    .filter(([, n]) => n !== 0)
     .map(([label, n]) => `${label} ${format(n)}`)
     .join(' · ');
 }
