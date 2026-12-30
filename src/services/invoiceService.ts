@@ -46,7 +46,8 @@ export async function pendingVisitSync(visitIds: UUID[]): Promise<'none' | 'sync
     ...credits.map((c) => `visit_credits:${c.id}`),
   ]);
   const pending = await db.outbox.where('table').anyOf('visits', 'visit_items', 'visit_credits').toArray();
-  const mine = pending.filter((e) => wanted.has(`${e.table}:${e.rowId}`));
+  // A settled entry is only a notice: this device already has the server's version of that row.
+  const mine = pending.filter((e) => !e.settled && wanted.has(`${e.table}:${e.rowId}`));
   if (mine.length === 0) return 'none';
   // An entry with `error` set was rejected by the server and stays until fixed or discarded.
   return mine.some((e) => e.error) ? 'refused' : 'syncing';

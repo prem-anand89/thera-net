@@ -7,7 +7,7 @@ import { rupeesToPaise as rs } from '@/domain/money';
 const rpc = vi.fn();
 vi.mock('@/lib/supabase', () => ({ getSupabase: () => ({ rpc }) }));
 
-import { createInvoiceService } from './invoiceService';
+import { createInvoiceService, pendingVisitSync } from './invoiceService';
 import { db } from '@/lib/db';
 
 function visit(over: Partial<Visit> = {}): Visit {
@@ -66,6 +66,13 @@ describe('invoiceService.amendInvoice', () => {
     await expect(createInvoiceService(repos).amendInvoice('inv-old', ['v1'], 'Cash')).rejects.toThrow('still syncing');
     await db.outbox.clear();
     await db.visit_items.clear();
+  });
+
+  it('a notice about a change already put back to the server version does not block the bill', async () => {
+    await db.outbox.clear();
+    await db.outbox.add({ table: 'visits', rowId: 'v1', ts: 1, error: 'denied', errorCode: '42501', settled: true });
+    expect(await pendingVisitSync(['v1'])).toBe('none');
+    await db.outbox.clear();
   });
 
   it('says a refused change blocks the bill, for amend and for issue', async () => {

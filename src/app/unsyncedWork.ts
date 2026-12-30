@@ -43,7 +43,7 @@ export async function collectUnsyncedRows(): Promise<UnsyncedRow[]> {
     const key = `${e.table}:${e.rowId}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    rows.push({ table: e.table, rowId: e.rowId, error: e.error, row: (await db.table(e.table).get(e.rowId)) ?? null });
+    rows.push({ table: e.table, rowId: e.rowId, error: e.error, row: e.mine ?? (await db.table(e.table).get(e.rowId)) ?? null });
   }
   return rows;
 }

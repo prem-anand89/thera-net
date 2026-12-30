@@ -51,6 +51,11 @@ export const syncStatus = {
   },
 };
 
+/** A queued change that trying again can't save: refused for good, or already put back to the server's version. */
+export function isStuckForGood(entry: { settled?: boolean; error?: string; errorCode?: string }): boolean {
+  return Boolean(entry.settled) || isPermanentFailure(entry.errorCode ?? null, entry.error ?? '');
+}
+
 /**
  * Determines if an error is permanent (won't succeed by retrying).
  *

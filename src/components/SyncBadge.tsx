@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type OutboxEntry } from '@/lib/db';
-import { syncStatus, isPermanentFailure } from '@/sync/status';
+import { syncStatus, isStuckForGood } from '@/sync/status';
 import { syncEngine, NETWORK_UNREACHABLE } from '@/sync/engine';
 import { toFriendlyMessage } from '@/lib/errors';
 import {
@@ -11,6 +11,7 @@ import {
   syncRecordLabel,
 } from '@/domain/syncCopy';
 import { btnPrimary, btnSecondary } from '@/components/ui';
+import { UnsentItem, CopyTextButton, useUnsentDetail } from '@/components/UnsentItem';
 import { useDialogBehavior } from '@/components/dialogBehavior';
 import { isMrnoCollision } from '@/domain/walkInMrno';
 
@@ -34,7 +35,7 @@ export function SyncStatusBanners() {
   const failed = useLiveQuery(() => db.outbox.filter((e) => !!e.error).toArray(), []) ?? [];
   const headline = failed.length > 0 ? syncFailureHeadline(failed.map((e) => e.table)) : null;
   const allFailedPermanent =
-    failed.length > 0 && failed.every((e) => isPermanentFailure(e.errorCode ?? null, e.error ?? ''));
+    failed.length > 0 && failed.every(isStuckForGood);
 
   if (status.online && !headline) return null;
 
@@ -68,10 +69,9 @@ export function SyncBadge() {
   const pending = status.pending ?? 0;
   const [open, setOpen] = useState(false);
   const [discarding, setDiscarding] = useState<OutboxEntry | null>(null);
-  const [expandedSeqs, setExpandedSeqs] = useState<Set<number>>(() => new Set());
   const failed = useLiveQuery(() => db.outbox.filter((e) => !!e.error).toArray(), []) ?? [];
   const allFailedPermanent =
-    failed.length > 0 && failed.every((e) => isPermanentFailure(e.errorCode ?? null, e.error ?? ''));
+    failed.length > 0 && failed.every(isStuckForGood);
   const showTryAgain = !(allFailedPermanent && !status.error);
   const now = useMinuteClock();
   const neverSynced =
@@ -178,75 +178,14 @@ export function SyncBadge() {
                   : 'Everything on this device has been saved.'}
               </p>
             ) : (
-              <ul className="mt-2 max-h-64 space-y-2 overflow-y-auto">
-                {failed.map((e) => {
-                  const permanent = isPermanentFailure(e.errorCode ?? null, e.error ?? '');
-                  const seqKey = e.seq ?? 0;
-                  const isExpanded = expandedSeqs.has(seqKey);
-                  return (
-                    <li
-                      key={e.seq}
-                      className="rounded-lg border border-[var(--rust)] bg-[var(--rust-light)] p-2"
-                    >
-                      <div className="text-xs font-medium text-[var(--rust)]">
-                        {syncRecordLabel(e.table)}
-                        {permanent && " · won't succeed by retrying"}
-                      </div>
-                      <div className="mt-1 text-xs text-[var(--rust)]">
-                        {toFriendlyMessage({
-                          message: e.error ?? 'Unknown error',
-                          code: e.errorCode,
-                        })}
-                      </div>
-                      {permanent ? (
-                        <div className="mt-2 space-y-1.5">
-                          <div className="flex flex-wrap items-center gap-3">
-                            <button
-                              type="button"
-                              aria-expanded={isExpanded}
-                              className="text-xs font-medium text-[var(--teal-strong)] hover:underline"
-                              onClick={() =>
-                                setExpandedSeqs((prev) => {
-                                  const next = new Set(prev);
-                                  if (next.has(seqKey)) next.delete(seqKey);
-                                  else next.add(seqKey);
-                                  return next;
-                                })
-                              }
-                            >
-                              {isExpanded ? 'Hide details' : 'See details'}
-                            </button>
-                            <button
-                              type="button"
-                              className="min-h-8 text-xs font-medium text-[var(--muted)] hover:text-[var(--rust)]"
-                              onClick={() => setDiscarding(e)}
-                            >
-                              Dismiss notice
-                            </button>
-                          </div>
-                          <p className="text-[11px] text-[var(--muted)]">
-                            Clears this notice without changing your saved data.
-                          </p>
-                          {isExpanded && (
-                            <p className="rounded bg-[var(--surface)] px-2 py-1 font-mono text-[11px] text-[var(--ink)]">
-                              {e.errorCode ? `${e.errorCode}: ` : ''}
-                              {e.error ?? 'Unknown error'}
-                            </p>
-                          )}
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          className="mt-2 min-h-11 text-xs text-[var(--muted)] hover:text-[var(--rust)]"
-                          onClick={() => setDiscarding(e)}
-                        >
-                          Discard this change
-                        </button>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
+              <>
+                <p className="mt-3 text-xs font-medium text-[var(--ink)]">Not sent yet ({failed.length})</p>
+                <ul className="mt-1.5 space-y-2">
+                  {failed.map((e) => (
+                    <UnsentItem key={e.seq} entry={e} onDiscard={() => setDiscarding(e)} />
+                  ))}
+                </ul>
+              </>
             )}
           </div>
         </>
@@ -259,8 +198,9 @@ export function SyncBadge() {
 
 function DiscardChangeDialog({ entry, onClose }: { entry: OutboxEntry; onClose: () => void }) {
   const dialogRef = useDialogBehavior<HTMLDivElement>(true, onClose);
-  const permanent = isPermanentFailure(entry.errorCode ?? null, entry.error ?? '');
+  const permanent = isStuckForGood(entry);
   const label = syncRecordLabel(entry.table);
+  const text = useUnsentDetail(entry)?.text ?? null;
 
   async function confirmDiscard() {
     await syncEngine.discard(entry.table, entry.rowId);
@@ -284,15 +224,23 @@ function DiscardChangeDialog({ entry, onClose }: { entry: OutboxEntry; onClose: 
           isMrnoCollision({ code: entry.errorCode, message: entry.error })
             ? "This patient's ID is already used by another record, so it has not synced. Edit the patient's ID and it will sync. Dismissing keeps the patient on this device only."
             : permanent
-              ? "The server rejected this change, so this device was restored to the server's version of the record. Dismissing just clears the notice — it does not change any data."
+              ? entry.table === 'consultation_notes'
+                ? 'The server refused this note, so it is saved on this device only. Dismissing clears the notice and stops trying. The note stays here.'
+                : "The server refused this change, so this device shows the server's version of the record again. Dismissing clears the notice and does not change any record."
               : 'This device will stop trying to save this change. Your local copy stays as it is, but other devices will not receive it unless you edit that record again.'}
         </p>
+        {text && (
+          <div className="space-y-2">
+            <p className="text-sm text-[var(--ink)]">Copy what you typed first. It can&rsquo;t be brought back afterwards.</p>
+            <CopyTextButton text={text} />
+          </div>
+        )}
         <div className="flex justify-end gap-2">
-          <button type="button" className={btnSecondary} onClick={onClose}>
-            Keep trying
-          </button>
-          <button type="button" className={btnPrimary} onClick={() => void confirmDiscard()}>
+          <button type="button" className={btnSecondary} onClick={() => void confirmDiscard()}>
             {permanent ? 'Dismiss notice' : 'Discard change'}
+          </button>
+          <button type="button" className={btnPrimary} onClick={onClose}>
+            {permanent ? 'Keep notice' : 'Keep trying'}
           </button>
         </div>
       </div>
