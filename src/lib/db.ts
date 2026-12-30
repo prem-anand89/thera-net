@@ -52,6 +52,19 @@ export interface OutboxEntry {
    * both — see SyncBadge.
    */
   errorCode?: string;
+  /**
+   * Visits and patients only: the row as it was before the first change still waiting (null = the row is new). It says
+   * what was changed here, so a refused edit can be put on top of the server's newer row, and the "Not sent yet" list
+   * can name the fields. Absent on entries queued by an older version or by a bulk import.
+   */
+  base?: Record<string, unknown> | null;
+  /** The refused version of the row, kept when this device's copy went back to the server's, so its text can be copied. */
+  mine?: Record<string, unknown>;
+  /**
+   * This device already holds the server's version again; the entry only tells the user what was not saved, until they
+   * dismiss it. Never pushed, and it does not stop the row from being pulled.
+   */
+  settled?: boolean;
 }
 
 export interface MetaEntry {

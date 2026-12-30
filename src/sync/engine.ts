@@ -1,13 +1,14 @@
 import { isPermanentLinkError, listPendingLinks, removePendingLink } from './pendingLinks';
-import { db, ALL_SYNCED_TABLES, CLIENT_WRITABLE_TABLES, type SyncedTable } from '@/lib/db';
-import type { RealtimeChannel } from '@supabase/supabase-js';
+import { db, ALL_SYNCED_TABLES, CLIENT_WRITABLE_TABLES, type OutboxEntry, type SyncedTable } from '@/lib/db';
+import type { PostgrestError, RealtimeChannel } from '@supabase/supabase-js';
 import { getSupabase } from '@/lib/supabase';
 import { domainToRow, rowToDomain } from '@/repositories/rowMapping';
 import { onLocalWrite } from '@/repositories/local';
 import { syncStatus, isPermanentFailure } from './status';
-import { coerceReferringSource, type Admission, type Patient } from '@/domain/types';
+import { coerceReferringSource, type Admission, type Patient, type Visit } from '@/domain/types';
 import { isDuplicateOpenAdmission } from '@/domain/admissions';
 import { mergeDuplicateAdmission } from './admissionMerge';
+import { BILLED_ELSEWHERE, billedElsewhereMessage, isBilledVisitRefusal, mergeBilledVisit } from './billedVisit';
 import { isMrnoCollision, reissueWalkInMrno } from '@/domain/walkInMrno';
 import { notify } from '@/lib/notify';
 import { applyPlanChange } from './planCache';
@@ -453,6 +454,12 @@ export class SyncEngine {
     for (const entry of entries) {
       const key = `${entry.table}:${entry.rowId}`;
       if (seen.has(key)) continue;
+      if (entry.settled) {
+        // Only a notice: this device already has the server's version. Once the row is edited again the notice is out
+        // of date, and that newer change is pushed on its own.
+        if (newestSeq.get(key) !== entry.seq) await db.outbox.delete(entry.seq!);
+        continue;
+      }
       seen.add(key);
       // A typed patient ID already taken on the server can't succeed until the
       // ID is edited. Don't hammer the server with it on every sync cycle.
@@ -527,6 +534,12 @@ export class SyncEngine {
           continue;
         }
       }
+      // The visit was billed on another device while it was edited here. Its notes can still be saved.
+      if (error && entry.table === 'visits' && isBilledVisitRefusal(error)) {
+        const result = await this.saveOnBilledVisit(row as Record<string, unknown>, entries, maxSeq);
+        if (result === 'saved') continue;
+        error = result ?? error;
+      }
       if (error) {
         // Network-level failures throw to stop the drain; server rejections
         // (RLS, constraints, immutability triggers) stay queued and visible.
@@ -559,7 +572,8 @@ export class SyncEngine {
           !(entry.table === 'patients' && isMrnoCollision(error)) &&
           !KEEP_LOCAL_ON_PERMANENT_FAILURE.has(entry.table)
         ) {
-          await this.revertToServerTruth(entry.table, entry.rowId);
+          const reverted = await this.revertToServerTruth(entry.table, entry.rowId);
+          if (reverted) await this.settle(entry, maxSeq, { mine: row as Record<string, unknown>, error: error.message, errorCode: error.code });
         }
         continue;
       }
@@ -636,10 +650,59 @@ export class SyncEngine {
     return moved;
   }
 
-  private async revertToServerTruth(table: SyncedTable, rowId: string) {
+  /**
+   * Sends this device's clinical changes on top of the billed visit as the server has it (see billedVisit.ts).
+   * 'saved' = done, with a notice left behind when part of the edit could not be taken; an error = the second try was
+   * refused too; null = the server's row could not be read, so the first refusal stands and it is tried again later.
+   */
+  private async saveOnBilledVisit(mine: Record<string, unknown>, entries: OutboxEntry[], maxSeq: number): Promise<'saved' | PostgrestError | null> {
+    const supabase = this.supabase!;
+    const rowId = mine.id as string;
+    const waiting = entries.filter((e) => e.table === 'visits' && e.rowId === rowId && !e.settled);
+    const first = waiting[0];
+    if (!first) return null;
+    const read = await supabase.from('visits').select('*').eq('id', rowId).maybeSingle();
+    if (read.error) {
+      if (isFetchFailure(read.error.message)) throw new Error(NETWORK_UNREACHABLE);
+      return null;
+    }
+    if (!read.data) return null;
+    const server = normalize('visits', rowToDomain<Record<string, unknown>>(read.data));
+    const { merged, changed, refused } = mergeBilledVisit(server, mine, first.base);
+    if (changed) {
+      const { error } = await supabase.from('visits').upsert(domainToRow(merged));
+      if (error) return error;
+    }
+    await db.transaction('rw', db.visits, db.outbox, async () => {
+      // Edited again while this was being sent: that version stays, and goes through here on its own turn.
+      const newer = await db.outbox.where('seq').above(maxSeq).and((e) => e.table === 'visits' && e.rowId === rowId).count();
+      if (newer === 0) await db.visits.put(merged as unknown as Visit);
+    });
+    if (refused.length > 0) {
+      await this.settle(first, maxSeq, { mine, error: billedElsewhereMessage(refused), errorCode: BILLED_ELSEWHERE });
+    } else {
+      await this.clearOutbox('visits', rowId, maxSeq);
+    }
+    return 'saved';
+  }
+
+  /** Turns the row's queued pushes into one notice of what was not saved, with the refused version for its text. */
+  private async settle(entry: OutboxEntry, maxSeq: number, notice: { mine: Record<string, unknown>; error: string; errorCode?: string }) {
+    await db.transaction('rw', db.outbox, async () => {
+      await db.outbox
+        .where('table')
+        .equals(entry.table)
+        .and((e) => e.rowId === entry.rowId && e.seq! <= maxSeq && e.seq !== entry.seq)
+        .delete();
+      await db.outbox.where('seq').equals(entry.seq!).modify({ ...notice, settled: true });
+    });
+  }
+
+  /** False when the server's row could not be read, so this device still shows the refused version. */
+  private async revertToServerTruth(table: SyncedTable, rowId: string): Promise<boolean> {
     const supabase = this.supabase!;
     const { data, error } = await supabase.from(table).select('*').eq('id', rowId).maybeSingle();
-    if (error) return; // best-effort — next sync cycle gets another chance
+    if (error) return false; // best-effort — next sync cycle gets another chance
     if (data) {
       await db.table(table).put(normalize(table, rowToDomain<Record<string, unknown>>(data)));
     } else {
@@ -647,6 +710,7 @@ export class SyncEngine {
       // don't leave a phantom local row with nothing to revert to.
       await db.table(table).delete(rowId);
     }
+    return true;
   }
 
   private async clearOutbox(table: SyncedTable, rowId: string, upToSeq: number) {
@@ -710,7 +774,7 @@ export class SyncEngine {
         rowId: r.row_id as string,
         deletedAt: r.updated_at as string,
       }));
-      const pending = new Set((await db.outbox.toArray()).map((e) => `${e.table}:${e.rowId}`));
+      const pending = new Set((await db.outbox.toArray()).filter((e) => !e.settled).map((e) => `${e.table}:${e.rowId}`));
       const local = new Map<string, string>();
       for (const t of tombstones) {
         if (!(ALL_SYNCED_TABLES as readonly string[]).includes(t.table)) continue;
@@ -726,7 +790,7 @@ export class SyncEngine {
   private async pullTable(table: SyncedTable) {
     await this.pullPages(table, async (data) => {
       const pendingIds = new Set(
-        (await db.outbox.where('table').equals(table).toArray()).map((e) => e.rowId)
+        (await db.outbox.where('table').equals(table).toArray()).filter((e) => !e.settled).map((e) => e.rowId)
       );
       // Validate rows before bulk insert to catch schema mismatches early.
       // A single .filter() pass, not a for-loop splicing invalid rows out

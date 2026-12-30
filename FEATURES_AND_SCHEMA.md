@@ -499,7 +499,8 @@ update it — keeps the clinician's local text and its outbox entry with the
 error, and is retried every sync cycle, so it syncs once an admin fixes the
 note's therapist. (Before this, the local row was overwritten by the older
 server copy, and since an outbox entry stores no payload, the typed text was
-lost.) Every other table keeps the revert.
+lost.) Every other table keeps the revert, and the refused version is kept on
+the outbox entry (`mine`) so its text can be copied (see "Refused changes" in §1 of Key Design Patterns).
 
 ---
 
@@ -2738,7 +2739,7 @@ admin or the visit's own therapist (the therapist before the update), or there i
 
 Triggers:
 - `visits_enforce_package_limit` (`enforce_package_session_limit()`): ensures a package cannot exceed its total session limit. Since `20261028210000`, excludes the row itself (`id != new.id`) so upserts (`INSERT ... ON CONFLICT DO UPDATE`) when editing an existing visit session never falsely count the row being updated.
-- `visits_enforce_plan` (`enforce_clinic_plan_on_visit_insert()`): checks monthly visit quotas per clinic plan; also excludes `id != new.id` so editing existing visits does not count against new-visit quotas.
+- `visits_enforce_plan` (`enforce_clinic_plan_on_visit_insert()`): checks monthly visit quotas per clinic plan; also excludes `id != new.id` so editing existing visits does not count against new-visit quotas. Since `20270209100000_plan_limits_allow_corrections.sql` a visit already there is let through (same month, or being removed), also on a past due or read-only plan; bringing back a removed visit counts as new, and a move into a month with no visits left is refused. SQL checks (rolled back, 19): `supabase/tests/plan_corrections_checks.sql`.
 
 #### `admissions` (inpatient stays; migration `20261108120000`)
 
@@ -4103,6 +4104,8 @@ No UI reads this yet — Phase 1 only builds the read path. Enforcement
 - **New patients** — `enforce_clinic_plan_on_patient_insert()`, a
   `BEFORE INSERT` trigger on `patients`, blocks while `status <> 'active'`.
   Edits to existing patients are unaffected — only new rows are gated.
+  Edits of a patient or visit that already exists always pass, whatever the plan's status (the sync's upsert fires this
+  trigger for them too; `20270209100000`).
 - **New visits** — `enforce_clinic_plan_on_visit_insert()`, a
   `BEFORE INSERT` trigger on `visits`, blocks while `status <> 'active'`,
   and separately enforces `visit_cap_per_month` **with a +20 buffer**
@@ -4480,6 +4483,23 @@ The app is built for India and works only there today. This is what is India-onl
   "Preparing..." screen offers Retry and Sign out after 15 s
   (`PreparingEscape`).
 - **Unsaved work registry** (`lib/unsavedWork.ts`): screens register a probe with `useUnsavedWorkProbe(() => dirty)` (the booking sheet, both note editors); `hasUnsavedWork()` feeds the update system's background-apply check alongside the DOM heuristic. The booking sheet asks "Discard this booking?" when Escape, the backdrop or the X would throw away typed patient details.
+
+- **Refused changes** (`OutboxEntry` in `lib/db.ts`). For visits and patients an entry remembers the row from before the
+  first change still waiting (`base`; null = new row; absent on bulk imports and entries from before 30 Dec 2026).
+  - *A visit billed on another device while it was edited here* (`sync/billedVisit.ts`): the server refuses the whole row
+    ("financial fields are frozen"), so the engine reads the billed visit, puts only the clinical fields changed here on
+    top (condition, notes, treatments, consent and signature, note status) and sends that. Changes to the bill, date,
+    therapist, place or a removal are not saved, and a notice names them. Without a `base`, any filled-in clinical field
+    counts as changed.
+  - *Refused for good* (`isPermanentFailure`): this device goes back to the server's version as before, but the entry
+    becomes a **settled** notice (`settled`, `mine` = the refused version). It is not pushed again, does not stop the row
+    from being pulled or billed (`pendingVisitSync`), and goes when it is dismissed or the row is edited again. Clinical
+    notes are the exception: they keep the local text and keep trying.
+  - *Everything else* (a full package, an advance used up, a plan limit) keeps the change on the device and keeps trying,
+    with its own words in `lib/errors.ts`.
+  - **"Not sent yet" list** (tap the sync badge; `UnsentItem`, `sync/unsentDetail.ts`, `domain/unsentChange.ts`): whose
+    record, the visit's day, which fields changed, why it is not sent, **Copy my text** (what was typed, as
+    "Label: text" lines), **Send now**, and Discard / Dismiss as a small link that offers the text once more first.
 
 ### 1b. Push order for service lines and shares (`visit_items` / `visit_credits`)
 Lines and shares are separate rows from the visit and sync as separate outbox entries, so the order they reach the server matters.

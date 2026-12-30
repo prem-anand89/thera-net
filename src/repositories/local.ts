@@ -1,4 +1,4 @@
-import { db, type SyncedTable } from '@/lib/db';
+import { db, type SyncedTable, type OutboxEntry } from '@/lib/db';
 import { getSupabase } from '@/lib/supabase';
 import { remotePayMonths, remoteTherapistPayPayments, remoteTherapistPayRules } from './payRemote';
 import { listPendingLinks, withPendingLinks } from '@/sync/pendingLinks';
@@ -72,13 +72,28 @@ export function onLocalWrite(cb: () => void) {
   notifySync = cb;
 }
 
+/** Tables whose outbox entries remember the row from before the change (`OutboxEntry.base`). */
+const TABLES_WITH_BASE: ReadonlySet<SyncedTable> = new Set<SyncedTable>(['visits', 'patients']);
+
+/**
+ * What the next outbox entry for this row should carry as `base`. Call it before the row is written, in the same
+ * transaction. Changes that are still waiting count as one change, so a later one keeps the first one's base.
+ */
+async function baseForEntry(table: SyncedTable, rowId: string): Promise<Pick<OutboxEntry, 'base'>> {
+  if (!TABLES_WITH_BASE.has(table)) return {};
+  const waiting = (await db.outbox.where('table').equals(table).and((e) => e.rowId === rowId && !e.settled).sortBy('seq'))[0];
+  if (waiting) return 'base' in waiting ? { base: waiting.base } : {};
+  return { base: ((await db.table(table).get(rowId)) as Record<string, unknown> | undefined) ?? null };
+}
+
 async function putWithOutbox<T extends { id: string; updatedAt: string }>(
   table: SyncedTable,
   entity: T
 ): Promise<void> {
   await db.transaction('rw', db.table(table), db.outbox, async () => {
+    const before = await baseForEntry(table, entity.id);
     await db.table(table).put(entity);
-    await db.outbox.add({ table, rowId: entity.id, ts: Date.now() });
+    await db.outbox.add({ table, rowId: entity.id, ts: Date.now(), ...before });
   });
   notifySync?.();
 }
@@ -257,8 +272,9 @@ const visits: VisitRepo = {
     await db.transaction('rw', db.visits, db.visit_items, db.visit_credits, db.outbox, async () => {
       const ts = Date.now();
       const writeVisit = async () => {
+        const before = await baseForEntry('visits', visit.id);
         await db.visits.put(visit);
-        await db.outbox.add({ table: 'visits', rowId: visit.id, ts });
+        await db.outbox.add({ table: 'visits', rowId: visit.id, ts, ...before });
       };
       const writeItems = async () => {
         // Row order is queue order: callers put a line that frees the package slot before the one that takes it.

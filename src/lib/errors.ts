@@ -38,6 +38,31 @@ const MESSAGE_PATTERNS: Array<[RegExp, string]> = [
     /issued invoices are immutable/i,
     'This invoice has already been issued and can no longer be edited. Create an amendment instead.',
   ],
+  [/visit is on an invoice; its services are frozen/i, 'This visit is already billed, so its services can no longer be changed.'],
+  [
+    /package already has \d+ of \d+ sessions/i,
+    "This package has no sessions left, so this visit can't be saved to it. Check the package, or change the visit to a single session.",
+  ],
+  [
+    /draw down more than the advance/i,
+    "This payment uses more of the patient's advance than is left. Check the advance on the patient's page and collect this visit another way.",
+  ],
+  [
+    /plan allows \d+ visits\/month/i,
+    'This clinic has used all of its visits for that month. The visit stays on this device and is sent once the plan is upgraded.',
+  ],
+  [
+    /read-only -- new visits cannot be added/i,
+    "This clinic's plan is read-only, so new visits can't be added. This one stays on this device and is sent once payment resumes.",
+  ],
+  [
+    /read-only -- new patients cannot be added/i,
+    "This clinic's plan is read-only, so new patients can't be added. This one stays on this device and is sent once payment resumes.",
+  ],
+  [/This note is completed\. Choose Edit/i, 'This note is completed. Choose Edit on the note to reopen it, then save again.'],
+  [/note is completed and can no longer be changed/i, 'This note is completed and can no longer be changed.'],
+  [/Only an admin or the visit's therapist can delete a visit/i, "Only an admin or the visit's therapist can remove a visit."],
+  [/remove a visit you logged only on the same day/i, 'You can remove a visit you logged only on the same day, before any payment, bill or completed note.'],
   [
     /visit is on issued invoice.*it cannot be deleted/i,
     'This visit is on an issued invoice and cannot be deleted. Create an amendment instead.',
