@@ -4,7 +4,8 @@ import type { PostgrestError, RealtimeChannel } from '@supabase/supabase-js';
 import { getSupabase } from '@/lib/supabase';
 import { domainToRow, rowToDomain } from '@/repositories/rowMapping';
 import { onLocalWrite } from '@/repositories/local';
-import { syncStatus, isPermanentFailure } from './status';
+import { syncStatus, isPermanentFailure, isFetchFailure, NETWORK_UNREACHABLE } from './status';
+export { isFetchFailure, NETWORK_UNREACHABLE };
 import { coerceReferringSource, type Admission, type Patient, type Visit } from '@/domain/types';
 import { isDuplicateOpenAdmission } from '@/domain/admissions';
 import { mergeDuplicateAdmission } from './admissionMerge';
@@ -12,17 +13,14 @@ import { BILLED_ELSEWHERE, billedElsewhereMessage, isBilledVisitRefusal, mergeBi
 import { isMrnoCollision, reissueWalkInMrno } from '@/domain/walkInMrno';
 import { notify } from '@/lib/notify';
 import { applyPlanChange } from './planCache';
+import { mergeWaitingEdits } from './mergeWaiting';
+import { EDITED_ELSEWHERE, EDITED_MESSAGE } from '@/domain/unsentChange';
+import { clearClinic, clinicsToAskAbout, confirmRemoved, restoreReturned } from './lostClinic';
 
 /** Shown (and matched by toFriendlyMessage) when the server can't be reached. */
 const LAST_SUCCESS_META_KEY = 'lastSuccessAt';
-export const NETWORK_UNREACHABLE = 'Network unreachable';
 const RETRY_MIN_MS = 15_000;
 const RETRY_MAX_MS = 120_000;
-
-/** fetch() failures across browsers: Chrome "Failed to fetch", Safari "Load failed", Firefox "NetworkError…". */
-export function isFetchFailure(message: string): boolean {
-  return /failed to fetch|load failed|networkerror|network request failed|network unreachable/i.test(message);
-}
 
 /**
  * Offline-first sync:
@@ -69,7 +67,7 @@ const NUMERIC_FIELDS: Partial<Record<SyncedTable, string[]>> = {
   consultation_notes: ['psfsMean'],
 };
 
-function normalize(table: SyncedTable, obj: Record<string, unknown>) {
+export function normalize(table: SyncedTable, obj: Record<string, unknown>) {
   for (const f of NUMERIC_FIELDS[table] ?? []) {
     if (obj[f] != null) obj[f] = Number(obj[f]);
   }
@@ -407,6 +405,11 @@ export class SyncEngine {
     for (const r of rows) {
       const nonClinical = r.role === 'front_desk' || (r.role === 'manager' && !clinicalManagerClinics.has(r.clinic_id));
       if (nonClinical) await db.consultation_notes.where('clinicId').equals(r.clinic_id).delete();
+      // What the partner paid the clinic is for an admin or a manager; earlier versions gave every login a copy.
+      if (r.role !== 'admin' && r.role !== 'manager') {
+        await db.settlements.where('clinicId').equals(r.clinic_id).delete();
+        await db.settlement_payments.where('clinicId').equals(r.clinic_id).delete();
+      }
       // Pay rules and payments: only an admin reads colleagues' rows. Anyone else keeps just their own therapist's.
     }
     const knownRaw = (await db.meta.get('knownClinicIds'))?.value ?? '[]';
@@ -416,11 +419,29 @@ export class SyncEngine {
     } catch {
       knownIds = [];
     }
+    const memberOf = new Set(rows.map((r) => r.clinic_id));
+    await this.clearLostClinics(userId, memberOf, knownIds.map((k) => k.split(':')[0]));
+    await restoreReturned(supabase, memberOf);
     const grew = clinicMembershipGrew(nowIds, knownIds);
     if (grew) {
       await db.meta.where('key').startsWith('cursor:').delete();
     }
     await db.meta.put({ key: 'knownClinicIds', value: JSON.stringify(nowIds) });
+  }
+
+  /** Removed from a clinic: its records leave this device, once the server has said so (see lostClinic.ts). */
+  private async clearLostClinics(userId: string, memberOf: ReadonlySet<string>, knownBefore: string[]) {
+    const missing = await clinicsToAskAbout(memberOf, knownBefore);
+    for (const id of await confirmRemoved(this.supabase!, userId, missing)) {
+      if (!this.started) return;
+      const onDevice = Boolean(await db.clinics.get(id));
+      const { name, unsent } = await clearClinic(id);
+      if (!onDevice && unsent === 0) continue;
+      notify.info(
+        `You no longer have access to ${name}, so its records were removed from this device.` +
+          (unsent > 0 ? ` ${unsent} ${unsent === 1 ? 'change was' : 'changes were'} not sent. See Not sent yet.` : '')
+      );
+    }
   }
 
   /**
@@ -429,7 +450,12 @@ export class SyncEngine {
    * queued sync attempt is dropped, so this device's copy will keep
    * differing from the server for that row until it's edited again.
    */
-  async discard(table: SyncedTable, rowId: string): Promise<void> {
+  async discard(table: SyncedTable, rowId: string, noticeSeq?: number): Promise<void> {
+    // A notice goes alone: a newer edit of the same record may be waiting to be sent.
+    if (noticeSeq !== undefined) {
+      await db.outbox.delete(noticeSeq);
+      return this.updatePending();
+    }
     await db.outbox
       .where('table')
       .equals(table)
@@ -441,7 +467,10 @@ export class SyncEngine {
   private async push() {
     if (!this.started) return;
     const supabase = this.supabase!;
-    const entries = await db.outbox.orderBy('seq').toArray();
+    if ((await db.outbox.count()) === 0) return;
+    // Someone else may have changed the same visit or patient since this device last heard: put the two together first.
+    const unread = await mergeWaitingEdits(supabase, (table, raw) => normalize(table, rowToDomain<Record<string, unknown>>(raw)));
+    const entries = (await db.outbox.orderBy('seq').toArray()).filter((e) => !unread.has(`${e.table}:${e.rowId}`));
     if (!entries.length) return;
 
     // One push per row: the outbox stores ids, not payloads, so N edits to a
@@ -457,7 +486,8 @@ export class SyncEngine {
       if (entry.settled) {
         // Only a notice: this device already has the server's version. Once the row is edited again the notice is out
         // of date, and that newer change is pushed on its own.
-        if (newestSeq.get(key) !== entry.seq) await db.outbox.delete(entry.seq!);
+        // A version that lost to someone else's is its author's only copy, so it stays until they dismiss it.
+        if (newestSeq.get(key) !== entry.seq && entry.errorCode !== EDITED_ELSEWHERE) await db.outbox.delete(entry.seq!);
         continue;
       }
       seen.add(key);
@@ -577,7 +607,8 @@ export class SyncEngine {
         }
         continue;
       }
-      await this.clearOutbox(entry.table, entry.rowId, maxSeq);
+      if (entry.conflict) await this.settle(entry, maxSeq, { mine: entry.mine ?? (row as Record<string, unknown>), error: EDITED_MESSAGE, errorCode: EDITED_ELSEWHERE });
+      else await this.clearOutbox(entry.table, entry.rowId, maxSeq);
     }
   }
 
@@ -680,6 +711,8 @@ export class SyncEngine {
     });
     if (refused.length > 0) {
       await this.settle(first, maxSeq, { mine, error: billedElsewhereMessage(refused), errorCode: BILLED_ELSEWHERE });
+    } else if (first.conflict) {
+      await this.settle(first, maxSeq, { mine: first.mine ?? mine, error: EDITED_MESSAGE, errorCode: EDITED_ELSEWHERE });
     } else {
       await this.clearOutbox('visits', rowId, maxSeq);
     }
@@ -692,7 +725,7 @@ export class SyncEngine {
       await db.outbox
         .where('table')
         .equals(entry.table)
-        .and((e) => e.rowId === entry.rowId && e.seq! <= maxSeq && e.seq !== entry.seq)
+        .and((e) => e.rowId === entry.rowId && e.seq! <= maxSeq && e.seq !== entry.seq && !(e.settled && e.errorCode === EDITED_ELSEWHERE))
         .delete();
       await db.outbox.where('seq').equals(entry.seq!).modify({ ...notice, settled: true });
     });
@@ -717,7 +750,7 @@ export class SyncEngine {
     await db.outbox
       .where('table')
       .equals(table)
-      .and((e) => e.rowId === rowId && e.seq! <= upToSeq)
+      .and((e) => e.rowId === rowId && e.seq! <= upToSeq && !(e.settled && e.errorCode === EDITED_ELSEWHERE))
       .delete();
   }
 

@@ -3,7 +3,7 @@
 // come in through the picker's tabs. An edit changes the live program in place (or starts a separate one). Saving needs
 // a connection; after a NEW program is saved the hand-over panel shows the PIN once. Opening and cancelling never change
 // anything.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useClinic } from '@/app/clinicContext';
 import { useEntitlements } from '@/app/useEntitlements';
@@ -53,7 +53,12 @@ export interface ProgramSheetProps {
   onSaved?: (saved: ProgramSaved) => void;
 }
 
-export function ProgramSheet({ open, onClose, mode, patientId, bundle, startFrom, startDate, addItems, onSaved }: ProgramSheetProps) {
+export function ProgramSheet({ open, onClose, mode, patientId, bundle: given, startFrom, startDate, addItems, onSaved }: ProgramSheetProps) {
+  // The program as this sheet shows it: the one it was opened with, or the newest after someone else saved meanwhile.
+  const [newest, setNewest] = useState<ProgramBundle | null>(null);
+  const [changedElsewhere, setChangedElsewhere] = useState<ProgramBundle | null>(null);
+  const bundle = newest ?? given;
+  const openedStatus = useRef<string | null>(null);
   const clinic = useClinic();
   const online = useOnline();
   const scope = useWorkspaceScope();
@@ -87,7 +92,7 @@ export function ProgramSheet({ open, onClose, mode, patientId, bundle, startFrom
     const me = scope.myTherapistId ?? null;
     let d: ProgramDraft;
     let tid: string | null = null;
-    if (mode === 'edit' && bundle) d = draftFromBundle(bundle, 'edit');
+    if (mode === 'edit' && given) d = draftFromBundle(given, 'edit');
     else if (startFrom?.template) { d = draftFromTemplate(startFrom.template, me); tid = startFrom.template.id; }
     else if (startFrom?.program) d = { ...draftFromBundle(startFrom.program, 'copy'), therapistId: me };
     else d = blankDraft(me);
@@ -99,10 +104,12 @@ export function ProgramSheet({ open, onClose, mode, patientId, bundle, startFrom
       const items = [...d.items, ...extra];
       d = mode === 'edit' ? { ...d, items } : { ...d, title: d.title || 'Home program', items, sessionsPerDay: commonSessionsPerDay(items) };
     }
+    setNewest(null); setChangedElsewhere(null);
+    openedStatus.current = given?.program.status ?? null;
     setHow(mode); setDraft(d); setInitial(base); setTemplateId(tid);
     setPicking(null); setPreviewing(false); setConfirmDiscard(false); setBusy(false); setError(null); setHandOver(null); setQuery(''); setMatches([]);
     setPatient(null);
-    const known = patientId ?? (mode === 'edit' ? bundle?.program.patientId : undefined);
+    const known = patientId ?? (mode === 'edit' ? given?.program.patientId : undefined);
     // On a phone the settings card starts open while the patient still has to be chosen.
     setSettingsOpen(!known);
     if (known) void repos.patients.get(known).then((p) => setPatient(p ?? null)).catch(() => {});
@@ -174,6 +181,13 @@ export function ProgramSheet({ open, onClose, mode, patientId, bundle, startFrom
     try {
       const items = orderBySection(draft.items);
       if (editing && bundle) {
+        // Saving sends the whole list, so an older copy would undo what someone else saved since this sheet was opened.
+        const now = (await hepService.listPatientPrograms(bundle.program.patientId, today)).find((b) => b.program.id === bundle.program.id);
+        if (!now) throw new Error('This program is no longer there. Close this and open the patient again.');
+        if (now.program.status !== openedStatus.current || !sameDraft(draftFromBundle(now, 'edit'), initial)) {
+          setChangedElsewhere(now);
+          return;
+        }
         await hepService.updateProgram({ programId: bundle.program.id, title: draft.title.trim(), status: bundle.program.status, items, customPin: draft.customPin || null, today, settings: updateSettings(draft) });
         onSaved?.({ mode: 'edit', programId: bundle.program.id, patientId: bundle.program.patientId, title: draft.title.trim() });
         onClose();
@@ -192,13 +206,23 @@ export function ProgramSheet({ open, onClose, mode, patientId, bundle, startFrom
     }
   }
 
+  function openNewest() {
+    if (!changedElsewhere) return;
+    const d = draftFromBundle(changedElsewhere, 'edit');
+    openedStatus.current = changedElsewhere.program.status;
+    setNewest(changedElsewhere);
+    setDraft(d);
+    setInitial(d);
+    setChangedElsewhere(null);
+  }
+
   const close = () => (dirty && !busy ? setConfirmDiscard(true) : onClose());
 
   const footer = (
     <>
       <Button type="button" className={btnSecondary} onClick={close} disabled={busy}>Cancel</Button>
       <Button type="button" className={btnSecondary} onClick={() => setPreviewing(true)} disabled={busy || draft.items.length === 0}>Preview as patient</Button>
-      <Button type="button" className={btnPrimary} onClick={() => void save()} disabled={busy || !online || problem !== null}>{busy ? 'Saving…' : !online ? 'Needs a connection' : editing ? 'Save changes' : 'Save and share'}</Button>
+      <Button type="button" className={btnPrimary} onClick={() => void save()} disabled={busy || !online || problem !== null || changedElsewhere !== null}>{busy ? 'Saving…' : !online ? 'Needs a connection' : editing ? 'Save changes' : 'Save and share'}</Button>
     </>
   );
 
@@ -234,6 +258,15 @@ export function ProgramSheet({ open, onClose, mode, patientId, bundle, startFrom
   return (
     <>
       <SheetDialog open={open && !handOver} wide="xl" title={editing ? `Edit home program · ${bundle?.patientName ?? ''}` : 'New home program'} onClose={close} busy={busy} error={error} footer={footer}>
+        {changedElsewhere && (
+          <div role="alert" className="mb-3 space-y-2 rounded-lg border border-[var(--amber)] bg-[var(--paper)] p-3 text-sm text-[var(--ink)]">
+            <p>
+              Someone else changed this program while you had it open{changedElsewhere.program.status !== openedStatus.current ? `, and it is now ${changedElsewhere.program.status}` : ''}. Nothing was saved, so
+              their changes are safe. Note what you changed, then open the newest version and make your changes there.
+            </p>
+            <Button type="button" className={btnSecondary} onClick={openNewest}>Open the newest version</Button>
+          </div>
+        )}
         {!editing && mode === 'new' && limit != null && activeCount != null && <p className="-mt-1 mb-3 text-xs text-[var(--muted)]">{PLAN_TIER_LABELS[ent.tier]} plan · {activeCount} of {limit} active programs</p>}
         <div className="grid grid-cols-1 gap-5 desktop:grid-cols-[minmax(0,1fr)_19rem]">
           <div className="min-w-0 space-y-4">

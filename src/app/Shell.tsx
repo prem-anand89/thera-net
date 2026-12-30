@@ -49,6 +49,8 @@ import { AccountMenu } from './AccountMenu';
 import { useTeamLeaveNav } from '@/features/leave/useTeamLeaveNav';
 import { ClinicSwitcher } from './ClinicSwitcher';
 import { ForeignPendingScreen } from './ForeignPendingScreen';
+import { RemovedFromClinicScreen } from './RemovedFromClinicScreen';
+import { readRemoved } from '@/sync/lostClinic';
 import { purgeAllButOutbox } from './unsyncedWork';
 import { PreparingEscape } from './PreparingEscape';
 import {
@@ -129,6 +131,9 @@ export function Shell() {
   });
   const [syncKicked, setSyncKicked] = useState(false);
   const [foreignPending, setForeignPending] = useState<number | null>(null);
+  const removedFrom = useLiveQuery(readRemoved, []);
+  // Which person asked to set up a clinic after being removed from theirs; someone else signing in starts over.
+  const [ownClinicFor, setOwnClinicFor] = useState<string | null>(null);
   const sync = useSyncExternalStore(syncStatus.subscribe, () => syncStatus.get());
 
   const { clinics, clinic, status: clinicStatus } = useActiveClinic();
@@ -405,6 +410,11 @@ export function Shell() {
           {syncKicked && !initialSyncSettled && <PreparingEscape error={sync.error} />}
         </AppLoading>
       );
+    }
+
+    // Removed from their last clinic: say that, and keep unsent work within reach, before offering a new clinic.
+    if (removedFrom && removedFrom.length > 0 && ownClinicFor !== userId) {
+      return <RemovedFromClinicScreen names={removedFrom.map((c) => c.name)} onCreateClinic={() => setOwnClinicFor(userId)} />;
     }
 
     // Confirmed zero clinics for this account — show clinic creation form

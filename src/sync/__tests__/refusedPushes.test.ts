@@ -20,13 +20,17 @@ vi.mock('@/lib/supabase', () => ({
         if (refused) return { error: refused };
         const now = server.rows.get(`${table}:${row.id}`);
         // protect_invoiced_visit
-        if (table === 'visits' && now?.invoice_id && ['invoice_id', 'actual_bill_paise', 'service_catalog_id'].some((c) => now[c] !== row[c])) {
+        if (table === 'visits' && now?.invoice_id && ['invoice_id', 'actual_bill_paise', 'service_catalog_id', 'deleted'].some((c) => now[c] !== row[c])) {
           return { error: { code: 'P0001', message: `visit is on issued invoice ${now.invoice_id}; financial fields are frozen` } };
         }
         server.rows.set(`${table}:${row.id}`, { ...now, ...row });
         return { error: null };
       },
       select: () => ({
+        in: async (col: string, ids: string[]) =>
+          server.offlineReads
+            ? { data: null, error: { message: 'boom' } }
+            : { data: [...server.rows].filter(([k, r]) => k.startsWith(`${table}:`) && ids.includes(r[col] as string)).map(([, r]) => r), error: null },
         eq: (_: string, id: string) => ({
           maybeSingle: async () =>
             server.offlineReads ? { data: null, error: { message: 'boom' } } : { data: server.rows.get(`${table}:${id}`) ?? null, error: null },
@@ -120,7 +124,9 @@ describe('a visit edited here and billed on another device', () => {
     server.offlineReads = true;
     await push();
     expect((await db.visits.get('v1'))?.treatmentNotes).toBe('Mine');
-    expect((await db.outbox.toArray())[0]).toMatchObject({ errorCode: 'P0001' });
+    // Not even tried: it could not be compared with the server's version.
+    expect(server.sent).toEqual([]);
+    expect(await db.outbox.count()).toBe(1);
     server.offlineReads = false;
     await push();
     expect(await db.outbox.count()).toBe(0);

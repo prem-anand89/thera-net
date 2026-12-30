@@ -12,6 +12,7 @@ import { formatDateDM, formatDateDMY } from '@/domain/fiscalYear';
 import { STAFF_ROLE_KINDS, STAFF_ROLE_LABELS, staffRoleLabel, type ClinicStaff, type StaffRoleKind } from '@/domain/clinicStaff';
 import type { Clinic, Therapist } from '@/domain/types';
 import { publicLogoUrl } from '@/lib/supabase';
+import { upcomingBookings } from '@/domain/schedule';
 import { toFriendlyMessage } from '@/lib/errors';
 import { clearTherapistSignature } from '@/services/therapistSignatureService';
 import { isUnlinked } from '@/features/settings/teamLinking';
@@ -262,6 +263,12 @@ export function AccessCard({
   const [error, setError] = useState<string | null>(null);
   const roleDraft = rolePicked ?? role;
   const treatsNow = treatsAfterSave(role, person, treatsBoxStart(person));
+  // Leaving the schedule by a change of role or an unticked box deserves the same warning as Stop treating patients.
+  const leavingId = editing && therapist && treatsNow && !treatsAfterSave(roleDraft, person, treats) ? therapist.id : null;
+  const booked = useLiveQuery(
+    async () => (leavingId ? upcomingBookings(await repos.appointments.listByClinic(env.clinic.id), leavingId) : 0),
+    [leavingId, env.clinic.id]
+  );
 
   function open() {
     setRolePicked(null);
@@ -408,6 +415,12 @@ export function AccessCard({
               </div>
               <input id="person-shared-desk" type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} className="h-4 w-4 cursor-pointer rounded accent-[var(--teal)]" />
             </div>
+          )}
+          {leavingId && (
+            <p role="status" className="text-xs text-[var(--amber-strong)]">
+              {therapist?.name} will leave the schedule.
+              {booked ? ` They still have ${booked} upcoming ${booked === 1 ? 'appointment' : 'appointments'}: reassign or cancel ${booked === 1 ? 'it' : 'them'} separately.` : ''}
+            </p>
           )}
           <ErrorNote message={error} />
           <EditFooter saving={saving} onCancel={() => setEditing(false)} onSave={() => void save()} saveLabel={inviting ? 'Send invite' : undefined} />

@@ -407,6 +407,7 @@ describe('ProgramSheet: editing a live program', () => {
 
   it('saving updates the same program with its row ids, keeps its status and sends the check-in date', async () => {
     const user = userEvent.setup();
+    listPatientPrograms.mockResolvedValue([bundle()]);
     const { onSaved, onClose } = renderSheet({ mode: 'edit', bundle: bundle() });
     await user.click(screen.getByRole('button', { name: 'Remove Quad Sets' }));
     await user.click(saveButton());
@@ -419,6 +420,28 @@ describe('ProgramSheet: editing a live program', () => {
     expect(onSaved).toHaveBeenCalledWith({ mode: 'edit', programId: 'p1', patientId: 'pt1', title: 'Right knee' });
     expect(onClose).toHaveBeenCalled();
     expect(createProgram).not.toHaveBeenCalled();
+  });
+
+  it('does not save over what someone else changed meanwhile, and carries on from the newest version', async () => {
+    const user = userEvent.setup();
+    const newer = bundle({ status: 'completed', items: [pItem('x1', 'Quad Sets', 'activation'), pItem('x2', 'Squat'), pItem('x3', 'Bridge')] });
+    listPatientPrograms.mockResolvedValue([newer]);
+    const { onSaved, onClose } = renderSheet({ mode: 'edit', bundle: bundle() });
+    await user.click(screen.getByRole('button', { name: 'Remove Quad Sets' }));
+    await user.click(saveButton());
+    expect(await screen.findByText(/Someone else changed this program while you had it open, and it is now completed/)).toBeInTheDocument();
+    expect(updateProgram).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(saveButton()).toBeDisabled();
+    // Their exercise is there; the edit is made again on top of it and saved.
+    await user.click(screen.getByRole('button', { name: 'Open the newest version' }));
+    await user.click(screen.getByRole('button', { name: 'Remove Quad Sets' }));
+    await user.click(saveButton());
+    await waitFor(() => expect(updateProgram).toHaveBeenCalled());
+    const input = updateProgram.mock.calls[0][0];
+    expect(input.status).toBe('completed');
+    expect(input.items.map((i: { id: string }) => i.id)).toEqual(['x2', 'x3']);
   });
 
   it('the picker leaves the program being edited out of the earlier programs', async () => {
@@ -496,6 +519,7 @@ describe('ProgramSheet: addItems (from an assessment)', () => {
     const user = userEvent.setup();
     const b = bundle();
     const first = b.program.items[0];
+    listPatientPrograms.mockResolvedValue([b]);
     renderSheet({ mode: 'edit', bundle: b, addItems: [lib(first.sourceExerciseId ?? 'zz', 'Duplicate'), lib('new1', 'Bridge')] });
     expect(saveButton()).toBeEnabled();
     await user.click(saveButton());
