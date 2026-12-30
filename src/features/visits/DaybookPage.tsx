@@ -5,6 +5,8 @@ import { useClinic } from '@/app/clinicContext';
 import { useDepartment } from '@/app/DepartmentContext';
 import { paymentsForDepartment, advancesForDepartment } from '@/domain/departmentMoney';
 import { repos } from '@/services';
+import { localDateTime } from '@/domain/schedule';
+import { useToday } from '@/lib/useToday';
 import { formatAmount } from '@/domain/money';
 import { formatDateDMY, currentWeekRange } from '@/domain/fiscalYear';
 import { th, td, tdNum, thNum, SectionCard, Pill, chipSelectChevron } from '@/components/ui';
@@ -25,7 +27,8 @@ export function DaybookPage() {
     () => new Map((therapists ?? []).map((t) => [t.id, t.name])),
     [therapists]
   );
-  const todayIso = useMemo(() => toIsoDate(new Date()), []);
+  // Changes at midnight on a page left open, and every range below follows it.
+  const todayIso = useToday();
   const [from, setFrom] = useState(todayIso);
   const [to, setTo] = useState(todayIso);
   const [preset, setPreset] = useState<DatePreset>('today');
@@ -37,25 +40,25 @@ export function DaybookPage() {
   const methodText = (m: string) => (m === 'partner' ? paymentMethodLabel('partner', clinic) : m.toUpperCase());
 
   const yesterdayIso = useMemo(() => {
-    const d = new Date();
+    const d = localDateTime(todayIso, '00:00');
     d.setDate(d.getDate() - 1);
     return toIsoDate(d);
-  }, []);
+  }, [todayIso]);
 
-  const weekRange = useMemo(() => currentWeekRange(new Date()), []);
+  const weekRange = useMemo(() => currentWeekRange(localDateTime(todayIso, '00:00')), [todayIso]);
 
   const monthRange = useMemo(() => {
-    const now = new Date();
+    const now = localDateTime(todayIso, '00:00');
     const mFrom = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
     return { from: mFrom, to: toIsoDate(now) };
-  }, []);
+  }, [todayIso]);
 
   const lastMonthRange = useMemo(() => {
-    const now = new Date();
+    const now = localDateTime(todayIso, '00:00');
     const lmFrom = toIsoDate(new Date(now.getFullYear(), now.getMonth() - 1, 1));
     const lmTo = toIsoDate(new Date(now.getFullYear(), now.getMonth(), 0));
     return { from: lmFrom, to: lmTo };
-  }, []);
+  }, [todayIso]);
 
   useEffect(() => {
     if (preset === 'today') {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Program, ProgramItem, ProgramLog, SessionsPerDay } from '@/domain/hep';
 import type { ProgramBundle, SessionFeedback } from '@/services/hepService';
-import { buildProgramRow, countAttentionPrograms, countBuckets, filterRows, hasClinicPainAlert, lastActiveLabel, matchesProgramSearch, sortRows } from './programRows';
+import { buildProgramRow, countAttentionPrograms, countBuckets, filterRows, hasClinicPainAlert, lastActiveLabel, matchesProgramSearch, sortRows, extendChoices } from './programRows';
 
 const TODAY = '2026-11-13';
 const item = (id: string, over: Partial<ProgramItem> = {}): ProgramItem => ({
@@ -178,5 +178,20 @@ describe('ending this week, strip and phone', () => {
     expect(hasClinicPainAlert([{ status: 'active', painReviewedThrough: '2026-11-13T10:00:00Z', feedback: [{ painScore: 8, createdAt: '2026-11-13T11:00:00Z' }] }])).toBe(true);
     expect(hasClinicPainAlert([{ status: 'completed', painReviewedThrough: null, feedback: [{ painScore: 10, createdAt: '2026-11-13T09:00:00Z' }] }])).toBe(false);
     expect(hasClinicPainAlert([{ status: 'active', painReviewedThrough: null, feedback: [{ painScore: 6, createdAt: '2026-11-13T09:00:00Z' }] }])).toBe(false);
+  });
+});
+
+describe('extendChoices', () => {
+  it('goes on from the last day of a running program', () => {
+    expect(extendChoices('2026-12-01', 14, '2026-12-05')).toEqual([
+      { days: 7, endsOn: '2026-12-21' }, { days: 14, endsOn: '2026-12-28' }, { days: 28, endsOn: '2027-01-11' },
+    ]);
+  });
+  it('an ended program starts again today: 14 days counting today', () => {
+    expect(extendChoices('2026-11-01', 28, '2026-12-30')[1]).toEqual({ days: 14, endsOn: '2027-01-12' });
+  });
+  it('what goes past 90 days from the start cannot be chosen', () => {
+    expect(extendChoices('2026-12-01', 80, '2026-12-05').map((c) => c.endsOn)).toEqual(['2027-02-25', null, null]);
+    expect(extendChoices('2026-06-01', 28, '2026-12-30').every((c) => c.endsOn == null)).toBe(true);
   });
 });

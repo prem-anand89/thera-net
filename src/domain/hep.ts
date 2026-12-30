@@ -467,6 +467,11 @@ export function addDaysISO(dateStr: string, days: number): string {
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 }
 
+/** The number the therapist last chose: the schedule's latest entry, which may only start tomorrow. */
+export function chosenSessionsPerDay(item: Pick<ProgramItem, 'sessionsPerDay' | 'sessionsSchedule'>): SessionsPerDay {
+  return sessionsPerDayOnDate(item, '9999-12-31');
+}
+
 /** The number of sessions an exercise had on a date, from its schedule (the entry in force that day). */
 export function sessionsPerDayOnDate(item: Pick<ProgramItem, 'sessionsPerDay' | 'sessionsSchedule'>, date: string): SessionsPerDay {
   if (!item.sessionsSchedule || item.sessionsSchedule.length === 0) return item.sessionsPerDay;

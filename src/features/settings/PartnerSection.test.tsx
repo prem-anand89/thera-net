@@ -245,3 +245,17 @@ describe('PartnerSection: a different split by place', () => {
     expect(partnerSplitChanged(b, { ...b, placeSplits: { home: { mode: 'same' } } })).toBe(false);
   });
 });
+
+describe('the share and the tax stay between 0 and 100', () => {
+  it('a slip like 150 or -10 can never be saved', async () => {
+    clinicRef.current = { ...base, hasPartner: true, careLocations: ['clinic'] };
+    render(<PartnerSection onDirtyChange={() => {}} allowed />);
+    const [share, tax] = screen.getAllByRole('spinbutton') as HTMLInputElement[];
+    fireEvent.change(share, { target: { value: '150' } });
+    expect(share.value).toBe('100');
+    fireEvent.change(tax, { target: { value: '-10' } });
+    expect(tax.value).toBe('0');
+    fireEvent.change(tax, { target: { value: '110' } });
+    expect(tax.value).toBe('100');
+  });
+});

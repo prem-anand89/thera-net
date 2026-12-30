@@ -25,6 +25,7 @@ const mockClinic = {
   bookingStartHour: 9,
   bookingEndHour: 17,
   closedWeekdays: [0],
+  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   departmentHours: {
     home: {
       startHour: 7,

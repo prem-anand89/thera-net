@@ -36,7 +36,8 @@ vi.mock('@/services', () => ({
   paymentService: { invoiceBalance: () => undefined },
   directPaymentService: { logPayment: (...a: unknown[]) => logPayment(...a) },
 }));
-vi.mock('@/sync/engine', () => ({ syncEngine: { sync: async () => undefined } }));
+let onSync: () => void = () => {};
+vi.mock('@/sync/engine', () => ({ syncEngine: { sync: async () => undefined, syncAndWait: async () => onSync() } }));
 vi.mock('@/components/UpiQrModal', () => ({ ShowUpiQrButton: () => null }));
 
 import { TakePaymentDialog } from './TakePaymentDialog';
@@ -80,6 +81,23 @@ describe('TakePaymentDialog received date', () => {
     fireEvent.change(screen.getByLabelText('Date received'), { target: { value: '2026-10-01' } });
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(logPayment).toHaveBeenCalledWith('c1', 'v1', 50000, 'cash', '2026-10-01', null);
+  });
+});
+
+describe('TakePaymentDialog when someone else has just collected', () => {
+  beforeEach(() => logPayment.mockReset().mockResolvedValue(undefined));
+  afterEach(() => {
+    cleanup();
+    onSync = () => {};
+  });
+
+  it('waits for a fresh sync, finds the other payment and records nothing', async () => {
+    open();
+    // The other collector's payment arrives only with a sync that starts after Save is pressed.
+    onSync = () => { mockPaid = 50000; };
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/Already collected by someone else/)).toBeInTheDocument();
+    expect(logPayment).not.toHaveBeenCalled();
   });
 });
 

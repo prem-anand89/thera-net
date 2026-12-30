@@ -19,7 +19,7 @@ export function cleanPlaceSplits(value: PlaceSplits | null | undefined): PlaceSp
 }
 
 /** A typed % kept inside 0–100 (blank or not a number = 0), so a place rule can never give out more than the bill. */
-const pct0to100 = (text: string) => Math.min(100, Math.max(0, Number(text) || 0));
+export const pct0to100 = (text: string) => Math.min(100, Math.max(0, Number(text) || 0));
 
 export function PlaceSplitFields({
   places,

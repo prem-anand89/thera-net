@@ -27,6 +27,7 @@ export interface ProgramRow {
   therapistId: string | null;
   therapistName: string | null;
   status: ProgramStatus;
+  startDate: string;
   /** Active, but its last day has passed: waits for a decision (extend, complete, prescribe next). */
   ended: boolean;
   startedLabel: string;
@@ -140,6 +141,7 @@ export function buildProgramRow(bundle: ProgramBundle, opts: { today: string; wi
     patientName: bundle.patientName,
     patientPhone: bundle.patientPhone,
     title: program.title,
+    startDate: program.startDate,
     therapistId: program.therapistId,
     therapistName: bundle.therapistName,
     status: program.status,
@@ -222,4 +224,25 @@ export function telHref(phone: string | null | undefined, countryCode: string): 
   const { code, national } = splitPhone(phone, countryCode);
   const digits = `${code}${national}`.replace(/[^\d+]/g, '');
   return /\d/.test(digits) ? `tel:${digits}` : null;
+}
+
+/** A program runs at most this many days from its first day (the server's rule, `extend_program`). */
+const MAX_PROGRAM_DAYS = 90;
+
+export interface ExtendChoice {
+  days: number;
+  /** The program's new last day, or null when the length no longer fits. */
+  endsOn: string | null;
+}
+
+/**
+ * What each length would do, by the server's own rule: a running program goes on from its last day, one that has ended
+ * starts again today.
+ */
+export function extendChoices(startDate: string, durationDays: number, today: string): ExtendChoice[] {
+  const used = Math.max(durationDays, daysBetween(startDate, today));
+  return EXTEND_DAYS.map((days) => ({
+    days,
+    endsOn: used + days > MAX_PROGRAM_DAYS ? null : addDaysISO(startDate, used + days - 1),
+  }));
 }

@@ -32,6 +32,7 @@ export const PAYMENT_CHIP: Record<
   { tone: 'green' | 'amber' | 'rust' | 'slate' }
 > = {
   paid: { tone: 'green' },
+  overpaid: { tone: 'amber' },
   partial: { tone: 'amber' },
   due: { tone: 'amber' },
   overdue: { tone: 'rust' },

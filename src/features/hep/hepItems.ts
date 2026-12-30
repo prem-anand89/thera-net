@@ -1,6 +1,6 @@
 // The exercise rows inside a template or a program, as the editors hold them. An item is a COPY of the exercise at the
 // moment it was added (never a link), so later edits to the Library never change a template or a patient's program.
-import { isMainType, SESSION_ORDER, type Exercise, type ExercisePhase, type ExerciseTemplateItem, type ProgramItem } from '@/domain/hep';
+import { chosenSessionsPerDay, isMainType, SESSION_ORDER, type Exercise, type ExercisePhase, type ExerciseTemplateItem, type ProgramItem } from '@/domain/hep';
 import { estimateSessionMinutes } from '@/domain/hep';
 import type { DoseValue } from '@/domain/hepDose';
 import type { HepItemInput } from '@/services/hepService';
@@ -42,7 +42,15 @@ export function templateItemToInput(ti: ExerciseTemplateItem): HepItemInput {
 
 /** A program item as the program sheet edits it: it keeps its id, so a save updates it instead of replacing it. */
 export function programItemToInput(pi: ProgramItem): HepItemInput {
-  return { ...templateItemToInput(pi as unknown as ExerciseTemplateItem), id: pi.id, specialInstructions: pi.specialInstructions };
+  return {
+    ...templateItemToInput(pi as unknown as ExerciseTemplateItem),
+    id: pi.id,
+    specialInstructions: pi.specialInstructions,
+    // `sessionsPerDay` on the row is the number from before the last change; the schedule holds the one in force, and a
+    // change always starts the day after it is made. So the last entry is what the therapist chose: loading anything
+    // else would put the old number back on the next save.
+    sessionsPerDay: chosenSessionsPerDay(pi),
+  };
 }
 
 export function itemDose(item: HepItemInput): DoseValue {

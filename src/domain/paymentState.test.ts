@@ -153,6 +153,18 @@ describe('paymentStatusShortPhrase', () => {
 });
 
 describe('paymentBadge', () => {
+  it('says so when more came in than was billed, with or without a bill', () => {
+    for (const state of ['collected_no_receipt', 'paid'] as const) {
+      const b = paymentBadge({ state, billPaise: 100000, collectedPaise: 200000, visitDate: '2026-12-01' });
+      expect(b.kind).toBe('overpaid');
+      expect(b.label).toBe('Paid ₹1,000 extra');
+      expect(b.title).toContain('collected twice');
+    }
+    expect(paymentBadge({ state: 'paid', billPaise: 100000, collectedPaise: 100000, visitDate: '2026-12-01' }).kind).toBe('paid');
+    // Marked paid without the money recorded is not overpaid.
+    expect(paymentBadge({ state: 'paid', billPaise: 100000, collectedPaise: 0, visitDate: '2026-12-01' }).label).toBe('Paid');
+  });
+
   const asOf = new Date('2026-03-01T00:00:00.000Z');
 
   it('paid → kind paid, regardless of amounts', () => {

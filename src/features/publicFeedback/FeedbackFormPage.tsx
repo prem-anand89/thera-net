@@ -22,6 +22,9 @@ export function FeedbackFormPage() {
   const [clinicLogo, setClinicLogo] = useState<string | null>(null);
   const [checking, setChecking] = useState(true);
   const [invalid, setInvalid] = useState(false);
+  /** Not loaded (no connection, server busy): offers Try again. Says nothing about whether the link is good. */
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
@@ -40,7 +43,10 @@ export function FeedbackFormPage() {
       const { data, error: rpcError } = await supabase.rpc('get_feedback_request_by_token', {
         p_token: token,
       });
-      if (rpcError || !data) {
+      // The server's own refusal has the code P0001 with its one generic message; anything else never reached an answer.
+      if (rpcError && !(rpcError.code === 'P0001' && /invalid or has expired/i.test(rpcError.message))) {
+        setLoadFailed(true);
+      } else if (rpcError || !data) {
         setInvalid(true);
       } else {
         const info = data as { clinicName: string; logoPath: string | null };
@@ -49,7 +55,7 @@ export function FeedbackFormPage() {
       }
       setChecking(false);
     })();
-  }, [token]);
+  }, [token, attempt]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -81,6 +87,27 @@ export function FeedbackFormPage() {
 
   if (checking) {
     return <Centered>Loading…</Centered>;
+  }
+
+  if (loadFailed) {
+    return (
+      <Centered>
+        <div className="space-y-4" role="alert">
+          <p className="text-sm text-[var(--ink)]">Couldn’t load the feedback form. Check your internet connection and try again.</p>
+          <button
+            type="button"
+            className={btnPrimary}
+            onClick={() => {
+              setLoadFailed(false);
+              setChecking(true);
+              setAttempt((n) => n + 1);
+            }}
+          >
+            Try again
+          </button>
+        </div>
+      </Centered>
+    );
   }
 
   if (invalid) {
