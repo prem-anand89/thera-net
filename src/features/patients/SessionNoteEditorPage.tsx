@@ -99,6 +99,9 @@ export function SessionNoteEditorPage({ onNoteIdTaken }: { onNoteIdTaken?: (note
 
   if (editor.patient === undefined) return null;
 
+  // No header for a note that isn't this patient's: only the "not found" line, with the way back.
+  if (editor.notFound) return <SessionNoteEditorView patientId={patientId} editor={editor} backTo={backTo} />;
+
   const alerts = editor.latestAssessment ? safetyAlerts(editor.latestAssessment) : [];
   const hasRedAlert = alerts.some((a) => a.label === 'Red flag');
   const dateLabel = formatDateDM(

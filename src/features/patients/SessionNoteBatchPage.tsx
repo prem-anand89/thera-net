@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { PatientProfileBackTarget } from '@/app/router';
@@ -42,6 +42,7 @@ export function SessionNoteBatchPage() {
   // how the staleness check below tells "we just completed this ourselves"
   // apart from "someone else completed it while we were elsewhere".
   const [noteIdByVisit, setNoteIdByVisit] = useState<Record<string, string>>({});
+  const leavingRef = useRef(false);
   const [autoSkipped, setAutoSkipped] = useState<string[]>([]);
 
   const visitIdsKey = visitIds.join(',');
@@ -109,6 +110,17 @@ export function SessionNoteBatchPage() {
   const visitDate = visitById.get(currentVisitId)?.visitDate;
   const resolvedNoteId = noteIdByVisit[currentVisitId];
 
+  /** Skip and Prev close this visit's editor, so what was typed is saved first. An untouched note saves nothing. */
+  async function leaveVisit(flushDraft: () => Promise<boolean>, go: () => void) {
+    if (leavingRef.current) return;
+    leavingRef.current = true;
+    try {
+      if ((await flushDraft()) || confirm('This note could not be saved. Leave it anyway?')) go();
+    } finally {
+      leavingRef.current = false;
+    }
+  }
+
   return (
     <div>
       <header className="app-header">
@@ -149,13 +161,14 @@ export function SessionNoteBatchPage() {
         onSaved={() => setCurrentIndex((i) => i + 1)}
         primaryActionLabel={isLast ? 'Save & Finish' : 'Save & Next'}
         secondaryActionLabel={isLast ? 'Save draft & Finish' : 'Save draft & Next'}
-        extraActions={
+        extraActions={({ flushDraft, busy }) => (
           <>
             {currentIndex > 0 && (
               <button
                 type="button"
                 className="btn-secondary"
-                onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
+                disabled={busy}
+                onClick={() => void leaveVisit(flushDraft, () => setCurrentIndex((i) => Math.max(0, i - 1)))}
               >
                 ← Prev
               </button>
@@ -163,12 +176,13 @@ export function SessionNoteBatchPage() {
             <button
               type="button"
               className="btn-secondary"
-              onClick={() => setCurrentIndex((i) => i + 1)}
+              disabled={busy}
+              onClick={() => void leaveVisit(flushDraft, () => setCurrentIndex((i) => i + 1))}
             >
               Skip
             </button>
           </>
-        }
+        )}
       />
     </div>
   );

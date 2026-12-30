@@ -1963,6 +1963,12 @@ function AssessmentEditorInner({ onNoteIdTaken }: { onNoteIdTaken?: (noteId: str
         </div>
       )}
 
+      {editor.episodeLinked && (
+        <p role="status" data-testid="episode-linked" className="mt-3 text-sm text-[var(--muted)]">
+          This note had no treatment episode, so it is now part of the current one.
+        </p>
+      )}
+
       {editor.error && (
         <div className="mt-3">
           <ErrorNote message={editor.error} />

@@ -46,6 +46,8 @@ export interface AssessmentEditorState {
   ready: boolean;
   /** `/notes/$noteId` names a note that is not on this device (yet) or belongs to another patient: nothing is shown or saved. */
   notFound: boolean;
+  /** This draft had no treatment episode and joined the current one when it was saved. */
+  episodeLinked?: boolean;
   patient: Patient | undefined;
   therapists: Therapist[] | undefined;
   canViewClinicalNotes: boolean;
@@ -197,6 +199,8 @@ export function useAssessmentEditor({
   const noteIdRef = useRef<string | undefined>(noteId);
   const saveChainRef = useRef<Promise<unknown>>(Promise.resolve());
   const [saveTick, setSaveTick] = useState(0);
+  const episodeRef = useRef<string | null>(null);
+  const [episodeLinked, setEpisodeLinked] = useState(false);
   const userEditedTherapistRef = useRef(false);
   const latestPayloadRef = useRef(payload);
   latestPayloadRef.current = payload;
@@ -359,6 +363,7 @@ export function useAssessmentEditor({
       const latestPrior = latestCompletedAssessment(priorAll, note.id);
       hydratedNoteIdRef.current = note.id;
       noteIdRef.current = note.id;
+      episodeRef.current = note.enrollmentId;
       setEnrollmentId(note.enrollmentId);
       const mode = note.noteMode === 'followup' ? 'followup' : 'initial';
       setNoteMode(mode);
@@ -430,6 +435,7 @@ export function useAssessmentEditor({
       );
       const mode = await consultationNoteService.heavyModeFor(enrollment.id);
       if (cancelled) return;
+      episodeRef.current = enrollment.id;
       setEnrollmentId(enrollment.id);
       setNoteMode(mode);
 
@@ -505,6 +511,7 @@ export function useAssessmentEditor({
       pathwayFrom: latestPathwayNote(priorAll, enrollment.id),
       today: clinicToday({ timezone: clinic.timezone }),
     });
+    episodeRef.current = enrollment.id;
     setEnrollmentId(enrollment.id);
     setNoteMode(mode);
     setPrevious(prevPayload);
@@ -559,7 +566,7 @@ export function useAssessmentEditor({
       finishEditing?: boolean;
     }) => {
       const { nextStatus, explicit, skipRedFlagConfirm, stay, finishEditing } = options;
-      if (readOnly || !enrollmentId || notFound) return false;
+      if (readOnly || !ready || notFound) return false;
       if (!therapistId) {
         if (explicit) setError('Choose the attending therapist before saving.');
         return false;
@@ -611,6 +618,13 @@ export function useAssessmentEditor({
           await previousSave.catch(() => undefined);
           const id = noteIdRef.current ?? persistedNoteId ?? existingNote?.id ?? crypto.randomUUID();
           noteIdRef.current = id;
+          // A draft with no episode joins the current one. A completed note keeps none: the server never lets its episode change.
+          if (!episodeRef.current && status !== 'completed') {
+            const current = await consultationNoteService.getOrCreateActiveEnrollment(clinic.id, patientId);
+            episodeRef.current = current.id;
+            setEnrollmentId(current.id);
+            setEpisodeLinked(true);
+          }
           return consultationNoteService.saveAssessmentV14(
             {
               id,
@@ -619,7 +633,7 @@ export function useAssessmentEditor({
               therapistId,
               visitId: existingNote?.visitId ?? visitId ?? null,
               appointmentId: existingNote?.appointmentId ?? appointmentId ?? null,
-              enrollmentId,
+              enrollmentId: episodeRef.current,
               noteMode,
               authorizedSessionCount: null,
               reopenedAt,
@@ -665,7 +679,7 @@ export function useAssessmentEditor({
     [
       readOnly,
       notFound,
-      enrollmentId,
+      ready,
       therapistId,
       status,
       reopenedAt,
@@ -689,7 +703,7 @@ export function useAssessmentEditor({
   );
 
   useEffect(() => {
-    if (!ready || readOnly || !enrollmentId || !therapistId) return;
+    if (!ready || readOnly || !therapistId) return;
     if (!isDirtyRef.current) return;
     if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
     autosaveTimerRef.current = setTimeout(() => {
@@ -698,7 +712,7 @@ export function useAssessmentEditor({
     return () => {
       if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
     };
-  }, [payload, ready, readOnly, enrollmentId, therapistId, status, persistDraft, saveTick]);
+  }, [payload, ready, readOnly, therapistId, status, persistDraft, saveTick]);
 
   // Save straight away when the app is backgrounded or the page is closed: iPadOS can drop a hidden tab before the
   // 2.5 s autosave fires, and it does not reliably show the leave-page warning.
@@ -706,7 +720,7 @@ export function useAssessmentEditor({
   flushRef.current = () => {
     // A Save or Complete already under way has this content; a draft save queued behind Complete would undo it.
     if (busy) return;
-    if (!ready || readOnly || !enrollmentId || !therapistId || !isDirtyRef.current) return;
+    if (!ready || readOnly || !therapistId || !isDirtyRef.current) return;
     void persistDraft({ nextStatus: status === 'completed' ? 'completed' : 'draft', explicit: false });
   };
   useEffect(() => {
@@ -805,6 +819,7 @@ export function useAssessmentEditor({
 
   return {
     ready,
+    episodeLinked,
     notFound,
     patient,
     therapists,

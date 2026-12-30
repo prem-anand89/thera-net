@@ -350,6 +350,15 @@ completed note. Changes save as you go." with **Finish editing** (replacing
 **Finish editing** saves with `{ finishEditing: true }` (clearing `reopenedAt`),
 locks the editor again, and shows the **Session note completed** banner.
 
+**Never losing a note (2026-12-30, no migration).** `useSessionNoteEditor` saves like the assessment editor: one write
+at a time under one note id (`noteIdRef`, `saveChainRef`), so an autosave and **Complete** never make two notes; words
+typed during an autosave are saved next; **Save draft** writes them before it leaves. **Complete** sends what the note
+holds when its write starts, and typing is not taken in during that write, because the server refuses changes to a
+completed note. A hidden or closing app saves at once, and **Skip** / **Prev** in "Write session notes" save first (and
+ask when that fails). A note id of another patient, or one not on this device, shows "not found" and is never saved.
+**No treatment episode** (session note or assessment): a draft joins the current episode at its next save and says so
+(`episodeLinked`); a completed note that is reopened keeps none, since the server never lets its episode change.
+
 **No heavy-first gate.** A light session note can be written for any visit
 at any time — there is no requirement for a completed heavy (initial/
 follow-up) assessment to exist first. (Billing & Notes Rebuild Phase 2

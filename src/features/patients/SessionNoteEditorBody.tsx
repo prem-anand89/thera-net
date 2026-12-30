@@ -141,7 +141,8 @@ export interface SessionNoteEditorViewProps {
   contextOpen?: boolean;
   primaryActionLabel?: string;
   secondaryActionLabel?: string;
-  extraActions?: ReactNode;
+  /** Extra buttons in the save bar. A function gets the editor, so a button that leaves the note can save it first. */
+  extraActions?: ReactNode | ((editor: Pick<SessionNoteEditor, 'flushDraft' | 'busy'>) => ReactNode);
 }
 
 /**
@@ -230,6 +231,22 @@ export function SessionNoteEditorView({
   useEffect(() => {
     if (editor.justCompleted && !batchMode) window.scrollTo?.(0, 0);
   }, [editor.justCompleted, batchMode]);
+
+  if (canViewClinicalNotes && editor.notFound) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-3 p-6 text-sm" data-testid="session-not-found">
+        <p className="text-[var(--muted)]">This note was not found or has not synced to this device yet.</p>
+        <Link
+          to="/patients/$patientId"
+          params={{ patientId }}
+          search={backTo ? { from: backTo } : undefined}
+          className="text-[var(--teal)] hover:underline"
+        >
+          Back to the patient
+        </Link>
+      </div>
+    );
+  }
 
   if (!ready || patient === undefined) return null;
 
@@ -547,6 +564,12 @@ export function SessionNoteEditorView({
                 </select>
               </label>
             </div>
+          )}
+
+          {editor.episodeLinked && (
+            <p role="status" data-testid="episode-linked" className="text-sm text-[var(--muted)]">
+              This note had no treatment episode, so it is now part of the current one.
+            </p>
           )}
 
           {error && (
@@ -1825,7 +1848,7 @@ export function SessionNoteEditorView({
                         ? 'Unsaved changes'
                         : 'Saved'}
                 </span>
-                {extraActions}
+                {typeof extraActions === 'function' ? extraActions(editor) : extraActions}
                 <Button
                   type="button"
                   className="btn-secondary"

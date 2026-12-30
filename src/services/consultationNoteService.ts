@@ -254,7 +254,8 @@ export function createConsultationNoteService(repos: Repos) {
         therapistId: UUID;
         visitId: UUID | null;
         appointmentId?: UUID | null;
-        enrollmentId: UUID;
+        /** Null only for a completed note that never had an episode: the server does not let that change. */
+        enrollmentId: UUID | null;
         noteMode: 'initial' | 'followup';
         authorizedSessionCount: number | null;
         reopenedAt?: string | null;
@@ -334,7 +335,8 @@ export function createConsultationNoteService(repos: Repos) {
         visitId: UUID | null;
         /** Arrived appointment / walk-in the note was started from before a visit existed (same as the assessment saves). */
         appointmentId?: UUID | null;
-        enrollmentId: UUID;
+        /** Null only for a completed note that never had an episode: the server does not let that change. */
+        enrollmentId: UUID | null;
         authorizedSessionCount: number | null;
         reopenedAt?: string | null;
         editedAfterCompletionAt?: string | null;
