@@ -7,7 +7,7 @@ import { navBtn } from '@/features/leave/calendar/controls';
 import { useOpenOnToday } from '@/features/leave/calendar/useOpenOnToday';
 import { LEAVE_CHANGED_EVENT } from '@/features/leave/useTeamLeaveNav';
 import { PersonAvatar } from '@/features/team/PersonAvatar';
-import { LEAVE_TYPES, type LeaveRequest, type LeaveType } from '@/domain/leave';
+import { LEAVE_TYPES, approvedLeaveDays, joinLeaveParts, type LeaveRequest, type LeaveType } from '@/domain/leave';
 import type { LeavePart } from '@/domain/schedule';
 import type { Clinic } from '@/domain/types';
 import type { LeavePerson } from '@/features/leave/useLeavePeople';
@@ -68,20 +68,6 @@ function Summary({ row, never, started }: { row: RegisterRow; never: boolean; st
       {started && ` · started ${started}`}
     </>
   );
-}
-
-/** Approved leave days by roster key and date. */
-export function leaveDayMap(requests: readonly LeaveRequest[]): Map<string, Map<string, LeavePart>> {
-  const out = new Map<string, Map<string, LeavePart>>();
-  for (const r of requests) {
-    if (r.status !== 'approved') continue;
-    const key = r.therapistId ? `t:${r.therapistId}` : r.staffId ? `s:${r.staffId}` : '';
-    if (!key) continue;
-    const days = out.get(key) ?? new Map<string, LeavePart>();
-    for (const d of r.dayList) days.set(d.date, d.part);
-    out.set(key, days);
-  }
-  return out;
 }
 
 /**
@@ -204,19 +190,26 @@ export function MonthRegister({
         if (tracked.every((p) => p.closedOn(date))) closedDates.add(date);
       }
     }
-    return buildRegister({ year: y, month: m, zone, people: regPeople, sessions, leaveDaysByPerson: leaveDayMap(leave), closedDates, today: clinicToday(clinic, now), now });
+    return buildRegister({ year: y, month: m, zone, people: regPeople, sessions, leaveDaysByPerson: approvedLeaveDays(leave), closedDates, today: clinicToday(clinic, now), now });
   }, [sessions, tracking, people, leave, ym, zone, clinic, now]);
 
   const india = clinicCountryCode(clinic) === '+91';
-  // The type of approved leave by person and day. It also covers the days still to come, which the register leaves blank.
+  // The type (two for a day made of two halves) of approved leave by person and day. It also covers the days still to come, which the register leaves blank.
   const leaveOn = useMemo(() => {
-    const out = new Map<string, { type: LeaveType; part: LeavePart }>();
-    for (const r of leave) if (r.status === 'approved') for (const d of r.dayList) out.set(`${r.therapistId ? `t:${r.therapistId}` : `s:${r.staffId}`} ${d.date}`, { type: r.leaveType, part: d.part });
+    const out = new Map<string, { types: LeaveType[]; part: LeavePart }>();
+    for (const r of leave) {
+      if (r.status !== 'approved') continue;
+      for (const d of r.dayList) {
+        const key = `${r.therapistId ? `t:${r.therapistId}` : `s:${r.staffId}`} ${d.date}`;
+        const other = out.get(key);
+        out.set(key, { types: [...new Set([...(other?.types ?? []), r.leaveType])], part: joinLeaveParts(other?.part, d.part) });
+      }
+    }
     return out;
   }, [leave]);
   const codeOn = (key: string, date: string) => {
     const l = leaveOn.get(`${key} ${date}`);
-    return l && leaveTypeCode(l.type, india);
+    return l && leaveTypeCode(l.types[0], india);
   };
   const personBy = useMemo(() => new Map(people.map((p) => [p.key, p])), [people]);
   const firstBy = useMemo(() => new Map(tracking.map((t) => [`${t.kind === 'therapist' ? 't' : 's'}:${t.personId}`, t.firstSessionDay])), [tracking]);
@@ -262,7 +255,7 @@ export function MonthRegister({
     has((c) => c.check) && '?: needs a check.',
     has((c) => c.code === 'A') && 'A: absent with no leave.',
     (under || halfLeave) && `½: ${[under && 'under half the shift', halfLeave && 'half a day of leave'].filter(Boolean).join(', or ')}.`,
-    ...LEAVE_TYPES.filter((t) => shownLeave.some((l) => l.type === t)).map((t) => `${leaveTypeCode(t, india)}: ${leaveTypeWord(t, india).toLowerCase()}.`),
+    ...LEAVE_TYPES.filter((t) => shownLeave.some((l) => l.types.includes(t))).map((t) => `${leaveTypeCode(t, india)}: ${leaveTypeWord(t, india).toLowerCase()}.`),
     has((c) => c.code === 'WO' || c.code === 'H') && 'Grey: off or closed.',
   ]
     .filter(Boolean)
@@ -487,7 +480,7 @@ export function MonthRegister({
         own={monthRow !== null && isOwn(monthRow.key)}
         leaveWord={(date) => {
           const l = monthRow && leaveOn.get(`${monthRow.key} ${date}`);
-          return l ? `${leaveTypeWord(l.type, india)} leave${l.part === 'full' ? '' : ', half day'}` : 'Leave';
+          return l ? `${l.types.map((t, i) => (i === 0 ? leaveTypeWord(t, india) : leaveTypeWord(t, india).toLowerCase())).join(' and ')} leave${l.part === 'full' ? '' : ', half day'}` : 'Leave';
         }}
         onFix={(session) => {
           setBackTo(monthOf);

@@ -97,6 +97,23 @@ export function leaveDaysFor(input: {
     .map((date) => ({ date, part }));
 }
 
+/** Two leave parts of one day together: a morning and an afternoon asked for separately make a full day. */
+export const joinLeaveParts = (a: LeavePart | undefined, b: LeavePart): LeavePart => (a && a !== b ? 'full' : b);
+
+/** Approved leave by person key (`t:<id>` / `s:<id>`) and date, for the month register and its absence rule. */
+export function approvedLeaveDays(requests: readonly Pick<LeaveRequest, 'status' | 'therapistId' | 'staffId' | 'dayList'>[]): Map<string, Map<string, LeavePart>> {
+  const out = new Map<string, Map<string, LeavePart>>();
+  for (const r of requests) {
+    if (r.status !== 'approved') continue;
+    const key = r.therapistId ? `t:${r.therapistId}` : r.staffId ? `s:${r.staffId}` : '';
+    if (!key) continue;
+    const days = out.get(key) ?? new Map<string, LeavePart>();
+    for (const d of r.dayList) days.set(d.date, joinLeaveParts(days.get(d.date), d.part));
+    out.set(key, days);
+  }
+  return out;
+}
+
 /** Total days of a leave list (a half day is 0.5). */
 export function leaveDayTotal(days: readonly LeaveDay[]): number {
   return days.reduce((sum, d) => sum + (d.part === 'full' ? 1 : 0.5), 0);

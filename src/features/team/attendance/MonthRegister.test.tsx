@@ -250,3 +250,16 @@ describe('Month register', () => {
     spy.mockRestore();
   });
 });
+
+describe('Month register: two half days', () => {
+  const half = (part: 'am' | 'pm', leaveType: string) => ({ id: part, status: 'approved', therapistId: 'a', staffId: null, leaveType, startDate: '2026-12-16', endDate: '2026-12-16', dayList: [{ date: '2026-12-16', part }] });
+
+  it('a morning and an afternoon off on one day are a full day of leave, nothing absent', async () => {
+    tracking.mockResolvedValue([{ kind: 'therapist', personId: 'a', tracked: true, explicit: false, firstSessionDay: '2026-12-15' }]);
+    leaveApproved.mockResolvedValue([half('am', 'casual'), half('pm', 'sick')]);
+    await openMonth();
+    expect((await screen.findByLabelText(/Sama, 16 Dec, L/)).textContent).toBe('CL');
+    // The 17th and 18th are absences; the 16th is not half of one.
+    expect(screen.getByRole('button', { name: /Sama, all times/ }).textContent).toMatch(/1 in · 1 leave · 2 absent/);
+  });
+});
