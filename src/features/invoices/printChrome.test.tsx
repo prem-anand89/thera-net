@@ -87,6 +87,15 @@ describe('BillTotals', () => {
     expect(screen.queryByText('Subtotal')).toBeNull();
   });
 
+  it('dates the balance while something is due, and says nothing once it is paid', () => {
+    const base = { subtotalPaise: 120000, adjustmentPaise: 0, totalPaise: 120000, asOf: '2026-12-30' };
+    const { unmount } = render(<BillTotals {...base} ledger={{ rows: [], grossPaise: 120000, paidPaise: 50000, balancePaise: 70000, excessPaise: 0 }} />);
+    expect(screen.getByTestId('balance-as-of')).toHaveTextContent('as on 30/12/26');
+    unmount();
+    render(<BillTotals {...base} ledger={{ rows: [], grossPaise: 120000, paidPaise: 120000, balancePaise: 0, excessPaise: 0 }} />);
+    expect(screen.queryByTestId('balance-as-of')).toBeNull();
+  });
+
   it('shows the subtotal only with an adjustment, and says when nothing is paid', () => {
     render(
       <BillTotals

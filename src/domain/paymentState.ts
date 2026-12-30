@@ -186,6 +186,15 @@ export function paymentActions(state: VisitPaymentState): VisitPaymentAction[] {
   }
 }
 
+/**
+ * Whether "Give bill" applies: every visit that has no bill yet and something to bill, part-paid ones included (the bill
+ * then prints what was paid and the balance). `paymentActions` alone can't say this, since a part-paid visit reads the
+ * same with and without a bill.
+ */
+export function canGiveBill(state: VisitPaymentState, invoiceId: UUID | null | undefined): boolean {
+  return paymentActions(state).includes('issue_invoice') || (state === 'partially_collected' && !invoiceId);
+}
+
 /** How many days an unpaid balance sits before it reads as Overdue rather
  *  than just Due. Exported so it's changeable in one place later. */
 export const OVERDUE_AFTER_DAYS = 30;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  canGiveBill,
   computeVisitPaymentState,
   hasDue,
   isCollected,
@@ -314,5 +315,19 @@ describe('visitDuePaise / hasDue', () => {
   it('hasDue matches the states that owe money, partials included', () => {
     expect(['uninvoiced', 'outstanding', 'partially_collected'].every((s) => hasDue(s as never))).toBe(true);
     expect(['paid', 'collected_no_receipt', 'zero_session'].some((s) => hasDue(s as never))).toBe(false);
+  });
+});
+
+describe('canGiveBill', () => {
+  it('offers a bill for a part-paid visit until it has one', () => {
+    expect(canGiveBill('partially_collected', null)).toBe(true);
+    expect(canGiveBill('partially_collected', 'inv-1')).toBe(false);
+  });
+  it('is unchanged for every other state', () => {
+    expect(canGiveBill('uninvoiced', null)).toBe(true);
+    expect(canGiveBill('collected_no_receipt', null)).toBe(true);
+    expect(canGiveBill('outstanding', 'inv-1')).toBe(false);
+    expect(canGiveBill('paid', 'inv-1')).toBe(false);
+    expect(canGiveBill('zero_session', null)).toBe(false);
   });
 });

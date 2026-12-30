@@ -176,7 +176,6 @@ export function IssueInvoiceDialog({
   // What the picked visits still owe after what was paid on them. Combining a month of visits where only today's was
   // paid must not default to "Collected now": that would record the whole rest as received today.
   const pickedOutstandingPaise = picked ? picked.reduce((n, r) => n + Math.max(0, r.billPaise - r.paidPaise), 0) : 0;
-  const collectNow = collectChoice ?? (combining ? pickedOutstandingPaise === 0 : (target.alreadyCollected ?? true));
   const liveVisitIds = combining ? picked.map((r) => r.id) : (target.visitIds ?? [target.visitId]);
   // The list is live (a sync can add or bill a visit meanwhile): once reviewed, the bill is exactly what was reviewed.
   const [reviewedIds, setReviewedIds] = useState<string[] | null>(null);
@@ -194,7 +193,14 @@ export function IssueInvoiceDialog({
   const billedPaise = (visits ?? []).reduce((n, v) => n + v.actualBillPaise, 0);
   // Paid in full before the bill: nothing to ask, the bill lists the payments already recorded.
   const settled = billedPaise > 0 && (recordedPayments ?? []).reduce((n, p) => n + p.amountPaise, 0) >= billedPaise;
+  const paidBeforePaise = Math.min(billedPaise, (recordedPayments ?? []).reduce((n, p) => n + p.amountPaise, 0));
+  const dueNowPaise = billedPaise - paidBeforePaise;
+  // Part-paid before the bill: the rest is left due unless the biller says it was received too.
+  const partPaid = paidBeforePaise > 0 && dueNowPaise > 0;
+  const collectNow =
+    collectChoice ?? (combining ? pickedOutstandingPaise === 0 : partPaid ? false : (target.alreadyCollected ?? true));
   const settledBy = settled ? invoiceModeLabel(recordedPayments ?? [], { paymentMode }, 'paid', clinicRow ?? {}) : '';
+  const paidBeforeBy = partPaid ? invoiceModeLabel(recordedPayments ?? [], { paymentMode }, 'paid', clinicRow ?? {}) : '';
   const collectedNow = settled || collectNow;
   // The mode saved on the invoice only stands in when no payment is on record; keep it true to the payments all the same.
   const modeToSave: PaymentMode = settled
@@ -473,14 +479,29 @@ export function IssueInvoiceDialog({
                 </p>
               ) : (
                 <>
+              {partPaid && (
+                <p>
+                  Already paid {formatAmount(paidBeforePaise)} by <span className="font-medium">{paidBeforeBy}</span>.
+                </p>
+              )}
+              {partPaid && !collectedNow ? (
+                <p>
+                  <span className="font-medium">{formatAmount(dueNowPaise)}</span> stays due. The bill shows it as the balance.
+                </p>
+              ) : (
               <p>
                 Payment mode: <span className="font-medium">{paymentMode}</span> —{' '}
                 {collectedNow ? 'collected now' : 'not collected, pay later'}
               </p>
+              )}
               <p className="text-xs text-[var(--muted)]">
                 {collectedNow
-                  ? `Will record ${formatAmount(preview?.totalPaise ?? 0)} as received today by ${paymentMode}, less anything already collected on these visits.`
-                  : 'No payment will be recorded; the bill is issued as unpaid.'}
+                  ? partPaid
+                    ? `Will record the remaining ${formatAmount(dueNowPaise)} as received today by ${paymentMode}.`
+                    : `Will record ${formatAmount(preview?.totalPaise ?? 0)} as received today by ${paymentMode}, less anything already collected on these visits.`
+                  : partPaid
+                    ? 'No new payment will be recorded.'
+                    : 'No payment will be recorded; the bill is issued as unpaid.'}
               </p>
                 </>
               )}
@@ -622,6 +643,12 @@ export function IssueInvoiceDialog({
               </p>
             ) : (
               <>
+            {partPaid && (
+              <p className="text-sm text-[var(--ink)]" data-testid="part-paid">
+                Already paid: {formatAmount(paidBeforePaise)} by {paidBeforeBy}. Due: <span className="font-semibold">{formatAmount(dueNowPaise)}</span>.
+              </p>
+            )}
+            {(!partPaid || collectedNow) && (
             <Field label="Payment mode">
               <select
                 className={inputCls}
@@ -633,15 +660,16 @@ export function IssueInvoiceDialog({
                 ))}
               </select>
             </Field>
+            )}
             {target.alreadyCollected && !combining && (
               <p className="text-xs text-[var(--muted)]">
                 Already collected for this visit — defaulting to "Collected now" below.
               </p>
             )}
-            <div className="flex gap-4 text-sm">
+            <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
               <label className="flex items-center gap-2">
                 <input type="radio" checked={collectedNow} onChange={() => setCollectedNow(true)} />
-                Collected now
+                {partPaid ? `${formatAmount(dueNowPaise)} received now` : 'Collected now'}
               </label>
               <label className="flex items-center gap-2">
                 <input
@@ -649,7 +677,7 @@ export function IssueInvoiceDialog({
                   checked={!collectedNow}
                   onChange={() => setCollectedNow(false)}
                 />
-                Not collected — pay later
+                {partPaid ? `Leave ${formatAmount(dueNowPaise)} due` : 'Not collected — pay later'}
               </label>
             </div>
               </>

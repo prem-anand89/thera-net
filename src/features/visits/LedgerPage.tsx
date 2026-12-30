@@ -226,6 +226,7 @@ export function visitToCardData(
     paymentState,
     invoiceId: v.invoiceId ?? null,
     collectedPaise: directPaymentByVisitId.get(v.id) ?? 0,
+    paymentNote: v.pendingPaymentNote ?? null,
     partnerCollectedPaise: partnerPaymentByVisitId?.get(v.id) ?? 0,
     issuedAt: v.invoiceId ? (issuedAtByInvoiceId.get(v.invoiceId) ?? null) : null,
     editedBy,

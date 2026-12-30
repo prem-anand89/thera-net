@@ -407,6 +407,9 @@ export function TodayAppointments({
                 <span className="block truncate text-xs text-[var(--muted)]">
                   Patient ID {r.mrno} · {r.therapistName}
                 </span>
+                {r.paymentNote && (
+                  <span className="block break-words text-xs text-[var(--muted)]">Payment note: {r.paymentNote}</span>
+                )}
               </span>
               <span className="font-num text-sm font-semibold text-[var(--rust)]">{formatAmount(r.duePaise)}</span>
               {onTakePayment && (

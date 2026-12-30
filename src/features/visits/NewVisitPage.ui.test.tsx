@@ -415,7 +415,7 @@ describe('NewVisitPage — times done and repeat on other dates', () => {
     render(<NewVisitPage />);
     await selectPatient();
     await pickExerciseTherapy();
-    fireEvent.click(await screen.findByRole('button', { name: 'Split or part payment' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Split between methods' }));
     fireEvent.change(screen.getByLabelText('Amount 1'), { target: { value: '300' } });
     const [, rest] = amounts();
     expect(Number(rest)).toBeGreaterThan(0);
@@ -430,16 +430,63 @@ describe('NewVisitPage — times done and repeat on other dates', () => {
     render(<NewVisitPage />);
     await selectPatient();
     await pickExerciseTherapy();
-    fireEvent.click(await screen.findByRole('button', { name: 'Split or part payment' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Remove payment 2' }));
-    fireEvent.change(screen.getByLabelText('Amount 1'), { target: { value: '999999' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Part paid' }));
+    // Nothing typed yet: not saved as a visit with no payment by accident.
     fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
     expect(createVisitMock).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText('Amount 1'), { target: { value: '300' } });
+    fireEvent.change(screen.getByLabelText('Received now'), { target: { value: '999999' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
+    expect(createVisitMock).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Received now'), { target: { value: '300' } });
+    // One box only: the rest is never filled in as a second payment.
+    expect(screen.queryByLabelText('Amount 2')).toBeNull();
     expect(screen.getByTestId('split-payment')).toHaveTextContent('stays due');
+    expect(screen.getByTestId('payment-footer')).toHaveTextContent(/^Received ₹300 · Due ₹[1-9]/);
+    fireEvent.change(screen.getByLabelText('Note about the rest'), { target: { value: ' will pay Monday ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
     await waitFor(() => expect(logPaymentMock).toHaveBeenCalledTimes(1));
     expect(logPaymentMock.mock.calls[0][2]).toBe(30000);
+    expect(createVisitMock.mock.calls[0]![0]).toMatchObject({ pendingPaymentNote: 'will pay Monday' });
+  });
+
+  it('a part payment in two methods records only what was typed', async () => {
+    render(<NewVisitPage />);
+    await selectPatient();
+    await pickExerciseTherapy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Part paid' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Add another method' }));
+    fireEvent.change(screen.getByLabelText('Received now'), { target: { value: '100' } });
+    expect(screen.getByLabelText('Amount 2')).toHaveValue(null);
+    fireEvent.change(screen.getByLabelText('Amount 2'), { target: { value: '50' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
+    await waitFor(() => expect(logPaymentMock).toHaveBeenCalledTimes(2));
+    expect(logPaymentMock.mock.calls.map((c) => c[2])).toEqual([10000, 5000]);
+  });
+
+  it('"Paid in full" refuses amounts that fall short of the bill, and points to Part paid', async () => {
+    render(<NewVisitPage />);
+    await selectPatient();
+    await pickExerciseTherapy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Split between methods' }));
+    fireEvent.change(screen.getByLabelText('Amount 1'), { target: { value: '300' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove payment 2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
+    expect(await screen.findByText(/Choose "Part paid" to leave/)).toBeInTheDocument();
+    expect(createVisitMock).not.toHaveBeenCalled();
+  });
+
+  it('"Pay later" records nothing, shows the whole bill as due and keeps the note', async () => {
+    render(<NewVisitPage />);
+    await selectPatient();
+    await pickExerciseTherapy();
+    expect(screen.getByTestId('payment-footer')).toHaveTextContent(/Due ₹0$/);
+    fireEvent.click(await screen.findByRole('button', { name: 'Pay later' }));
+    expect(screen.getByTestId('payment-footer')).toHaveTextContent(/^Received ₹0 · Due ₹[1-9]/);
+    fireEvent.change(screen.getByPlaceholderText(/will pay next Monday/), { target: { value: 'Friday' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
+    await waitFor(() => expect(createVisitMock).toHaveBeenCalledTimes(1));
+    expect(createVisitMock.mock.calls[0]![0]).toMatchObject({ pendingPaymentNote: 'Friday' });
+    expect(logPaymentMock).not.toHaveBeenCalled();
   });
 
   it('an advance that falls short is used up, with the rest offered to another method', async () => {
@@ -448,7 +495,7 @@ describe('NewVisitPage — times done and repeat on other dates', () => {
     await selectPatient();
     await pickExerciseTherapy();
     await waitFor(() => expect(screen.getByTestId('advance-line')).toHaveTextContent('₹200 advance on file · ₹0 left after this visit'));
-    fireEvent.click(screen.getByRole('button', { name: 'Split or part payment' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Split between methods' }));
     const [advance, rest] = amounts();
     expect(advance).toBe('200');
     fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
@@ -510,7 +557,7 @@ describe('NewVisitPage — times done and repeat on other dates', () => {
     await selectPatient();
     await pickExerciseTherapy();
     await screen.findByTestId('advance-line');
-    fireEvent.click(screen.getByRole('button', { name: 'Split or part payment' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Split between methods' }));
     fireEvent.change(screen.getByLabelText('Amount 1'), { target: { value: '150' } });
     openLastMonth();
     dragAcross(3, 3);

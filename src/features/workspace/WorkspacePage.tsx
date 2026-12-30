@@ -235,6 +235,7 @@ export function todayRowToCardData(
     paymentState: row.paymentState,
     invoiceId: row.invoiceId,
     collectedPaise: row.collectedPaise,
+    paymentNote: row.paymentNote,
     partnerCollectedPaise: row.partnerCollectedPaise,
     issuedAt: row.issuedAt,
     canRepeat: Boolean(row.packageGroupId && openPackageGroupIds.has(row.packageGroupId)),

@@ -4,7 +4,7 @@ import { useClinic } from '@/app/clinicContext';
 import { clinicCanShowUpiQr, clinicUpiPayeeName, buildUpiPayUri } from '@/domain/upiPay';
 import { formatAmount } from '@/domain/money';
 import { formatDateDM } from '@/domain/fiscalYear';
-import { paymentActions } from '@/domain/paymentState';
+import { canGiveBill, paymentActions } from '@/domain/paymentState';
 import { openPatientWhatsAppChat } from '@/lib/pdfShare';
 import { feedbackService } from '@/services';
 import { KebabMenu, menuItem, menuItemDestructive } from '@/components/ui';
@@ -41,7 +41,7 @@ export function RowActionsMenu({
     !isInpatient &&
     Boolean(canInvoice) &&
     Boolean(onInvoice) &&
-    paymentActions(data.paymentState).includes('issue_invoice') &&
+    canGiveBill(data.paymentState, data.invoiceId) &&
     // The partner billed the patient; an invoice from the clinic would be a second bill.
     !isFullyPartnerCollected(data.billPaise, data.partnerCollectedPaise);
   const showReminder = !isInpatient && Boolean(canCollect) && paymentActions(data.paymentState).includes('take_payment');

@@ -11,6 +11,7 @@ import { usePermissions } from '@/app/usePermissions';
 import { formatAmount } from '@/domain/money';
 import { amountInWords } from '@/domain/amountInWords';
 import { formatDateDMY } from '@/domain/fiscalYear';
+import { billShareText } from './billShareText';
 import { printedBillStatus, buildInvoicePaymentLedger } from '@/domain/invoicePaymentLedger';
 import { admissionRows, placeOfServiceLabel } from '@/domain/invoiceClinical';
 import { hasHospitalSlip } from '@/domain/hospitalSlip';
@@ -328,6 +329,7 @@ export function InvoicePrintPage() {
     freshnessKey: JSON.stringify([
       invoice,
       paymentLedger,
+      clinicToday(clinic),
       invoicePayment?.status,
       balance?.paidPaise,
       supersededBy?.id,
@@ -391,7 +393,14 @@ export function InvoicePrintPage() {
   // processed last. Legacy: unchanged, the one `invoice.therapistId`.
   const footerTherapists = billTherapists(invoice, therapists ?? []);
 
-  const shareSummary = `Bill ${invoice.invoiceNo} for ${invoice.patientSnapshot.name} — ${formatAmount(invoice.totalPaise)}. From ${clinic.name}.`;
+  const shareSummary = billShareText({
+    invoiceNo: invoice.invoiceNo,
+    patientName: invoice.patientSnapshot.name,
+    clinicName: clinic.name,
+    totalPaise: invoice.totalPaise,
+    ledger: isVoid ? undefined : paymentLedger,
+    today: clinicToday(clinic),
+  });
 
   return (
     <div className="min-h-screen bg-[var(--paper)] print:bg-[var(--surface)]">
@@ -690,6 +699,7 @@ export function InvoicePrintPage() {
           adjustmentPaise={invoice.lineItems.reduce((acc, li) => acc + li.adjustmentPaise, 0)}
           totalPaise={invoice.totalPaise}
           ledger={paymentLedger}
+          asOf={isVoid ? undefined : clinicToday(clinic)}
           compact={paper === 'A5'}
         />
 

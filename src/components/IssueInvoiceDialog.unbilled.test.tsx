@@ -126,6 +126,37 @@ describe('Give bill after New Visit: other unbilled visits', () => {
     expect(screen.getByRole('radio', { name: /Collected now/ })).toBeChecked();
   });
 
+  it('a part-paid visit shows what was paid and leaves the rest due unless told otherwise', async () => {
+    settledTest = true;
+    visits = [visit('v1', '2026-12-12')];
+    paymentsByVisit = { v1: [{ method: 'cash', amountPaise: 40000, receivedDate: '2026-12-12' }] };
+    render(<IssueInvoiceDialog clinicId="c1" target={{ ...target, alreadyCollected: false }} onClose={() => {}} returnTo="/ledger" />);
+    expect(await screen.findByTestId('part-paid')).toHaveTextContent('Already paid: ₹400 by Cash. Due: ₹600.');
+    expect(screen.getByRole('radio', { name: 'Leave ₹600 due' })).toBeChecked();
+    await userEvent.click(screen.getByRole('button', { name: 'Review invoice' }));
+    expect(await screen.findByText(/stays due\. The bill shows it as the balance/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm & issue' }));
+    expect(issueForVisit).toHaveBeenCalled();
+    expect(collectInvoiceNow).not.toHaveBeenCalled();
+    settledTest = false;
+  });
+
+  it('a part-paid visit can take the rest while giving the bill', async () => {
+    settledTest = true;
+    visits = [visit('v1', '2026-12-12')];
+    paymentsByVisit = { v1: [{ method: 'cash', amountPaise: 40000, receivedDate: '2026-12-12' }] };
+    // The old default for a visit of unknown state was "Collected now"; a part-paid one never starts there.
+    render(<IssueInvoiceDialog clinicId="c1" target={target} onClose={() => {}} returnTo="/ledger" />);
+    await screen.findByTestId('part-paid');
+    expect(screen.queryByText('Payment mode')).toBeNull();
+    await userEvent.click(screen.getByRole('radio', { name: '₹600 received now' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Review invoice' }));
+    expect(await screen.findByText('Will record the remaining ₹600 as received today by UPI.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm & issue' }));
+    expect(collectInvoiceNow).toHaveBeenCalledTimes(1);
+    settledTest = false;
+  });
+
   it('a visit already paid in full asks for no method and says how it was paid', async () => {
     settledTest = true;
     visits = [visit('v1', '2026-12-12')];
