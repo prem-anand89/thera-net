@@ -86,7 +86,8 @@ const isInsurancePayment = (p: Pick<Payment, 'method' | 'notes' | 'advanceId'>) 
   !p.advanceId && p.method === 'bank_transfer' && p.notes?.trim() === INSURANCE_PAYMENT_NOTE;
 
 /** How one payment was made, as staff and patients read it: "Cash", "Advance (UPI)", "Collected by City Hospital". */
-export function paymentModeLabel(p: Pick<Payment, 'method' | 'notes' | 'advanceId'>, clinic: PartnerNames = {}): string {
+export function paymentModeLabel(p: Pick<Payment, 'method' | 'notes' | 'advanceId' | 'refundOf'>, clinic: PartnerNames = {}): string {
+  if (p.refundOf) return `Refund (${paymentMethodLabel(p.method, clinic)})`;
   if (p.advanceId) return `Advance (${paymentMethodLabel(p.method, clinic)})`;
   return isInsurancePayment(p) ? 'Insurance' : paymentMethodLabel(p.method, clinic);
 }
@@ -106,11 +107,12 @@ export function printedBillStatus(
  * falls back to the mode picked when it was issued (as the print does); an unpaid one has none.
  */
 export function invoiceModeLabel(
-  payments: readonly Pick<Payment, 'method' | 'notes' | 'advanceId' | 'receivedDate'>[],
+  allPayments: readonly Pick<Payment, 'method' | 'notes' | 'advanceId' | 'refundOf' | 'receivedDate'>[],
   invoice: Pick<Invoice, 'paymentMode'>,
   status: PaymentStatus,
   clinic: PartnerNames = {}
 ): string {
+  const payments = allPayments.filter((p) => !p.refundOf);
   if (payments.length === 0) return status === 'paid' ? invoice.paymentMode : '—';
   const ordered = [...payments].sort((a, b) => a.receivedDate.localeCompare(b.receivedDate));
   return [...new Set(ordered.map((p) => paymentModeLabel(p, clinic)))].join(' + ');

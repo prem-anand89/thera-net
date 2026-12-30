@@ -122,3 +122,14 @@ describe('condensePaymentRows', () => {
     ]);
   });
 });
+
+describe('refunds on a bill', () => {
+  it('shows a refund as its own line below zero, and what is due again', () => {
+    const p = (id: string, amountPaise: number, over = {}) => ({ id, amountPaise, method: 'cash', receivedDate: '2026-12-01', notes: null, ...over }) as Payment;
+    const paid = [p('a', 100000, { method: 'upi' }), p('r', -40000, { refundOf: 'a', receivedDate: '2026-12-05' })];
+    const l = buildInvoicePaymentLedger({ totalPaise: 100000 } as Invoice, [], paid);
+    expect(l.rows.map((r) => [r.mode, r.amountPaise])).toEqual([['UPI', 100000], ['Refund (Cash)', -40000]]);
+    expect([l.paidPaise, l.balancePaise]).toEqual([60000, 40000]);
+    expect(invoiceModeLabel(paid, { paymentMode: 'UPI' }, 'outstanding')).toBe('UPI');
+  });
+});

@@ -8,7 +8,7 @@ import { usePermissions } from '@/app/usePermissions';
 import { useWorkspaceScope } from '@/app/useWorkspaceScope';
 import { formatDateDMY } from '@/domain/fiscalYear';
 import { addDays, toLocalDateStr } from '@/domain/schedule';
-import { SectionCard, Pill, th, td, chipSelect, chipSelectChevron as chevron, filterChip, ChipCount, tapBand4 } from '@/components/ui';
+import { SectionCard, Pill, th, td, chipSelect, chipSelectChevron as chevron, filterChip, ChipCount, tapBand4, chipHeight } from '@/components/ui';
 import type { UUID } from '@/domain/types';
 import { ScheduleBookingsView } from './ScheduleBookingsView';
 import { ScheduleTabs, type ScheduleTab } from './ScheduleTabs';
@@ -333,7 +333,7 @@ export function SchedulePage() {
                     type="button"
                     aria-pressed={statusFilter === key}
                     onClick={() => setStatusFilter((current) => (current === key ? 'all' : key))}
-                    className={`${tapBand4} inline-flex min-h-[26px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs ${tone} ${
+                    className={`${tapBand4} ${chipHeight} inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs ${tone} ${
                       statusFilter === key ? 'font-semibold ring-1 ring-current' : 'font-medium'
                     }`}
                   >

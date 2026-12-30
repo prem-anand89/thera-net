@@ -9,10 +9,12 @@ import { localDateTime } from '@/domain/schedule';
 import { useToday } from '@/lib/useToday';
 import { formatAmount } from '@/domain/money';
 import { formatDateDMY, currentWeekRange } from '@/domain/fiscalYear';
-import { th, td, tdNum, thNum, SectionCard, Pill, chipSelectChevron } from '@/components/ui';
+import { th, td, tdNum, thNum, SectionCard, Pill, chipSelectChevron, linkChip } from '@/components/ui';
 import { paymentMethodLabel } from '@/domain/paymentMethods';
 import { DatePresetBar, DAYBOOK_DATE_PRESETS, type DatePreset } from '@/components/DatePresetBar';
 import { methodMatchesFilter } from './daybookFilters';
+import { usePermissions } from '@/app/usePermissions';
+import { PaymentsSheet, type PaymentsOf } from '@/components/PaymentsSheet';
 import { ToolbarFilterToggle, ToolbarSearchInput } from '@/components/ToolbarControls';
 
 // Local Y/M/D components
@@ -34,8 +36,21 @@ export function DaybookPage() {
   const [preset, setPreset] = useState<DatePreset>('today');
   const [query, setQuery] = useState('');
   const [methodFilter, setMethodFilter] = useState<'all' | 'cash' | 'upi' | 'card' | 'other' | 'partner'>('all');
-  const [typeFilter, setTypeFilter] = useState<'all' | 'Bill Payment' | 'Advance Deposit'>('all');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'Bill Payment' | 'Advance Deposit' | 'Refund'>('all');
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const { canChangePayments } = usePermissions();
+  const [opened, setOpened] = useState<{ of: PaymentsOf; patientName: string } | null>(null);
+  const changeButton = (t: { visitId?: string; patientId?: string; patientName: string }) =>
+    canChangePayments && (
+      <button
+        type="button"
+        className={linkChip}
+        aria-label={`Change this payment of ${t.patientName}`}
+        onClick={() => setOpened({ of: t.visitId ? { visitId: t.visitId } : { patientId: t.patientId! }, patientName: t.patientName })}
+      >
+        Change
+      </button>
+    );
   // Short, readable method text for the table (UPI/CASH stay capitalised as before; the partner reads in full).
   const methodText = (m: string) => (m === 'partner' ? paymentMethodLabel('partner', clinic) : m.toUpperCase());
 
@@ -130,7 +145,7 @@ export function DaybookPage() {
       else if (p.method === 'card') cur.card += amt;
       else cur.other += amt;
       cur.total += amt;
-      cur.count += 1;
+      if (!p.refundOf) cur.count += 1;
       map.set(tId, cur);
     }
     return Array.from(map.values()).sort((a, b) => b.total - a.total);
@@ -143,7 +158,7 @@ export function DaybookPage() {
 
   const { cash, upi, card, other, partner, total, transactions } = useMemo(() => {
     let cash = 0, upi = 0, card = 0, other = 0, partner = 0;
-    const transactions: { id: string; date: string; patientName: string; type: string; method: string; amount: number; notes: string }[] = [];
+    const transactions: { id: string; date: string; patientName: string; type: string; method: string; amount: number; notes: string; visitId?: string; patientId?: string }[] = [];
 
     const patientNameById = new Map((data.patients ?? []).map((p) => [p.id, p.name]));
 
@@ -163,7 +178,10 @@ export function DaybookPage() {
 
       let note = p.notes ?? '';
 
-      if (visit && visit.adjustmentPaise < 0) {
+      // The discount belongs to the bill, so it is told once, on the money that came in.
+      if (p.refundOf) {
+        note = note ? `Given back. ${note}` : 'Given back';
+      } else if (visit && visit.adjustmentPaise < 0) {
         const adjReason = visit.adjustmentReason || 'no reason';
         const discountStr = `Included ${formatAmount(Math.abs(visit.adjustmentPaise))} discount (${adjReason})`;
         note = note ? `${discountStr}. ${note}` : discountStr;
@@ -177,10 +195,11 @@ export function DaybookPage() {
         id: p.id,
         date: p.receivedDate,
         patientName: pName,
-        type: 'Bill Payment',
+        type: p.refundOf ? 'Refund' : 'Bill Payment',
         method: p.method,
         amount: amt,
-        notes: note
+        notes: note,
+        visitId: p.visitId,
       });
     }
 
@@ -198,10 +217,11 @@ export function DaybookPage() {
         id: a.id,
         date: a.receivedDate,
         patientName: pName,
-        type: 'Advance Deposit',
+        type: a.refundOf ? 'Refund' : 'Advance Deposit',
         method: a.method,
         amount: amt,
-        notes: a.notes ?? ''
+        notes: a.refundOf ? `Advance given back${a.notes ? `. ${a.notes}` : ''}` : a.notes ?? '',
+        patientId: a.patientId,
       });
     }
 
@@ -306,12 +326,13 @@ export function DaybookPage() {
             style={chipSelectChevron}
             value={typeFilter}
             onChange={(e) =>
-              setTypeFilter(e.target.value as 'all' | 'Bill Payment' | 'Advance Deposit')
+              setTypeFilter(e.target.value as 'all' | 'Bill Payment' | 'Advance Deposit' | 'Refund')
             }
           >
             <option value="all">All types</option>
             <option value="Bill Payment">Bill Payment</option>
             <option value="Advance Deposit">Advance Deposit</option>
+            <option value="Refund">Refund</option>
           </select>
         </div>
       )}
@@ -343,13 +364,13 @@ export function DaybookPage() {
                   <td className={td}>Card</td>
                   <td className={tdNum}>{formatAmount(card)}</td>
                 </tr>
-                {other > 0 && (
+                {other !== 0 && (
                   <tr className="border-b border-[var(--border)] group hover:bg-[var(--paper)]">
                     <td className={td}>Other (Bank/Cheque)</td>
                     <td className={tdNum}>{formatAmount(other)}</td>
                   </tr>
                 )}
-                {partner > 0 && (
+                {partner !== 0 && (
                   <tr className="border-b border-[var(--border)] group hover:bg-[var(--paper)]">
                     <td className={`${td} text-[var(--muted)]`}>
                       {department === 'ward' ? 'Hospital partner clearance' : paymentMethodLabel('partner', clinic)}
@@ -397,9 +418,9 @@ export function DaybookPage() {
                       <td className={td}>
                         <span className="text-xs text-[var(--muted)]">
                           Cash {formatAmount(h.cash)}
-                          {h.upi > 0 && ` · UPI ${formatAmount(h.upi)}`}
-                          {h.card > 0 && ` · Card ${formatAmount(h.card)}`}
-                          {h.other > 0 && ` · Other ${formatAmount(h.other)}`}
+                          {h.upi !== 0 && ` · UPI ${formatAmount(h.upi)}`}
+                          {h.card !== 0 && ` · Card ${formatAmount(h.card)}`}
+                          {h.other !== 0 && ` · Other ${formatAmount(h.other)}`}
                         </span>
                       </td>
                       <td className={tdNum}>{formatAmount(h.total)}</td>
@@ -437,6 +458,7 @@ export function DaybookPage() {
               <col className="w-24" />
               <col className="w-32" />
               <col />
+              {canChangePayments && <col className="w-24" />}
             </colgroup>
             <thead>
               <tr className="border-b border-[var(--border)]">
@@ -446,6 +468,7 @@ export function DaybookPage() {
                 <th className={th}>Mode</th>
                 <th className={thNum}>Amount</th>
                 <th className={th}>Notes</th>
+                {canChangePayments && <th className={th}><span className="sr-only">Change</span></th>}
               </tr>
             </thead>
             <tbody>
@@ -454,18 +477,19 @@ export function DaybookPage() {
                   <td className={td}>{formatDateDMY(t.date)}</td>
                   <td className={`${td} font-medium truncate`} title={t.patientName}>{t.patientName}</td>
                   <td className={td}>
-                    <Pill tone={t.type === 'Advance Deposit' ? 'amber' : t.type === 'Discount' ? 'rust' : t.type === 'Price Top-up' ? 'teal' : 'green'}>
+                    <Pill tone={t.type === 'Advance Deposit' ? 'amber' : t.type === 'Refund' ? 'rust' : t.type === 'Price Top-up' ? 'teal' : 'green'}>
                       {t.type}
                     </Pill>
                   </td>
                   <td className={td}>{t.method === '—' ? '—' : methodText(t.method)}</td>
                   <td className={tdNum}>{formatAmount(t.amount)}</td>
                   <td className={`${td} text-[var(--muted)] whitespace-normal break-words leading-snug`} title={t.notes}>{t.notes || '—'}</td>
+                  {canChangePayments && <td className={td}>{changeButton(t)}</td>}
                 </tr>
               ))}
               {filteredTransactions.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-[var(--muted)]">
+                  <td colSpan={canChangePayments ? 7 : 6} className="py-8 text-center text-[var(--muted)]">
                     {transactions.length === 0 ? 'No transactions in this period.' : 'No transactions match filters.'}
                   </td>
                 </tr>
@@ -488,7 +512,7 @@ export function DaybookPage() {
                 <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted)]">
                   <Pill tone="slate">{formatDateDMY(t.date)}</Pill>
                   <Pill tone="slate">{t.method === '—' ? '—' : methodText(t.method)}</Pill>
-                  <Pill tone={t.type === 'Advance Deposit' ? 'amber' : t.type === 'Discount' ? 'rust' : t.type === 'Price Top-up' ? 'teal' : 'green'}>
+                  <Pill tone={t.type === 'Advance Deposit' ? 'amber' : t.type === 'Refund' ? 'rust' : t.type === 'Price Top-up' ? 'teal' : 'green'}>
                     {t.type}
                   </Pill>
                 </div>
@@ -497,11 +521,13 @@ export function DaybookPage() {
                     {t.notes}
                   </div>
                 )}
+                {canChangePayments && <div className="mt-2 flex justify-end">{changeButton(t)}</div>}
               </div>
             ))}
           </div>
         </div>
       </SectionCard>
+      {opened && <PaymentsSheet of={opened.of} patientName={opened.patientName} onClose={() => setOpened(null)} />}
     </div>
   );
 }

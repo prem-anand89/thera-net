@@ -1132,6 +1132,17 @@ apply" is chosen; an old 0 saved with no answers reads as not scored. The ACL ph
   visit card (works standalone; for an invoiced visit it now looks up and
   is bounded by that invoice's real total rather than assuming one visit
   is the whole bill).
+- **Correct, move, remove or refund a payment** (`PaymentsSheet`, `paymentChangeService`, migration `20270211100000`): opened from a
+  visit's menu ("Payments and refunds"), a Daybook row ("Change") and, for advances, the patient page ("Change or refund"). Admin and
+  front desk only (`usePermissions().canChangePayments`, `can_change_payments` on the server), online only, always with a reason.
+  A **refund** is its own `payments` / `patient_advances` row with a negative amount, `refund_of` naming the original and the day the
+  money went out, so every sum is right by itself; the amount shows as due again. A **correction** changes the row in place; before,
+  after, reason and who go into `payment_changes` (append-only, readable by admin and front desk). Money spread over a bill's visits
+  reads and changes as one payment (`domain/paymentLines.ts`); its amount can't be edited, only removed and taken again. Money drawn
+  from an advance goes back on the advance. The functions recompute the bill's paid / outstanding flag, take a request id (a retry does
+  nothing twice) and the amount the person saw (someone else's change is not overwritten). `keep_payment_corrections` /
+  `keep_advance_corrections` stop an older copy on another device from undoing a change. Refunds print on the bill as
+  "Refund (Cash)" below zero; the reason never prints. Checks: `supabase/tests/payment_changes_checks.sql`.
 - **Split or part payment on New Visit** (`domain/splitPayment.ts`, `SplitPaymentFields.tsx`): "Split or part payment" replaces
   the method chips with amount + method + reference rows. Typing the first of two fills the second with the rest; a total under
   the bill is allowed and the rest stays due; over the bill, or over the advance on file, is refused. An advance can be one part.

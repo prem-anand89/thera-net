@@ -51,6 +51,8 @@ import { useDepartment } from '@/app/DepartmentContext';
 import { useEntitlements } from '@/app/useEntitlements';
 import { DEPARTMENT_LABELS, departmentOf, inDepartment, invoiceDepartment } from '@/domain/departments';
 import { canBillInpatientStay, inpatientVisitBillingMode, isInpatientVisit } from '@/domain/departmentMoney';
+import { db } from '@/lib/db';
+import { PaymentsSheet } from '@/components/PaymentsSheet';
 import { advancesForDepartment } from '@/domain/departmentMoney';
 import { formatDateDMY } from '@/domain/fiscalYear';
 import { safetyHistory, type PrecautionAnswer } from '@/domain/assessment/safetyHistory';
@@ -85,7 +87,7 @@ import { patientAge } from '@/domain/athleteProfile';
  */
 export function PatientProfilePage() {
   const clinic = useClinic();
-  const { canBill, canCollectPayment, canViewClinicalNotes, canPrintNotes, canUseExercises, isAdmin, invoicingOnPlan, invoiceRoleOk } =
+  const { canBill, canCollectPayment, canChangePayments, canViewClinicalNotes, canPrintNotes, canUseExercises, isAdmin, invoicingOnPlan, invoiceRoleOk } =
     usePermissions();
   const { myTherapistId, isClinicWideView, isFrontDesk } = useWorkspaceScope();
   const { session } = useSession();
@@ -134,6 +136,7 @@ export function PatientProfilePage() {
   // without the viewer choosing it.
   const [hideZeroBilled, setHideZeroBilled] = useState(false);
   const [recordingAdvance, setRecordingAdvance] = useState(false);
+  const [viewingAdvances, setViewingAdvances] = useState(false);
   const [bookingOpen, setBookingOpen] = useState(false);
   const [admitOpen, setAdmitOpen] = useState(false);
 
@@ -165,6 +168,11 @@ export function PatientProfilePage() {
   const deptAdvances = useMemo(
     () => advancesForDepartment(department, openAdvances ?? []),
     [department, openAdvances]
+  );
+  // Removed ones count too: what happened to them is still worth finding.
+  const hasAdvances = useLiveQuery(
+    async () => canChangePayments && (await db.patient_advances.where('patientId').equals(patientId).count()) > 0,
+    [canChangePayments, patientId]
   );
   const advanceBalancePaise = deptAdvances.reduce((sum, a) => sum + a.remainingPaise, 0);
   const editPatient = useLiveQuery(
@@ -854,7 +862,7 @@ export function PatientProfilePage() {
           canCollect: canCollectPayment && department !== 'ward',
         }}
         payments={
-          visitRows.length > 0 || advanceBalancePaise > 0
+          visitRows.length > 0 || advanceBalancePaise > 0 || hasAdvances
             ? {
                 billedPaise: billingSummary.totalBilled,
                 collectedPaise: billingSummary.totalCollected,
@@ -864,6 +872,7 @@ export function PatientProfilePage() {
                 advancePaise: advanceBalancePaise,
                 onViewBills: () => setView('invoices'),
                 onRecordAdvance: canCollectPayment ? () => setRecordingAdvance(true) : undefined,
+                onViewAdvances: hasAdvances ? () => setViewingAdvances(true) : undefined,
                 onCollect:
                   canCollectPayment &&
                   billingSummary.outstandingBalance > 0 &&
@@ -1226,6 +1235,9 @@ export function PatientProfilePage() {
         />
       )}
 
+      {viewingAdvances && patient && (
+        <PaymentsSheet of={{ patientId }} patientName={patient.name} onClose={() => setViewingAdvances(false)} />
+      )}
       {recordingAdvance && patient && (
         <RecordAdvanceDialog
           clinicId={clinic.id}

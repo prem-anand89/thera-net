@@ -33,13 +33,13 @@ export const pillPrimary = `${pillBase} bg-[var(--teal)] text-white hover:bg-[va
 export const pillAttention = `${pillBase} border border-[var(--amber)] bg-[var(--amber-light)] text-[var(--amber-strong)] hover:bg-[var(--amber)] hover:text-white`;
 export const pillAccent = `${pillBase} border border-[var(--teal)] bg-[var(--surface)] text-[var(--teal)] hover:bg-[var(--teal-light)]`;
 export const pillNeutral = `${pillBase} border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]`;
-/** Compact versions of the same ladder (24px) — the one size for actions on a row (a visit, a bill, a request, a
- *  follow-up). The full-size pills above stay for actions beside a card title. On a touch screen an invisible band
- *  (6px above and below, 2px at the sides) makes each one 36px to tap without growing on screen (owner, 2026-12-30: the
- *  look stays, only the tap area grows). Side by side the bands never meet; between two wrapped rows they share a few
+/** Compact versions of the same ladder (24px, 28px on touch) — the one size for actions on a row (a visit, a bill, a request, a
+ *  follow-up). The full-size pills above stay for actions beside a card title. On a touch screen each is 4px
+ *  taller, and an invisible band (6px above and below, 2px at the sides) makes it 40px to tap (owner, 2026-12-30: 4px
+ *  taller on phone and iPad, never big; desktop stays). Side by side the bands never meet; between two wrapped rows they share a few
  *  pixels of the gap. Shape: pills are a row's actions, rounded rectangles (`btnPrimary`) the page's. */
 const pillSmBase =
-  "relative inline-flex min-h-6 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors disabled:opacity-50 pointer-coarse:before:absolute pointer-coarse:before:-inset-x-0.5 pointer-coarse:before:-inset-y-1.5 pointer-coarse:before:content-['']";
+  "relative inline-flex min-h-6 pointer-coarse:min-h-7 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors disabled:opacity-50 pointer-coarse:before:absolute pointer-coarse:before:-inset-x-0.5 pointer-coarse:before:-inset-y-1.5 pointer-coarse:before:content-['']";
 export const pillSmPrimary = `${pillSmBase} bg-[var(--teal)] text-white hover:bg-[var(--teal-strong)]`;
 export const pillSmAttention = `${pillSmBase} border border-[var(--amber)] bg-[var(--amber-light)] text-[var(--amber-strong)] hover:bg-[var(--amber)] hover:text-white`;
 export const pillSmAccent = `${pillSmBase} border border-[var(--teal)] bg-[var(--surface)] text-[var(--teal)] hover:bg-[var(--teal-light)]`;
@@ -53,12 +53,14 @@ export const linkChip =
 export const pillSmDue = `${pillSmBase} bg-[var(--amber-strong)] text-white hover:bg-[var(--amber)]`;
 export const pillSmOverdue = `${pillSmBase} bg-[var(--rust)] text-white hover:opacity-90`;
 
-/** Touch only: an invisible band above and below a small control, so it is easier to hit and looks the same. */
+/** Touch only: an invisible band above and below a small control, so it is easier to hit. */
 const tapBand = "relative pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:content-['']";
-/** 5px each way: view switches, tabs and date presets (about 34px to tap). */
-export const tapBand5 = `${tapBand} pointer-coarse:before:-inset-y-[5px]`;
-/** 4px each way: filter chips (34px to tap), and the small icon buttons of a row. */
+/** 5px each way: view switches, tabs and date presets, which are 28px on touch (38px to tap). */
+export const tapBand5 = `${tapBand} pointer-coarse:min-h-7 pointer-coarse:before:-inset-y-[5px]`;
+/** 4px each way: the small icon buttons of a row, and filter chips. */
 export const tapBand4 = `${tapBand} pointer-coarse:before:-inset-y-1`;
+/** A filter chip's height: 26px, 30px on touch (38px to tap with its band). */
+export const chipHeight = 'min-h-[26px] pointer-coarse:min-h-[30px]';
 
 /**
  * The bordered strip behind a row of tabs or presets, which scrolls sideways when it doesn't fit. A scrolling box cuts
@@ -103,7 +105,7 @@ export function segOption(active: boolean): string {
     }`;
 }
 export function filterChip(active: boolean): string {
-  return `${tapBand4} inline-flex min-h-[26px] items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs transition-colors ${active
+  return `${tapBand4} ${chipHeight} inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs transition-colors ${active
       ? 'border-[var(--teal)] bg-[var(--teal-light)] font-semibold text-[var(--teal-strong)]'
       : 'border-[var(--border)] bg-transparent font-medium text-[var(--muted)] hover:border-[var(--muted)] hover:text-[var(--ink)]'
     }`;

@@ -159,7 +159,7 @@ function ItemRow({ row, first, last, items, sessionsPerDay, library, editingLive
             type="button"
             aria-label={`Move ${item.title} up`}
             disabled={first}
-            className={`${tapBand4} min-h-9 min-w-7 rounded-md text-sm text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)] disabled:opacity-30 sm:min-w-8`}
+            className={`${tapBand4} min-h-9 min-w-7 pointer-coarse:min-w-9 rounded-md text-sm text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)] disabled:opacity-30 sm:min-w-8`}
             onClick={() => change(moveWithinSection(items, index, -1))}
           >
             ↑
@@ -168,7 +168,7 @@ function ItemRow({ row, first, last, items, sessionsPerDay, library, editingLive
             type="button"
             aria-label={`Move ${item.title} down`}
             disabled={last}
-            className={`${tapBand4} min-h-9 min-w-7 rounded-md text-sm text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)] disabled:opacity-30 sm:min-w-8`}
+            className={`${tapBand4} min-h-9 min-w-7 pointer-coarse:min-w-9 rounded-md text-sm text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)] disabled:opacity-30 sm:min-w-8`}
             onClick={() => change(moveWithinSection(items, index, 1))}
           >
             ↓
@@ -182,7 +182,7 @@ function ItemRow({ row, first, last, items, sessionsPerDay, library, editingLive
               </div>
             )}
           </KebabMenu>
-          <Button type="button" aria-label={`Remove ${item.title}`} className={`${tapBand4} min-h-9 min-w-8 text-[var(--rust)] sm:min-w-9`} onClick={() => change(items.filter((_, i) => i !== index))}>✕</Button>
+          <Button type="button" aria-label={`Remove ${item.title}`} className={`${tapBand4} min-h-9 min-w-8 pointer-coarse:min-w-9 text-[var(--rust)] sm:min-w-9`} onClick={() => change(items.filter((_, i) => i !== index))}>✕</Button>
         </div>
       </div>
       {open && (

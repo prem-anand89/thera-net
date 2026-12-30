@@ -21,6 +21,8 @@ export interface StatusStripPayments {
   advancePaise: number;
   onViewBills: () => void;
   onRecordAdvance?: () => void;
+  /** Only when the patient has, or had, an advance and this person may change it. */
+  onViewAdvances?: () => void;
   onCollect?: () => void;
 }
 
@@ -259,7 +261,7 @@ export function PatientStatusStrip({
                   </div>
                 </div>
 
-                {(payments.advancePaise > 0 || (roles.canCollect && payments.onRecordAdvance)) && (
+                {(payments.advancePaise > 0 || payments.onViewAdvances || (roles.canCollect && payments.onRecordAdvance)) && (
                   <div className="mt-2.5 flex flex-wrap items-center gap-2">
                     {payments.advancePaise > 0 &&
                       (roles.canCollect && payments.onRecordAdvance ? (
@@ -278,6 +280,11 @@ export function PatientStatusStrip({
                     {roles.canCollect && payments.onRecordAdvance && (
                       <Button type="button" className={linkChip} onClick={payments.onRecordAdvance}>
                         + Advance
+                      </Button>
+                    )}
+                    {payments.onViewAdvances && (
+                      <Button type="button" className={linkChip} onClick={payments.onViewAdvances}>
+                        Change or refund
                       </Button>
                     )}
                   </div>
