@@ -1079,7 +1079,7 @@ function AssessmentEditorInner({ onNoteIdTaken }: { onNoteIdTaken?: (noteId: str
           onClick={() => setAlertPopoverOpen((v) => !v)}
           className={`font-num inline-flex shrink-0 items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-hint font-semibold tabular-nums ${
             hasRedFlagAlert
-              ? 'border-[var(--rust)]/45 bg-[var(--rust-light)] text-[var(--rust)]'
+              ? 'border-[var(--rust)]/45 bg-[var(--rust-light)] text-[var(--rust-text)]'
               : 'border-[var(--amber)]/40 bg-[var(--amber-light)] text-[var(--amber-strong)]'
           }`}
         >
@@ -1103,7 +1103,7 @@ function AssessmentEditorInner({ onNoteIdTaken }: { onNoteIdTaken?: (noteId: str
                   key={`${a.label}-${idx}`}
                   className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium ${
                     a.tone === 'concern'
-                      ? 'border-[var(--rust)]/35 bg-[var(--rust-light)] text-[var(--rust)]'
+                      ? 'border-[var(--rust)]/35 bg-[var(--rust-light)] text-[var(--rust-text)]'
                       : 'border-[var(--amber)]/35 bg-[var(--amber-light)] text-[var(--amber-strong)]'
                   }`}
                 >
@@ -1577,7 +1577,7 @@ function AssessmentEditorInner({ onNoteIdTaken }: { onNoteIdTaken?: (noteId: str
                 title={alerts.map((a) => `${a.label}: ${a.text}`).join(' · ')}
                 className={`inline-flex max-w-[240px] shrink-0 items-center gap-1 truncate rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
                   hasRedFlagAlert
-                    ? 'border-[var(--rust)]/40 bg-[var(--rust-light)] text-[var(--rust)]'
+                    ? 'border-[var(--rust)]/40 bg-[var(--rust-light)] text-[var(--rust-text)]'
                     : 'border-[var(--amber)]/35 bg-[var(--amber-light)] text-[var(--amber-strong)]'
                 }`}
               >
@@ -1782,7 +1782,7 @@ function AssessmentEditorInner({ onNoteIdTaken }: { onNoteIdTaken?: (noteId: str
                 <div
                   className={`mt-2 rounded-lg border px-2.5 py-1 text-xs font-semibold ${
                     hasRedFlagAlert
-                      ? 'border-[var(--rust)]/35 bg-[var(--rust-light)] text-[var(--rust)]'
+                      ? 'border-[var(--rust)]/35 bg-[var(--rust-light)] text-[var(--rust-text)]'
                       : 'border-[var(--amber)]/35 bg-[var(--amber-light)] text-[var(--amber-strong)]'
                   }`}
                 >
@@ -1969,7 +1969,7 @@ function AssessmentEditorInner({ onNoteIdTaken }: { onNoteIdTaken?: (noteId: str
         <div
           role="alert"
           data-testid="assessment-sync-failed-banner"
-          className="mt-3 rounded-xl border border-[var(--rust)] bg-[var(--rust-light)] px-3.5 py-2.5 text-xs text-[var(--rust)]"
+          className="mt-3 rounded-xl border border-[var(--rust)] bg-[var(--rust-light)] px-3.5 py-2.5 text-xs text-[var(--rust-text)]"
         >
           <span className="font-semibold">Not synced — your changes are only on this device.</span>
           {editor.syncError && <span className="ml-1">{editor.syncError}</span>}

@@ -954,7 +954,7 @@ export function ScheduleBookingsView({
     return (
       <p className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 text-sm text-[var(--muted)]">
         Your login isn't linked to a therapist on the team yet. Ask your clinic admin to link it in
-        Settings → Team, then your schedule will appear here.
+        Team → Staff, then your schedule will appear here.
       </p>
     );
   }

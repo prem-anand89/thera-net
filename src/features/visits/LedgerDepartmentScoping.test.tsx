@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { fireEvent, cleanup, render, screen } from '@testing-library/react';
 import type { Department } from '@/domain/departments';
 import type { Invoice, Patient, Payment, PaymentStatus, Therapist, Visit } from '@/domain/types';
 import type { AttributionEntry } from '@/services/attributionAuditService';
@@ -634,6 +634,18 @@ describe('Ledger department scoping (G4)', () => {
     expect(screen.getAllByText('Asha Home').length).toBeGreaterThan(0);
     expect(screen.queryByText('BM/26-27/0001')).toBeNull();
     expect(screen.queryByText('Ravi OP')).toBeNull();
+  });
+
+  it('LedgerPage folds the unpaid bills into one line on phone and iPad, and opens them on a tap', async () => {
+    currentDept = 'clinic';
+    render(<LedgerPage />);
+    const line = await screen.findByRole('button', { name: /^1 unpaid bill · all dates/ });
+    const list = document.getElementById(line.getAttribute('aria-controls')!)!;
+    expect(line).toHaveAttribute('aria-expanded', 'false');
+    expect(list).toHaveClass('hidden', 'desktop:block');
+    fireEvent.click(line);
+    expect(line).toHaveAttribute('aria-expanded', 'true');
+    expect(list).not.toHaveClass('hidden');
   });
 
   it('LedgerPage lands on Needs a note when filter=not_documented', async () => {

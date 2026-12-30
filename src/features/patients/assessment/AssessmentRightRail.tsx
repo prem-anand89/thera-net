@@ -80,10 +80,10 @@ function VisitSnapshotPane({
           onClick={() => onJump('safety')}
           className="block w-full rounded-lg border border-[var(--rust)]/45 bg-[var(--rust-light)] p-2.5 text-left transition-colors hover:border-[var(--rust)]"
         >
-          <div className="text-hint font-bold uppercase tracking-wider text-[var(--rust)]">
+          <div className="text-hint font-bold uppercase tracking-wider text-[var(--rust-text)]">
             Red flag{red.positives.length > 1 ? 's' : ''}
           </div>
-          <div className="mt-0.5 text-xs font-semibold text-[var(--rust)]">{red.text}</div>
+          <div className="mt-0.5 text-xs font-semibold text-[var(--rust-text)]">{red.text}</div>
         </Button>
       )}
 

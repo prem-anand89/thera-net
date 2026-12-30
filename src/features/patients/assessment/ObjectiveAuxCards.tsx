@@ -35,7 +35,7 @@ const GRADE_ACTIVE_TONE: Record<Tone, string> = {
   neutral: 'bg-[var(--teal-mid)] font-semibold text-white',
   clear: 'bg-[var(--moss-light)] font-semibold text-[var(--moss-strong)]',
   caution: 'bg-[var(--amber-light)] font-semibold text-[var(--amber-strong)]',
-  concern: 'bg-[var(--rust-light)] font-semibold text-[var(--rust)]',
+  concern: 'bg-[var(--rust-light)] font-semibold text-[var(--rust-text)]',
 };
 import {
   ALL_NEURODYNAMIC_TESTS,
@@ -616,7 +616,7 @@ export function ObjectiveSpecialTestsCard({
                               } ${
                                 active
                                   ? res === 'Positive'
-                                    ? 'bg-[var(--rust-light)] font-semibold text-[var(--rust)]'
+                                    ? 'bg-[var(--rust-light)] font-semibold text-[var(--rust-text)]'
                                     : res === 'Equivocal'
                                       ? 'bg-[var(--amber-light)] font-semibold text-[var(--amber-strong)]'
                                       : 'bg-[var(--teal-mid)] font-semibold text-white'
@@ -1696,7 +1696,7 @@ export function ObjectiveNeurodynamicsCard({
                         } ${
                           d.value === res
                             ? res === 'Positive'
-                              ? 'bg-[var(--rust-light)] font-semibold text-[var(--rust)]'
+                              ? 'bg-[var(--rust-light)] font-semibold text-[var(--rust-text)]'
                               : res === 'Equivocal'
                                 ? 'bg-[var(--amber-light)] font-semibold text-[var(--amber-strong)]'
                                 : 'bg-[var(--teal-mid)] font-semibold text-white'

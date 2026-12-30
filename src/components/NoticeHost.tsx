@@ -24,7 +24,7 @@ function NoticeItem({ notice }: { notice: Notice }) {
       onBlur={() => setPaused(false)}
       className={`pointer-events-auto flex items-start gap-3 rounded-xl border px-4 py-3 text-sm shadow-lg ${
         error
-          ? 'border-[var(--rust)] bg-[var(--rust-light)] text-[var(--rust)]'
+          ? 'border-[var(--rust)] bg-[var(--rust-light)] text-[var(--rust-text)]'
           : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]'
       }`}
     >

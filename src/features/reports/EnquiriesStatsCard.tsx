@@ -61,7 +61,7 @@ export function EnquiriesStatsCard({
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="font-semibold">{data.open.open} open now</span>
             {data.open.callsOverdue > 0 && (
-              <span className="rounded-full bg-[var(--rust-light)] px-2.5 py-0.5 text-xs font-semibold text-[var(--rust)]">
+              <span className="rounded-full bg-[var(--rust-light)] px-2.5 py-0.5 text-xs font-semibold text-[var(--rust-text)]">
                 {data.open.callsOverdue} {data.open.callsOverdue === 1 ? 'call' : 'calls'} overdue
               </span>
             )}

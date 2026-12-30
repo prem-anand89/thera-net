@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hepData, item, log } from './hepTestData';
@@ -97,6 +97,23 @@ describe('signing in', () => {
     await u.type(screen.getByLabelText('Your 4-digit PIN'), '1111');
     expect(await screen.findByText('Too many tries. Please try again in 15 minutes.')).toBeInTheDocument();
     expect(screen.queryByText('Wall Slides')).toBeNull();
+  });
+
+  it('opens the PIN box again once the 15 minutes are over, without a reload', async () => {
+    svc.getPublicHep.mockResolvedValueOnce({ ok: false, reason: 'locked', attemptsLeft: 0 });
+    render(<PublicHepPage />);
+    await user().type(await screen.findByLabelText('Your 4-digit PIN'), '1111');
+    await screen.findByText('Too many tries. Please try again in 15 minutes.');
+    expect(screen.getByLabelText('Your 4-digit PIN')).toBeDisabled();
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 14 * 60_000);
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(screen.getByLabelText('Your 4-digit PIN')).toBeDisabled();
+    clock.mockReturnValue(now + 15 * 60_000 + 1);
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    clock.mockRestore();
+    expect(screen.getByLabelText('Your 4-digit PIN')).toBeEnabled();
+    expect(screen.getByText('You can try your PIN again now.')).toBeInTheDocument();
   });
 
   it('says "Please wait a minute and try again" when the server answers busy', async () => {
@@ -234,6 +251,22 @@ describe('the checklist', () => {
     await u.click(screen.getByRole('button', { name: 'Mark Wall Slides as done' }));
     expect(await screen.findByRole('alert')).toHaveTextContent("That didn't save");
     expect(screen.getByText(/Today: 0 of 1 done/)).toBeInTheDocument();
+  });
+
+  it.each(['good', 'bad'] as const)('two quick ticks: when one fails, only that one goes back (the %s answer first)', async (firstAnswer) => {
+    const u = await signInWith(hepData([wall, { ...wall, id: 'i2', title: 'Heel Raises' }]));
+    const answer: Record<string, (r: unknown) => void> = {};
+    svc.submitExerciseLog.mockImplementation((a: { itemId: string }) => new Promise((resolve) => { answer[a.itemId] = resolve; }));
+    await u.click(screen.getByRole('button', { name: 'Mark Wall Slides as done' }));
+    await u.click(screen.getByRole('button', { name: 'Mark Heel Raises as done' }));
+    const good = () => answer.i2!({ ok: true });
+    const bad = () => answer[wall.id]!({ ok: false, reason: 'unavailable' });
+    await act(async () => { (firstAnswer === 'good' ? good : bad)(); });
+    await act(async () => { (firstAnswer === 'good' ? bad : good)(); });
+    expect(await screen.findByRole('alert')).toHaveTextContent("That didn't save");
+    expect(screen.getByRole('button', { name: 'Mark Wall Slides as done' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Mark Heel Raises as done' })).toBeNull();
+    expect(screen.getByText(/Today: 1 of 2 done/)).toBeInTheDocument();
   });
 
   it('says the tap was not saved when the connection fails', async () => {

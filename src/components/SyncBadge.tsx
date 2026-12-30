@@ -166,7 +166,7 @@ export function SyncBadge() {
             <p className="mt-1 text-xs text-[var(--muted)]">{lastSynced}</p>
 
             {status.error && (
-              <p className="mt-2 rounded-lg border border-[var(--rust)] bg-[var(--rust-light)] px-2 py-1 text-xs text-[var(--rust)]">
+              <p className="mt-2 rounded-lg border border-[var(--rust)] bg-[var(--rust-light)] px-2 py-1 text-xs text-[var(--rust-text)]">
                 {toFriendlyMessage(new Error(status.error))}
               </p>
             )}

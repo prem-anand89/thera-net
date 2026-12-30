@@ -58,7 +58,7 @@ export function ProgramDays(props: {
           <div key={s.index} className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <h5 className="text-sm font-medium text-[var(--ink)]">{s.label}</h5>
-              {s.pain != null && <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${s.pain >= 7 ? 'bg-[var(--rust-light)] text-[var(--rust)]' : 'bg-[var(--paper)] text-[var(--muted)]'}`}>Pain {s.pain}/10</span>}
+              {s.pain != null && <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${s.pain >= 7 ? 'bg-[var(--rust-light)] text-[var(--rust-text)]' : 'bg-[var(--paper)] text-[var(--muted)]'}`}>Pain {s.pain}/10</span>}
               {s.effort != null && <span className="rounded-full bg-[var(--paper)] px-2 py-0.5 text-xs font-medium text-[var(--muted)]">Effort {s.effort}/10</span>}
             </div>
             {(s.hurt.length > 0 || s.hardest.length > 0) && <p className="text-xs text-[var(--muted)]">{s.hurt.length > 0 && <>Hurt: {s.hurt.join(', ')}. </>}{s.hardest.length > 0 && <>Hardest: {s.hardest.join(', ')}.</>}</p>}

@@ -761,7 +761,7 @@ export function PatientProfilePage() {
       </div>
 
       {safetyFlags.length > 0 && (
-        <div className="flex items-start gap-2 rounded-[10px] border border-[var(--rust)] bg-[var(--rust-light)] px-3.5 py-3 text-sm text-[var(--rust)]">
+        <div className="flex items-start gap-2 rounded-[10px] border border-[var(--rust)] bg-[var(--rust-light)] px-3.5 py-3 text-sm text-[var(--rust-text)]">
           <span className="shrink-0" aria-hidden>
             ⚠
           </span>

@@ -40,7 +40,7 @@ export function VisitCapNotice() {
           ? 'bg-[var(--teal-light)] text-[var(--teal-strong)]'
           : status === 'grace'
             ? 'bg-[var(--amber-light)] text-[var(--amber-strong)]'
-            : 'bg-[var(--rust-light)] text-[var(--rust)]'
+            : 'bg-[var(--rust-light)] text-[var(--rust-text)]'
       }`}
     >
       <span className="min-w-0 flex-1">

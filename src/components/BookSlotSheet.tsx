@@ -1081,7 +1081,7 @@ export function BookSlotSheet({
                       {plannedRows.map((row, index) => (
                         <li
                           key={row.date}
-                          className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs ${row.skipped ? 'bg-[var(--paper)] text-[var(--muted)] line-through' : row.problem ? 'bg-[var(--rust-light)] text-[var(--rust)]' : 'bg-[var(--moss-light)] text-[var(--ink)]'
+                          className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs ${row.skipped ? 'bg-[var(--paper)] text-[var(--muted)] line-through' : row.problem ? 'bg-[var(--rust-light)] text-[var(--rust-text)]' : 'bg-[var(--moss-light)] text-[var(--ink)]'
                             }`}
                         >
                           <span>

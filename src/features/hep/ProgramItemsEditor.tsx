@@ -5,7 +5,7 @@
 import { useMemo, useState } from 'react';
 import { useClinic } from '@/app/clinicContext';
 import { Button } from '@/components/Button';
-import { Field, KebabMenu, btnPrimary, btnSecondary, inputCls, menuItem } from '@/components/ui';
+import { Field, KebabMenu, btnPrimary, btnSecondary, inputCls, menuItem, tapBand4 } from '@/components/ui';
 import { EXERCISE_PHASE_LABELS, listThumbKey, type Exercise, type ExercisePhase, type Program, type SessionsPerDay } from '@/domain/hep';
 import { describeDose } from '@/domain/hepDose';
 import type { HepItemInput, ProgramBundle } from '@/services/hepService';
@@ -159,7 +159,7 @@ function ItemRow({ row, first, last, items, sessionsPerDay, library, editingLive
             type="button"
             aria-label={`Move ${item.title} up`}
             disabled={first}
-            className="min-h-9 min-w-7 rounded-md text-sm text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)] disabled:opacity-30 sm:min-w-8"
+            className={`${tapBand4} min-h-9 min-w-7 rounded-md text-sm text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)] disabled:opacity-30 sm:min-w-8`}
             onClick={() => change(moveWithinSection(items, index, -1))}
           >
             ↑
@@ -168,7 +168,7 @@ function ItemRow({ row, first, last, items, sessionsPerDay, library, editingLive
             type="button"
             aria-label={`Move ${item.title} down`}
             disabled={last}
-            className="min-h-9 min-w-7 rounded-md text-sm text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)] disabled:opacity-30 sm:min-w-8"
+            className={`${tapBand4} min-h-9 min-w-7 rounded-md text-sm text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)] disabled:opacity-30 sm:min-w-8`}
             onClick={() => change(moveWithinSection(items, index, 1))}
           >
             ↓
@@ -182,7 +182,7 @@ function ItemRow({ row, first, last, items, sessionsPerDay, library, editingLive
               </div>
             )}
           </KebabMenu>
-          <Button type="button" aria-label={`Remove ${item.title}`} className="min-h-9 min-w-8 text-[var(--rust)] sm:min-w-9" onClick={() => change(items.filter((_, i) => i !== index))}>✕</Button>
+          <Button type="button" aria-label={`Remove ${item.title}`} className={`${tapBand4} min-h-9 min-w-8 text-[var(--rust)] sm:min-w-9`} onClick={() => change(items.filter((_, i) => i !== index))}>✕</Button>
         </div>
       </div>
       {open && (

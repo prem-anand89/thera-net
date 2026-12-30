@@ -27,7 +27,7 @@ import { OnlineTag } from './RequestsInbox';
 const AGE_CHIP: Record<AgeClass, string> = {
   normal: 'text-xs text-[var(--muted)]',
   amber: 'rounded-full bg-[var(--amber-light)] px-1.5 text-[11px] font-medium leading-4 text-[var(--amber-strong)]',
-  rust: 'rounded-full bg-[var(--rust-light)] px-1.5 text-[11px] font-medium leading-4 text-[var(--rust)]',
+  rust: 'rounded-full bg-[var(--rust-light)] px-1.5 text-[11px] font-medium leading-4 text-[var(--rust-text)]',
 };
 
 /** Left stripe on a row nobody has dealt with in time, or whose call is due (an inset shadow, so the row does not shift). */

@@ -303,7 +303,7 @@ function RegistrationSheet({ onClose }: { onClose: () => void }) {
     e.preventDefault();
     setError(null);
     if (!myTherapist) {
-      setError('Your therapist profile could not be found. Check Settings → Team.');
+      setError('Your therapist profile could not be found. Check Team → Staff.');
       return;
     }
     const trimmedReg = regValue.trim();

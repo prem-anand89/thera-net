@@ -5,7 +5,7 @@ const TONE: Record<ReturnType<typeof enquiryStatus>['tone'], string> = {
   new: 'bg-[var(--teal-light)] text-[var(--teal-strong)]',
   quiet: 'bg-[var(--paper)] text-[var(--muted)] ring-1 ring-[var(--border)]',
   due: 'bg-[var(--amber-light)] text-[var(--amber-strong)]',
-  overdue: 'bg-[var(--rust-light)] text-[var(--rust)]',
+  overdue: 'bg-[var(--rust-light)] text-[var(--rust-text)]',
 };
 
 /** What to do next with an open enquiry (New, Call again 29 Dec, Call today…): the same chip wherever it is listed. */

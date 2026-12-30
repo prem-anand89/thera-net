@@ -218,7 +218,7 @@ export function MonthlyStatementPage({
                       <Link
                         to="/ledger"
                         search={{ filter: 'not_collected' }}
-                        className="inline-flex items-center rounded-full bg-[var(--rust-light)] px-2 py-0.5 text-[11px] font-semibold text-[var(--rust)] transition-colors hover:bg-[var(--rust)] hover:text-white"
+                        className="inline-flex items-center rounded-full bg-[var(--rust-light)] px-2 py-0.5 text-[11px] font-semibold text-[var(--rust-text)] transition-colors hover:bg-[var(--rust)] hover:text-white"
                       >
                         {formatAmount(collection.billedPaise - collection.collectedPaise)} due
                       </Link>
@@ -246,7 +246,7 @@ export function MonthlyStatementPage({
                     <Link
                       to="/ledger"
                       search={{ filter: 'not_collected' }}
-                      className="inline-flex items-center rounded-full bg-[var(--rust-light)] px-2 py-0.5 text-[11px] font-semibold text-[var(--rust)] transition-colors hover:bg-[var(--rust)] hover:text-white"
+                      className="inline-flex items-center rounded-full bg-[var(--rust-light)] px-2 py-0.5 text-[11px] font-semibold text-[var(--rust-text)] transition-colors hover:bg-[var(--rust)] hover:text-white"
                     >
                       {formatAmount(collection.billedPaise - collection.collectedPaise)} still due
                     </Link>

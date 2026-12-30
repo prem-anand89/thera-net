@@ -230,7 +230,7 @@ export function PatientClinicalPicture({
           {picture.precautions && (
             <span
               title={picture.precautions}
-              className="inline-flex max-w-full sm:max-w-[24rem] items-center rounded-full border border-[var(--rust)]/40 bg-[var(--rust-light)] px-2.5 py-0.5 text-xs font-medium text-[var(--rust)]"
+              className="inline-flex max-w-full sm:max-w-[24rem] items-center rounded-full border border-[var(--rust)]/40 bg-[var(--rust-light)] px-2.5 py-0.5 text-xs font-medium text-[var(--rust-text)]"
             >
               <span className="truncate">Precautions: {picture.precautions}</span>
             </span>

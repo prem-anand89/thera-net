@@ -13,7 +13,7 @@ interface Props {
   onChange: (patch: Partial<LibraryFilter>) => void;
 }
 
-const RAIL_ROW = 'min-h-8 @[760px]:w-full @[760px]:justify-between @[760px]:rounded-md @[760px]:border-0 @[760px]:bg-transparent @[760px]:px-2 @[760px]:text-sm';
+const RAIL_ROW = 'min-h-8 @[760px]:before:hidden @[760px]:w-full @[760px]:justify-between @[760px]:rounded-md @[760px]:border-0 @[760px]:bg-transparent @[760px]:px-2 @[760px]:text-sm';
 
 export function LibraryFilters({ filter, counts, showUsed, onChange }: Props) {
   const menu = useRef<HTMLDetailsElement>(null);

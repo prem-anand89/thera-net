@@ -165,7 +165,7 @@ export function SessionNoteEditorPage({ onNoteIdTaken }: { onNoteIdTaken?: (note
                 title={alerts.map((a) => `${a.label}: ${a.text}`).join(' · ')}
                 className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
                   hasRedAlert
-                    ? 'border-[var(--rust)]/40 bg-[var(--rust-light)] text-[var(--rust)]'
+                    ? 'border-[var(--rust)]/40 bg-[var(--rust-light)] text-[var(--rust-text)]'
                     : 'border-[var(--amber)]/35 bg-[var(--amber-light)] text-[var(--amber-strong)]'
                 }`}
               >

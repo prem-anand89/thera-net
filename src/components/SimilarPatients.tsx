@@ -26,7 +26,7 @@ export function SimilarPatients({
   const byPhone = matches.some((m) => m.matchedBy === 'phone');
   return (
     <section aria-label="Similar patients" className="space-y-2 rounded-lg border border-[var(--rust)] bg-[var(--rust-light)] p-3 text-sm" data-similar-patients>
-      <p className="text-xs font-medium text-[var(--rust)]">
+      <p className="text-xs font-medium text-[var(--rust-text)]">
         {byPhone ? 'This phone number is already on file.' : 'A patient with a similar name is already on file.'} Same person?
       </p>
       <ul className="space-y-1.5">

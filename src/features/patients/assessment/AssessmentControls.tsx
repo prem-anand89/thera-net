@@ -596,7 +596,7 @@ export function SectionShell({
           'bg-[var(--teal-mist)] hover:bg-[var(--teal-light)] active:bg-[var(--teal-light)] active:brightness-95';
   const badgeCls =
     headerState === 'concern'
-      ? 'bg-[var(--rust-light)] text-[var(--rust)] border border-[var(--rust)]/30'
+      ? 'bg-[var(--rust-light)] text-[var(--rust-text)] border border-[var(--rust)]/30'
       : headerState === 'clear'
         ? 'bg-[var(--moss-light)] text-[var(--moss-strong)] border border-[var(--moss)]/30'
         : 'bg-[var(--teal-light)] text-[var(--teal-strong)]';

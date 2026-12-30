@@ -693,7 +693,7 @@ function PhoneTab({
     <Link
       to={to}
       aria-current={active ? 'page' : undefined}
-      className={`relative flex min-h-11 flex-1 flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] ${active ? 'font-semibold text-[var(--teal-strong)]' : 'font-medium text-[var(--muted)]'
+      className={`relative flex min-h-11 flex-1 flex-col items-center justify-center gap-0.5 py-1.5 text-[11px] ${active ? 'font-semibold text-[var(--teal-strong)]' : 'font-medium text-[var(--muted)]'
         }`}
     >
       <div

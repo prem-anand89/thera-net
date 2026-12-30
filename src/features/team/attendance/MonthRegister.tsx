@@ -39,7 +39,7 @@ const tint = (c: string) => ({ backgroundColor: `color-mix(in srgb, ${c} 20%, wh
 function DayMark({ cell, leave, color }: { cell: RegisterCell; leave: string | undefined; color: string | undefined }) {
   const tile = 'grid h-6 min-w-6 place-items-center rounded-md px-0.5 text-hint font-semibold';
   if (cell.check) return <span className={`${tile} bg-[var(--amber-strong)] text-white`}>?</span>;
-  if (cell.code === 'A') return <span className={`${tile} bg-[var(--rust-light)] text-[var(--rust)]`}>A</span>;
+  if (cell.code === 'A') return <span className={`${tile} bg-[var(--rust-light)] text-[var(--rust-text)]`}>A</span>;
   if (cell.code === '½') return <span className={`${tile} bg-[var(--amber-light)] text-[var(--amber-strong)]`}>½</span>;
   if (cell.code === 'L' || cell.code === '½L') {
     return (

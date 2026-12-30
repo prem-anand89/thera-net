@@ -260,7 +260,7 @@ export function VisitLoggedCard({
               ✓ Added to IP bill · {formatAmount(justSaved.billPaise)}
             </span>
           ) : paymentDue > 0 ? (
-            <span className="inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--rust-light)] px-2.5 py-1 text-xs font-medium text-[var(--rust)]">
+            <span className="inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--rust-light)] px-2.5 py-1 text-xs font-medium text-[var(--rust-text)]">
               Payment due · {formatAmount(paymentDue)}
               {receivedPaise > 0 ? ` (paid ${formatAmount(receivedPaise)})` : ''}
             </span>

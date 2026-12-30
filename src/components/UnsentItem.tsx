@@ -62,7 +62,7 @@ export function UnsentItem({ entry, onDiscard }: { entry: OutboxEntry; onDiscard
     <li className="space-y-1.5 rounded-lg border border-[var(--rust)] bg-[var(--rust-light)] p-2.5 text-xs">
       <div>
         {detail?.patientName && <p className="text-sm font-medium text-[var(--ink)]">{detail.patientName}</p>}
-        <p className="font-medium text-[var(--rust)]">
+        <p className="font-medium text-[var(--rust-text)]">
           {title}
           {stuck && " · won't succeed by retrying"}
         </p>

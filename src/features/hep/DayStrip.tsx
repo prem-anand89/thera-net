@@ -5,7 +5,7 @@ import type { DayCell } from './homeProgram';
 export const CELL_CLASS: Record<DayCell['state'], string> = {
   all: 'bg-[var(--teal)] text-white',
   partial: 'bg-[var(--amber-light)] text-[var(--amber-strong)] border border-[var(--amber)]',
-  missed: 'bg-[var(--rust-light)] text-[var(--rust)] border border-[var(--rust)]',
+  missed: 'bg-[var(--rust-light)] text-[var(--rust-text)] border border-[var(--rust)]',
   today: 'border-2 border-[var(--teal)] text-[var(--teal-strong)]',
   outside: 'bg-[var(--paper)] text-[var(--muted)]',
 };

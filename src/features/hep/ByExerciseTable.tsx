@@ -38,8 +38,8 @@ function WeekCells({ week }: { week: ItemWeek }) {
 
 function Flags({ week }: { week: ItemWeek }) {
   const flags = [
-    week.pain > 0 && { text: `pain ×${week.pain}`, cls: 'bg-[var(--rust-light)] text-[var(--rust)]' },
-    week.hard > 0 && { text: `felt hard ×${week.hard}`, cls: 'bg-[var(--rust-light)] text-[var(--rust)]' },
+    week.pain > 0 && { text: `pain ×${week.pain}`, cls: 'bg-[var(--rust-light)] text-[var(--rust-text)]' },
+    week.hard > 0 && { text: `felt hard ×${week.hard}`, cls: 'bg-[var(--rust-light)] text-[var(--rust-text)]' },
     week.skipped > 0 && { text: `skipped ×${week.skipped}`, cls: 'bg-[var(--amber-light)] text-[var(--amber-strong)]' },
   ].filter((f): f is { text: string; cls: string } => !!f);
   if (flags.length === 0) return <span className="text-[var(--muted)]">—</span>;

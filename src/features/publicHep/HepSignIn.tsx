@@ -27,15 +27,35 @@ export function failureMessage(f: PublicFailure): string {
   return "This link isn't working. Ask your clinic for a new one.";
 }
 
+/** How long the server refuses a link after too many wrong PINs. */
+const LOCK_MS = 15 * 60 * 1000;
+
 export function HepSignIn({ brand, onSubmit, notice }: HepSignInProps) {
   const [pin, setPin] = useState('');
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(notice ?? null);
-  const [locked, setLocked] = useState(false);
+  const [lockedUntil, setLockedUntil] = useState<number | null>(null);
+  const locked = lockedUntil !== null;
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => { input.current?.focus(); }, []);
+
+  // Open the box again when the wait is over. It goes by the clock, because a phone pauses timers while its screen is off.
+  useEffect(() => {
+    if (lockedUntil === null) return;
+    const check = () => {
+      if (Date.now() < lockedUntil) return;
+      setLockedUntil(null);
+      setMessage('You can try your PIN again now.');
+    };
+    const id = setInterval(check, 5000);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [lockedUntil]);
 
   async function submit(value: string) {
     setBusy(true);
@@ -44,7 +64,7 @@ export function HepSignIn({ brand, onSubmit, notice }: HepSignInProps) {
       const failure = await onSubmit(value, remember);
       if (failure) {
         setMessage(failureMessage(failure));
-        setLocked(failure.reason === 'locked');
+        setLockedUntil(failure.reason === 'locked' ? Date.now() + LOCK_MS : null);
         setPin('');
         setBusy(false);
         input.current?.focus();

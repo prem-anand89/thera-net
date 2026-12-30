@@ -116,7 +116,7 @@ export function LoginPage() {
 
   if (!hasSupabaseConfig) {
     return (
-      <div className="mx-4 mt-[max(3rem,env(safe-area-inset-top))] max-w-md rounded-[10px] border border-[var(--rust)] bg-[var(--rust-light)] p-6 text-sm text-[var(--rust)] sm:mx-auto sm:mt-24">
+      <div className="mx-4 mt-[max(3rem,env(safe-area-inset-top))] max-w-md rounded-[10px] border border-[var(--rust)] bg-[var(--rust-light)] p-6 text-sm text-[var(--rust-text)] sm:mx-auto sm:mt-24">
         <h1 className="font-display mb-2 text-base font-semibold">Supabase not configured</h1>
         <p>
           Copy <code>.env.example</code> to <code>.env</code> and fill in your Supabase project URL

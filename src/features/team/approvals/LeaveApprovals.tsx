@@ -89,7 +89,7 @@ export function LeaveApprovals({ clinic, people, onCount }: { clinic: Clinic; pe
       await leaveService.decide(r.id, approve, approve ? undefined : note, r.updatedAt);
       setDeclining(null);
       setNote('');
-      if (toMove > 0) notify.info(`Leave approved. ${toMove} ${toMove === 1 ? 'appointment' : 'appointments'} to move: open Leave, then List.`);
+      if (toMove > 0) notify.info(`Leave approved. ${toMove} ${toMove === 1 ? 'appointment' : 'appointments'} to move: open the Leave tab and tap this leave.`);
     } catch (e) {
       refused = toFriendlyMessage(e);
     }

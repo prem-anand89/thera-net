@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type HTMLAttributes, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { BrandLogo } from './BrandMark';
 import { useDialogBehavior } from './dialogBehavior';
@@ -35,15 +35,16 @@ export const pillAccent = `${pillBase} border border-[var(--teal)] bg-[var(--sur
 export const pillNeutral = `${pillBase} border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]`;
 /** Compact versions of the same ladder (24px) — the one size for actions on a row (a visit, a bill, a request, a
  *  follow-up). The full-size pills above stay for actions beside a card title. On a touch screen an invisible band
- *  (4px above and below, 2px at the sides) makes each one 32px to tap without growing on screen; with the usual 8px gap
- *  between pills the bands never overlap. Shape: pills are a row's actions, rounded rectangles (`btnPrimary`) the page's. */
+ *  (6px above and below, 2px at the sides) makes each one 36px to tap without growing on screen (owner, 2026-12-30: the
+ *  look stays, only the tap area grows). Side by side the bands never meet; between two wrapped rows they share a few
+ *  pixels of the gap. Shape: pills are a row's actions, rounded rectangles (`btnPrimary`) the page's. */
 const pillSmBase =
-  "relative inline-flex min-h-6 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors disabled:opacity-50 pointer-coarse:before:absolute pointer-coarse:before:-inset-x-0.5 pointer-coarse:before:-inset-y-1 pointer-coarse:before:content-['']";
+  "relative inline-flex min-h-6 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors disabled:opacity-50 pointer-coarse:before:absolute pointer-coarse:before:-inset-x-0.5 pointer-coarse:before:-inset-y-1.5 pointer-coarse:before:content-['']";
 export const pillSmPrimary = `${pillSmBase} bg-[var(--teal)] text-white hover:bg-[var(--teal-strong)]`;
 export const pillSmAttention = `${pillSmBase} border border-[var(--amber)] bg-[var(--amber-light)] text-[var(--amber-strong)] hover:bg-[var(--amber)] hover:text-white`;
 export const pillSmAccent = `${pillSmBase} border border-[var(--teal)] bg-[var(--surface)] text-[var(--teal)] hover:bg-[var(--teal-light)]`;
 export const pillSmNeutral = `${pillSmBase} border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]`;
-export const pillSmDanger = `${pillSmBase} border border-[var(--rust)] bg-[var(--rust-light)] text-[var(--rust)] hover:bg-[var(--rust)] hover:text-white`;
+export const pillSmDanger = `${pillSmBase} border border-[var(--rust)] bg-[var(--rust-light)] text-[var(--rust-text)] hover:bg-[var(--rust)] hover:text-white`;
 /** An inline action that reads as a link in running UI (Open →, View, All notes →, + Advance): the same tinted chip as the
  *  assessment form's "+" reveals, so every quiet action looks the same and has a real tap area (owner, 2026-11-30). */
 export const linkChip =
@@ -51,6 +52,39 @@ export const linkChip =
 /** Collect on a visit that still owes money: amber while due, rust once overdue. */
 export const pillSmDue = `${pillSmBase} bg-[var(--amber-strong)] text-white hover:bg-[var(--amber)]`;
 export const pillSmOverdue = `${pillSmBase} bg-[var(--rust)] text-white hover:opacity-90`;
+
+/** Touch only: an invisible band above and below a small control, so it is easier to hit and looks the same. */
+const tapBand = "relative pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:content-['']";
+/** 5px each way: view switches, tabs and date presets (about 34px to tap). */
+export const tapBand5 = `${tapBand} pointer-coarse:before:-inset-y-[5px]`;
+/** 4px each way: filter chips (34px to tap), and the small icon buttons of a row. */
+export const tapBand4 = `${tapBand} pointer-coarse:before:-inset-y-1`;
+
+/**
+ * The bordered strip behind a row of tabs or presets, which scrolls sideways when it doesn't fit. A scrolling box cuts
+ * off anything outside it, so the border is drawn separately and the scrolling part is a little taller on touch: the
+ * tabs' tap bands (`tapBand5`) then reach past the border, and nothing moves on screen.
+ */
+export function TabStrip({
+  look,
+  children,
+  className = '',
+  ref,
+  ...rest
+}: { look: string; ref?: Ref<HTMLDivElement> } & HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div className="relative flow-root w-fit min-w-0 max-w-full">
+      <span aria-hidden className={`pointer-events-none absolute inset-0 border border-[var(--border)] ${look}`} />
+      <div
+        ref={ref}
+        {...rest}
+        className={`hide-scrollbar relative flex gap-0.5 overflow-x-auto border border-transparent p-0.5 sm:gap-1 sm:p-1 pointer-coarse:-my-[5px] pointer-coarse:py-[7px] sm:pointer-coarse:py-[9px] ${className}`}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
 
 /**
  * Choices. Three looks, each used for one kind of choice; the selected one never relies on colour alone (a raised
@@ -63,13 +97,13 @@ export const pillSmOverdue = `${pillSmBase} bg-[var(--rust)] text-white hover:op
  */
 export const segTrack = 'inline-flex rounded-lg border border-[var(--border)] bg-[var(--paper)] p-0.5 text-xs';
 export function segOption(active: boolean): string {
-  return `inline-flex min-h-6 items-center rounded-md px-3 py-0.5 text-xs transition-colors ${active
+  return `${tapBand5} inline-flex min-h-6 items-center rounded-md px-3 py-0.5 text-xs transition-colors ${active
       ? 'bg-[var(--surface)] font-semibold text-[var(--ink)] shadow-2xs ring-1 ring-[var(--border)]'
       : 'font-medium text-[var(--muted)] hover:text-[var(--ink)]'
     }`;
 }
 export function filterChip(active: boolean): string {
-  return `inline-flex min-h-[26px] items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs transition-colors ${active
+  return `${tapBand4} inline-flex min-h-[26px] items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs transition-colors ${active
       ? 'border-[var(--teal)] bg-[var(--teal-light)] font-semibold text-[var(--teal-strong)]'
       : 'border-[var(--border)] bg-transparent font-medium text-[var(--muted)] hover:border-[var(--muted)] hover:text-[var(--ink)]'
     }`;
@@ -85,12 +119,12 @@ export function ChipCount({ n }: { n: number }) {
 }
 
 export const pillDanger =
-  'inline-flex min-h-9 sm:min-h-8 items-center gap-1.5 rounded-full border border-[var(--rust)] bg-[var(--rust-light)] px-3 py-1.5 text-xs font-medium text-[var(--rust)] transition-colors hover:bg-[var(--rust)] hover:text-white disabled:opacity-50';
+  'inline-flex min-h-9 sm:min-h-8 items-center gap-1.5 rounded-full border border-[var(--rust)] bg-[var(--rust-light)] px-3 py-1.5 text-xs font-medium text-[var(--rust-text)] transition-colors hover:bg-[var(--rust)] hover:text-white disabled:opacity-50';
 /** A row inside a `KebabMenu` dropdown — pair with `menuItemDestructive` for Delete-style actions. */
 export const menuItem =
   'block w-full px-3 py-1.5 text-left text-xs text-[var(--ink)] hover:bg-[var(--paper)]';
 export const menuItemDestructive =
-  'block w-full px-3 py-1.5 text-left text-xs text-[var(--rust)] hover:bg-[var(--rust-light)]';
+  'block w-full px-3 py-1.5 text-left text-xs text-[var(--rust-text)] hover:bg-[var(--rust-light)]';
 
 /** Logo header for the sign-in/sign-up/reset-password screens. */
 export function AuthBrandHeader({ subtitle }: { subtitle: string }) {
@@ -245,7 +279,7 @@ export function SectionCard({
 export function ErrorNote({ message }: { message: string | null }) {
   if (!message) return null;
   return (
-    <p role="alert" className="rounded-md border border-[var(--rust)] bg-[var(--rust-light)] px-3 py-2 text-sm text-[var(--rust)]">
+    <p role="alert" className="rounded-md border border-[var(--rust)] bg-[var(--rust-light)] px-3 py-2 text-sm text-[var(--rust-text)]">
       {message}
     </p>
   );
@@ -428,7 +462,7 @@ const PILL_TONES = {
   // of the app already uses these two colors (screening-banner/flag-pill's
   // amber = caution vs. rust = alert distinction).
   amber: 'border border-[var(--border)] bg-[var(--amber-light)] text-[var(--amber-strong)]',
-  rust: 'border border-[var(--border)] bg-[var(--rust-light)] text-[var(--rust)]',
+  rust: 'border border-[var(--border)] bg-[var(--rust-light)] text-[var(--rust-text)]',
   // `slate-light` + border — not `paper` fill, which vanished on striped visit rows.
   slate:
     'border border-[var(--border)] bg-[var(--slate-light)] text-[var(--slate)]',
@@ -663,7 +697,7 @@ export function PackageThread({
 }
 
 const SUMMARY_BAR_TONES = {
-  rust: 'bg-[var(--rust-light)] text-[var(--rust)]',
+  rust: 'bg-[var(--rust-light)] text-[var(--rust-text)]',
   neutral: 'bg-[var(--surface)] text-[var(--ink)] border border-[var(--border)]',
 } as const;
 

@@ -9,7 +9,7 @@ import { clinicDepartments } from '@/domain/departments';
 import { fiscalYearOf, monthsOfFiscalYear, type FyMonth } from '@/domain/fiscalYear';
 import { usePlanLock } from '@/components/PlanLock';
 import { PlanPanel } from '@/components/PlanSheet';
-import { chipSelect, chipSelectChevron as chevron } from '@/components/ui';
+import { chipSelect, chipSelectChevron as chevron, TabStrip, tapBand5 } from '@/components/ui';
 import { ReportsOverviewPage } from './ReportsOverviewPage';
 import { PayoutsPage } from './PayoutsPage';
 import type { PayoutsSection } from './PayoutsOverview';
@@ -175,7 +175,7 @@ export function ReportsPage() {
       {/* Single slim toolbar row: non-wrapping horizontal tab strip on the left, active period control on the right */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         {/* The same pill tabs as Ledger and Team. */}
-        <div className="hide-scrollbar flex w-fit max-w-full flex-nowrap gap-0.5 overflow-x-auto rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5 sm:gap-1 sm:p-1">
+        <TabStrip look="rounded-full bg-[var(--surface)]">
           {(
             [
               { key: 'overview', label: 'Trends' },
@@ -198,7 +198,7 @@ export function ReportsPage() {
                 key={v.key}
                 type="button"
                 aria-pressed={view === v.key}
-                className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition-colors sm:px-4 sm:py-1.5 sm:text-sm ${
+                className={`${tapBand5} shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition-colors sm:px-4 sm:py-1.5 sm:text-sm ${
                   view === v.key
                     ? 'bg-[var(--teal)] text-white shadow-sm'
                     : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
@@ -208,7 +208,7 @@ export function ReportsPage() {
                 {v.label}
               </button>
             ))}
-        </div>
+        </TabStrip>
 
         {view !== 'overview' && !showsOffer && (
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2" data-testid="numbers-shared-period-bar">
