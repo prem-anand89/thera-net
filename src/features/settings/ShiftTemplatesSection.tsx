@@ -15,6 +15,9 @@ import { SectionCard, SheetDialog, btnPrimary, btnSecondary, inputCls, pillAccen
 import { nameCheck, nameCheckBlocks } from '@/domain/nameCheck';
 import { toFriendlyMessage } from '@/lib/errors';
 import { WEEKDAY_ORDER, clinicSessionsOn, formatRange12h, formatShiftSummary, hoursAfterTypeEdit, templateUsage } from './shiftUtils';
+import type { HoursStart } from '@/services/hoursHistoryService';
+import { clinicToday } from '@/domain/clinicRegion';
+import { HoursStartField, hoursStartOk, saveHoursStart, useAsksHoursStart } from './HoursStartField';
 import { ShiftTimesEditor } from './ShiftTimesEditor';
 import { HiddenItemsFooter, NameCheckNote } from './catalogShared';
 import {
@@ -224,6 +227,11 @@ function TypeSheet({
   const [draft, setDraft] = useState<ShiftDraft>(() => (editing ? draftFromTemplate(editing) : DEFAULT_SHIFT_DRAFT));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const asksStart = useAsksHoursStart();
+  const today = clinicToday(clinic);
+  const [from, setFrom] = useState(today);
+  /** The new times are saved but their start date did not get through: Save sends just that again. */
+  const [startLeft, setStartLeft] = useState(false);
 
   const check = nameCheck(name, all.map((t) => ({ id: t.id, name: t.name, active: t.active })), { selfId: editing?.id });
   const problem = draftProblem(name, draft);
@@ -277,15 +285,23 @@ function TypeSheet({
       .map((t) => t.name);
   }, [editing, therapists, assignments, all, clinic]);
 
+  // Nobody on the type: there are no past days it could change.
+  const canStart = asksStart && editing !== null && timesChanged && usedBy.length > 0;
   // Without the bookings, saving new times would skip the warning about them.
-  const canSave = !saving && changed && problem === null && !nameCheckBlocks(check) && (!timesChanged || usedBy.length === 0 || appointments !== undefined);
+  const canSave = !saving && changed && problem === null && !nameCheckBlocks(check) && (!timesChanged || usedBy.length === 0 || appointments !== undefined) && (!canStart || hoursStartOk(from, today));
 
-  async function run(work: () => Promise<void>) {
+  /** `work` may answer with something to say, which keeps the sheet open. */
+  async function run(work: () => Promise<string | null | void>) {
     setSaving(true);
     setError(null);
     try {
-      await work();
+      const said = await work();
       await bookingService.readBack();
+      if (said) {
+        setError(said);
+        setSaving(false);
+        return;
+      }
       onClose();
     } catch (err) {
       setError(toFriendlyMessage(err));
@@ -295,8 +311,15 @@ function TypeSheet({
 
   const save = () =>
     run(async () => {
-      if (editing) await bookingService.updateShiftTemplate({ templateId: editing.id, name: name.trim(), ...fields, active: editing.active });
-      else await bookingService.createShiftTemplate({ clinicId: clinic.id, name: name.trim(), ...fields });
+      if (editing) {
+        if (!startLeft) await bookingService.updateShiftTemplate({ templateId: editing.id, name: name.trim(), ...fields, active: editing.active });
+        if (!canStart) return null;
+        const item: HoursStart = { kind: 'shift', id: editing.id };
+        const said = await saveHoursStart(clinic, [item], from);
+        setStartLeft(said !== null);
+        return said;
+      }
+      await bookingService.createShiftTemplate({ clinicId: clinic.id, name: name.trim(), ...fields });
     });
 
   /** Shown or hidden: only that changes, whatever is typed above. */
@@ -361,7 +384,10 @@ function TypeSheet({
 
         <fieldset className="min-w-0">
           <legend className="mb-1.5 text-label font-medium text-[var(--muted)]">1. Name</legend>
-          <input className={inputCls} aria-label="Name" value={name} placeholder="e.g. Morning, Evening" autoComplete="off" disabled={saving} onChange={(e) => setName(e.target.value)} />
+          <input className={inputCls} aria-label="Name" value={name} placeholder="e.g. Morning, Evening" autoComplete="off" disabled={saving} onChange={(e) => {
+            setName(e.target.value);
+            setStartLeft(false);
+          }} />
           <NameCheckNote
             result={check}
             hiddenText="is inactive"
@@ -373,7 +399,13 @@ function TypeSheet({
 
         <fieldset className="min-w-0">
           <legend className="mb-1.5 text-label font-medium text-[var(--muted)]">2. Times</legend>
-          <ShiftTimesEditor draft={draft} onChange={setDraft} />
+          <ShiftTimesEditor
+            draft={draft}
+            onChange={(next) => {
+              setDraft(next);
+              setStartLeft(false);
+            }}
+          />
           {timesProblem && (
             <p role="alert" className="mt-2 text-xs text-[var(--rust)]">
               {timesProblem}
@@ -392,6 +424,7 @@ function TypeSheet({
             </p>
           </div>
         )}
+        {canStart && !timesProblem && <HoursStartField value={from} onChange={setFrom} disabled={saving} />}
         {timesChanged && notFollowing.length > 0 && (
           <p className="rounded-lg bg-[var(--paper)] px-3 py-2 text-xs text-[var(--muted)]" data-testid="not-following">
             {notFollowing.join(', ')} {notFollowing.length === 1 ? 'has' : 'have'} this shift in a week saved before mixed weeks followed shift types, so it keeps its own times. Open {notFollowing.length === 1 ? 'it' : 'them'} under Week to make {notFollowing.length === 1 ? 'it' : 'them'} follow.

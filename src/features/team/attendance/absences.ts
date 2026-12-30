@@ -1,5 +1,6 @@
 import { clinicTimezone, clinicToday } from '@/domain/clinicRegion';
 import { approvedLeaveDays, type LeaveRequest } from '@/domain/leave';
+import { pastHoursState } from '@/domain/hoursHistory';
 import type { Absence } from '@/domain/leaveCalendar';
 import type { Clinic } from '@/domain/types';
 import type { LeavePerson } from '@/features/leave/useLeavePeople';
@@ -8,7 +9,8 @@ import { buildRegister, type RegisterPerson } from './monthRegister';
 
 export const leavePersonKeyOf = (r: Pick<LeaveRequest, 'therapistId' | 'staffId'>) => (r.therapistId ? `t:${r.therapistId}` : `s:${r.staffId}`);
 
-/** Who was absent on which of `days`: the attendance Month register's "A", for the leave calendar and loss of pay alike. */
+/** Who was absent on which of `days`: the attendance Month register's "A", for the leave calendar and loss of pay alike.
+ * Nobody while the hours of past days are not known (`pastHoursState`): a day would be judged by today's hours. */
 export function absencesFor(i: {
   clinic: Clinic;
   days: readonly string[];
@@ -18,7 +20,7 @@ export function absencesFor(i: {
   leave: readonly LeaveRequest[];
 }): Absence[] {
   const { clinic, days, people, sessions, tracking, leave } = i;
-  if (people.length === 0 || days.length === 0) return [];
+  if (people.length === 0 || days.length === 0 || pastHoursState(people) !== 'ready') return [];
   const info = new Map(tracking.map((t) => [`${t.kind}:${t.personId}`, t]));
   const regPeople: RegisterPerson[] = people.map((p) => {
     const personId = (p.therapistId ?? p.staffId) as string;

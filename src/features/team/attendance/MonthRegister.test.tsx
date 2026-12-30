@@ -13,6 +13,7 @@ const mismatches = vi.fn();
 const download = vi.fn();
 
 const clinic = { id: 'c1', name: 'Clinic', timezone: 'Asia/Kolkata', bookingStartHour: 9, bookingEndHour: 17 };
+let pastHours: 'loading' | 'failed' | undefined;
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => clinic }));
 vi.mock('@/app/usePermissions', () => ({ usePermissions: () => perms() }));
 vi.mock('@/app/useSession', () => ({ useSession: () => ({ session: { user: { id: 'me' } } }) }));
@@ -24,7 +25,7 @@ vi.mock('./csv', async (orig) => ({ ...(await orig<typeof import('./csv')>()), d
 vi.mock('@/features/leave/useLeavePeople', () => {
   const sun = (d: string) => new Date(`${d}T00:00:00Z`).getUTCDay() === 0;
   const people = [{ key: 't:a', label: 'Sama', therapistId: 'a', userId: 'u-a', workingOn: (d: string) => (sun(d) ? [] : [{ start: 540, end: 1020 }]), closedOn: () => false }];
-  return { useLeavePeople: () => people };
+  return { useLeavePeople: () => (pastHours ? people.map((p) => ({ ...p, pastHours })) : people) };
 });
 vi.mock('@/services/leaveService', () => ({ leaveService: { list: (...a: unknown[]) => leaveList(...a), listApproved: (...a: unknown[]) => leaveApproved(...a) } }));
 vi.mock('@/services/attendanceService', () => ({
@@ -61,6 +62,7 @@ beforeEach(() => {
   mismatches.mockReset();
   mismatches.mockResolvedValue([]);
   download.mockReset();
+  pastHours = undefined;
 });
 afterEach(() => {
   cleanup();
@@ -251,7 +253,7 @@ describe('Month register', () => {
   });
 });
 
-describe('Month register: two half days', () => {
+describe('Month register: two half days, and hours of past days', () => {
   const half = (part: 'am' | 'pm', leaveType: string) => ({ id: part, status: 'approved', therapistId: 'a', staffId: null, leaveType, startDate: '2026-12-16', endDate: '2026-12-16', dayList: [{ date: '2026-12-16', part }] });
 
   it('a morning and an afternoon off on one day are a full day of leave, nothing absent', async () => {
@@ -261,5 +263,20 @@ describe('Month register: two half days', () => {
     expect((await screen.findByLabelText(/Sama, 16 Dec, L/)).textContent).toBe('CL');
     // The 17th and 18th are absences; the 16th is not half of one.
     expect(screen.getByRole('button', { name: /Sama, all times/ }).textContent).toMatch(/1 in · 1 leave · 2 absent/);
+  });
+
+  it('shows no absences until the hours of past days are known', async () => {
+    pastHours = 'loading';
+    await openMonth();
+    expect(await screen.findByLabelText('Loading the month')).toBeTruthy();
+    expect(screen.queryByLabelText(/Sama, 16 Dec/)).toBeNull();
+    expect((screen.getByRole('button', { name: 'Export' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('says it could not load when they cannot be read', async () => {
+    pastHours = 'failed';
+    await openMonth();
+    expect(await screen.findByText("Couldn't load the month.")).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 });

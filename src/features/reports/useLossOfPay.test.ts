@@ -13,9 +13,10 @@ const clinic = { id: 'c1', name: 'C', timezone: 'Asia/Kolkata', hrEnabled: true 
 const people: LeavePerson[] = [
   { key: 't:1', label: 'Meera', therapistId: '1', kind: 'therapist', color: '', userId: null, workingOn: (d) => (new Date(`${d}T00:00:00Z`).getUTCDay() === 0 ? [] : [{ start: 540, end: 1020 }]), closedOn: () => false },
 ];
+let shown = people;
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => clinic }));
 vi.mock('@/app/usePermissions', () => ({ usePermissions: () => perms }));
-vi.mock('@/features/leave/useLeavePeople', () => ({ useLeavePeople: () => people }));
+vi.mock('@/features/leave/useLeavePeople', () => ({ useLeavePeople: () => shown }));
 vi.mock('@/services/leaveService', () => ({ leaveService: { listApproved: (...a: unknown[]) => listApproved(...a) } }));
 vi.mock('@/services/attendanceService', () => ({ attendanceService: { day: (...a: unknown[]) => day(...a), tracking: (...a: unknown[]) => tracking(...a) } }));
 vi.mock('@/services', () => ({ therapistPayService: { listLossOfPay: (...a: unknown[]) => listLossOfPay(...a), monthStatus: (...a: unknown[]) => monthStatus(...a) } }));
@@ -28,6 +29,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-11-04T18:00:00Z'));
   perms = { canManageHr: true };
+  shown = people;
   listApproved.mockReset().mockResolvedValue([]);
   day.mockReset().mockResolvedValue([]);
   tracking.mockReset().mockResolvedValue([{ kind: 'therapist', personId: '1', tracked: true, explicit: false, firstSessionDay: '2026-11-02' }]);
@@ -105,5 +107,13 @@ describe('useLossOfPay', () => {
     await waitFor(() => expect(result.current.status).toBe('ready'));
     act(() => { window.dispatchEvent(new Event('thera:leave-changed')); });
     await waitFor(() => expect(listApproved).toHaveBeenCalledTimes(2));
+  });
+
+  it('offers no absences when the hours that applied then cannot be read', async () => {
+    shown = people.map((p) => ({ ...p, pastHours: 'failed' as const }));
+    const { result } = renderHook(() => useLossOfPay(NOV));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(result.current.absencesRead).toBe(false);
+    expect(result.current.absentDates('1')).toBeNull();
   });
 });

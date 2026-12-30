@@ -12,6 +12,10 @@ let therapists: Therapist[];
 let appointments: Appointment[] = [];
 
 vi.mock('dexie-react-hooks', () => ({ useLiveQuery: (query: () => unknown) => query() }));
+const perms = { canManageHr: false, isAdmin: true };
+vi.mock('@/app/usePermissions', () => ({ usePermissions: () => perms }));
+const setStart = vi.fn();
+vi.mock('@/services/hoursHistoryService', () => ({ hoursHistoryService: { setStart: (...a: unknown[]) => setStart(...a) } }));
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1' }) }));
 const plan = { maxTherapists: 5, enforcementEnabled: true, loading: false };
 vi.mock('@/app/useEntitlements', () => ({ useEntitlements: () => plan }));
@@ -365,5 +369,32 @@ describe('ShiftTemplatesSection — lunch', () => {
     fireEvent.change(screen.getByLabelText('Lunch ends'), { target: { value: '12:30' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(updateShiftTemplate).toHaveBeenCalledWith(expect.objectContaining({ breakDurationMinutes: 30, defaultBreakStartMinute: 720 }));
+  });
+});
+
+describe('ShiftTemplatesSection — from which day new times count', () => {
+  afterEach(() => {
+    perms.canManageHr = false;
+  });
+  it('is asked when people are on the type, and sent for the type after saving', async () => {
+    perms.canManageHr = true;
+    updateShiftTemplate.mockResolvedValue(undefined);
+    setStart.mockResolvedValue(true);
+    templates = [tpl()];
+    therapists = [{ id: 'th1', clinicId: 'c1', name: 'Dr Prem', active: true, updatedAt: '' } as Therapist];
+    assignments = [onShift('t1')];
+    render(<ShiftTemplatesSection />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Morning' }));
+    expect(screen.queryByTestId('hours-start')).toBeNull();
+    fireEvent.change(screen.getAllByDisplayValue('09:00')[0], { target: { value: '10:00' } });
+    const from = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() - 3 * 86_400_000));
+    fireEvent.change(screen.getByLabelText(/These hours count from/), { target: { value: from } });
+    setStart.mockRejectedValueOnce(new Error('Ask an admin to change your own past days.'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/Ask an admin to change your own past days/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(setStart).toHaveBeenCalledTimes(2));
+    expect(setStart).toHaveBeenLastCalledWith('c1', [{ kind: 'shift', id: 't1' }], from);
+    expect(updateShiftTemplate).toHaveBeenCalledTimes(1);
   });
 });

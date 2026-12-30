@@ -8,9 +8,11 @@ import { useOpenOnToday } from '@/features/leave/calendar/useOpenOnToday';
 import { LEAVE_CHANGED_EVENT } from '@/features/leave/useTeamLeaveNav';
 import { PersonAvatar } from '@/features/team/PersonAvatar';
 import { LEAVE_TYPES, approvedLeaveDays, joinLeaveParts, type LeaveRequest, type LeaveType } from '@/domain/leave';
+import { pastHoursState } from '@/domain/hoursHistory';
 import type { LeavePart } from '@/domain/schedule';
 import type { Clinic } from '@/domain/types';
 import type { LeavePerson } from '@/features/leave/useLeavePeople';
+import { HOURS_START_CHANGED_EVENT } from '@/services/hoursHistoryService';
 import { formatHours, monthBounds, monthLabel, shiftMonth } from '@/features/me/myAttendanceTime';
 import { leaveService } from '@/services/leaveService';
 import { attendanceService, type AttendanceSession, type TrackingEntry } from '@/services/attendanceService';
@@ -157,8 +159,11 @@ export function MonthRegister({
     return () => window.removeEventListener(LEAVE_CHANGED_EVENT, again);
   }, [load, online]);
 
+  // Past days are judged by the hours that applied then: until those are read, a missed day could read wrongly as absent.
+  const pastHours = pastHoursState(people);
+
   const register = useMemo(() => {
-    if (!sessions) return null;
+    if (!sessions || pastHours !== 'ready') return null;
     const trackedBy = new Map(tracking.map((t) => [`${t.kind}:${t.personId}`, t.tracked]));
     // No tracking entry (not loaded, or it failed) means no first clock-in day, so nobody is wrongly shown absent.
     const firstDayBy = new Map(tracking.map((t) => [`${t.kind}:${t.personId}`, t.firstSessionDay]));
@@ -191,7 +196,7 @@ export function MonthRegister({
       }
     }
     return buildRegister({ year: y, month: m, zone, people: regPeople, sessions, leaveDaysByPerson: approvedLeaveDays(leave), closedDates, today: clinicToday(clinic, now), now });
-  }, [sessions, tracking, people, leave, ym, zone, clinic, now]);
+  }, [sessions, pastHours, tracking, people, leave, ym, zone, clinic, now]);
 
   const india = clinicCountryCode(clinic) === '+91';
   // The type (two for a day made of two halves) of approved leave by person and day. It also covers the days still to come, which the register leaves blank.
@@ -296,11 +301,14 @@ export function MonthRegister({
     );
 
   let body: React.ReactNode;
-  if (error) {
+  if (error || pastHours === 'failed') {
     body = (
       <div className="flex flex-wrap items-center gap-3 text-sm text-[var(--muted)]">
         <ErrorNote message="Couldn't load the month." />
-        <button type="button" className={pillSmAccent} onClick={() => void load()}>
+        <button type="button" className={pillSmAccent} onClick={() => {
+            window.dispatchEvent(new Event(HOURS_START_CHANGED_EVENT));
+            void load();
+          }}>
           Try again
         </button>
       </div>

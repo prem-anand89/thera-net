@@ -45,7 +45,7 @@ describe('MyLeavePage', () => {
     render(<MyLeavePage />);
     expect(await screen.findByText('Ask for leave')).toBeTruthy();
     expect(screen.queryByText(/only for therapists/i)).toBeNull();
-    expect(usePeople).toHaveBeenCalledWith(expect.anything(), false, { includeOwnStaff: true });
+    expect(usePeople).toHaveBeenCalledWith(expect.anything(), false, { includeOwnStaff: true, pastHours: true });
   });
 
   it('explains when the login is on neither roster', async () => {

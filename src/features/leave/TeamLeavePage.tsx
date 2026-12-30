@@ -42,7 +42,7 @@ export function TeamLeavePage() {
   const { canManageHr, isAdmin } = usePermissions();
   const india = clinicCountryCode(clinic) === '+91';
   const today = clinicToday(clinic);
-  const people = useLeavePeople(clinic, true);
+  const people = useLeavePeople(clinic, true, { pastHours: true });
   const [rows, setRows] = useState<LeaveRequest[] | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [logOpen, setLogOpen] = useState(false);

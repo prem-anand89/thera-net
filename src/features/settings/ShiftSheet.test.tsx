@@ -23,6 +23,8 @@ const leaveRecount = vi.fn();
 vi.mock('@/app/usePermissions', () => ({ usePermissions: () => perms() }));
 vi.mock('@/app/useSession', () => ({ useSession: () => ({ session: { user: { id: 'me' } } }) }));
 vi.mock('@/services/leaveService', () => ({ leaveService: { list: (...a: unknown[]) => leaveList(...a), recount: (...a: unknown[]) => leaveRecount(...a) } }));
+const setStart = vi.fn();
+vi.mock('@/services/hoursHistoryService', () => ({ hoursHistoryService: { setStart: (...a: unknown[]) => setStart(...a) } }));
 vi.mock('dexie-react-hooks', () => ({ useLiveQuery: (query: () => unknown) => query() }));
 vi.mock('@/services', () => ({
   clinicStaffService: { updateShifts: (...a: unknown[]) => updateShifts(...a) },
@@ -64,6 +66,7 @@ beforeEach(() => {
   assignments = [];
   appointments = [];
   assignShift.mockResolvedValue('new');
+  setStart.mockResolvedValue(true);
   perms.mockReturnValue({ canManageHr: true, isAdmin: true });
   leaveList.mockResolvedValue([]);
   leaveRecount.mockResolvedValue(undefined);
@@ -462,5 +465,89 @@ describe('ShiftSheet — several people', () => {
     pick('Custom');
     tap('Monday');
     expect(day('Monday')).toHaveAccessibleName('Monday: Custom, 9–6');
+  });
+});
+
+describe('ShiftSheet — from which day new hours count', () => {
+  const iso = (daysAgo: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() - daysAgo * 86_400_000));
+  const field = () => screen.getByLabelText(/These hours count from/) as HTMLInputElement;
+  const offFriday = () => {
+    pick('Off');
+    tap('Friday');
+  };
+  beforeEach(() => {
+    assignments = [approvedRow([1, 2, 3, 4, 5])];
+  });
+
+  it('starts on today, and then nothing more is sent', async () => {
+    const onClose = vi.fn();
+    render(<ShiftSheet open therapistId="th1" onClose={onClose} />);
+    expect(screen.queryByTestId('hours-start')).toBeNull();
+    offFriday();
+    expect(field().value).toBe(iso(0));
+    save();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(setStart).not.toHaveBeenCalled();
+  });
+
+  it('an earlier day is sent once the hours are saved', async () => {
+    const onClose = vi.fn();
+    render(<ShiftSheet open therapistId="th1" onClose={onClose} />);
+    offFriday();
+    fireEvent.change(field(), { target: { value: iso(10) } });
+    expect(screen.getByTestId('hours-start')).toHaveTextContent(/is worked out again/);
+    save();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(setStart).toHaveBeenCalledWith('c1', [{ kind: 'therapist', id: 'th1' }], iso(10));
+    expect(assignShift.mock.invocationCallOrder[0]).toBeLessThan(setStart.mock.invocationCallOrder[0]);
+  });
+
+  it.each([['tomorrow', -1], ['more than a year ago', 400]])('Save waits when the day is %s', (_n, ago) => {
+    render(<ShiftSheet open therapistId="th1" onClose={vi.fn()} />);
+    offFriday();
+    fireEvent.change(field(), { target: { value: iso(ago) } });
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
+  it('when only the day failed it says so, and Save sends just the day again', async () => {
+    setStart.mockRejectedValueOnce(new Error('Failed to fetch'));
+    const onClose = vi.fn();
+    render(<ShiftSheet open therapistId="th1" onClose={onClose} />);
+    offFriday();
+    fireEvent.change(field(), { target: { value: iso(10) } });
+    save();
+    expect(await screen.findByText(/The hours are saved, but attendance counts them from today/)).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    save();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(setStart).toHaveBeenCalledTimes(2);
+  });
+
+  it('is not asked with attendance off, nor of a manager about themselves', () => {
+    perms.mockReturnValue({ canManageHr: false, isAdmin: true });
+    render(<ShiftSheet open therapistId="th1" onClose={vi.fn()} />);
+    offFriday();
+    expect(screen.queryByTestId('hours-start')).toBeNull();
+    cleanup();
+    perms.mockReturnValue({ canManageHr: true, isAdmin: false });
+    therapists[0] = { ...therapists[0], userId: 'me' };
+    render(<ShiftSheet open therapistId="th1" onClose={vi.fn()} />);
+    offFriday();
+    expect(screen.queryByTestId('hours-start')).toBeNull();
+    expect(screen.getByText(/An admin can set an earlier day/)).toBeInTheDocument();
+  });
+
+  it('a wrong start day can be put right later, hours untouched', async () => {
+    const onClose = vi.fn();
+    render(<ShiftSheet open therapistId="th1" onClose={onClose} />);
+    pick('Change the day these hours count from');
+    fireEvent.change(field(), { target: { value: iso(5) } });
+    setStart.mockResolvedValueOnce(false);
+    save();
+    expect(await screen.findByText(/No earlier hours are kept for Dr Prem/)).toBeInTheDocument();
+    save();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(assignShift).not.toHaveBeenCalled();
+    expect(assignCustomHours).not.toHaveBeenCalled();
   });
 });
