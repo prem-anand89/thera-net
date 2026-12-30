@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ShiftSheet } from './ShiftSheet';
 import type { ClinicStaff } from '@/domain/clinicStaff';
-import type { Appointment, Clinic, ShiftTemplate, Therapist, TherapistShiftAssignment } from '@/domain/types';
+import type { Appointment, Clinic, ShiftTemplate, Therapist, TherapistShiftAssignment, WorkingHours } from '@/domain/types';
 
 const assignShift = vi.fn();
 const assignCustomHours = vi.fn();
@@ -235,7 +235,7 @@ describe('ShiftSheet — one person', () => {
     expect(assignShift.mock.calls.every((c) => c[0].weekdays.join() === '2,3,4')).toBe(true);
   });
 
-  it('Custom with a break on one day of a shift week: says the week becomes Custom, and saves the same times', async () => {
+  it('Custom with a break on one day of a shift week: saves the same times, and which day is on the shift', async () => {
     assignments = [approvedRow([1])];
     render(<ShiftSheet open therapistId="th1" onClose={vi.fn()} />);
     pick('Custom');
@@ -245,18 +245,16 @@ describe('ShiftSheet — one person', () => {
     fireEvent.change(screen.getByLabelText('Break starts'), { target: { value: '12:00' } });
     fireEvent.change(screen.getByLabelText('Break ends'), { target: { value: '12:30' } });
     tap('Saturday');
-    expect(screen.getByTestId('turns-custom')).toHaveTextContent('Each day is saved as shown');
     save();
-    await waitFor(() => expect(assignCustomHours).toHaveBeenCalledWith('th1', { '1': [[540, 660], [690, 840]], '6': [[600, 720], [750, 900]] }));
+    await waitFor(() => expect(assignCustomHours).toHaveBeenCalledWith('th1', { '1': [[540, 660], [690, 840]], '6': [[600, 720], [750, 900]] }, { '1': { templateId: 't1', breakStartMinute: null } }));
     expect(assignShift).not.toHaveBeenCalled();
   });
 
-  it('someone who fits no shift: Custom on every open day, with no note about a mix', async () => {
+  it('someone who fits no shift: Custom on every open day', async () => {
     render(<ShiftSheet open therapistId="th1" onClose={vi.fn()} />);
     pick('Custom');
     fireEvent.change(screen.getByLabelText('Ends'), { target: { value: '13:00' } });
     pick('All open days');
-    expect(screen.queryByTestId('turns-custom')).toBeNull();
     save();
     await waitFor(() => expect(assignCustomHours).toHaveBeenCalledTimes(1));
     expect(assignCustomHours.mock.calls[0][1]).toEqual(Object.fromEntries([1, 2, 3, 4, 5, 6].map((d) => [String(d), [[540, 780]]])));
@@ -345,6 +343,16 @@ describe('ShiftSheet — one person', () => {
     expect(assignShift.mock.calls[0][0]).toMatchObject({ shiftTemplateId: 't2', replacesId: 'r1', weekdays: [1, 2] });
   });
 
+  it('a week saved as times alone can be made to follow its shift types without changing a day', async () => {
+    assignments = [{ id: 'c', clinicId: 'c1', therapistId: 'th1', shiftTemplateId: null, customHours: { '1': [[evening.startMinute, evening.endMinute]], '6': [[600, 700]] }, weekdays: null, breakStartMinute: null, status: 'approved' } as unknown as TherapistShiftAssignment];
+    therapists = therapists.map((t) => (t.id === 'th1' ? { ...t, workingHours: { '1': [[evening.startMinute, evening.endMinute]], '6': [[600, 700]] } as WorkingHours } : t));
+    render(<ShiftSheet open therapistId="th1" onClose={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    pick('Make them follow');
+    save();
+    await waitFor(() => expect(assignCustomHours).toHaveBeenCalledWith('th1', { '1': [[evening.startMinute, evening.endMinute]], '6': [[600, 700]] }, { '1': { templateId: evening.id, breakStartMinute: null } }));
+  });
+
   it('two different Custom times on two days are both saved, and a day with its own times opens ready to change', async () => {
     therapists[0] = { ...therapists[0], workingHours: { '1': [[540, 780]], '2': [[600, 900]] } } as Therapist;
     render(<ShiftSheet open therapistId="th1" onClose={vi.fn()} />);
@@ -355,7 +363,7 @@ describe('ShiftSheet — one person', () => {
     pick('Load 9–1');
     tap('Friday');
     save();
-    await waitFor(() => expect(assignCustomHours).toHaveBeenCalledWith('th1', { '1': [[540, 780]], '2': [[600, 960]], '5': [[540, 780]] }));
+    await waitFor(() => expect(assignCustomHours).toHaveBeenCalledWith('th1', { '1': [[540, 780]], '2': [[600, 960]], '5': [[540, 780]] }, {}));
   });
 
   it('someone on clinic hours given a shift on some days: says the rest stay, and can set them off in one tap', async () => {

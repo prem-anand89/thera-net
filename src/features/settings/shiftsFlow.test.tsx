@@ -4,8 +4,9 @@ import { useMemo, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ClinicStaff, StaffShiftSchedule } from '@/domain/clinicStaff';
-import type { Clinic, ShiftTemplate, Therapist, TherapistShiftAssignment, WorkingHours } from '@/domain/types';
+import type { Clinic, DayShifts, ShiftTemplate, Therapist, TherapistShiftAssignment, WorkingHours } from '@/domain/types';
 import { ShiftsTab } from './ShiftsTab';
+import { hoursAfterTypeEdit } from './shiftUtils';
 import { PendingShiftRequestsStrip } from './PendingShiftRequestsStrip';
 import { ShiftRequestSheet } from '@/components/schedule/ShiftRequestSheet';
 
@@ -31,7 +32,7 @@ const put = (id: string, template: string, days: number[], replaces: (r: Row) =>
   add({ therapistId: id, shiftTemplateId: template, weekdays: days });
   rebuild(id);
 };
-const custom = (id: string, hours: WorkingHours | null) => { drop((r) => r.therapistId !== id || r.status !== 'approved'); if (hours) add({ therapistId: id, customHours: hours }); setHours(id, hours); };
+const custom = (id: string, hours: WorkingHours | null, dayShifts: DayShifts | null = null) => { drop((r) => r.therapistId !== id || r.status !== 'approved'); if (hours) add({ therapistId: id, customHours: hours, dayShifts }); setHours(id, hours); };
 
 vi.mock('dexie-react-hooks', () => ({
   useLiveQuery: (query: () => unknown, deps: unknown[] = []) => {
@@ -66,14 +67,20 @@ vi.mock('@/services', () => ({
   bookingService: {
     readBack: async () => undefined,
     assignShift: async (a: { therapistId: string; shiftTemplateId: string; weekdays: number[]; replacesId: string | null }) => { put(a.therapistId, a.shiftTemplateId, a.weekdays, (r) => r.id === a.replacesId); bump(); },
-    assignCustomHours: async (id: string, hours: WorkingHours | null) => { custom(id, hours); bump(); },
+    updateShiftTemplate: async ({ templateId, ...p }: { templateId: string } & Partial<ShiftTemplate>) => {
+      const after = { ...server.templates.find((t) => t.id === templateId)!, ...p };
+      for (const id of new Set(server.rows.map((r) => r.therapistId))) setHours(id, hoursAfterTypeEdit({ therapistId: id, approved: server.rows, templates: server.templates, edited: after }));
+      server.templates = server.templates.map((t) => (t.id === templateId ? after : t));
+      bump();
+    },
+    assignCustomHours: async (id: string, hours: WorkingHours | null, dayShifts?: DayShifts) => { custom(id, hours, dayShifts); bump(); },
     requestShiftAssignment: async (a: { therapistId: string; shiftTemplateId: string; weekdays: number[] }) => { add({ therapistId: a.therapistId, shiftTemplateId: a.shiftTemplateId, weekdays: a.weekdays, status: 'pending' }); bump(); },
-    requestCustomHours: async (therapistId: string, customHours: WorkingHours | null) => { add({ therapistId, customHours, status: 'pending' }); bump(); },
+    requestCustomHours: async (therapistId: string, customHours: WorkingHours | null, _note: string | null, dayShifts?: DayShifts) => { add({ therapistId, customHours, dayShifts, status: 'pending' }); bump(); },
     approveShiftAssignment: async (id: string) => {
       const r = server.rows.find((x) => x.id === id)!;
       drop((x) => x.id !== id);
       if (r.shiftTemplateId) put(r.therapistId, r.shiftTemplateId, r.weekdays!, (x) => x.shiftTemplateId === r.shiftTemplateId);
-      else custom(r.therapistId, r.customHours);
+      else custom(r.therapistId, r.customHours, r.dayShifts);
       bump();
     },
   },
@@ -151,6 +158,26 @@ describe('what is set is what is shown', () => {
     await save();
     expect(week('Asha')).toEqual([M, M, M, M, M, 'Off']);
     expect(server.rows).toMatchObject([{ shiftTemplateId: 'm', weekdays: [1, 2, 3, 4, 5] }]);
+  });
+
+  it('a shift type gets new times: its days in a mixed week move with it, the others stay', async () => {
+    render(<ShiftsTab />);
+    openFor('Asha');
+    click('Morning');
+    click('Mon–Fri');
+    click('Custom');
+    times('10:00', '12:00');
+    tap('Saturday');
+    await save();
+    click('Shift types');
+    click('Edit Morning');
+    fireEvent.change(screen.getByLabelText('Shift starts'), { target: { value: '08:00' } });
+    fireEvent.change(screen.getByLabelText('Shift ends'), { target: { value: '12:00' } });
+    expect(screen.queryByTestId('not-following')).toBeNull();
+    expect(screen.getByTestId('what-changes')).toHaveTextContent('Asha: 9–1 to 8–12');
+    await save();
+    click('Week');
+    expect(week('Asha')).toEqual([...Array(5).fill('Morning, 8–12'), 'Custom, 10–12']);
   });
 
   it('a shift on some days leaves the others on clinic hours, by name', async () => {

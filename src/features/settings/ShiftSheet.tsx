@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { bookingService, clinicStaffService, repos } from '@/services';
 import { useClinic } from '@/app/clinicContext';
-import { SheetDialog, btnPrimary, btnSecondary } from '@/components/ui';
+import { SheetDialog, btnPrimary, linkChip, btnSecondary } from '@/components/ui';
 import { departmentHours } from '@/domain/departmentHours';
 import type { ClinicStaff } from '@/domain/clinicStaff';
 import { staffWorkingOn, therapistWorkingOn } from '@/domain/leave';
@@ -18,6 +18,7 @@ import {
   changeLines,
   lunchFits,
   lunchesOf,
+  onlyNamedByTimes,
   planTherapistSave,
   sameWeek,
   valueText,
@@ -136,6 +137,8 @@ function ShiftSheetForm({
   const [moved, setMoved] = useState<Lunches>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Asked to make a week saved before mixed weeks followed their shift types follow them. */
+  const [follow, setFollow] = useState(false);
   const recount = useLeaveRecountPrompt();
   // Everyone saved so far: a retry after a part failure still offers the recount for those saved the first time.
   const saved = useRef<HoursChange[]>([]);
@@ -149,7 +152,7 @@ function ShiftSheetForm({
       chosen.map((p) => {
         const week = { ...p.week, ...picked } as Week;
         const lunches = p.therapist ? { ...p.lunches, ...moved } : {};
-        const plan = p.therapist ? planTherapistSave({ therapistId: p.therapist.id, before: p.week, after: week, lunches, approved, ctx }) : null;
+        const plan = p.therapist ? planTherapistSave({ therapistId: p.therapist.id, before: p.week, after: week, lunches, approved, ctx, follow: follow && onlyNamedByTimes(p.therapist.id, p.week, approved) }) : null;
         const outside = p.therapist
           ? bookingsLeftOutside({
               therapistId: p.therapist.id,
@@ -161,11 +164,10 @@ function ShiftSheetForm({
           : 0;
         return { person: p, week, lunches, plan, outside, changed: plan ? plan.kind !== 'none' : !sameWeek(p.week, week) };
       }),
-    [chosen, picked, moved, approved, ctx, appointments, clinic]
+    [chosen, picked, moved, follow, approved, ctx, appointments, clinic]
   );
   const toSave = changes.filter((c) => c.changed);
   const outside = toSave.reduce((n, c) => n + c.outside, 0);
-  const turnsCustom = toSave.filter((c) => c.plan?.kind === 'custom' && c.plan.mixed).map((c) => c.person.name);
   const waiting = toSave.filter((c) => c.person.therapist && assignments.some((a) => a.status === 'pending' && a.therapistId === c.person.therapist!.id)).map((c) => c.person.name);
   const badLunch = Object.entries(moved).some(([id, at]) => at !== null && templates.some((t) => t.id === id && !lunchFits(t, at)));
   const canSave = !saving && toSave.length > 0 && !badLunch;
@@ -193,7 +195,7 @@ function ShiftSheetForm({
     if (c.person.staff) return clinicStaffService.updateShifts(c.person.staff.id, weekToStaffSchedule(c.week));
     const id = c.person.therapist!.id;
     if (c.plan?.kind === 'clinic') await bookingService.assignCustomHours(id, null);
-    else if (c.plan?.kind === 'custom') await bookingService.assignCustomHours(id, c.plan.hours);
+    else if (c.plan?.kind === 'custom') await bookingService.assignCustomHours(id, c.plan.hours, c.plan.dayShifts);
     else if (c.plan?.kind === 'shifts') {
       for (const call of c.plan.calls) {
         await bookingService.assignShift({ therapistId: id, ...call });
@@ -310,10 +312,19 @@ function ShiftSheetForm({
         {several && withStaff && WEEKDAY_ORDER.some((d) => picked[d]?.kind === 'custom' && (picked[d] as { spans: unknown[] }).spans.length > 1) && (
           <Note>Support staff have no break in Custom times, so theirs run from the start to the end.</Note>
         )}
-        {turnsCustom.length > 0 && (
-          <Note testId="turns-custom">
-            {several ? `${turnsCustom.join(', ')}: each` : 'Each'} day is saved as shown. A week that mixes shift types with other times keeps its times, so if you change a shift type later, change these days too.
-          </Note>
+        {person?.therapist && onlyNamedByTimes(person.therapist.id, person.week, approved) && (
+          <p className="flex flex-wrap items-center gap-2 rounded-lg bg-[var(--paper)] px-3 py-2 text-xs text-[var(--muted)]" data-testid="not-following">
+            {follow || toSave.length > 0 ? (
+              'Once saved, the shift days here follow their shift type.'
+            ) : (
+              <>
+                <span>If a shift type gets new times, the days here won&apos;t change with it.</span>
+                <button type="button" className={linkChip} disabled={saving} onClick={() => setFollow(true)}>
+                  Make them follow
+                </button>
+              </>
+            )}
+          </p>
         )}
         {waiting.length > 0 && <Note>{several ? `${waiting.join(', ')} asked for a change that is still waiting.` : 'A change they asked for is still waiting.'} Saving closes it.</Note>}
         {outside > 0 && (

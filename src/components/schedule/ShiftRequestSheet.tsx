@@ -83,7 +83,7 @@ export function ShiftRequestSheet({
       if (plan.kind === 'shift') {
         await bookingService.requestShiftAssignment({ therapistId, shiftTemplateId: plan.shiftTemplateId, weekdays: plan.weekdays, breakStartMinute: plan.breakStartMinute, note });
       } else {
-        await bookingService.requestCustomHours(therapistId, plan.hours, note);
+        await bookingService.requestCustomHours(therapistId, plan.hours, note, plan.dayShifts);
       }
       await bookingService.readBack();
       setSent(true);
@@ -128,11 +128,6 @@ export function ShiftRequestSheet({
                 ))}
               </ul>
             </div>
-          )}
-          {plan.kind === 'hours' && plan.mixed && (
-            <p className="rounded-lg bg-[var(--paper)] px-3 py-2 text-xs text-[var(--muted)]" data-testid="turns-custom">
-              This goes as one week of times, just as shown.
-            </p>
           )}
           {booked > 0 && (
             <p role="status" className="rounded-lg bg-[var(--amber-light)] px-3 py-2 text-sm font-medium text-[var(--amber-strong)]" data-testid="outside-note">

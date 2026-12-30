@@ -333,14 +333,20 @@ describe('ShiftTemplatesSection — new times and booked patients', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 
-  it('names someone who has the shift in a mixed week, as new times do not reach them', () => {
+  it('counts someone who has the shift in a mixed week, and names one whose week was saved before those followed', () => {
     openMorning();
     cleanup();
-    therapists = [...therapists, { id: 'th2', clinicId: 'c1', name: 'Bela', active: true, updatedAt: '', workingHours: { '1': [[540, 780]], '6': [[600, 700]] } } as Therapist];
+    assignments = [
+      ...assignments,
+      { id: 'mix', clinicId: 'c1', therapistId: 'th3', shiftTemplateId: null, customHours: { '1': [[540, 780]] }, dayShifts: { '1': { templateId: 't1', breakStartMinute: null } }, weekdays: null, breakStartMinute: null, status: 'approved' } as unknown as TherapistShiftAssignment,
+    ];
+    therapists = [...therapists, { id: 'th3', clinicId: 'c1', name: 'Chitra', active: true, updatedAt: '', workingHours: { '1': [[540, 780]] } } as Therapist, { id: 'th2', clinicId: 'c1', name: 'Bela', active: true, updatedAt: '', workingHours: { '1': [[540, 780]], '6': [[600, 700]] } } as Therapist];
     render(<ShiftTemplatesSection />);
     fireEvent.click(screen.getByRole('button', { name: 'Edit Morning' }));
     endAt('12:00');
-    expect(screen.getByTestId('not-following')).toHaveTextContent('Bela has this shift in a mixed week');
+    expect(screen.getByTestId('not-following')).toHaveTextContent('Bela has this shift in a week saved before');
+    expect(screen.getByTestId('what-changes')).toHaveTextContent('Chitra');
+    expect(screen.getByTestId('what-changes')).not.toHaveTextContent('Bela');
   });
 });
 

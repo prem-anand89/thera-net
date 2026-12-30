@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { Clinic, ShiftTemplate, Therapist, TherapistShiftAssignment, WorkingHours } from '@/domain/types';
+import type { Clinic, DayShifts, ShiftTemplate, Therapist, TherapistShiftAssignment, WorkingHours } from '@/domain/types';
+import { hoursAfterTypeEdit } from './shiftUtils';
 import {
   CLINIC,
   OFF,
   changeLines,
   daySpans,
   lunchesOf,
+  onlyNamedByTimes,
   planRequest,
   planTherapistSave,
   templateCodes,
@@ -60,8 +62,8 @@ class Server {
     this.rows.push(row(c.shiftTemplateId, c.weekdays, c.breakStartMinute));
     this.rebuild();
   }
-  custom(hours: WorkingHours | null) {
-    this.rows = hours ? [{ ...row('x', []), shiftTemplateId: null, weekdays: null, customHours: hours } as TherapistShiftAssignment] : [];
+  custom(hours: WorkingHours | null, dayShifts: DayShifts | null = null) {
+    this.rows = hours ? [{ ...row('x', []), shiftTemplateId: null, weekdays: null, customHours: hours, dayShifts } as TherapistShiftAssignment] : [];
     this.hours = hours as Record<string, Span[]> | null;
   }
   get person() {
@@ -76,7 +78,7 @@ function save(server: Server, picked: Partial<Record<number, DayValue>>, lunches
   const all = { ...lunchesOf('a', server.rows), ...lunches };
   const plan = planTherapistSave({ therapistId: 'a', before, after, lunches: all, approved: server.rows, ctx });
   if (plan.kind === 'clinic') server.custom(null);
-  if (plan.kind === 'custom') server.custom(plan.hours);
+  if (plan.kind === 'custom') server.custom(plan.hours, plan.dayShifts);
   if (plan.kind === 'shifts') plan.calls.forEach((c) => server.assignShift(c));
   return { plan, after, wanted: weekToHours(after, ctx, all) };
 }
@@ -134,21 +136,25 @@ describe('planTherapistSave', () => {
     expect(save(server, days).plan).toMatchObject({ kind: 'shifts', calls: [{ shiftTemplateId: 'm', replacesId: null }] });
   });
 
-  it('a shift mixed with Custom or clinic hours is saved whole as Custom, with the same times', () => {
+  it('a shift mixed with Custom or clinic hours is one custom row that remembers the shift days', () => {
     const server = new Server([row('m', [1, 2])]);
     const { plan } = save(server, { 6: custom([600, 780]) });
-    expect(plan).toEqual({ kind: 'custom', mixed: true, hours: { '1': [[540, 780], [840, 1020]], '2': [[540, 780], [840, 1020]], '6': [[600, 780]] } });
+    expect(plan).toEqual({
+      kind: 'custom',
+      hours: { '1': [[540, 780], [840, 1020]], '2': [[540, 780], [840, 1020]], '6': [[600, 780]] },
+      dayShifts: { '1': { templateId: 'm', breakStartMinute: null }, '2': { templateId: 'm', breakStartMinute: null } },
+    });
   });
 
-  it('Custom alone keeps every break and is not a mix; a week off is no working days, not clinic hours', () => {
+  it('Custom alone keeps every break and has no shift days; a week off is no working days, not clinic hours', () => {
     const own = custom([540, 660], [675, 780], [840, 1020]);
-    expect(save(new Server([]), { 1: own, 2: OFF, 3: OFF, 4: OFF, 5: OFF, 6: OFF }).plan).toEqual({ kind: 'custom', mixed: false, hours: { '1': own.kind === 'custom' ? own.spans : [] } });
-    expect(save(new Server([row('m', [1])]), { 1: OFF }).plan).toEqual({ kind: 'custom', mixed: false, hours: {} });
+    expect(save(new Server([]), { 1: own, 2: OFF, 3: OFF, 4: OFF, 5: OFF, 6: OFF }).plan).toEqual({ kind: 'custom', dayShifts: {}, hours: { '1': own.kind === 'custom' ? own.spans : [] } });
+    expect(save(new Server([row('m', [1])]), { 1: OFF }).plan).toEqual({ kind: 'custom', dayShifts: {}, hours: {} });
   });
 
-  it('an inactive type is left alone when untouched, and turns Custom when its own days change (the server refuses it)', () => {
+  it('an inactive type is left alone when untouched, and its other days stay on it when one of them changes', () => {
     expect(save(new Server([row('old', [1, 2]), row('m', [3])]), { 4: on('m') }).plan).toMatchObject({ kind: 'shifts', calls: [{ shiftTemplateId: 'm' }] });
-    expect(save(new Server([row('old', [1, 2])]), { 2: OFF }).plan).toMatchObject({ kind: 'custom', mixed: true, hours: { '1': [[600, 900]] } });
+    expect(save(new Server([row('old', [1, 2])]), { 2: OFF }).plan).toMatchObject({ kind: 'custom', hours: { '1': [[600, 900]] }, dayShifts: { '1': { templateId: 'old' } } });
   });
 
   it('whatever is tapped is what comes out, over many weeks', () => {
@@ -179,7 +185,39 @@ describe('planTherapistSave', () => {
   });
 });
 
-describe('a mixed week, stored as times', () => {
+describe('a mixed week', () => {
+  const mixed = (hours: WorkingHours, dayShifts: DayShifts | null) => {
+    const server = new Server([]);
+    server.custom(hours, dayShifts);
+    return server;
+  };
+  it('its shift days follow the type, lunch included; a Custom day with the same times as a type stays Custom', () => {
+    const server = mixed({ '1': [[540, 720], [780, 1020]], '2': [[540, 780], [840, 1020]] } as WorkingHours, { '1': { templateId: 'm', breakStartMinute: 720 } });
+    expect(server.week()).toMatchObject({ 1: on('m'), 2: custom([540, 780], [840, 1020]) });
+    expect(lunchesOf('a', server.rows)).toEqual({ m: 720 });
+    expect(onlyNamedByTimes('a', server.week(), server.rows)).toBe(false);
+    const edited = { ...M, startMinute: 480, endMinute: 960 };
+    expect(hoursAfterTypeEdit({ therapistId: 'a', approved: server.rows, templates: ctx.templates, edited })).toEqual({ '1': [[480, 720], [780, 960]], '2': [[540, 780], [840, 1020]] });
+  });
+
+  it('a lunch that would now start or end the shift goes back to the type\'s own', () => {
+    const server = mixed({ '1': [[540, 720], [780, 1020]] } as WorkingHours, { '1': { templateId: 'm', breakStartMinute: 720 } });
+    expect(hoursAfterTypeEdit({ therapistId: 'a', approved: server.rows, templates: ctx.templates, edited: { ...M, startMinute: 720 } })).toEqual({ '1': [[720, 780], [840, 1020]] });
+  });
+
+  it('one saved as times alone is named by its times, says it does not follow, and follows from its next save', () => {
+    const server = mixed({ '1': [[540, 780], [840, 1020]], '6': [[600, 780]] } as WorkingHours, null);
+    expect(server.week()).toMatchObject({ 1: on('m'), 6: custom([600, 780]) });
+    expect(onlyNamedByTimes('a', server.week(), server.rows)).toBe(true);
+    expect(save(server, { 5: custom([600, 780]) }).plan).toMatchObject({ dayShifts: { '1': { templateId: 'm' } } });
+    expect(onlyNamedByTimes('a', server.week(), server.rows)).toBe(false);
+  });
+
+  it('a request keeps its shift days, whatever the times it was sent with', () => {
+    const asked = weekOfRequest({ ...row('x', []), shiftTemplateId: null, weekdays: null, customHours: { '1': [[1, 2]], '3': [[600, 780]] } as WorkingHours, dayShifts: { '1': { templateId: 'e', breakStartMinute: null } }, status: 'pending' }, new Server([]).week(), [], ctx)!;
+    expect(asked).toMatchObject({ timesOnly: false, week: { 1: on('e'), 2: OFF, 3: custom([600, 780]) } });
+  });
+
   it('reads back exactly as it was set: shift, Custom, clinic hours and off', () => {
     const server = new Server([row('m', [1, 2, 3])]);
     save(server, { 3: on('e'), 4: custom([600, 780]), 5: CLINIC });
@@ -224,9 +262,9 @@ describe('requests', () => {
     expect(ask([row('m', [1, 2])], { 5: on('e') }).plan).toMatchObject({ kind: 'shift', shiftTemplateId: 'e', weekdays: [5] });
   });
 
-  it('a change touching two shifts goes as times, and clinic hours as none', () => {
-    expect(ask([row('m', [1, 2]), row('e', [4, 5])], { 1: OFF, 4: OFF }).plan).toMatchObject({ kind: 'hours', mixed: true, hours: { '2': [[540, 780], [840, 1020]], '5': [[750, 1020], [1050, 1260]] } });
-    expect(ask([row('m', [1])], { 1: CLINIC, 2: CLINIC, 3: CLINIC, 4: CLINIC, 5: CLINIC, 6: CLINIC }).plan).toEqual({ kind: 'hours', hours: null, mixed: false });
+  it('a change touching two shifts goes as a week that names its shift days, and clinic hours as none', () => {
+    expect(ask([row('m', [1, 2]), row('e', [4, 5])], { 1: OFF, 4: OFF }).plan).toMatchObject({ kind: 'hours', dayShifts: { '2': { templateId: 'm' }, '5': { templateId: 'e' } }, hours: { '2': [[540, 780], [840, 1020]], '5': [[750, 1020], [1050, 1260]] } });
+    expect(ask([row('m', [1])], { 1: CLINIC, 2: CLINIC, 3: CLINIC, 4: CLINIC, 5: CLINIC, 6: CLINIC }).plan).toEqual({ kind: 'hours', hours: null });
     expect(ask([row('m', [1])], {}).plan).toEqual({ kind: 'none' });
   });
 
@@ -234,13 +272,13 @@ describe('requests', () => {
     const rows = [row('m', [1, 2, 6]), row('e', [4])];
     const { before } = ask(rows, {});
     const asked = weekOfRequest({ ...row('m', [1, 2]), status: 'pending' } as TherapistShiftAssignment, before, rows, ctx)!;
-    expect(asked.mixed).toBe(false);
+    expect(asked.timesOnly).toBe(false);
     expect(asked.week).toMatchObject({ 1: on('m'), 4: on('e'), 6: OFF });
     expect(changeLines({ week: before }, asked, ctx)).toEqual(['Sat: Morning 9–1 & 2–5 to off']);
 
     const hours = { '1': [[540, 780], [840, 1020]], '2': [[600, 780]] } as WorkingHours;
     const times = weekOfRequest({ ...row('m', []), shiftTemplateId: null, weekdays: null, customHours: hours, status: 'pending' } as TherapistShiftAssignment, before, rows, ctx)!;
-    expect(times.mixed).toBe(true);
+    expect(times.timesOnly).toBe(true);
     expect(times.week).toMatchObject({ 1: on('m'), 2: custom([600, 780]), 4: OFF, 6: OFF });
     expect(weekOfRequest({ ...row('gone', [1]), status: 'pending' } as TherapistShiftAssignment, before, rows, ctx)).toBeNull();
   });

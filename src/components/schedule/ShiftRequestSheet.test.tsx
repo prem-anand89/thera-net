@@ -212,7 +212,7 @@ describe('ShiftRequestSheet', () => {
     fireEvent.change(screen.getByLabelText('Reason (optional)'), { target: { value: ' Classes ' } });
     send();
     await screen.findByText(/sent for approval/i);
-    expect(requestCustomHours).toHaveBeenCalledWith('th1', { '1': [[540, 780]], '2': [[540, 780]] }, 'Classes');
+    expect(requestCustomHours).toHaveBeenCalledWith('th1', { '1': [[540, 780]], '2': [[540, 780]] }, 'Classes', {});
   });
 });
 
@@ -241,13 +241,12 @@ describe('ShiftRequestSheet — asking for a change', () => {
     expect(await screen.findByText(/Your hours stay the same until then/)).toBeInTheDocument();
   });
 
-  it('a change touching two shifts goes as Custom times, and says so', async () => {
+  it('a change touching two shifts goes as one week that names the shift of each day', async () => {
     open([row('a', 't1', [1, 2]), row('b', 't2', [4, 5])]);
     fireEvent.click(screen.getByRole('button', { name: 'Off' }));
     tap('Tuesday', 'Friday');
-    expect(screen.getByTestId('turns-custom')).toBeInTheDocument();
     send();
-    await waitFor(() => expect(requestCustomHours).toHaveBeenCalledWith('th1', { '1': [[540, 780]], '4': [[900, 1140]] }, null));
+    await waitFor(() => expect(requestCustomHours).toHaveBeenCalledWith('th1', { '1': [[540, 780]], '4': [[900, 1140]] }, null, { '1': { templateId: 't1', breakStartMinute: null }, '4': { templateId: 't2', breakStartMinute: null } }));
   });
 
   it('cannot move lunch in the request: that is done at once in My hours', () => {
