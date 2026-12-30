@@ -1111,3 +1111,14 @@ export function monthDayState(
 
   return { closed, hasFreeTime, booked };
 }
+
+/** How many bookings a therapist still has from now on (cancelled and missed ones don't count). */
+export function upcomingBookings(
+  appointments: Pick<Appointment, 'therapistId' | 'status' | 'scheduledAt'>[],
+  therapistId: string,
+  now = Date.now()
+): number {
+  return appointments.filter(
+    (a) => a.therapistId === therapistId && a.status !== 'cancelled' && a.status !== 'no_show' && Date.parse(a.scheduledAt) >= now
+  ).length;
+}

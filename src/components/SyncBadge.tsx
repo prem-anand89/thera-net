@@ -14,6 +14,7 @@ import { btnPrimary, btnSecondary } from '@/components/ui';
 import { UnsentItem, CopyTextButton, useUnsentDetail } from '@/components/UnsentItem';
 import { useDialogBehavior } from '@/components/dialogBehavior';
 import { isMrnoCollision } from '@/domain/walkInMrno';
+import { EDITED_ELSEWHERE, REMOVED_FROM_CLINIC, REMOVED_THEN_CHANGED } from '@/domain/unsentChange';
 
 // When this page loaded: a device that has not completed ONE sync within a couple of
 // minutes must not read as "Synced" just because there is nothing to compare against.
@@ -196,14 +197,14 @@ export function SyncBadge() {
   );
 }
 
-function DiscardChangeDialog({ entry, onClose }: { entry: OutboxEntry; onClose: () => void }) {
+export function DiscardChangeDialog({ entry, onClose }: { entry: OutboxEntry; onClose: () => void }) {
   const dialogRef = useDialogBehavior<HTMLDivElement>(true, onClose);
   const permanent = isStuckForGood(entry);
   const label = syncRecordLabel(entry.table);
   const text = useUnsentDetail(entry)?.text ?? null;
 
   async function confirmDiscard() {
-    await syncEngine.discard(entry.table, entry.rowId);
+    await syncEngine.discard(entry.table, entry.rowId, entry.settled ? entry.seq : undefined);
     onClose();
   }
 
@@ -223,6 +224,10 @@ function DiscardChangeDialog({ entry, onClose }: { entry: OutboxEntry; onClose: 
           {entry.table === 'patients' &&
           isMrnoCollision({ code: entry.errorCode, message: entry.error })
             ? "This patient's ID is already used by another record, so it has not synced. Edit the patient's ID and it will sync. Dismissing keeps the patient on this device only."
+            : entry.errorCode === REMOVED_FROM_CLINIC || entry.errorCode === REMOVED_THEN_CHANGED
+              ? 'This was never sent to the clinic, and this device holds the only copy. Dismissing deletes it.'
+            : entry.errorCode === EDITED_ELSEWHERE
+              ? 'The version that was saved stays. Dismissing clears yours.'
             : permanent
               ? entry.table === 'consultation_notes'
                 ? 'The server refused this note, so it is saved on this device only. Dismissing clears the notice and stops trying. The note stays here.'

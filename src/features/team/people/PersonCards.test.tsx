@@ -14,7 +14,9 @@ const h = vi.hoisted(() => ({
 }));
 const clearSig = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 
-vi.mock('dexie-react-hooks', () => ({ useLiveQuery: () => [] }));
+// The bookings count is a number; every other live query here is a list.
+const booked = vi.hoisted(() => ({ n: 0 }));
+vi.mock('dexie-react-hooks', () => ({ useLiveQuery: (_: unknown, deps: unknown[]) => (deps?.length === 2 ? booked.n : []) }));
 vi.mock('@/services', () => ({
   repos: {
     therapists: {
@@ -355,5 +357,35 @@ describe('making another admin', () => {
   it('says nothing for a second or third admin', () => {
     pickAdmin(2);
     expect(screen.queryByRole('status')).toBeNull();
+  });
+});
+
+describe('leaving the schedule from the Access card', () => {
+  const pick = (value: string) => fireEvent.change(screen.getByRole('combobox'), { target: { value } });
+  afterEach(() => {
+    booked.n = 0;
+  });
+
+  it('warns with the count when a therapist becomes front desk, and not for other roles', () => {
+    booked.n = 3;
+    render(access(person(member('therapist'), therapist()), env(clinic)));
+    edit();
+    expect(screen.queryByText(/will leave the schedule/)).toBeNull();
+    pick('front_desk');
+    expect(screen.getByText(/Dr Linked will leave the schedule.*3 upcoming appointments: reassign or cancel them/)).toBeInTheDocument();
+    pick('admin');
+    expect(screen.queryByText(/will leave the schedule/)).toBeNull();
+  });
+
+  it('warns without a count when nothing is booked, and says nothing for someone who treats nobody', () => {
+    const { unmount } = render(access(person(member('therapist'), therapist()), env(clinic)));
+    edit();
+    pick('front_desk');
+    expect(screen.getByText('Dr Linked will leave the schedule.')).toBeInTheDocument();
+    unmount();
+    render(access(person(member('admin'), therapist({ active: false })), env(clinic)));
+    edit();
+    pick('front_desk');
+    expect(screen.queryByText(/will leave the schedule/)).toBeNull();
   });
 });

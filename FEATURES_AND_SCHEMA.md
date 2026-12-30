@@ -511,6 +511,20 @@ server copy, and since an outbox entry stores no payload, the typed text was
 lost.) Every other table keeps the revert, and the refused version is kept on
 the outbox entry (`mine`) so its text can be copied (see "Refused changes" in §1 of Key Design Patterns).
 
+**Removed from a clinic (2026-12-31).** Each sync compares the clinics on the device with the person's memberships. A clinic
+missing from the list is cleared only after `is_clinic_member` answers false for a sign-in the server accepts
+(`src/sync/lostClinic.ts`). Unsent changes become notices holding what was typed; new records are queued again if the
+person is added back. A device that never connects again can't be cleared.
+
+**Two people, one visit or patient (2026-12-31).** Before a push, waiting edits are compared with the server's row and the
+row from before the edit (`src/sync/mergeWaiting.ts`, rules in `src/domain/mergeEdits.ts`). Different things are merged;
+service and amount count as one thing. Where both changed the same thing the saved version stays and the other becomes a
+notice (`edited_elsewhere`) with both shown. A home program is checked for changes before it is saved, in the same spirit.
+
+**Recorded money (2026-12-31, migration 20270212100000).** Everyone who may collect can add a payment; a recorded one changes
+only through the correction functions. A direct change by anyone but an admin or the front desk is kept out without an
+error. Settlements are read by admins and managers only. The server renumbers a package session that clashes.
+
 ---
 
 #### Who a document names and who signs it (2026-11-26)

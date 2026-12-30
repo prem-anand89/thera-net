@@ -1,20 +1,11 @@
-import { db, type OutboxEntry } from '@/lib/db';
+import { db, type OutboxEntry, type UnsentDetail } from '@/lib/db';
 import { changedFields, unsentText, type UnsentRow } from '@/domain/unsentChange';
 
-export interface UnsentDetail {
-  /** Whose record it is; null when it is not about a patient, or the patient is not on this device. */
-  patientName: string | null;
-  /** The visit's day (YYYY-MM-DD) for anything that belongs to a visit. */
-  visitDate: string | null;
-  /** What was changed here, in the words of the form. Empty when it can't be told. */
-  changed: string[];
-  isNew: boolean;
-  /** What was typed, ready to paste somewhere else; null when nothing was. */
-  text: string | null;
-}
+export type { UnsentDetail };
 
 /** Everything the "Not sent yet" list says about one refused change, read from this device only. */
 export async function loadUnsentDetail(entry: OutboxEntry): Promise<UnsentDetail> {
+  if (entry.detail) return entry.detail;
   const row = (entry.mine ?? (await db.table(entry.table).get(entry.rowId)) ?? null) as UnsentRow | null;
   if (!row) return { patientName: null, visitDate: null, changed: [], isNew: false, text: null };
   const visit = entry.table === 'visits' ? row : typeof row.visitId === 'string' ? ((await db.visits.get(row.visitId)) as UnsentRow | undefined) : undefined;

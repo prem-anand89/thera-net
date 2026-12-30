@@ -36,6 +36,7 @@ import { PeopleSections } from '@/features/team/people/PeopleCards';
 import { PersonView } from '@/features/team/people/PersonView';
 import { buildPeopleRows, peopleSummaryParts, findRow, parsePeopleFilter, personTarget, rowMatchesFilter, type PeopleFilter, type PersonKind, type PeopleRow } from '@/features/team/people/peopleRows';
 import type { ClinicStaff } from '@/domain/clinicStaff';
+import { upcomingBookings } from '@/domain/schedule';
 import { toFriendlyMessage } from '@/lib/errors';
 import type { Department } from '@/domain/departments';
 import { deskLoginCount, isLastDeskLogin, LAST_DESK_WARNING } from './deskLogins';
@@ -602,15 +603,7 @@ export function Therapists({
     }
     setRosterError(null);
     try {
-      const now = Date.now();
-      const rows = await repos.appointments.listByClinic(clinic.id);
-      const upcoming = rows.filter(
-        (a) =>
-          a.therapistId === t.id &&
-          a.status !== 'cancelled' &&
-          a.status !== 'no_show' &&
-          new Date(a.scheduledAt).getTime() >= now
-      ).length;
+      const upcoming = upcomingBookings(await repos.appointments.listByClinic(clinic.id), t.id);
       setDeactivateTarget({ therapist: t, upcoming });
     } catch (e) {
       setRosterError(toFriendlyMessage(e));
@@ -965,9 +958,9 @@ export function Therapists({
         <ConfirmDialog
           open={true}
           title="Revoke login access"
-          message={`Revoke ${revokeTarget.email}'s access to this clinic?${
+          message={`Revoke ${revokeTarget.email}'s access to this clinic? They can't open it any more, and its records leave each of their devices the next time it connects.${
             members?.some((m) => m.userId === revokeTarget.userId && m.sharedDesk)
-              ? ' This is the shared desk login: the desk will be signed out on every device, and nobody can use it until you add a new one.'
+              ? ' This is the shared desk login: the desk loses this clinic on every device, and nobody can use it until you add a new one.'
               : ''
           }${
             clinic.invoicingAccess === 'billing_staff' && revokeIsLastDesk ? ` ${LAST_DESK_WARNING}` : ''

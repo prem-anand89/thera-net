@@ -82,3 +82,11 @@ export function isPermanentFailure(code: string | null, message: string): boolea
 
   return permanentCodes.has(code) || message.toLowerCase().includes('forbidden');
 }
+
+/** Shown (and matched by toFriendlyMessage) when the server can't be reached. */
+export const NETWORK_UNREACHABLE = 'Network unreachable';
+
+/** fetch() failures across browsers: Chrome "Failed to fetch", Safari "Load failed", Firefox "NetworkError…". */
+export function isFetchFailure(message: string): boolean {
+  return /failed to fetch|load failed|networkerror|network request failed|network unreachable/i.test(message);
+}

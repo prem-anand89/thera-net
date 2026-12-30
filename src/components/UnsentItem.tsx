@@ -3,8 +3,11 @@ import type { OutboxEntry } from '@/lib/db';
 import { btnSecondary } from '@/components/ui';
 import { formatDateDM } from '@/domain/fiscalYear';
 import { syncRecordLabel } from '@/domain/syncCopy';
-import { whyNotSent } from '@/domain/unsentChange';
+import { EDITED_ELSEWHERE, REMOVED_FROM_CLINIC, REMOVED_THEN_CHANGED, whyNotSent } from '@/domain/unsentChange';
+import { toFriendlyMessage } from '@/lib/errors';
+import { notify } from '@/lib/notify';
 import { syncEngine } from '@/sync/engine';
+import { putMyVersionBack } from '@/sync/mergeWaiting';
 import { isStuckForGood } from '@/sync/status';
 import { loadUnsentDetail, type UnsentDetail } from '@/sync/unsentDetail';
 
@@ -56,6 +59,9 @@ export function UnsentItem({ entry, onDiscard }: { entry: OutboxEntry; onDiscard
   const detail = useUnsentDetail(entry);
   const [showDetails, setShowDetails] = useState(false);
   const stuck = isStuckForGood(entry);
+  // Both kinds hold something the server doesn't have, so the usual "your saved data" lines would be wrong.
+  const edited = entry.errorCode === EDITED_ELSEWHERE;
+  const removed = edited || entry.errorCode === REMOVED_FROM_CLINIC || entry.errorCode === REMOVED_THEN_CHANGED;
   const what = `${detail?.isNew ? 'New ' : ''}${syncRecordLabel(entry.table)}`;
   const title = capital(what) + (detail?.visitDate ? `, ${formatDateDM(detail.visitDate)}` : '');
   return (
@@ -64,13 +70,26 @@ export function UnsentItem({ entry, onDiscard }: { entry: OutboxEntry; onDiscard
         {detail?.patientName && <p className="text-sm font-medium text-[var(--ink)]">{detail.patientName}</p>}
         <p className="font-medium text-[var(--rust-text)]">
           {title}
-          {stuck && " · won't succeed by retrying"}
+          {stuck && !removed && " · won't succeed by retrying"}
         </p>
       </div>
-      {detail && detail.changed.length > 0 && <p className="text-[var(--ink)]">Changed: {detail.changed.join(', ')}</p>}
+      {entry.settled &&
+        entry.conflict?.map((c) => (
+          <dl key={c.label} className="space-y-0.5 rounded bg-[var(--surface)] p-2 text-[var(--ink)]">
+            <dt className="font-medium">{c.label}</dt>
+            <dd className="whitespace-pre-wrap break-words">Saved: {c.theirs}</dd>
+            <dd className="whitespace-pre-wrap break-words">Yours: {c.mine}</dd>
+          </dl>
+        ))}
+      {!edited && detail && detail.changed.length > 0 && <p className="text-[var(--ink)]">Changed: {detail.changed.join(', ')}</p>}
       <p className="text-[var(--ink)]">{whyNotSent(entry)}</p>
       <div className="flex flex-wrap items-center gap-2">
         {detail?.text && <CopyTextButton text={detail.text} />}
+        {entry.conflictValues && (
+          <button type="button" className={btnSecondary} onClick={() => void putMyVersionBack(entry).catch((e) => notify.error(toFriendlyMessage(e)))}>
+            Use mine instead
+          </button>
+        )}
         {!stuck && (
           <button type="button" className={btnSecondary} onClick={() => syncEngine.schedule(0)}>
             Send now
@@ -90,7 +109,7 @@ export function UnsentItem({ entry, onDiscard }: { entry: OutboxEntry; onDiscard
           {stuck ? 'Dismiss notice' : 'Discard this change'}
         </button>
       </div>
-      {stuck && <p className="text-[11px] text-[var(--muted)]">Clears this notice without changing your saved data.</p>}
+      {stuck && !removed && <p className="text-[11px] text-[var(--muted)]">Clears this notice without changing your saved data.</p>}
       {showDetails && (
         <p className="break-words rounded bg-[var(--surface)] px-2 py-1 font-mono text-[11px] text-[var(--ink)]">
           {entry.errorCode ? `${entry.errorCode}: ` : ''}

@@ -65,6 +65,24 @@ export interface OutboxEntry {
    * dismiss it. Never pushed, and it does not stop the row from being pulled.
    */
   settled?: boolean;
+  /** What the "Not sent yet" list says about it, kept when the records it is read from are no longer on this device. */
+  detail?: UnsentDetail;
+  /** Visits and patients: what someone else changed at the same time. Theirs is saved; this is this device's version. */
+  conflict?: { label: string; mine: string; theirs: string }[];
+  /** The same, as values, to put this device's version back in place on request. */
+  conflictValues?: Record<string, unknown>;
+}
+
+export interface UnsentDetail {
+  /** Whose record it is; null when it is not about a patient, or the patient is not on this device. */
+  patientName: string | null;
+  /** The visit's day (YYYY-MM-DD) for anything that belongs to a visit. */
+  visitDate: string | null;
+  /** What was changed here, in the words of the form. Empty when it can't be told. */
+  changed: string[];
+  isNew: boolean;
+  /** What was typed, ready to paste somewhere else; null when nothing was. */
+  text: string | null;
 }
 
 export interface MetaEntry {

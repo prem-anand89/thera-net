@@ -1,3 +1,4 @@
+import { upcomingBookings } from './schedule';
 import { describe, expect, it } from 'vitest';
 import { addWeeks, bookableWindow, dayLoad, lengthLabel, dragTarget, dropAllowed, edgeScrollSpeed, resizeTarget, snapMinutes, seriesDates, seriesProblem, slotHoursStatus, displayHoursFor, withinWorking, workingHoursProblem, workingIntervals, firstAvailableSlot, nextAppointmentFor, patientAttendance, attendanceLevel, summariseAttendance, appointmentsOverlap, assignLanes, belongsToColumn, blockGeometry, clinicGaps, clinicIntervals, closureOverlapping, clockTextMinutes, requestedSlotTime, countByDate, filterHistory, formatMinutes, freeGaps, generateScheduleSlots, startStepMinutes, visitPrefillFromAppointment, appointmentSetsTherapist, getWeekStart, groupClosedRanges, isClosedDay, isPublicSlotTaken, isTherapistSlotOccupied, localDateTime, monthDayState, toLocalDateStr, weekDays } from './schedule';
 import { loadDots } from '@/components/schedule/loadDots';
@@ -1020,5 +1021,20 @@ describe('attendance warnings', () => {
     const rows = [on(1, 'no_show'), on(2, 'no_show'), on(3, 'arrived'), on(4, 'arrived'), on(5, 'arrived')];
     expect(level(rows)).toBeNull();
     expect(level([...rows, on(6, 'no_show')])).toBe('medium');
+  });
+});
+
+describe('upcomingBookings', () => {
+  it('counts only this therapist’s bookings still to come', () => {
+    const now = Date.parse('2026-12-31T06:00:00Z');
+    const at = (therapistId: string, scheduledAt: string, status = 'scheduled') => ({ therapistId, scheduledAt, status }) as never;
+    const list = [
+      at('t1', '2026-12-31T05:00:00Z'),
+      at('t1', '2026-12-31T07:00:00Z'),
+      at('t1', '2027-01-02T07:00:00Z', 'cancelled'),
+      at('t1', '2027-01-02T08:00:00Z', 'no_show'),
+      at('t2', '2027-01-02T08:00:00Z'),
+    ];
+    expect(upcomingBookings(list, 't1', now)).toBe(1);
   });
 });

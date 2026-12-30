@@ -71,9 +71,23 @@ export function unsentText(table: string, row: UnsentRow, base: UnsentRow | null
   return lines.length > 0 ? lines.join('\n') : null;
 }
 
+/** A change that was waiting when the person lost access to its clinic. */
+export const REMOVED_FROM_CLINIC = 'removed_from_clinic';
+/** The same change after they were added back, when the clinic already holds that record. */
+export const REMOVED_THEN_CHANGED = 'removed_then_changed';
+export const removedMessage = (clinicName: string) =>
+  `You no longer have access to ${clinicName}, so this was not sent. If you are added again, new records go by themselves.`;
+export const RETURNED_MESSAGE =
+  'You were removed from this clinic before this was sent, and the record may have changed since. Copy anything you still need into it.';
+
+/** Two people changed the same thing at the same time; the other version was saved first. */
+export const EDITED_ELSEWHERE = 'edited_elsewhere';
+export const EDITED_MESSAGE = 'Someone else changed this at the same time, and theirs was saved first. Your other changes are saved.';
+export const REMOVED_ELSEWHERE_MESSAGE = 'Someone else removed this visit before your change arrived, so it was not saved.';
+
 /** Why a change is still here, and what happens next. */
 export function whyNotSent(entry: { error?: string; errorCode?: string }): string {
-  if (entry.errorCode === 'billed_elsewhere') return entry.error ?? '';
+  if (entry.errorCode === 'billed_elsewhere' || entry.errorCode === REMOVED_FROM_CLINIC || entry.errorCode === REMOVED_THEN_CHANGED || entry.errorCode === EDITED_ELSEWHERE) return entry.error ?? '';
   // The row it belongs to (its patient or visit) is not on the server yet.
   if (entry.errorCode === '23503') return 'It is waiting for another change on this list to be sent first, then goes by itself.';
   return toFriendlyMessage({ message: entry.error ?? 'Unknown error', code: entry.errorCode });
