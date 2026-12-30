@@ -10,7 +10,7 @@ import { db } from '@/lib/db';
 import { syncStatus } from '@/sync/status';
 import { useClinic } from '@/app/clinicContext';
 import { useSession } from '@/app/useSession';
-import { clinicToday } from '@/domain/clinicRegion';
+import { clinicDateOf, clinicToday } from '@/domain/clinicRegion';
 import { useDepartment } from '@/app/DepartmentContext';
 import { useVisitColumnPrefs } from '@/app/useVisitColumnPrefs';
 import { inDepartment } from '@/domain/departments';
@@ -633,8 +633,8 @@ export function LedgerPage() {
     [invoices]
   );
   const issuedAtByInvoiceId = useMemo(
-    () => new Map((invoices ?? []).map((inv) => [inv.id, inv.issuedAt])),
-    [invoices]
+    () => new Map((invoices ?? []).map((inv) => [inv.id, clinicDateOf(inv.issuedAt, clinic)])),
+    [invoices, clinic]
   );
 
   const filteredPatient = search.patientId ? patientById.get(search.patientId) : undefined;
@@ -1170,7 +1170,7 @@ export function LedgerPage() {
                       </span>
                     </div>
                     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--muted)]">
-                      <span>Issued {formatDateDM(r.issuedAt)}</span>
+                      <span>Issued {formatDateDM(clinicDateOf(r.issuedAt, clinic))}</span>
                       <span className="font-num">{r.daysOutstanding} days outstanding</span>
                     </div>
                   </Link>
@@ -1222,7 +1222,7 @@ export function LedgerPage() {
                           <span className="block text-[11px] font-normal text-[var(--muted)]">of {formatAmount(r.totalPaise)}</span>
                         )}
                       </td>
-                      <td className={td}>{formatDateDM(r.issuedAt)}</td>
+                      <td className={td}>{formatDateDM(clinicDateOf(r.issuedAt, clinic))}</td>
                       <td className={tdNum}>{r.daysOutstanding}</td>
                       {canBill && (
                         <td className={td}>

@@ -6,6 +6,7 @@ import { useClinic } from '@/app/clinicContext';
 import type { InvoicePrintBackTarget } from '@/app/router';
 import { formatAmount } from '@/domain/money';
 import { formatDateDMY } from '@/domain/fiscalYear';
+import { clinicDateOf } from '@/domain/clinicRegion';
 import { buildHospitalSlip } from '@/domain/hospitalSlip';
 import { btnPrimary, btnSecondary } from '@/components/ui';
 import { PRINT_BACK_TOUCH, PRINT_EARLY_RETURN_SAFE, PRINT_TOOLBAR_SAFE } from '@/lib/safeArea';
@@ -60,7 +61,7 @@ export function HospitalSlipPrintPage() {
           </div>
           <div className="text-right text-xs">
             <p>Bill {slip.invoiceNo}</p>
-            <p>{formatDateDMY(invoice.issuedAt)}</p>
+            <p>{formatDateDMY(clinicDateOf(invoice.issuedAt, clinic))}</p>
           </div>
         </div>
 

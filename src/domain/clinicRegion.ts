@@ -186,3 +186,17 @@ export function regionSummary(input: { country: string; timezone: string; fyStar
 export function clinicToday(clinic: { timezone?: string | null }, now: Date = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: clinicTimezone(clinic), year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
 }
+
+const dayFormatters = new Map<string, Intl.DateTimeFormat>();
+/**
+ * The date (YYYY-MM-DD) a moment falls on at the clinic, e.g. when a bill was issued. A timestamp's own first ten
+ * characters are the date in UTC: in India that is the day before for anything saved between midnight and 5:30 AM.
+ */
+export function clinicDateOf(iso: string, clinic: { timezone?: string | null } | null | undefined): string {
+  const at = new Date(iso);
+  if (iso.length <= 10 || Number.isNaN(at.getTime())) return iso.slice(0, 10);
+  const timeZone = clinicTimezone(clinic);
+  let f = dayFormatters.get(timeZone);
+  if (!f) dayFormatters.set(timeZone, (f = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })));
+  return f.format(at);
+}

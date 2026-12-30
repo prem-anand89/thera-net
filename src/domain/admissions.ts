@@ -1,4 +1,4 @@
-import type { Admission, Visit } from './types';
+import type { Admission, Appointment, Visit } from './types';
 
 /** A stay with no discharge date (and not deleted): the patient is on the ward. */
 export function isOpenAdmission(a: Pick<Admission, 'dischargedOn' | 'deleted'>): boolean {
@@ -120,4 +120,21 @@ export function wardOf(wardBed: string | null | undefined): { key: string; label
   const { ward } = splitWardBed(wardBed);
   if (!ward) return { key: '', label: 'No ward set' };
   return { key: ward.toLowerCase(), label: ward };
+}
+
+type Round = Pick<Appointment, 'scheduledAt' | 'status' | 'visitId'>;
+
+/**
+ * Which of today's booked ward rounds comes next. A round is over once it has its session; a session logged without
+ * its booking settles the earliest round still open. `next` is the first open round from now on, `missed` the latest open
+ * one whose time has passed when none is left to come.
+ */
+export function nextWardRound(rounds: readonly Round[], sessionsToday: number, now: Date): { next: string | null; missed: string | null } {
+  const isDone = (r: Round) => Boolean(r.visitId) || r.status === 'arrived';
+  const due = rounds
+    .filter((r) => r.status !== 'cancelled' && r.status !== 'no_show')
+    .sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime());
+  const open = due.filter((r) => !isDone(r)).slice(Math.max(0, sessionsToday - due.filter(isDone).length));
+  const next = open.find((r) => new Date(r.scheduledAt).getTime() >= now.getTime())?.scheduledAt ?? null;
+  return { next, missed: next ? null : (open.at(-1)?.scheduledAt ?? null) };
 }

@@ -107,7 +107,7 @@ import { RepeatOnDates, type RepeatEntry } from './RepeatOnDates';
 import { visitPermissions } from './visitPermissions';
 import { EditVisitModal } from './EditVisitModal';
 import { AlreadyLoggedBanner } from './AlreadyLoggedBanner';
-import { clinicTimezone, clinicToday } from '@/domain/clinicRegion';
+import { clinicDateOf, clinicTimezone, clinicToday } from '@/domain/clinicRegion';
 import { visitDateHint } from './visitDateHint';
 import { defaultPaymentMethod, paymentMethodOptions, paymentReferenceField, readLastPaymentMethod, rememberPaymentMethod } from '@/domain/paymentMethods';
 import { patientAge } from '@/domain/athleteProfile';
@@ -832,9 +832,9 @@ export function NewVisitPage() {
       billPaise: packagePurchase.actualBillPaise,
       collectedPaise: collected,
       visitDate: packagePurchase.visitDate,
-      issuedAt: packageInvoice?.issuedAt,
+      issuedAt: packageInvoice && clinicDateOf(packageInvoice.issuedAt, clinic),
     });
-  }, [packagePurchase, packagePayments, packageInvoice, statusByInvoiceId]);
+  }, [packagePurchase, packagePayments, packageInvoice, statusByInvoiceId, clinic]);
   // What was done at the last visit: the treatments ticked (including ones since retired) and any free-text notes.
   // What this patient still owes, from their own visits — shown as one quiet line in the patient card.
   const patientPaid = useLiveQuery(async () => {
@@ -1992,7 +1992,7 @@ export function NewVisitPage() {
                       billPaise: lastVisit.actualBillPaise,
                       collectedPaise: lastVisitDirectPaymentPaise,
                       visitDate: lastVisit.visitDate,
-                      issuedAt: lastVisitInvoice?.issuedAt,
+                      issuedAt: lastVisitInvoice && clinicDateOf(lastVisitInvoice.issuedAt, clinic),
                       isPackageSession: isPackageContinuation(
                         lastVisit.sessionIndex,
                         lastVisit.packageTotal

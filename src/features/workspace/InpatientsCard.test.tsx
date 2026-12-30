@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { Admission, Appointment, Patient, Therapist, Visit } from '@/domain/types';
-import { toLocalDateStr } from '@/domain/schedule';
+import { clinicToday } from '@/domain/clinicRegion';
 
 const clinicRef: { current: { id: string; careLocations: string[]; ipBilledByPartner?: boolean } } = {
   current: { id: 'c', careLocations: ['clinic', 'ward'] },
@@ -58,7 +58,7 @@ vi.mock('@/components/IssueInvoiceDialog', () => ({ IssueInvoiceDialog: () => nu
 
 import { InpatientsCard } from './InpatientsCard';
 
-const today = toLocalDateStr(new Date());
+const today = clinicToday({});
 const stay = (id: string, patientId: string, over: Partial<Admission> = {}): Admission => ({
   id,
   clinicId: 'c',
@@ -157,16 +157,45 @@ describe('InpatientsCard', () => {
     expect(screen.getByRole('button', { name: '+ Admit patient' })).toBeInTheDocument();
   });
 
-  it('renders Next round badge when an upcoming ward appointment exists today', () => {
-    dataRef.current = {
-      stays: [stay('s2', 'p2', { wardBed: 'ICU, bed 1' })],
-      patients: [patient('p2', 'Ravi')],
-      therapists: [therapist('t1', 'Prem')],
-      appointments: [appointment('apt1', 'p2', `${today}T08:30:00Z`)],
-      visits: [],
+  describe('the next round', () => {
+    const show = (rounds: Partial<Appointment>[], visits: Visit[] = []) => {
+      dataRef.current = {
+        stays: [stay('s2', 'p2', { wardBed: 'ICU, bed 1' })],
+        patients: [patient('p2', 'Ravi')],
+        therapists: [therapist('t1', 'Prem')],
+        appointments: rounds.map((r, i) => appointment(`apt${i}`, 'p2', r.scheduledAt!, r)),
+        visits,
+      };
+      render(<InpatientsCard />);
     };
-    render(<InpatientsCard />);
-    expect(screen.getByText(/Next round/)).toBeInTheDocument();
+    // 9:00 AM and 5:00 PM in India.
+    const morning = { scheduledAt: '2026-12-31T03:30:00Z' };
+    const evening = { scheduledAt: '2026-12-31T11:30:00Z' };
+    beforeEach(() => vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-31T08:30:00Z') }));
+    afterEach(() => vi.useRealTimers());
+
+    it('is the first one still to come, on the clinic’s clock', () => {
+      show([morning, evening]);
+      expect(screen.getByText('Next round 17:00')).toBeInTheDocument();
+    });
+
+    it('still shows once the patient was seen, when another round is booked', () => {
+      show([morning, evening], [visit('v1', 's2', '2026-12-31')]);
+      expect(screen.getByText(/Seen today/)).toBeInTheDocument();
+      expect(screen.getByText('Next round 17:00')).toBeInTheDocument();
+    });
+
+    it('is not a round whose time has passed: that one is pending', () => {
+      show([morning]);
+      expect(screen.getByText('Pending round 09:00')).toBeInTheDocument();
+      expect(screen.queryByText(/Next round/)).toBeNull();
+    });
+
+    it('goes away when every round is done', () => {
+      show([{ ...morning, visitId: 'v1' }, { ...evening, visitId: 'v2' }], [visit('v1', 's2', '2026-12-31'), visit('v2', 's2', '2026-12-31')]);
+      expect(screen.getByText(/Seen today/)).toBeInTheDocument();
+      expect(screen.queryByText(/Next round|Pending round/)).toBeNull();
+    });
   });
 
   it('filters by ward chip when multiple wards exist', () => {

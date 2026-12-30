@@ -4,7 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import type { PatientProfileBackTarget } from '@/app/router';
 import { repos } from '@/services';
 import { useClinic } from '@/app/clinicContext';
-import { clinicTimezone } from '@/domain/clinicRegion';
+import { clinicDateOf, clinicTimezone } from '@/domain/clinicRegion';
 import { usePermissions } from '@/app/usePermissions';
 import { LockedPrintScreen } from '@/features/settings/settingsShared';
 import { compareNotesByClinicalDateDesc } from '@/domain/assessment/clinicalPicture';
@@ -22,11 +22,12 @@ import type { Invoice } from '@/domain/types';
  *  content — no recomputation, the same values `InvoicePrintPage.tsx`
  *  would show, just condensed for a packet rather than a standalone bill. */
 function InvoiceSummary({ invoice }: { invoice: Invoice }) {
+  const clinic = useClinic();
   return (
     <div className="mt-4 break-inside-avoid text-sm">
       <div className="flex justify-between">
         <p className="font-medium text-[var(--ink)]">{invoice.invoiceNo}</p>
-        <p className="text-[var(--muted)]">{formatDateDMY(invoice.issuedAt)}</p>
+        <p className="text-[var(--muted)]">{formatDateDMY(clinicDateOf(invoice.issuedAt, clinic))}</p>
       </div>
       <table className="mt-1 w-full text-xs">
         <thead>
