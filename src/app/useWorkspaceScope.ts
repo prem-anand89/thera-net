@@ -29,6 +29,8 @@ export interface WorkspaceScope {
   isManager: boolean;
   /** This user's own therapist row in this clinic, if their login is linked to one. */
   myTherapistId: string | undefined;
+  /** This user's name as the clinic knows it: their therapist row's, else the name they gave themselves. */
+  myName?: string;
   /**
    * undefined = clinic-wide (admin or front desk). A real therapist id =
    * narrowed to just them. `UNRESOLVED_THERAPIST_SENTINEL` = narrowed but
@@ -65,12 +67,13 @@ export interface WorkspaceScope {
 export function useWorkspaceScope(): WorkspaceScope {
   const clinic = useClinic();
   const { session } = useSession();
-  const { role } = useClinicRole(clinic.id);
+  const { role, displayName } = useClinicRole(clinic.id);
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id), [clinic.id]);
-  const myTherapistId = useMemo(
-    () => (therapists ?? []).find((t) => t.userId === session?.user?.id)?.id,
+  const me = useMemo(
+    () => (therapists ?? []).find((t) => t.userId === session?.user?.id),
     [therapists, session?.user?.id]
   );
+  const myTherapistId = me?.id;
   const isAdmin = role === 'admin';
   const isFrontDesk = role === 'front_desk';
   const isManager = role === 'manager';
@@ -83,6 +86,7 @@ export function useWorkspaceScope(): WorkspaceScope {
     isFrontDesk,
     isManager,
     myTherapistId,
+    myName: me?.name?.trim() || displayName?.trim() || undefined,
     scopeTherapistId: isClinicWideView ? undefined : (myTherapistId ?? UNRESOLVED_THERAPIST_SENTINEL),
     isClinicWideView,
     isUnlinkedTherapist,

@@ -37,6 +37,8 @@ import {
 import { findingsParts } from './sentences/objective';
 import { batteryPrintLines, pathwayPrintText } from '../sports/printRows';
 import { vitalsLine } from '../sports/vitals';
+import { formatDateDMY } from '../fiscalYear';
+import { CONSENT_STATEMENT } from './consent';
 import { safetyParts } from './sentences/safety';
 import { andList, dmy, lowerFirst, secondaryItems, sentence } from './sentences/secondary';
 import {
@@ -431,6 +433,16 @@ function historySafetySection(p: AssessmentPayloadV14, ctx: PrintContext): Print
     safetyEdited ||
     sentence([redInProse, sp.unableToAssess, sp.bloodThinner, sp.implants, sp.pregnancy]);
   if (safetyText) rows.push({ label: 'Safety', lines: one(t(safetyText.replace(/\.$/, ''))) });
+
+  if (p.consent?.on) {
+    rows.push({
+      label: 'Consent',
+      lines: [
+        [t(CONSENT_STATEMENT)],
+        [t(`Agreed on ${formatDateDMY(p.consent.on)}${p.consent.by ? `, recorded by ${p.consent.by}` : ''}.`)],
+      ],
+    });
+  }
 
   // One callout for every positive flag, with the disposition once (print review, 2026-11-27).
   const redFlags: RedFlagCallout[] = sp.positives.length

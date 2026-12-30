@@ -71,6 +71,8 @@ interface SpecialEntry {
   /** Non-primary region prefix owned by this entry (set when created under a secondary activeRegion or loaded with a prefix). */
   prefixRegion?: RegionKey;
   regionManual?: boolean;
+  /** Spine regions: right and left (true) or one result (false), once the therapist chose. */
+  sided?: boolean;
 }
 
 export function ObjectiveSpecialTestsCard({
@@ -515,7 +517,12 @@ export function ObjectiveSpecialTestsCard({
           const showRegionPill = Boolean(
             effectiveEntryRegion && resolvedPrimary && effectiveEntryRegion !== resolvedPrimary
           );
-          const baseSides = sidesForRegion(effectiveEntryRegion ?? region);
+          const spine = isSpineRegion(effectiveEntryRegion ?? region);
+          const hasSided = Boolean(findSideRow(entry.test, 'R') || findSideRow(entry.test, 'L'));
+          const hasOne = Boolean(findSideRow(entry.test, 'Value'));
+          // A spine test follows what is recorded (older notes hold one result), else the switch, else its usual form.
+          const baseSides: readonly ('R' | 'L')[] | readonly ['Value'] =
+            !spine || hasSided || (!hasOne && (entry.sided ?? (!entry.custom && startsSided(display)))) ? RIGHT_LEFT : ONE_RESULT;
           const legacyUnsidedRow =
             baseSides[0] !== 'Value' ? findSideRow(entry.test, 'Value') : undefined;
           const entrySides: readonly ('R' | 'L' | 'Value')[] = baseSides;
@@ -662,6 +669,13 @@ export function ObjectiveSpecialTestsCard({
                     </div>
                   );
                 })}
+                {spine && !readOnly && !hasSided && !hasOne && (
+                  <SidesSwitch
+                    sided={baseSides[0] !== 'Value'}
+                    label={label}
+                    onChange={(sided) => setEntries((prev) => prev.map((e) => (e.id === entry.id ? { ...e, sided } : e)))}
+                  />
+                )}
                 {legacyUnsidedRow && (
                   <span
                     data-testid={`unassigned-special-test-${entry.test}`}
@@ -717,6 +731,41 @@ export function ObjectiveSpecialTestsCard({
 }
 
 /* -------------------------------------------------------------------------- */
+/* Right and left in a spine region                                            */
+/* -------------------------------------------------------------------------- */
+
+const RIGHT_LEFT = ['R', 'L'] as const;
+const ONE_RESULT = ['Value'] as const;
+
+/** Range and strength keep one value per spine row (their names carry the side), so `sidesForRegion` stays as it is. */
+const isSpineRegion = (region: string) => sidesForRegion(region)[0] === 'Value';
+
+/** Spine items that open as one result: they test the midline or both sides at once. The rest open with right and left. */
+const STARTS_AS_ONE = new Set([
+  'Cervical distraction',
+  'Cervical artery screen (history, BP, cranial nerves)',
+  "Adam's forward bend",
+  'Atlanto-occipital',
+  'C1-C2',
+  'Cervicothoracic junction',
+]);
+const startsSided = (name: string) => Boolean(name) && !STARTS_AS_ONE.has(name);
+
+/** Switches a spine row between one result and right / left. Shown only while the row is empty: nothing is moved or guessed. */
+function SidesSwitch({ sided, label, onChange }: { sided: boolean; label: string; onChange: (sided: boolean) => void }) {
+  return (
+    <Button
+      type="button"
+      aria-label={sided ? `${label}: one result` : `${label}: right and left`}
+      onClick={() => onChange(!sided)}
+      className="inline-flex min-h-7 items-center px-1.5 text-xs font-medium text-[var(--teal-strong)] hover:underline"
+    >
+      {sided ? 'One result' : 'Right / Left'}
+    </Button>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
 /* Side-aware named scale card (Joint mobility I–IV, Muscle length)            */
 /* -------------------------------------------------------------------------- */
 
@@ -740,6 +789,7 @@ export function ObjectiveSideScaleCard({
   onChangeRows,
   readOnly,
   placeholder,
+  removedNames,
   highlighted = false,
   scaleKey,
   legacyGradeCheck,
@@ -759,6 +809,8 @@ export function ObjectiveSideScaleCard({
   readOnly: boolean;
   placeholder: string;
   highlighted?: boolean;
+  /** Names taken out from outside the card (their region was removed): their rows leave the screen too. */
+  removedNames?: readonly string[];
   scaleKey?: { title: string; rows: readonly ScaleKeyRow[] };
   /** When true for a stored value (e.g. legacy I–IV joint mobility), show read-only "Grade X (old scale)" + "Change" without rewriting. */
   legacyGradeCheck?: (value: string | undefined) => boolean;
@@ -805,10 +857,20 @@ export function ObjectiveSideScaleCard({
     });
   }, [rows]);
 
+  useEffect(() => {
+    if (!removedNames?.length) return;
+    setEntries((prev) => prev.filter((e) => !removedNames.includes(e.name.trim())));
+  }, [removedNames]);
+
+  const spine = isSpineRegion(region);
+  function setEntrySided(id: string, sided: boolean) {
+    setEntries((prev) => prev.map((e) => (e.id === id ? { ...e, sides: sided ? RIGHT_LEFT : ONE_RESULT } : e)));
+  }
+
   function addItem(name: string, custom = false) {
     if (!custom && entries.some((e) => e.name === name)) return;
     const id = `ns-${nextIdRef.current++}`;
-    setEntries((prev) => [...prev, { id, name, sides: sidesForRegion(region), custom }]);
+    setEntries((prev) => [...prev, { id, name, sides: spine && !startsSided(name) ? ONE_RESULT : RIGHT_LEFT, custom }]);
     if (custom) reveal(`side-scale-row-${id}`, { focusFirst: true });
   }
 
@@ -1030,6 +1092,13 @@ export function ObjectiveSideScaleCard({
                     </div>
                   );
                 })}
+                {spine && !readOnly && !rows.some((r) => r.name === entry.name.trim()) && (
+                  <SidesSwitch
+                    sided={entry.sides[0] !== 'Value'}
+                    label={entry.name || heading}
+                    onChange={(sided) => setEntrySided(entry.id, sided)}
+                  />
+                )}
               </div>
             </FieldRow>
           );

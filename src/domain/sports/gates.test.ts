@@ -421,3 +421,39 @@ describe('phase 3 endurance symmetry hurdle (>= 95% on bridge, calf, side bridge
     expect(r.notes.join(' ')).toMatch(/calf raise 10 \/ 10 reps \(aim > 20\)/);
   });
 });
+
+describe('the other leg and the leg\'s own baseline (fix 11)', () => {
+  const fall = (otherQ: 'fair' | 'poor' | 'good', inv: 'good' | 'fair' = 'good') =>
+    note('l', '2026-06-01', tests(
+      row('acl.hop.single', [150], [160], { landing: { R: { quality: inv }, L: { quality: otherQ, faults: ['knee_collapse'] } } }),
+      row('acl.hop.triple', [450], [480], landing('good', 'good')),
+    ));
+  it('the other knee falling in warns at Fair as well as at Poor, and never blocks', () => {
+    for (const q of ['fair', 'poor'] as const) {
+      const r = byId(run('aclr', 3, ctx([fall(q)], '2026-06-01')), 'landing');
+      expect(r.status).toBe('met');
+      expect(r.notes.join(' ')).toMatch(/other knee fell inward.*second-ACL risk/);
+    }
+  });
+  it('it still says so when the injured leg itself is not Good yet', () => {
+    const r = byId(run('aclr', 3, ctx([fall('fair', 'fair')], '2026-06-01')), 'landing');
+    expect(r.status).toBe('not_met');
+    expect(r.notes.join(' ')).toMatch(/other knee fell inward/);
+  });
+
+  const hop = (inv: number, oth: number) =>
+    note('h', '2026-10-01', tests(
+      row('acl.hop.single', [inv], [oth], landing('good')), row('acl.hop.triple', [inv * 3], [oth * 3], landing('good')),
+    ));
+  it('two equal legs that are both short of the pre-surgery result get an amber note, not a block', () => {
+    // Before surgery the healthy leg hopped 200; now 160 against 165 is 97% of each other but 80% of that.
+    const r = byId(run('aclr', 3, ctx([PRE_OP_NOTE, hop(160, 165)], '2026-10-01')), 'hops');
+    expect(r).toMatchObject({ status: 'met', band: 'amber' });
+    expect(r.notes.join(' ')).toMatch(/injured leg is at 80% of its healthy baseline from before the surgery/);
+  });
+  it('90% or more of the baseline, or no baseline at all, says nothing; nor does an early criterion', () => {
+    expect(byId(run('aclr', 3, ctx([PRE_OP_NOTE, hop(185, 190)], '2026-10-01')), 'hops').notes.join(' ')).not.toMatch(/baseline/);
+    expect(byId(run('aclr', 3, ctx([hop(160, 165)], '2026-10-01')), 'hops').notes.join(' ')).not.toMatch(/healthy baseline from/);
+    expect(byId(run('aclr', 3, ctx([PRE_OP_NOTE, P1, P2, P3A], '2026-06-15')), 'quad').notes.join(' ')).not.toMatch(/healthy baseline from/);
+  });
+});

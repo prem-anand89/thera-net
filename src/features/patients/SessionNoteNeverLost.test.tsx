@@ -300,3 +300,24 @@ describe('a note with no treatment episode (fix 18)', () => {
     expect(enrollmentMock).not.toHaveBeenCalled();
   });
 });
+
+describe('the same note changed on another device (fix 32)', () => {
+  it('says so at the top, stops saving over it, and opens it on request', async () => {
+    storedNotes = { n1: stored() };
+    render(<SessionNoteEditorBody patientId="p1" visitId={null} noteId="n1" onSaved={onSaved} />);
+    await tick();
+    expect(screen.queryByTestId('newer-copy-banner')).toBeNull();
+    storedNotes = {
+      n1: stored({ updatedAt: '2026-12-01T10:05:00Z', assessmentPayload: { subjective: { painNrs: null, oneLiner: 'words from the iPad' } } } as never),
+    };
+    fireEvent.change(screen.getByDisplayValue('stored words'), { target: { value: 'words typed here' } });
+    await tick(2500);
+    expect(saveMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId('newer-copy-banner')).toHaveTextContent('changed on another device');
+    expect(screen.getByDisplayValue('words typed here')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open the newer copy' }));
+    await tick();
+    expect(screen.getByDisplayValue('words from the iPad')).toBeInTheDocument();
+    expect(screen.queryByTestId('newer-copy-banner')).toBeNull();
+  });
+});

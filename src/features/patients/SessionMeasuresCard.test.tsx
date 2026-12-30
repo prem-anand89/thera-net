@@ -306,3 +306,9 @@ describe('Repeat last values keeps the day a value was measured', () => {
     expect(last(onChange)[0].measuredOn).toBeUndefined();
   });
 });
+
+it('rates a movement in the same order as the assessment: Good, Fair, Poor (fix 12)', () => {
+  setup({ pins: [{ id: 'func:knee:single-leg-squat', kind: 'func', name: 'Single-leg squat', value: 'Fair' }] });
+  const chips = screen.getAllByRole('button').map((b) => b.textContent).filter((t) => ['Good', 'Fair', 'Poor'].includes(t ?? ''));
+  expect(chips).toEqual(['Good', 'Fair', 'Poor']);
+});

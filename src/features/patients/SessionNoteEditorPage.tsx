@@ -19,6 +19,18 @@ import { useSessionNoteEditor } from './useSessionNoteEditor';
  * Context drawer/card toggle, and ⋯ overflow actions.
  */
 export function SessionNoteEditorPage({ onNoteIdTaken }: { onNoteIdTaken?: (noteId: string) => void } = {}) {
+  // "Open the newer copy" starts the editor over from the stored note.
+  const [copy, setCopy] = useState(0);
+  return <SessionNoteEditorInner key={copy} onNoteIdTaken={onNoteIdTaken} onOpenNewerCopy={() => setCopy((c) => c + 1)} />;
+}
+
+function SessionNoteEditorInner({
+  onNoteIdTaken,
+  onOpenNewerCopy,
+}: {
+  onNoteIdTaken?: (noteId: string) => void;
+  onOpenNewerCopy: () => void;
+}) {
   const navigate = useNavigate();
   const { patientId, noteId } = useParams({ strict: false }) as {
     patientId: string;
@@ -102,7 +114,7 @@ export function SessionNoteEditorPage({ onNoteIdTaken }: { onNoteIdTaken?: (note
   // No header for a note that isn't this patient's: only the "not found" line, with the way back.
   if (editor.notFound) return <SessionNoteEditorView patientId={patientId} editor={editor} backTo={backTo} />;
 
-  const alerts = editor.latestAssessment ? safetyAlerts(editor.latestAssessment) : [];
+  const alerts = editor.safetyAssessment ? safetyAlerts(editor.safetyAssessment) : [];
   const hasRedAlert = alerts.some((a) => a.label === 'Red flag');
   const dateLabel = formatDateDM(
     (editor.visitDate ?? dateInZone(new Date(), clinicTimezone(clinic))).slice(0, 10)
@@ -321,6 +333,7 @@ export function SessionNoteEditorPage({ onNoteIdTaken }: { onNoteIdTaken?: (note
         editor={editor}
         backTo={backTo}
         contextOpen={contextOpen}
+        onOpenNewerCopy={onOpenNewerCopy}
       />
     </div>
   );

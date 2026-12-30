@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ConsultationNote, Patient, Therapist, Visit } from '@/domain/types';
 import type { OutboxEntry } from '@/lib/db';
+import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
+import { emptySessionPayload } from '@/domain/sessionNote';
 
 let mockIsAdmin = true;
 let mockMyTherapistId: string | undefined;
@@ -668,5 +670,97 @@ describe('useSessionNoteEditor authorship & self-lockout protection', () => {
         vi.useRealTimers();
       }
     });
+  });
+});
+
+describe('its own episode, and copies from another device', () => {
+  const assessmentPayload = (region: string, allergies = '') => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.anatomicalRegion = region as never;
+    p.history.allergies = allergies;
+    return p as unknown as Record<string, unknown>;
+  };
+  const row = (over: Partial<ConsultationNote>): ConsultationNote =>
+    ({
+      id: 'x', clinicId: 'c1', patientId: 'p1', therapistId: 'th-1', visitId: null, enrollmentId: 'enr-1', noteMode: 'initial',
+      status: 'completed', updatedAt: '2026-11-01T10:00:00Z', nrsScore: null, assessmentPayload: assessmentPayload('Knee'), ...over,
+    }) as ConsultationNote;
+  const draft = (oneLiner: string, updatedAt = '2026-12-10T10:00:00Z') =>
+    row({
+      id: 's1', noteMode: 'session', status: 'draft', updatedAt,
+      assessmentPayload: { ...emptySessionPayload('enr-1'), subjective: { ...emptySessionPayload('enr-1').subjective, oneLiner } } as unknown as Record<string, unknown>,
+    });
+
+  beforeEach(() => {
+    mockIsAdmin = true;
+    mockTherapists = twoTherapists;
+    mockVisit = undefined;
+    mockOpenDraft = undefined;
+    mockOutboxEntries = [];
+    mockPatientVisits = [];
+    treatmentListMock.mockResolvedValue([]);
+    saveSessionNoteMock.mockReset();
+    saveSessionNoteMock.mockImplementation(async (n: Partial<ConsultationNote>, p: unknown, status: string) =>
+      row({ ...n, assessmentPayload: p as Record<string, unknown>, status: status as 'draft', noteMode: 'session' }));
+  });
+  afterEach(cleanup);
+
+  it('reads the latest assessment of the same episode, never a later one or another episode\'s, while safety follows the person (fix 31)', async () => {
+    mockExistingNote = draft('hello');
+    mockNotes = [
+      mockExistingNote,
+      row({ id: 'knee', updatedAt: '2026-11-01T10:00:00Z' }),
+      row({ id: 'knee-later', updatedAt: '2026-12-20T10:00:00Z', assessmentPayload: assessmentPayload('Ankle / Foot') }),
+      row({ id: 'shoulder', enrollmentId: 'enr-2', updatedAt: '2026-12-22T10:00:00Z', assessmentPayload: assessmentPayload('Shoulder', 'Penicillin') }),
+    ];
+    render(<Harness noteId="s1" />);
+    await waitFor(() => expect(lastEditor!.latestAssessment?.chiefComplaint.anatomicalRegion).toBe('Knee'));
+    expect(lastEditor!.safetyAssessment?.history.allergies).toBe('Penicillin');
+  });
+
+  it('never saves over a copy it has not seen; "Keep mine" does, once chosen (fix 32)', async () => {
+    mockExistingNote = draft('first');
+    mockNotes = [];
+    render(<Harness noteId="s1" />);
+    await waitFor(() => expect(lastEditor!.ready).toBe(true));
+    // The other device's copy syncs in while words are typed here.
+    mockExistingNote = draft('typed on the iPad', '2026-12-10T10:05:00Z');
+    act(() => lastEditor!.update('subjective', { ...lastEditor!.payload.subjective, oneLiner: 'typed on the laptop' }));
+    let ok = true;
+    await act(async () => {
+      ok = await lastEditor!.flushDraft();
+    });
+    expect(ok).toBe(false);
+    expect(saveSessionNoteMock).not.toHaveBeenCalled();
+    expect(lastEditor!.newerCopy?.updatedAt).toBe('2026-12-10T10:05:00Z');
+    expect(lastEditor!.payload.subjective.oneLiner).toBe('typed on the laptop');
+    act(() => lastEditor!.keepMine());
+    expect(lastEditor!.newerCopy).toBeNull();
+    await act(async () => {
+      ok = await lastEditor!.flushDraft();
+    });
+    expect(ok).toBe(true);
+    expect(saveSessionNoteMock.mock.calls[0][1].subjective.oneLiner).toBe('typed on the laptop');
+  });
+
+  it('this device\'s own save coming back from the server (new time, keys in another order) is not a newer copy', async () => {
+    mockExistingNote = draft('first');
+    mockNotes = [];
+    render(<Harness noteId="s1" />);
+    await waitFor(() => expect(lastEditor!.ready).toBe(true));
+    act(() => lastEditor!.update('subjective', { ...lastEditor!.payload.subjective, oneLiner: 'second' }));
+    await act(async () => void (await lastEditor!.save('draft')));
+    const sent = saveSessionNoteMock.mock.calls[0][1] as Record<string, unknown>;
+    mockExistingNote = {
+      ...draft('x', '2026-12-10T11:00:00Z'),
+      assessmentPayload: Object.fromEntries(Object.entries(JSON.parse(JSON.stringify(sent)) as Record<string, unknown>).reverse()),
+    };
+    act(() => lastEditor!.update('subjective', { ...lastEditor!.payload.subjective, oneLiner: 'third' }));
+    let ok = false;
+    await act(async () => {
+      ok = await lastEditor!.flushDraft();
+    });
+    expect(ok).toBe(true);
+    expect(lastEditor!.newerCopy).toBeNull();
   });
 });

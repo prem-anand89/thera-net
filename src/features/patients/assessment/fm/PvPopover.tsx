@@ -64,7 +64,13 @@ export function PvPopover({
 
   useEffect(() => {
     ref.current?.querySelector<HTMLButtonElement>('button')?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose(true);
+    // Heard before the window around it (a session note's FM window, full screen): the first Escape closes only this box.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      onClose(true);
+    };
     const onDown = (e: PointerEvent) => {
       const t = e.target as Element;
       if (ref.current?.contains(t) || t.closest?.('[data-pv-cell]')) return;
@@ -72,12 +78,12 @@ export function PvPopover({
     };
     // Position goes stale when anything scrolls; closing is simpler than tracking (prototype rule).
     const onScroll = () => onClose(false);
-    document.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
     document.addEventListener('pointerdown', onDown);
     window.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', onScroll);
     return () => {
-      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
       document.removeEventListener('pointerdown', onDown);
       window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', onScroll);

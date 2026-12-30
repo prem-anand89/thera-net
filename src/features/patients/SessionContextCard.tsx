@@ -37,7 +37,7 @@ export function SessionContextCard({
   painTrend = [],
   problems = [],
   assessmentStarted = false,
-  latestAssessment,
+  safetyAssessment,
   pathway,
   onDate,
   previousSession,
@@ -59,7 +59,8 @@ export function SessionContextCard({
   problems?: readonly Problem[];
   /** An assessment draft is open for this patient. */
   assessmentStarted?: boolean;
-  latestAssessment: AssessmentPayloadV14 | null;
+  /** The patient's latest completed assessment, of any episode: what must not be missed follows the person. */
+  safetyAssessment: AssessmentPayloadV14 | null;
   /** The ACL pathway as it stands at this visit. */
   pathway?: PathwayRecord | null;
   /** Clinic date of this note, for limits past their end date. */
@@ -73,8 +74,8 @@ export function SessionContextCard({
   onChangeProgressEvery: (next: ProgressReviewCadence) => void;
 }) {
   // The latest assessment may hold an older copy of the pathway, or none: its limits are read from the pathway as it stands.
-  const alerts = latestAssessment
-    ? safetyAlerts({ ...latestAssessment, pathway: pathway ?? undefined }, { onDate })
+  const alerts = safetyAssessment
+    ? safetyAlerts({ ...safetyAssessment, pathway: pathway ?? undefined }, { onDate })
     : openLimits(pathway).map((l) => ({ label: 'Limit' as const, text: limitLine(l, onDate) }));
   const backSearch = backTo ? { from: backTo } : undefined;
   const sinceLastLabel = previousSession?.payload.sinceLast

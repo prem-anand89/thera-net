@@ -25,7 +25,7 @@ import { cleanAreas, neighbourRegions, regionsForAreas } from '@/domain/assessme
 import type { ComplaintAreaKey } from '@/domain/assessment/payload';
 import { complaintSideFor } from '@/domain/assessment/complaintSide';
 import { alsoAssessChips } from '@/domain/assessment/regionNeighbours';
-import { regionPrefix, splitRegionPrefix } from '@/domain/assessment/regionPrefix';
+import { splitRegionPrefix } from '@/domain/assessment/regionPrefix';
 import { regionLabel } from '@/domain/assessment/regions';
 import { isRegionKey } from '@/domain/assessment/upcast';
 import {
@@ -60,6 +60,8 @@ import {
 import { LocatedFindings } from './LocatedFindings';
 import { PostureRow } from './PostureRow';
 import { applyCarry, carryItemsOf, examinedRegions, sideFromComplaint } from './locatedEntries';
+import { useUndoRemove } from './AssessmentRefinements';
+import { regionExam, withRegionExam, withoutRegionExam } from '@/domain/assessment/regionExam';
 import { ObjectiveCarryStrip } from './ObjectiveCarryStrip';
 import { ObjectiveRomCard } from './ObjectiveRomCard';
 import { ObjectiveStrengthCard } from './ObjectiveStrengthCard';
@@ -293,6 +295,9 @@ export function ObjectiveSection({
     return carryItemsOf(previous?.objective);
   }, [readOnly, payload.noteMode, previous, obj.observation, obj.palpation, obj.posture]);
   const pinnedIds = payload.pinnedFindingIds ?? [];
+  const notifyRemove = useUndoRemove();
+  // Joint mobility / muscle length rows that left with their region (those cards keep a row on screen otherwise).
+  const [removedScaleNames, setRemovedScaleNames] = useState<readonly string[]>([]);
 
   // C6: Smart "Also assess:" strip (secondary complaints -> past surgery/injury -> kinetic-chain neighbours; max 3)
   const alsoChips = useMemo(() => {
@@ -401,16 +406,34 @@ export function ObjectiveSection({
     setSecondaryRegions((prev) => [...prev, reg]);
   }
 
+  /** Takes the region and everything recorded under it out together; Undo brings all of it back where it was. */
   function removeSecondaryRegion(reg: RegionKey) {
-    const prefix = regionPrefix(reg);
+    const main = effectiveRegionKey;
+    const exam = regionExam(
+      payload,
+      reg,
+      new Set([...(JOINT_MOBILITY_BY_REGION[main] ?? []), ...(MUSCLE_LENGTH_BY_REGION[main] ?? [])])
+    );
+    const at = secondaryRegions.indexOf(reg);
+    const wasActive = activeRegion === reg;
     setSecondaryRegions((prev) => prev.filter((r) => r !== reg));
-    setActiveRegion((cur) => (cur === reg ? effectiveRegionKey : cur));
-    patchObjective((cur) => ({
-      ...cur,
-      rom: cur.rom?.filter((r) => !r.movement.startsWith(prefix)),
-      strength: cur.strength?.filter((r) => !r.muscle.startsWith(prefix)),
-      specialTests: cur.specialTests?.filter((r) => !r.test.startsWith(prefix)),
-    }));
+    setActiveRegion((cur) => (cur === reg ? main : cur));
+    setRemovedScaleNames(exam.scaleNames);
+    onChange((prev) => withoutRegionExam(prev, exam));
+    notifyRemove(
+      `${regionLabel(reg)}${exam.count ? ` and its ${exam.count === 1 ? 'finding' : `${exam.count} findings`}` : ''}`,
+      () => {
+        setRemovedScaleNames([]);
+        setSecondaryRegions((prev) => {
+          if (prev.includes(reg)) return prev;
+          const next = [...prev];
+          next.splice(Math.min(at, next.length), 0, reg);
+          return next;
+        });
+        if (wasActive) setActiveRegion(reg);
+        onChange((prev) => withRegionExam(prev, exam, PIN_CAP));
+      }
+    );
   }
 
   const screened = Boolean(payload.statements?.screenedNoOtherDeficits);
@@ -708,6 +731,7 @@ export function ObjectiveSection({
           }
           grades={JOINT_MOBILITY_GRADES}
           rows={obj.jointMobility ?? []}
+          removedNames={removedScaleNames}
           onChangeRows={(next: NamedFindingV14[]) =>
             patchObjective((cur) => ({ ...cur, jointMobility: next }))
           }
@@ -741,6 +765,7 @@ export function ObjectiveSection({
           }
           grades={MUSCLE_LENGTH_GRADES}
           rows={obj.muscleLength ?? []}
+          removedNames={removedScaleNames}
           onChangeRows={(next: NamedFindingV14[]) =>
             patchObjective((cur) => ({ ...cur, muscleLength: next }))
           }

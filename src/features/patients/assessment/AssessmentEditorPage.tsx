@@ -23,6 +23,7 @@ import { assessmentSelectCls, SectionShell } from './AssessmentControls';
 import { AssessmentDateLine } from './AssessmentDateLine';
 import { AssessmentBaselineBar } from './AssessmentBaselineBar';
 import { AssessmentCompletedBanner } from './AssessmentCompletedBanner';
+import { NewerCopyBanner } from '../NewerCopyBanner';
 import {
   AssessmentUndoProvider,
   CompleteReminderSheet,
@@ -228,14 +229,22 @@ function formatBodyChartMarkLabel(segment: string, symptom: string): string {
  * Gated to pilot clinics via `NoteEditorDispatch.tsx`.
  */
 export function AssessmentEditorPage({ onNoteIdTaken }: { onNoteIdTaken?: (noteId: string) => void } = {}) {
+  // "Open the newer copy" starts the editor over: every card keeps its own started rows, and none may stay from the old copy.
+  const [copy, setCopy] = useState(0);
   return (
-    <AssessmentUndoProvider>
-      <AssessmentEditorInner onNoteIdTaken={onNoteIdTaken} />
+    <AssessmentUndoProvider key={copy}>
+      <AssessmentEditorInner onNoteIdTaken={onNoteIdTaken} onOpenNewerCopy={() => setCopy((c) => c + 1)} />
     </AssessmentUndoProvider>
   );
 }
 
-function AssessmentEditorInner({ onNoteIdTaken }: { onNoteIdTaken?: (noteId: string) => void }) {
+function AssessmentEditorInner({
+  onNoteIdTaken,
+  onOpenNewerCopy,
+}: {
+  onNoteIdTaken?: (noteId: string) => void;
+  onOpenNewerCopy?: () => void;
+}) {
   const navigate = useNavigate();
   const notifyRemove = useUndoRemove();
   const { isPhone, isTablet, isDesktop, isShortLandscape } = useViewportFlags();
@@ -1960,6 +1969,18 @@ function AssessmentEditorInner({ onNoteIdTaken }: { onNoteIdTaken?: (noteId: str
         </p>
       )}
 
+      {editor.newerCopy && onOpenNewerCopy && (
+        <div className="mt-3">
+          <NewerCopyBanner
+            newer={editor.newerCopy}
+            hasChanges={editor.isDirty}
+            zone={editor.clinicTimezone ?? undefined}
+            onOpen={onOpenNewerCopy}
+            onKeepMine={() => editor.keepMine?.()}
+          />
+        </div>
+      )}
+
       {editor.error && (
         <div className="mt-3">
           <ErrorNote message={editor.error} />
@@ -2208,6 +2229,7 @@ function AssessmentEditorInner({ onNoteIdTaken }: { onNoteIdTaken?: (noteId: str
                 readOnly={editor.readOnly}
                 patientSex={editor.patient.sex}
                 last={editor.lastSafety}
+                consentDefaults={{ on: editor.fmVisitDate, today: editor.today, by: editor.myName }}
               />
             </SectionShell>
 

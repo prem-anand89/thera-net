@@ -49,6 +49,7 @@ vi.mock('@/lib/unsavedWork', () => ({
 
 vi.mock('@/lib/notify', () => ({
   askConfirm: (...args: unknown[]) => askConfirmMock(...args),
+  notify: { info: vi.fn(), error: vi.fn() },
 }));
 
 vi.mock('@/lib/db', async (importOriginal) => {
@@ -889,5 +890,44 @@ describe('useAssessmentEditor review fixes', () => {
     expect(lastEditor!.isEmpty).toBe(true);
     expect(lastEditor!.isDirty).toBe(false);
     expect(lastEditor!.canSetAssessmentDate).toBe(false);
+  });
+});
+
+describe('a newer copy from another device (fix 32)', () => {
+  it('is never overwritten: saving stops, what is typed stays, and it can be kept instead', async () => {
+    const stored = (text: string, updatedAt: string) => {
+      const p = emptyPayloadV14('enr-1', 'initial');
+      p.chiefComplaint.presentingProblem = text;
+      return {
+        id: 'n1', clinicId: 'c1', patientId: 'p1', therapistId: 'th-1', visitId: null, enrollmentId: 'enr-1', noteMode: 'initial',
+        status: 'draft', updatedAt, assessmentPayload: p as unknown as Record<string, unknown>,
+      } as ConsultationNote;
+    };
+    mockIsAdmin = true;
+    mockTherapists = twoTherapists;
+    mockPatientNotes = [];
+    mockOutboxEntries = [];
+    saveAssessmentV14Mock.mockReset();
+    saveAssessmentV14Mock.mockImplementation(async (n: Partial<ConsultationNote>) => ({ ...stored('', '2026-12-10T12:00:00Z'), ...n }));
+    mockExistingNote = stored('first', '2026-12-10T10:00:00Z');
+    render(<Harness noteId="n1" />);
+    await waitFor(() => expect(lastEditor!.ready).toBe(true));
+    mockExistingNote = stored('typed on the iPad', '2026-12-10T10:05:00Z');
+    act(() => lastEditor!.updatePayload((p) => ({ ...p, chiefComplaint: { ...p.chiefComplaint, presentingProblem: 'typed here' } })));
+    let ok = true;
+    await act(async () => {
+      ok = await lastEditor!.save('draft');
+    });
+    expect(ok).toBe(false);
+    expect(saveAssessmentV14Mock).not.toHaveBeenCalled();
+    expect(lastEditor!.newerCopy?.updatedAt).toBe('2026-12-10T10:05:00Z');
+    expect(lastEditor!.payload.chiefComplaint.presentingProblem).toBe('typed here');
+    act(() => lastEditor!.keepMine!());
+    await act(async () => {
+      ok = await lastEditor!.save('draft');
+    });
+    expect(ok).toBe(true);
+    expect(saveAssessmentV14Mock.mock.calls[0][1].chiefComplaint.presentingProblem).toBe('typed here');
+    cleanup();
   });
 });

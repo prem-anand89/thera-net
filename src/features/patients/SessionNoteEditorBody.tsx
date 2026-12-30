@@ -12,6 +12,7 @@ import { pillAccent, pillAttention, pillPrimary, pillSmAccent, pillSmNeutral, pi
 import { dateInZone } from '@/domain/assessment/clinicalPicture';
 import { pinnedMeasures } from '@/domain/assessment/pins';
 import { clinicTimezone } from '@/domain/clinicRegion';
+import { NewerCopyBanner } from './NewerCopyBanner';
 import { formatDateDM } from '@/domain/fiscalYear';
 import { addDaysISO } from '@/domain/hep';
 import {
@@ -144,25 +145,34 @@ export interface SessionNoteEditorViewProps {
   secondaryActionLabel?: string;
   /** Extra buttons in the save bar. A function gets the editor, so a button that leaves the note can save it first. */
   extraActions?: ReactNode | ((editor: Pick<SessionNoteEditor, 'flushDraft' | 'busy'>) => ReactNode);
+  /** Loads the note again as it is stored now, dropping what is on screen (a newer copy came from another device). */
+  onOpenNewerCopy?: () => void;
 }
 
 /**
  * Batch-flow entry: owns its own editor instance (keyed per visit by SessionNoteBatchPage) and renders the form.
  */
-export function SessionNoteEditorBody({
+export function SessionNoteEditorBody(props: SessionNoteEditorBodyProps) {
+  const [copy, setCopy] = useState(0);
+  return <SessionNoteEditorOwn key={copy} {...props} onOpenNewerCopy={() => setCopy((c) => c + 1)} />;
+}
+
+type SessionNoteEditorBodyProps = Omit<SessionNoteEditorViewProps, 'editor'> & {
+  visitId: string | null;
+  appointmentId?: string | null;
+  noteId?: string;
+  onNoteIdResolved?: (noteId: string) => void;
+  onSaved: (nextStatus?: 'draft' | 'completed') => void;
+};
+
+function SessionNoteEditorOwn({
   visitId,
   appointmentId = null,
   noteId,
   onNoteIdResolved,
   onSaved,
   ...viewProps
-}: Omit<SessionNoteEditorViewProps, 'editor'> & {
-  visitId: string | null;
-  appointmentId?: string | null;
-  noteId?: string;
-  onNoteIdResolved?: (noteId: string) => void;
-  onSaved: (nextStatus?: 'draft' | 'completed') => void;
-}) {
+}: SessionNoteEditorBodyProps) {
   const editor = useSessionNoteEditor({
     patientId: viewProps.patientId,
     visitId,
@@ -187,6 +197,7 @@ export function SessionNoteEditorView({
   primaryActionLabel = 'Complete',
   secondaryActionLabel = 'Save draft',
   extraActions,
+  onOpenNewerCopy,
 }: SessionNoteEditorViewProps) {
   const clinic = useClinic();
   const isPhoneWidth = useMediaQuery('(max-width: 743px)');
@@ -528,7 +539,7 @@ export function SessionNoteEditorView({
       painTrend={followUp.painTrend}
       problems={problems}
       assessmentStarted={Boolean(assessmentMissing?.started)}
-      latestAssessment={latestAssessment}
+      safetyAssessment={editor.safetyAssessment}
       pathway={pathway ?? null}
       onDate={noteDate}
       previousSession={previousSession}
@@ -578,6 +589,16 @@ export function SessionNoteEditorView({
             <p role="status" data-testid="episode-linked" className="text-sm text-[var(--muted)]">
               This note had no treatment episode, so it is now part of the current one.
             </p>
+          )}
+
+          {editor.newerCopy && onOpenNewerCopy && (
+            <NewerCopyBanner
+              newer={editor.newerCopy}
+              hasChanges={editor.isDirty}
+              zone={clinicTimezone(clinic)}
+              onOpen={onOpenNewerCopy}
+              onKeepMine={() => editor.keepMine?.()}
+            />
           )}
 
           {error && (

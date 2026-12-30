@@ -209,3 +209,10 @@ describe('clinical date order', () => {
     }
   });
 });
+
+it('a consent tick is never carried into a re-assessment', () => {
+  const p = withHistory();
+  p.consent = { on: '2026-10-01', by: 'Dr First' };
+  const r = buildFreshAssessment({ enrollmentId: 'e', mode: 'followup', latestSigned: note('n', '2026-10-01T00:00:00Z', p) });
+  expect(r.payload).not.toHaveProperty('consent');
+});

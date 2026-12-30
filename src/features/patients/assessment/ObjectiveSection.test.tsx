@@ -745,11 +745,13 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
       expect(optMap.None).toBe('None');
       unmount();
 
-      // C2: Spine region keeps a single unsided strip
+      // C2: a spine test that has a side opens with right and left (fix 7); the switch gives one unsided strip
       const lumbar = emptyPayloadV14();
       lumbar.chiefComplaint.anatomicalRegion = 'Lumbar Spine';
       const { container: lumbarContainer } = render(<Harness initial={lumbar} />);
       clickTextBtn(lumbarContainer, '+ SLR');
+      expect(lumbarContainer.querySelector('[aria-label="SLR R result"]')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'SLR: one result' }));
       expect(lumbarContainer.querySelector('[aria-label="SLR R result"]')).toBeNull();
       clickGroupBtn(lumbarContainer, 'SLR result', 'Positive');
       const pLumbar = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;

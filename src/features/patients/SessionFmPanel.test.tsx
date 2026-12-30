@@ -173,3 +173,16 @@ describe('SessionFmPanel', () => {
     expect(saved?.segments).toBeUndefined();
   });
 });
+
+it('Escape in the grade box closes only the box; the next one closes the FM window (fix 29)', () => {
+  render(<Harness initial={{ version: '1.0', cells: [{ segment: 'TA', side: 'Right', plane: 'La', grade: '2' }] }} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Continue FM' }));
+  const cell = document.querySelector<HTMLButtonElement>('[data-pv-cell]')!;
+  fireEvent.click(cell);
+  expect(screen.getByTestId('pv-popover')).toBeTruthy();
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+  expect(screen.queryByTestId('pv-popover')).toBeNull();
+  expect(screen.getByTestId('fm-workspace')).toBeTruthy();
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+  expect(screen.queryByTestId('fm-workspace')).toBeNull();
+});

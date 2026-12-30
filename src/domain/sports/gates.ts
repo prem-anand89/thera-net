@@ -279,6 +279,9 @@ function floorNotes(m: Extract<Metric, { type: 'lsi' }>, ctx: GateContext, lsiTe
   return out;
 }
 
+/** Below this share of the leg's own pre-surgery baseline, a criterion that looks at near-full recovery says so. */
+const BASELINE_NOTE_BELOW = 90;
+
 function evalLsi(def: GateDef, m: Extract<Metric, { type: 'lsi' }>, ctx: GateContext): Partial_ {
   const fatigued = m.fatigued === true;
   let worst: { id: string; lsi: number } | null = null;
@@ -288,6 +291,7 @@ function evalLsi(def: GateDef, m: Extract<Metric, { type: 'lsi' }>, ctx: GateCon
   let viaBaseline = false;
   let upper = false;
   let retest = false;
+  const belowBaseline: string[] = [];
 
   for (const id of m.measureIds) {
     const r = latest(ctx, id, fatigued);
@@ -301,6 +305,11 @@ function evalLsi(def: GateDef, m: Extract<Metric, { type: 'lsi' }>, ctx: GateCon
     const l = lsiOf(r, ctx.involved);
     const base = baselineFrom(readingsOf(ctx.episode, id), ctx.involved, ctx.surgeryDate, ctx.injuryDate);
     const vsBase = lsiVsBaseline(r, ctx.involved, base);
+    // The other leg gets weaker too while the athlete is off, so two equal legs can both be short of where they were.
+    // Early criteria (60%, 80%) expect that; only those asking for 90% or more say it. A note, never a block.
+    if (vsBase !== null && vsBase < BASELINE_NOTE_BELOW && def.threshold !== undefined && def.threshold >= BASELINE_NOTE_BELOW) {
+      belowBaseline.push(`${label}: the injured leg is at ${vsBase}% of its healthy baseline from before the ${ctx.surgeryDate ? 'surgery' : 'injury'} (aim 90% or more).`);
+    }
     if (l.lsi === null) {
       // No like-with-like LSI. The baseline route can still pass.
       if (def.baselineAlternative && vsBase !== null && vsBase >= 100) { viaBaseline = true; worst = worst && worst.lsi < vsBase ? worst : { id, lsi: vsBase }; continue; }
@@ -331,7 +340,7 @@ function evalLsi(def: GateDef, m: Extract<Metric, { type: 'lsi' }>, ctx: GateCon
   if (failing) {
     const j = judge(def, failing.lsi, '%', `${failing.lsi}%`, name(failing.id));
     const fl = floorNotes(m, ctx, `LSI ${failing.lsi}% `);
-    return { ...j, notes: [...(j.notes ?? []), ...notes, ...fl], ...(fl.length ? { amber: true } : {}) };
+    return { ...j, notes: [...(j.notes ?? []), ...notes, ...belowBaseline, ...fl], ...(fl.length ? { amber: true } : {}) };
   }
   const tested = m.measureIds.length - missing.length;
   if (missing.length > 0 && !(m.minTested !== undefined && tested >= m.minTested && worst)) return notTested(missing.join('; '), retest);
@@ -340,8 +349,8 @@ function evalLsi(def: GateDef, m: Extract<Metric, { type: 'lsi' }>, ctx: GateCon
   const j = judge(def, worst.lsi, '%', `${worst.lsi}%`, m.measureIds.length > 1 ? 'Lowest limb symmetry' : name(worst.id));
   const fl = floorNotes(m, ctx, `LSI ${worst.lsi}% `);
   return {
-    ...j, viaBaseline, notes: [...(j.notes ?? []), ...notes, ...fl],
-    ...(fl.length ? { amber: true, ...(j.status === 'met' ? { band: 'amber' as Band } : {}) } : {}),
+    ...j, viaBaseline, notes: [...(j.notes ?? []), ...notes, ...belowBaseline, ...fl],
+    ...(fl.length || belowBaseline.length ? { amber: true, ...(j.status === 'met' ? { band: 'amber' as Band } : {}) } : {}),
   };
 }
 
@@ -403,22 +412,28 @@ function evalLanding(m: Extract<Metric, { type: 'landing' }>, ctx: GateContext):
     }
     if (!worst || Q_RANK[q] < Q_RANK[worst.q]) worst = { id, q };
   }
+  // The other leg's own risk, whatever the injured leg scored: a knee that falls in counts however the landing was rated.
+  const notes: string[] = [];
+  for (const id of m.measureIds) {
+    const r = latest(ctx, id);
+    const other = r ? sideOf(r, otherSide(ctx.involved))?.landing : undefined;
+    const poor = other?.quality === 'poor';
+    if (other?.faults?.includes('knee_collapse')) {
+      notes.push(`${name(id)}: the other knee fell inward${poor ? ' and landed Poor' : ''} (a second-ACL risk). Worth working on.`);
+    } else if (poor) {
+      notes.push(`${name(id)}: the other leg landed Poor too (a second-ACL risk). Worth working on.`);
+    }
+  }
   if (worst && worst.q !== 'good') {
     const band: Band = worst.q === 'fair' ? 'amber' : 'red';
     return {
       status: 'not_met', band, valueText: Q_TEXT[worst.q],
       reason: `${name(worst.id)} rated ${Q_TEXT[worst.q]}; needs Good` +
         (worst.q === 'fair' ? ' (amber: a manual tick with a reason is allowed)' : ''),
+      notes,
     };
   }
   if (missing.length > 0) return notTested(missing.join('; '), retest);
-  const notes: string[] = [];
-  for (const id of m.measureIds) {
-    const r = latest(ctx, id);
-    if (r && sideOf(r, otherSide(ctx.involved))?.landing?.quality === 'poor') {
-      notes.push(`${name(id)}: the other leg landed Poor too (a second-ACL risk). Worth working on.`);
-    }
-  }
   return { status: 'met', band: 'green', valueText: 'Good', reason: 'Landing rated Good', notes };
 }
 
