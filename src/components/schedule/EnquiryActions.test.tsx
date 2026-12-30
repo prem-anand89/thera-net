@@ -44,6 +44,17 @@ describe('UpdateEnquirySheet', () => {
     expect(svc.logEnquiryContact).not.toHaveBeenCalled();
   });
 
+  it('says when the person is already booked, and what "Wants to book" then does', () => {
+    const base = { request: req(), today: '2026-11-05', onClose: vi.fn(), onBook: vi.fn(), onClosed: vi.fn() };
+    render(<UpdateEnquirySheet {...base} bookedNote="Already booked for Fri, 6 Nov, 3:00 pm" />);
+    expect(screen.getByTestId('enquiry-booked-note')).toHaveTextContent('Already booked for Fri, 6 Nov, 3:00 pm');
+    expect(screen.getByText('Books another appointment')).toBeInTheDocument();
+    cleanup();
+    render(<UpdateEnquirySheet {...base} />);
+    expect(screen.queryByTestId('enquiry-booked-note')).toBeNull();
+    expect(screen.getByText('Opens the booking screen')).toBeInTheDocument();
+  });
+
   it('No reply is set for tomorrow without another tap', async () => {
     svc.logEnquiryContact.mockResolvedValue(undefined);
     const f = open();
@@ -189,6 +200,23 @@ function Host({ onBook, request }: { onBook: (r: AppointmentRequest) => void; re
     </>
   );
 }
+
+it('useEnquiryActions passes the row note on to the pop-up', () => {
+  function Host() {
+    const actions = useEnquiryActions({ today: '2026-11-05', therapists: [], onBook: vi.fn(), bookedNoteFor: (r) => `Already booked for ${r.name}` });
+    return (
+      <>
+        <button type="button" onClick={() => actions.updateRequest(req())}>
+          update
+        </button>
+        {actions.sheets}
+      </>
+    );
+  }
+  render(<Host />);
+  fireEvent.click(screen.getByRole('button', { name: 'update' }));
+  expect(screen.getByTestId('enquiry-booked-note')).toHaveTextContent('Already booked for Asha');
+});
 
 describe('useEnquiryActions: WhatsApp after No reply', () => {
   function UpdateHost({ allowed }: { allowed: boolean }) {

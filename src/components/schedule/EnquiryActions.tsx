@@ -65,6 +65,7 @@ export function UpdateEnquirySheet({
   onBook,
   onClosed,
   onMessage,
+  bookedNote = null,
 }: {
   request: AppointmentRequest;
   today: string;
@@ -75,6 +76,8 @@ export function UpdateEnquirySheet({
   onBook: (request: AppointmentRequest) => void;
   /** Called after the enquiry is closed, for Not going ahead. */
   onClosed: (request: AppointmentRequest) => void;
+  /** "Already booked for …" when this person has an upcoming appointment, so nobody books them twice from here. */
+  bookedNote?: string | null;
   /** Opens the "we tried to call you" WhatsApp. Omit when this person must not be messaged. */
   onMessage?: (request: AppointmentRequest) => void;
 }) {
@@ -205,6 +208,11 @@ export function UpdateEnquirySheet({
         </a>
         <span>{wants}</span>
       </div>
+      {bookedNote && (
+        <p className="mt-2 rounded-lg bg-[var(--amber-light)] px-3 py-2 text-sm font-medium text-[var(--amber-strong)]" data-testid="enquiry-booked-note">
+          {bookedNote}
+        </p>
+      )}
       {request.notes && <p className="mt-1 text-sm text-[var(--ink)]">{request.notes}</p>}
       {last && (
         <div className="mt-2 rounded-lg bg-[var(--paper)] px-3 py-2">
@@ -222,7 +230,7 @@ export function UpdateEnquirySheet({
       )}
 
       <div className="mt-3 grid grid-cols-2 gap-2" role="group" aria-label="What happened">
-        {OUTCOMES.map((o) => (question && o.value === 'not_going_ahead' ? { ...o, ...QUESTION_CLOSE } : o)).map(({ value, label, hint }) => (
+        {OUTCOMES.map((o) => (question && o.value === 'not_going_ahead' ? { ...o, ...QUESTION_CLOSE } : bookedNote && o.value === 'wants_to_book' ? { ...o, hint: 'Books another appointment' } : o)).map(({ value, label, hint }) => (
           <button
             key={value}
             type="button"
@@ -451,6 +459,7 @@ export function useEnquiryActions({
   onClosed,
   onMessage,
   canMessage = () => true,
+  bookedNoteFor,
 }: {
   today: string;
   /** The clinic's time zone, for the times in the contact history. */
@@ -462,6 +471,8 @@ export function useEnquiryActions({
   onMessage?: (request: AppointmentRequest) => void;
   /** False when this number belongs to a patient who asked not to be messaged. */
   canMessage?: (request: AppointmentRequest) => boolean;
+  /** The same "Already booked for …" the row shows. */
+  bookedNoteFor?: (request: AppointmentRequest) => string | null;
 }): {
   updateRequest: (request: AppointmentRequest) => void;
   historyRequest: (request: AppointmentRequest) => void;
@@ -487,6 +498,7 @@ export function useEnquiryActions({
           onBook={bookRequest}
           onClosed={(request) => onClosed?.(request)}
           onMessage={onMessage && canMessage(updating) ? onMessage : undefined}
+          bookedNote={bookedNoteFor?.(updating) ?? null}
         />
       )}
       {viewingHistory && <ContactHistorySheet key={viewingHistory.id} request={viewingHistory} zone={zone} onClose={() => setViewingHistory(null)} />}

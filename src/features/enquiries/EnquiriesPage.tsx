@@ -50,7 +50,7 @@ export function EnquiriesPage() {
   const messageEnquiry = (r: AppointmentRequest) =>
     bookingService.sendText(awaitingMessage({ patientName: r.name, clinicName: clinic.name, kind: enquiryKind(r), missedCall: r.lastContactResult === 'no_reply' }), r.phone);
   const canMessageEnquiry = (r: AppointmentRequest) => !doNotMessagePhones.has(phoneKey(r.phone, cc));
-  const actions = useEnquiryActions({ today, zone, therapists: activeTherapists, onBook: setConfirming, onMessage: messageEnquiry, canMessage: canMessageEnquiry });
+  const actions = useEnquiryActions({ today, zone, therapists: activeTherapists, onBook: setConfirming, onMessage: messageEnquiry, canMessage: canMessageEnquiry, bookedNoteFor: (r) => bookedNoteFor(r, appointments ?? [], new Date(), zone, cc) });
 
   if (!allowed) {
     return <p className="text-sm text-[var(--muted)]">Enquiries are for the front desk, managers and admins.</p>;
