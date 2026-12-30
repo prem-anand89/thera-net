@@ -1,4 +1,5 @@
 import type {
+  DayShifts,
   CareLocation,
   EnquiryCloseReason,
   EnquiryContactResult,
@@ -581,11 +582,12 @@ export const bookingService = {
 
   /** Returns the new assignment id, or null for "Clinic hours" (hours = null),
    *  which creates no assignment row — it supersedes all and sets working_hours = null. */
-  async assignCustomHours(therapistId: UUID, hours: WorkingHours | null): Promise<UUID | null> {
+  async assignCustomHours(therapistId: UUID, hours: WorkingHours | null, dayShifts?: DayShifts): Promise<UUID | null> {
     const supabase = supabaseOrThrow();
     const { data, error } = await supabase.rpc('assign_custom_hours', {
       p_therapist_id: therapistId,
       p_custom_hours: hours,
+      ...(dayShifts && { p_day_shifts: dayShifts }),
     });
     if (error) throw new Error(`Could not assign custom hours: ${error.message}`);
     syncEngine.schedule(0);
@@ -620,12 +622,13 @@ export const bookingService = {
     return data as UUID;
   },
 
-  async requestCustomHours(therapistId: UUID, hours: WorkingHours | null, note?: string | null): Promise<UUID> {
+  async requestCustomHours(therapistId: UUID, hours: WorkingHours | null, note?: string | null, dayShifts?: DayShifts): Promise<UUID> {
     const supabase = supabaseOrThrow();
     const { data, error } = await supabase.rpc('request_custom_hours', {
       p_therapist_id: therapistId,
       p_custom_hours: hours,
       p_note: note ?? null,
+      ...(dayShifts && { p_day_shifts: dayShifts }),
     });
     if (error) throw new Error(`Could not submit hours request: ${error.message}`);
     syncEngine.schedule(0);

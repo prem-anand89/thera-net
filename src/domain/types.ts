@@ -389,6 +389,9 @@ export interface ShiftTemplate {
 
 export type ShiftAssignmentStatus = 'pending' | 'approved' | 'declined' | 'superseded';
 
+/** Weekday to the shift type that day is on, with its lunch where it was moved (null = the type's own). */
+export type DayShifts = Record<string, { templateId: UUID; breakStartMinute: number | null }>;
+
 /**
  * A therapist's shift (or custom-hours) assignment/request. Exactly one
  * of shiftTemplateId / customHours is set. Writes are RPC-only (assign/
@@ -402,6 +405,11 @@ export interface TherapistShiftAssignment {
   therapistId: UUID;
   shiftTemplateId: UUID | null;
   customHours: WorkingHours | null;
+  /**
+   * Custom rows: which weekdays ("0" = Sunday) are on which shift type, so those days follow it. Null or missing on a row
+   * saved before this was kept: times only.
+   */
+  dayShifts?: DayShifts | null;
   weekdays: number[] | null;
   breakStartMinute: number | null;
   status: ShiftAssignmentStatus;

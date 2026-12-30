@@ -209,7 +209,7 @@ export function templateUsage(
 ): string[] {
   const set = new Set<string>();
   for (const a of assignments) {
-    if (a.shiftTemplateId === templateId && a.status === 'approved') {
+    if (a.status === 'approved' && (a.shiftTemplateId === templateId || Object.values(a.dayShifts ?? {}).some((s) => s.templateId === templateId))) {
       set.add(a.therapistId);
     }
   }
@@ -389,10 +389,14 @@ export function describeSchedule(
       headline = 'No working days';
     } else {
       type = 'custom';
-      // A week stored as times: name the days whose times are a shift type's own, as the Shifts screens do.
-      const nameOf = (label: string) => templates.find((t) => t.active && typeLabel(t) === label)?.name;
-      const named = [...new Set(groups.flatMap((g) => nameOf(g.label) ?? []))];
-      const others = groups.some((g) => !nameOf(g.label));
+      // A custom row: the days it remembers as a shift type's, else the ones whose times are a type's own, as the Shifts
+      // screens name them.
+      const kept = assignments.find((a) => a.status === 'approved' && a.customHours)?.dayShifts;
+      const nameOf = (label: string, day: number) =>
+        (kept ? templates.find((t) => t.id === kept[String(day)]?.templateId) : templates.find((t) => t.active && typeLabel(t) === label))?.name;
+      const names = groups.flatMap((g) => g.days.map((d) => nameOf(g.label, d)));
+      const named = [...new Set(names.filter((n) => n !== undefined))];
+      const others = names.includes(undefined);
       headline = named.length === 0 ? 'Custom hours' : [...named, ...(others ? ['Custom'] : [])].join(' + ');
     }
   } else {
@@ -479,6 +483,10 @@ export function hoursAfterTypeEdit(input: {
   edited: Pick<ShiftTemplate, 'id' | 'startMinute' | 'endMinute' | 'breakDurationMinutes' | 'defaultBreakStartMinute'>;
 }): WorkingHours {
   const { therapistId, approved, templates, edited } = input;
+  const timesOf = (t: typeof edited, moved: number | null) => {
+    const fits = moved !== null && moved !== undefined && moved > t.startMinute && moved + t.breakDurationMinutes < t.endMinute;
+    return shiftIntervals(t.startMinute, t.endMinute, fits ? moved : t.defaultBreakStartMinute ?? null, t.breakDurationMinutes);
+  };
   const hours: Record<string, [number, number][]> = {};
   const rows = approved
     .filter((a) => a.therapistId === therapistId && a.status === 'approved' && a.shiftTemplateId)
@@ -486,10 +494,14 @@ export function hoursAfterTypeEdit(input: {
   for (const row of rows) {
     const t = row.shiftTemplateId === edited.id ? edited : templates.find((x) => x.id === row.shiftTemplateId);
     if (!t) continue;
-    const moved = row.breakStartMinute ?? null;
-    const fits = moved !== null && moved >= t.startMinute && moved + t.breakDurationMinutes <= t.endMinute;
-    const intervals = shiftIntervals(t.startMinute, t.endMinute, fits ? moved : t.defaultBreakStartMinute ?? null, t.breakDurationMinutes);
+    const intervals = timesOf(t, row.breakStartMinute);
     for (const day of row.weekdays ?? []) hours[String(day)] = intervals;
+  }
+  if (rows.length === 0) {
+    // A mixed week: only its days on this type take the new times.
+    const custom = approved.find((a) => a.therapistId === therapistId && a.status === 'approved' && a.customHours);
+    Object.assign(hours, custom?.customHours);
+    for (const [day, s] of Object.entries(custom?.dayShifts ?? {})) if (s.templateId === edited.id) hours[day] = timesOf(edited, s.breakStartMinute);
   }
   return hours as WorkingHours;
 }

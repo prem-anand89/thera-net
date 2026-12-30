@@ -9,7 +9,7 @@ import { staffTemplateUsageNames } from '@/domain/clinicStaff';
 import { useSupportStaff } from './useSupportStaff';
 import { BarAxis, DayBar, dayRange } from './DayBars';
 import { dayTone, shiftLook, type ShiftLook } from './WeekStrip';
-import { dayMinutes, daySpans, isClosed, isMixedWeek, sameValue, spansText, weekOfTherapist, type Span, type WeekContext } from './shiftWeek';
+import { dayMinutes, daySpans, isClosed, onlyNamedByTimes, sameValue, spansText, weekOfTherapist, type Span, type WeekContext } from './shiftWeek';
 import { bookingsLeftOutside, bookingsText } from './weekImpact';
 import { SectionCard, SheetDialog, btnPrimary, btnSecondary, inputCls, pillAccent, pillSmDanger, pillSmNeutral } from '@/components/ui';
 import { nameCheck, nameCheckBlocks } from '@/domain/nameCheck';
@@ -263,7 +263,7 @@ function TypeSheet({
     return { count, names };
   }, [editing, timesChanged, timesProblem, assignments, appointments, all, draft, clinic, therapists]);
 
-  // Weeks that mix this type with other times are stored as times, so new times here do not reach them.
+  // A mixed week saved before the app remembered its shift days is only times, so new times here do not reach it.
   const notFollowing = useMemo(() => {
     if (!editing) return [];
     const approved = assignments.filter((a) => a.status === 'approved');
@@ -272,7 +272,7 @@ function TypeSheet({
       .filter((t) => t.active !== false)
       .filter((t) => {
         const week = weekOfTherapist(t, approved, ctx);
-        return isMixedWeek(t.id, week, approved) && WEEKDAY_ORDER.some((d) => sameValue(week[d], { kind: 'shift', templateId: editing.id }));
+        return onlyNamedByTimes(t.id, week, approved) && WEEKDAY_ORDER.some((d) => sameValue(week[d], { kind: 'shift', templateId: editing.id }));
       })
       .map((t) => t.name);
   }, [editing, therapists, assignments, all, clinic]);
@@ -394,7 +394,7 @@ function TypeSheet({
         )}
         {timesChanged && notFollowing.length > 0 && (
           <p className="rounded-lg bg-[var(--paper)] px-3 py-2 text-xs text-[var(--muted)]" data-testid="not-following">
-            {notFollowing.join(', ')} {notFollowing.length === 1 ? 'has' : 'have'} this shift in a mixed week, which keeps its own times. Change {notFollowing.length === 1 ? 'it' : 'them'} under Week.
+            {notFollowing.join(', ')} {notFollowing.length === 1 ? 'has' : 'have'} this shift in a week saved before mixed weeks followed shift types, so it keeps its own times. Open {notFollowing.length === 1 ? 'it' : 'them'} under Week to make {notFollowing.length === 1 ? 'it' : 'them'} follow.
           </p>
         )}
         {outside.count > 0 && (
