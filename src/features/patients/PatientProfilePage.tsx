@@ -52,9 +52,8 @@ import { useEntitlements } from '@/app/useEntitlements';
 import { DEPARTMENT_LABELS, departmentOf, inDepartment, invoiceDepartment } from '@/domain/departments';
 import { canBillInpatientStay, inpatientVisitBillingMode, isInpatientVisit } from '@/domain/departmentMoney';
 import { advancesForDepartment } from '@/domain/departmentMoney';
-import { upcastPayload } from '@/domain/coreAssessment';
-import { PAYLOAD_VERSION_V14 } from '@/domain/assessment/payload';
-import { upcastToV14 } from '@/domain/assessment/upcast';
+import { formatDateDMY } from '@/domain/fiscalYear';
+import { safetyHistory, type PrecautionAnswer } from '@/domain/assessment/safetyHistory';
 import { clinicalPicture } from '@/domain/assessment/clinicalPicture';
 import { firstVisitDates, hasOpenDraft, headerNoteAction, isFollowUpDate, missingAssessment, noteSummary, noteTargetFor, STILL_COMING_DAYS } from '@/domain/noteEntry';
 import { computeVisitPaymentState, hasDue, isCollected, visitDuePaise } from '@/domain/paymentState';
@@ -615,40 +614,6 @@ export function PatientProfilePage() {
     });
   }, [selectedRows, canBill]);
 
-  // Derived from the most recent Core Assessment note's safety-history
-  // fields — no separate manual entry point, since a clinician already
-  // captures these in the note. Empty when no note has been assessed yet.
-  const safetyFlags = useMemo(() => {
-    const latest = (notes ?? []).find((n) => n.assessmentPayload);
-    if (!latest?.assessmentPayload) return [];
-    const flags: string[] = [];
-    if (latest.assessmentPayload.version === PAYLOAD_VERSION_V14) {
-      // v1.4 keeps these in Safety (screening), not in History
-      const s = upcastToV14(latest.assessmentPayload).screening;
-      if (s.bloodThinner?.yes) {
-        flags.push('On blood thinner — caution with dry needling and manual therapy (bleeding risk)');
-      }
-      if (s.implants?.yes) {
-        flags.push('Implants/pacemaker — avoid electrotherapy modalities (TENS, IFC, ultrasound over the site)');
-      }
-      if (s.pregnancy === 'Yes') flags.push('Pregnant — avoid contraindicated modalities and positions');
-      return flags;
-    }
-    const payload = upcastPayload(latest.assessmentPayload);
-    if (payload.history.anticoagulant.onBloodThinner) {
-      flags.push('On blood thinner — caution with dry needling and manual therapy (bleeding risk)');
-    }
-    if (payload.history.implants.present) {
-      flags.push(
-        'Implants/pacemaker — avoid electrotherapy modalities (TENS, IFC, ultrasound over the site)'
-      );
-    }
-    if (payload.history.pregnancyStatus === 'yes') {
-      flags.push('Pregnant — avoid contraindicated modalities and positions');
-    }
-    return flags;
-  }, [notes]);
-
   const visitsPaged = usePagination(
     visibleVisitCardRows,
     `${patientId}:${department}:${hideZeroBilled}`,
@@ -691,6 +656,22 @@ export function PatientProfilePage() {
     }
     return map;
   }, [visits]);
+  // Contraindications: the last answer to each across the patient's assessments (a session note never clears one).
+  const safetyFlags = useMemo(() => {
+    const last = safetyHistory(notes ?? [], { drafts: true, visitDates, timeZone: clinicTimezone(clinic) });
+    const when = (a: PrecautionAnswer) => `recorded ${formatDateDMY(a.on)}${a.fromDraft ? ', from a draft' : ''}`;
+    const flags: string[] = [];
+    if (last.bloodThinner?.answer === 'Yes') {
+      flags.push(`On blood thinner — caution with dry needling and manual therapy (bleeding risk) · ${when(last.bloodThinner)}`);
+    }
+    if (last.implants?.answer === 'Yes') {
+      flags.push(`Implants/pacemaker — avoid electrotherapy modalities (TENS, IFC, ultrasound over the site) · ${when(last.implants)}`);
+    }
+    if (last.pregnancy?.answer === 'Yes' && patient?.sex !== 'M') {
+      flags.push(`Pregnant — avoid contraindicated modalities and positions · ${when(last.pregnancy)}, ask again`);
+    }
+    return flags;
+  }, [notes, visitDates, clinic, patient?.sex]);
   const visitDays = useMemo(() => (visits ?? []).filter((v) => !v.deleted).map((v) => v.visitDate), [visits]);
   // For people still coming: an old file with no assessment is not a to-do.
   const assessmentMissing =

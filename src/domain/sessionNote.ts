@@ -116,6 +116,9 @@ export interface SessionMeasureEntry {
   afterValue?: string;
   painful?: boolean;
   carried?: boolean;
+  /** Set on a value brought in by "Repeat last values": the day it was really measured (YYYY-MM-DD). Kept when the note is
+   *  completed, so it never counts as a new test. Gone once the value is changed or marked as tested again. */
+  measuredOn?: string;
 }
 
 export interface SessionGoalCheckin {

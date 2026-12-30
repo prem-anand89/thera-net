@@ -67,6 +67,7 @@ vi.mock('./useAssessmentEditor', () => ({
 }));
 
 import { AssessmentEditorPage } from './AssessmentEditorPage';
+import { RED_FLAGS } from '@/domain/assessment/sentences/safety';
 import { AssessmentUndoProvider, getCompleteReminders } from './AssessmentRefinements';
 import { ChiefComplaintSection } from './ChiefComplaintSection';
 import { HistorySection } from './HistorySection';
@@ -446,6 +447,8 @@ describe('P3 slice 6 part 2 — Last visit values on a re-assessment', () => {
 /* Part 3: Soft reminder at Complete + Part 4: Clearer follow-up line         */
 /* -------------------------------------------------------------------------- */
 
+const allNo = () => Object.fromEntries(RED_FLAGS.map((f) => [f.id, 'No' as const]));
+
 describe('P3 slice 6 parts 3 & 4 — Complete reminder sheet & follow-up line', () => {
   it('lists every missing item on a chief-complaint-only note, jumps on link click, and completes anyway', () => {
     const scrollIntoView = vi.fn();
@@ -496,7 +499,7 @@ describe('P3 slice 6 parts 3 & 4 — Complete reminder sheet & follow-up line', 
   it('merges a positive red flag first in rust inside the same confirmation sheet', () => {
     mockPayload = emptyPayloadV14();
     mockPayload.chiefComplaint.anatomicalRegion = 'Lumbar Spine';
-    mockPayload.screening.redFlags = { caudaEquina: 'Yes' };
+    mockPayload.screening.redFlags = { ...allNo(), 'cauda-equina': 'Yes' };
     mockPayload.impression = { workingDiagnosis: 'Mechanical low back pain' };
     mockPayload.objective.observation = [{ finding: 'Guarding' }];
     mockPayload.treatment.interventionDosage = [{ category: 'Manual therapy', type: 'MFR' }];
@@ -521,6 +524,7 @@ describe('P3 slice 6 parts 3 & 4 — Complete reminder sheet & follow-up line', 
     mockPayload = emptyPayloadV14();
     mockPayload.chiefComplaint.anatomicalRegion = 'Knee';
     mockPayload.statements = { noRedFlagsReviewed: true };
+    mockPayload.screening.redFlags = allNo();
     mockPayload.impression = { workingDiagnosis: 'Mechanical low back pain' };
     mockPayload.objective.rom = [{ movement: 'Flexion', side: 'R', active: 110, unit: 'deg' }];
     mockPayload.treatment.interventionDosage = [{ category: 'Manual therapy', type: 'MFR' }];
@@ -638,5 +642,24 @@ describe('Complete reminder — FM', () => {
     expect(getCompleteReminders(p, summaries).some((i) => i.key === 'fm-treated')).toBe(true);
     p.modules = { fm: { version: '1.0', cells: [{ segment: 'GE', side: 'Right', plane: 'La', grade: '2', treated: true }] } };
     expect(getCompleteReminders(p, summaries).some((i) => i.key === 'fm-treated')).toBe(false);
+  });
+});
+
+describe('red flag reminder', () => {
+  const reminder = (p: AssessmentPayloadV14) =>
+    getCompleteReminders(p, {} as Parameters<typeof getCompleteReminders>[1]).find((i) => i.key === 'safety')?.label;
+  it('one answer is not a screening', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.anatomicalRegion = 'Shoulder';
+    expect(reminder(p)).toBe('Safety not screened');
+    p.screening.redFlags = { [RED_FLAGS[0].id]: 'No' };
+    expect(reminder(p)).toBe('4 of 5 red flags not answered');
+    p.screening.redFlags = allNo();
+    expect(reminder(p)).toBeUndefined();
+  });
+  it('a note completed before the rule is not reminded again', () => {
+    const p = emptyPayloadV14();
+    p.screening = { redFlags: { [RED_FLAGS[0].id]: 'No' } };
+    expect(reminder(p)).toBeUndefined();
   });
 });

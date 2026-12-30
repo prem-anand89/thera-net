@@ -483,8 +483,8 @@ function readSessionPins(payload: Rec, measureId: string, date: string): Measure
     if (!isRec(raw)) continue;
     const id = str(raw.measureId) ?? str(raw.findingId);
     if (id !== measureId) continue;
-    // A carried value is last visit's figure, not a new measurement.
-    if (raw.carried === true) continue;
+    // A repeated value is an earlier visit's figure, not a new measurement: the note that measured it holds the reading.
+    if (raw.carried === true || str(raw.measuredOn)) continue;
     const unit = str(raw.unit);
     const mk = (x: unknown): SideReading | undefined => {
       const v = num(x) ?? numLoose(x);

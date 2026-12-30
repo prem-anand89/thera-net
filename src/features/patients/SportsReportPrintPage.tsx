@@ -19,7 +19,7 @@ import { latestPathwayNote } from '@/domain/assessment/freshAssessment';
 import type { PathwayRecord } from '@/domain/sports/pathway';
 import { reportPayloadOf } from '@/domain/sports/sessionPathway';
 import { noteClinicalDate } from '@/domain/sports/readMeasure';
-import { clearedWithGoalsOpen } from '@/domain/sports/clearance';
+import { clearedEarly, clearedWithGoalsOpen } from '@/domain/sports/clearance';
 import { buildPhaseReport, clearanceLevelLabel, clearanceOutcomeLabel, MILESTONE_LABELS, reportDate, type PhaseReport, type ReportTestRow } from '@/domain/sports/report';
 import { publicLogoUrl } from '@/lib/supabase';
 import { PRINT_BACK_TOUCH, PRINT_EARLY_RETURN_SAFE, PRINT_TOOLBAR_SAFE } from '@/lib/safeArea';
@@ -172,6 +172,7 @@ export function SportsReportDocument({ report, clinic, patient, patientLine, tar
                 <span className="font-semibold">Return to sport: {clearanceOutcomeLabel(report.clearance.outcome)}</span>
                 {report.clearance.level ? ` · ${clearanceLevelLabel(report.clearance.level).toLowerCase()}` : ''}
                 {clearedWithGoalsOpen(report.clearance) ? ` · ${clearedWithGoalsOpen(report.clearance)}` : ''}
+                {clearedEarly(report.clearance) ? ` · ${clearedEarly(report.clearance)}` : ''}
                 {` · confirmed by ${report.clearance.by}, ${reportDate(report.clearance.date)}`}
               </p>
             )}

@@ -254,6 +254,11 @@ export interface ScreeningV14 {
   /** Absent when screening was skipped (a skipped Safety prints nothing). */
   redFlags?: Record<string, 'Yes' | 'No'>;
   redFlagBulkNegative?: boolean;
+  /** 'all': red flags are asked for every region in the note (main and extra areas, secondary complaints, niggles). Absent on
+   *  notes completed before 2026-12-30: those read by the main region only, so they and their prints stay as they were. */
+  redFlagScope?: 'all';
+  /** Yes answers brought from an earlier assessment and not confirmed yet: the date (YYYY-MM-DD) each was recorded. */
+  unconfirmed?: { bloodThinner?: string; implants?: string };
   disposition?: {
     action?:
       | 'Emergency escalation'

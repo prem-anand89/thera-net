@@ -4,6 +4,7 @@
  * so nothing here recomputes either. `value` on such an entry is the involved-side figure, so older display,
  * print and summary code keeps working.
  */
+import { formatDateDMY } from '../fiscalYear';
 import type { SessionMeasureEntry } from '../sessionNote';
 import { summariseReading } from './derive';
 import { measureDef } from './measures';
@@ -111,7 +112,7 @@ export function formatSessionMeasure(entry: SessionMeasureEntry, involved?: Side
   if (entry.left?.trim()) parts.push(`L ${fig(entry.left.trim())}`);
   const inv = involved ?? involvedOfEntry(entry);
   if (inv) {
-    const lsi = sessionEntryLsi(entry, inv);
+    const lsi = sessionEntryLsi({ ...entry, carried: false, measuredOn: undefined }, inv);
     if (lsi !== null) parts.push(`${Math.round(lsi)}%`);
   }
   return parts.join(' · ');
@@ -121,5 +122,6 @@ export function formatSessionMeasure(entry: SessionMeasureEntry, involved?: Side
 export function entryText(entry: SessionMeasureEntry): string {
   const sided = formatSessionMeasure(entry);
   const main = sided || entry.value;
-  return `${main}${entry.afterValue ? ` → ${entry.afterValue}` : ''}`;
+  const from = entry.measuredOn && main ? ` (from ${formatDateDMY(entry.measuredOn)})` : '';
+  return `${main}${from}${entry.afterValue ? ` → ${entry.afterValue}` : ''}`;
 }

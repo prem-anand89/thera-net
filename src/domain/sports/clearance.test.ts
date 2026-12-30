@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { emptyPayloadV14 } from '../assessment/catalogs';
 import { loadEpisodeNotes } from './episode';
 import { ENROLLMENT } from './__fixtures__/aclEpisode';
-import { canRecordClearance, canUndoClearance, clearanceOutcomeLabel, clearedWithGoalsOpen, isCleared, recordClearance, undoClearance } from './clearance';
+import { canRecordClearance, canUndoClearance, clearanceOutcomeLabel, clearanceTime, clearedEarly, clearedWithGoalsOpen, isCleared, recordClearance, undoClearance } from './clearance';
 import { buildPathwayStatus } from './pathwayStatus';
 import type { NoteLike } from './readMeasure';
 import type { PathwayRecord } from './pathway';
@@ -164,5 +164,62 @@ describe('phase 5 and the rest of the sports code', () => {
   });
   it('labels', () => {
     expect(clearanceOutcomeLabel('cleared_with_limits')).toBe('Cleared with limits');
+  });
+});
+
+describe('the time since surgery', () => {
+  // Every goal met, so only the time can ask for a reason.
+  const input = (p: PathwayRecord, over = {}) => ({
+    ...base(p), reasonCode: undefined, results: results(p).map((g) => ({ ...g, status: 'met' as const })), outcome: 'cleared' as const, level: 'sport' as const, ...over,
+  });
+  const at = (surgeryDate: string | undefined, kind: PathwayRecord['kind'] = 'aclr') => rec({ surgeryDate, kind });
+
+  it('asks why before 9 months, and before 12 after a revision, even with every goal met', () => {
+    const early = at('2026-04-20'); // 7.7 months
+    expect(recordClearance(early, input(early))).toMatchObject({ ok: false });
+    expect(recordClearance(early, input(early, { earlyCode: 'no_device' })).ok).toBe(false);
+    expect(recordClearance(early, input(early, { earlyCode: 'other', earlyReason: ' ' })).ok).toBe(false);
+    const r = recordClearance(early, input(early, { earlyCode: 'other', earlyReason: ' last season ' }));
+    if (!r.ok) throw new Error(r.error);
+    expect(r.pathway.clearance!.early).toEqual({ months: 7.7, floorMonths: 9, reasonCode: 'other', reason: 'last season' });
+    expect(clearedEarly(r.pathway.clearance!)).toBe('7.7 months after surgery, before the usual 9 (last season)');
+    expect(r.pathway.events!.at(-1)!.note).toContain('before the usual 9');
+
+    const ten = at('2026-02-05'); // 10.1 months
+    expect(recordClearance(ten, input(ten)).ok).toBe(true);
+    const revision = at('2026-02-05', 'revision');
+    expect(recordClearance(revision, input(revision)).ok).toBe(false);
+    expect(recordClearance(revision, input(revision, { earlyCode: 'surgeon_agreed' })).ok).toBe(true);
+  });
+
+  it('nine calendar months is not early', () => {
+    expect(clearanceTime(at('2026-03-10'), '2026-12-10')).toMatchObject({ months: 9, early: false });
+  });
+
+  it('never asks for participation, "not yet", an unknown surgery date or an ACL managed without surgery', () => {
+    const early = at('2026-04-20');
+    expect(recordClearance(early, input(early, { level: 'participation' })).ok).toBe(true);
+    expect(recordClearance(early, input(early, { outcome: 'not_yet', level: undefined, note: 'hops' })).ok).toBe(true);
+    const unknown = at(undefined);
+    expect(recordClearance(unknown, input(unknown)).ok).toBe(true);
+    const nonop = at(undefined, 'nonop');
+    expect(recordClearance(nonop, input(nonop)).ok).toBe(true);
+  });
+
+  it('without surgery the goals still decide, giving way included', () => {
+    const nonop = at(undefined, 'nonop');
+    expect(results(nonop).some((g) => g.gateId === 'giving_way')).toBe(true);
+    expect(recordClearance(nonop, { ...base(nonop), reasonCode: undefined, outcome: 'cleared', level: 'sport' })).toEqual({ ok: false, error: 'Pick a reason' });
+  });
+
+  it('an edit keeps the reason, and raising participation to sport while still early asks for one', () => {
+    const early = at('2026-04-20');
+    const part = recordClearance(early, input(early, { level: 'participation' }));
+    if (!part.ok) throw new Error(part.error);
+    expect(recordClearance(part.pathway, input(part.pathway)).ok).toBe(false);
+    const sport = recordClearance(part.pathway, input(part.pathway, { earlyCode: 'surgeon_agreed' }));
+    if (!sport.ok) throw new Error(sport.error);
+    const later = recordClearance(sport.pathway, input(sport.pathway, { onDate: '2026-12-20', level: 'performance' }));
+    expect(later.ok && later.pathway.clearance!.early).toMatchObject({ reasonCode: 'surgeon_agreed', months: 7.7 });
   });
 });

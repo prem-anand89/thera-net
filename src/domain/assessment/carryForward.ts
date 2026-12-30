@@ -5,7 +5,7 @@
  * complaint and shows it as one summary with "Still the same" / "Update".
  * Copied: everything the therapist recorded last time, except what changes
  * between visits and must be asked fresh:
- *   - pain now (`painProfile.nrs.current`)
+ *   - pain now, best and worst (`painProfile.nrs`), and each secondary complaint's pain score (shown as "last:" instead)
  *   - course (`trend`)
  * "Since" is worked out again from the injury / surgery date when it was
  * derived from one; otherwise last time's answer is kept.
@@ -21,9 +21,10 @@ export function carryChiefComplaint(
   const next: ChiefComplaintV14 = structuredClone(prev);
   delete next.trend;
   if (next.painProfile?.nrs) {
-    const nrs = { ...next.painProfile.nrs };
-    delete nrs.current;
-    next.painProfile = { ...next.painProfile, nrs };
+    next.painProfile = { ...next.painProfile, nrs: {} };
+  }
+  if (next.secondaryComplaints?.length) {
+    next.secondaryComplaints = next.secondaryComplaints.map(({ nrs: _nrs, severity: _severity, ...keep }) => keep);
   }
   const date =
     next.sinceDerivedFrom === 'surgeryDate'

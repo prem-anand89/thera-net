@@ -34,8 +34,8 @@ const idOf = (m: SessionMeasureEntry) => m.measureId ?? m.findingId;
 
 /** A pinned measure without today's figures: the same test was just typed in the goals list, and one note holds one result. */
 function emptied(m: SessionMeasureEntry): SessionMeasureEntry {
-  const { right: _r, left: _l, afterValue: _a, carried: _c, ...rest } = m;
-  void [_r, _l, _a, _c];
+  const { right: _r, left: _l, afterValue: _a, carried: _c, measuredOn: _m, ...rest } = m;
+  void [_r, _l, _a, _c, _m];
   return { ...rest, value: '' };
 }
 
@@ -71,7 +71,7 @@ export function applyToSession(
 /** The pinned measures changed: a test row of a measure just typed there gives way to it. */
 export function applyMeasures(s: SessionNotePayload, measures: SessionMeasureEntry[]): SessionNotePayload {
   const old = s.measures ?? [];
-  const typed = new Set(measures.filter((m) => !old.includes(m) && !m.carried && (m.value || m.right || m.left)).map(idOf));
+  const typed = new Set(measures.filter((m) => !old.includes(m) && !m.carried && !m.measuredOn && (m.value || m.right || m.left)).map(idOf));
   const tests = (s.tests ?? []).filter((t) => t.fatigued || !typed.has(t.measureId));
   const next: SessionNotePayload = { ...s, measures };
   if (tests.length) next.tests = tests;

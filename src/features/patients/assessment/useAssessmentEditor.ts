@@ -15,6 +15,7 @@ import { sameAthleteProfile } from '@/domain/athleteProfile';
 import { unlockedPacks } from '@/domain/sports/packs';
 import { upcastToV14 } from '@/domain/assessment/upcast';
 import { attendingSourceLabel, defaultAttendingTherapist, type AttendingSource } from '@/domain/assessment/attendingTherapist';
+import { safetyHistory, type SafetyHistory } from '@/domain/assessment/safetyHistory';
 import { buildFreshAssessment, latestCompletedAssessment, latestPathwayNote } from '@/domain/assessment/freshAssessment';
 import type { Appointment, ConsultationNote, Patient, Therapist } from '@/domain/types';
 import { syncFailureHeadline } from '@/domain/syncCopy';
@@ -61,6 +62,8 @@ export interface AssessmentEditorState {
   previous: AssessmentPayloadV14 | null;
   /** Date (YYYY-MM-DD) the previous assessment was last saved; null when there is none. */
   previousDate: string | null;
+  /** The last answer to each medical precaution in the patient's other completed assessments. */
+  lastSafety: SafetyHistory;
   /** Earlier FM visits of this episode (assessments and session notes), by clinical date; read, never copied. */
   earlierFmVisits: EarlierVisit[];
   /** This note's clinical date (YYYY-MM-DD), for the PV grid's "Today" heading. */
@@ -180,6 +183,7 @@ export function useAssessmentEditor({
   const [payload, setPayload] = useState<AssessmentPayloadV14>(() => emptyPayloadV14());
   const [previous, setPrevious] = useState<AssessmentPayloadV14 | null>(null);
   const [previousDate, setPreviousDate] = useState<string | null>(null);
+  const [lastSafety, setLastSafety] = useState<SafetyHistory>({});
   const [usual, setUsual] = useState<Record<TreatmentCategory, string[]> | null>(null);
   const [status, setStatus] = useState<'draft' | 'completed'>('draft');
   const [reopenedAt, setReopenedAt] = useState<string | null>(null);
@@ -374,9 +378,13 @@ export function useAssessmentEditor({
       setPersistedNoteId(note.id);
       setPrevious(latestPrior?.assessmentPayload ? upcastToV14(latestPrior.assessmentPayload) : null);
       setPreviousDate(latestPrior?.assessmentPayload ? latestPrior.updatedAt.slice(0, 10) : null);
-      const hydrated = note.assessmentPayload
+      setLastSafety(safetyHistory(priorAll, { exceptId: note.id, timeZone: clinicTimezone({ timezone: clinic.timezone }) }));
+      const stored = note.assessmentPayload
         ? upcastToV14(note.assessmentPayload)
         : emptyPayloadV14(note.enrollmentId ?? '', mode);
+      // An open draft asks red flags for every region; a completed note keeps the rule it was completed with.
+      const hydrated: AssessmentPayloadV14 =
+        note.status === 'completed' ? stored : { ...stored, screening: { ...stored.screening, redFlagScope: 'all' } };
       setPayload(hydrated);
       savedSnapshotRef.current = JSON.stringify({ payload: hydrated, therapistId: note.therapistId });
       setLastSavedAt(note.updatedAt ?? null);
@@ -384,7 +392,7 @@ export function useAssessmentEditor({
       setReady(true);
       return true;
     },
-    [clinic.id, patientId]
+    [clinic.id, clinic.timezone, patientId]
   );
 
   // The open assessment draft to resume. A non-admin gets their OWN newest open draft when they have one (never a
@@ -443,6 +451,7 @@ export function useAssessmentEditor({
       // Red flags are NEVER carried forward (plan section 0 / spec rule 3).
       const priorAll = await repos.consultationNotes.listByPatient(clinic.id, patientId);
       const latestSigned = latestCompletedAssessment(priorAll);
+      const safety = safetyHistory(priorAll, { timeZone: clinicTimezone({ timezone: clinic.timezone }) });
 
       const { payload: fresh, previous: prevPayload, previousDate: prevDate } = buildFreshAssessment({
         enrollmentId: enrollment.id,
@@ -450,8 +459,10 @@ export function useAssessmentEditor({
         latestSigned,
         pathwayFrom: latestPathwayNote(priorAll, enrollment.id),
         today: clinicToday({ timezone: clinic.timezone }),
+        safety,
       });
       if (cancelled) return;
+      setLastSafety(safety);
       setPrevious(prevPayload);
       setPreviousDate(prevDate);
       setPayload(fresh);
@@ -504,13 +515,16 @@ export function useAssessmentEditor({
     );
     const mode = await consultationNoteService.heavyModeFor(enrollment.id);
     const priorAll = await repos.consultationNotes.listByPatient(clinic.id, patientId);
+    const safety = safetyHistory(priorAll, { timeZone: clinicTimezone({ timezone: clinic.timezone }) });
     const { payload: fresh, previous: prevPayload, previousDate: prevDate } = buildFreshAssessment({
       enrollmentId: enrollment.id,
       mode,
       latestSigned: latestCompletedAssessment(priorAll),
       pathwayFrom: latestPathwayNote(priorAll, enrollment.id),
       today: clinicToday({ timezone: clinic.timezone }),
+      safety,
     });
+    setLastSafety(safety);
     episodeRef.current = enrollment.id;
     setEnrollmentId(enrollment.id);
     setNoteMode(mode);
@@ -832,6 +846,7 @@ export function useAssessmentEditor({
     payload,
     previous,
     previousDate,
+    lastSafety,
     earlierFmVisits,
     fmVisitDate,
     episodeBatteryNotes,

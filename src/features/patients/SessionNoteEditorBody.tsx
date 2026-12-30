@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
 import { useClinic } from '@/app/clinicContext';
+import { patientAge } from '@/domain/athleteProfile';
 import { Button } from '@/components/Button';
 import { ScaleWidget } from '@/components/ScaleWidget';
 import { pillAccent, pillAttention, pillPrimary, pillSmAccent, pillSmNeutral, pillSmPrimary } from '@/components/ui';
@@ -484,12 +485,19 @@ export function SessionNoteEditorView({
 
   async function confirmAndComplete() {
     setChecklistMissing(null);
-    // Clear carried markers on measures synchronously before persisting so the completed note never keeps carried: true.
+    // Clear carried markers on measures synchronously before persisting so the completed note never keeps carried: true (a repeated value keeps the day it was measured).
     const hasCarriedMeasures = Boolean(payload.measures?.some((m) => m.carried));
     const cleanedPayload = hasCarriedMeasures
       ? {
           ...payload,
-          measures: payload.measures?.map((m) => ({ ...m, carried: false })),
+          measures: payload.measures?.map((m) => ({
+            ...m,
+            carried: false,
+            // Repeated before the date was kept: the note before this one is the latest it can be from.
+            ...(m.carried && !m.measuredOn && (previousSession?.clinicalDate ?? picture?.asOf)
+              ? { measuredOn: previousSession?.clinicalDate ?? picture?.asOf }
+              : {}),
+          })),
         }
       : undefined;
     setCarriedTx(new Set());
@@ -1221,6 +1229,7 @@ export function SessionNoteEditorView({
               by={therapists?.find((t) => t.id === therapistId)?.name ?? 'Therapist'}
               followUpOn={patient?.followUpOn ?? null}
               onSuggestFollowUp={setFollowUpSuggestion}
+              ageYears={patientAge(patient, noteDate)}
               onExercises={setPickAt}
               onOpenReport={
                 editor.persistedNoteId && readOnly && editor.status === 'completed' && !batchMode && canPrintNotes
@@ -1260,6 +1269,8 @@ export function SessionNoteEditorView({
           <SessionMeasuresCard
             pins={pins}
             previousMeasures={previousSession?.payload.measures}
+            previousDate={previousSession?.clinicalDate}
+            assessmentDate={picture?.asOf}
             measures={payload.measures ?? []}
             objectiveText={payload.objective}
             outcomes={payload.outcomes ?? []}
