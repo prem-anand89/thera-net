@@ -20,7 +20,7 @@ import { usePermissions } from '@/app/usePermissions';
 import { useWorkspaceScope } from '@/app/useWorkspaceScope';
 import { useGoogleReviewEligibleRequestIds } from '@/features/schedule/scheduleSignals';
 import { formatAmount } from '@/domain/money';
-import { formatDateDMY, formatDateDM, currentWeekRange } from '@/domain/fiscalYear';
+import { formatDateDMY, formatDateDM, currentWeekRange, monthDateRange } from '@/domain/fiscalYear';
 import { visitsToCsv, type VisitsCsvRow } from '@/domain/visitsCsv';
 import { computeVisitPaymentState, hasDue } from '@/domain/paymentState';
 import { summariseTotals } from './ledgerTotals';
@@ -348,13 +348,17 @@ export function LedgerPage() {
   // A therapist (or an admin who treats) sees their own; an admin without a therapist row sees the whole clinic.
   const canViewCredits = Boolean(canShareRevenue && (myTherapistId || isAdmin));
   const navigate = useNavigate();
-  const search = useSearch({ strict: false }) as { patientId?: string; tab?: RecordsView; filter?: 'not_collected' | 'not_documented' };
+  const search = useSearch({ strict: false }) as { patientId?: string; tab?: RecordsView; filter?: 'not_collected' | 'not_documented'; year?: number; month?: number };
   // Workspace's Dues tile lands here: unpaid visits, every date.
   const dueLanding = search.filter === 'not_collected';
   // The pending-notes sheet's "+N older" lands here: visits that need a note, every date.
   const notDocumentedLanding = search.filter === 'not_documented';
+  // The monthly statement's "due" link adds its month, so the list matches the figure that was tapped.
+  const landingMonth = dueLanding && search.year && search.month ? monthDateRange({ year: search.year, month: search.month }) : null;
   // Either landing wins over remembered filters and never overwrites them.
   const filterLanding = dueLanding || notDocumentedLanding;
+  // Switching tabs drops the link's filter from the address; what it set still isn't the person's own choice to remember.
+  const [openedFromLink] = useState(filterLanding);
 
   // URL is the source of truth (not local state) so the /invoices redirect,
   // and any bookmark/shared link with ?tab=, land on the right sub-tab
@@ -407,11 +411,12 @@ export function LedgerPage() {
   // The last tab and Visits filters are remembered per clinic on this device. A Dues landing
   // (or a patient deep link) always wins and never overwrites what was remembered.
   const [prefs] = useState(() => (filterLanding ? {} : loadLedgerPrefs(clinic.id)));
-  const initialPreset: DatePreset = filterLanding ? 'all' : (prefs.datePreset ?? 'month');
+  const initialPreset: DatePreset = landingMonth ? 'custom' : filterLanding ? 'all' : (prefs.datePreset ?? 'month');
   const initialRange =
-    initialPreset === 'custom'
+    landingMonth ??
+    (initialPreset === 'custom'
       ? { from: prefs.from ?? '', to: prefs.to ?? '' }
-      : (presetRange(initialPreset) ?? presetRange('month') ?? currentWeekRange());
+      : (presetRange(initialPreset) ?? presetRange('month') ?? currentWeekRange()));
   const [from, setFrom] = useState(initialRange.from);
   const [to, setTo] = useState(initialRange.to);
   const [datePreset, setDatePreset] = useState<DatePreset>(initialPreset);
@@ -777,7 +782,7 @@ export function LedgerPage() {
   );
 
   useEffect(() => {
-    if (filterLanding) return;
+    if (filterLanding || openedFromLink) return;
     saveLedgerPrefs(clinic.id, {
       tab: recordsView,
       datePreset,
@@ -788,7 +793,7 @@ export function LedgerPage() {
       onlyNotDocumented,
       showAssisted,
     });
-  }, [clinic.id, filterLanding, recordsView, datePreset, from, to, therapistId, onlyCollectedNoReceipt, onlyNotCollected, onlyNotDocumented, showAssisted]);
+  }, [clinic.id, filterLanding, openedFromLink, recordsView, datePreset, from, to, therapistId, onlyCollectedNoReceipt, onlyNotCollected, onlyNotDocumented, showAssisted]);
 
   // A remembered therapist who has since been removed would silently hide every visit.
   useEffect(() => {

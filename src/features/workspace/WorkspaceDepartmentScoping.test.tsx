@@ -60,7 +60,15 @@ vi.mock('@/components/StartVisitSheet', () => ({
 }));
 
 vi.mock('@/components/schedule/AppointmentDetailsPanel', () => ({
-  AppointmentDetailsPanel: () => null,
+  AppointmentDetailsPanel: ({ appointment, seriesLabel, seriesFollowingCount, onCancelSeries }: {
+    appointment: Appointment | null; seriesLabel?: string; seriesFollowingCount?: number; onCancelSeries?: (a: Appointment) => void;
+  }) =>
+    appointment && (
+      <div data-testid="details">
+        {seriesLabel} / {seriesFollowingCount}
+        {onCancelSeries && <button type="button" onClick={() => onCancelSeries(appointment)}>cancel series</button>}
+      </div>
+    ),
 }));
 
 vi.mock('@/app/useWorkspaceScope', () => ({
@@ -102,10 +110,10 @@ vi.mock('@tanstack/react-router', () => ({
 }));
 
 vi.mock('@/components/schedule/TodayAppointments', () => ({
-  TodayAppointments: ({ appointments }: { appointments: Appointment[] }) => (
+  TodayAppointments: ({ appointments, onSelect }: { appointments: Appointment[]; onSelect: (a: Appointment) => void }) => (
     <div data-testid="today-appointments" data-count={appointments.length}>
       {appointments.map((a) => (
-        <div key={a.id} data-testid={`apt-${a.id}`}>
+        <div key={a.id} data-testid={`apt-${a.id}`} onClick={() => onSelect(a)}>
           {a.patientName}
         </div>
       ))}
@@ -252,7 +260,8 @@ const wardVisit = (id: string, admissionId: string, actualBillPaise: number): Vi
     admissionId,
   } as unknown as Visit);
 
-const mockAppointments = [
+const cancelSeries = vi.fn((_seriesId: string, _from: string) => Promise.resolve(3));
+let mockAppointments = [
   apt('a-op-1', 'Sulochana Apt OP', 'clinic'),
   apt('a-home-1', 'Asha Apt Home', 'home'),
 ];
@@ -313,6 +322,7 @@ vi.mock('@/services', () => ({
     resend: () => Promise.resolve(),
   },
   bookingService: {
+    cancelAppointmentSeries: (seriesId: string, from: string) => cancelSeries(seriesId, from),
     markAppointmentArrived: () => Promise.resolve(),
     restoreArrivedAppointment: () => Promise.resolve(),
     restoreCancelledAppointment: () => Promise.resolve(),
@@ -405,6 +415,35 @@ describe('WorkspacePage department scoping (G3)', () => {
     expect(screen.getByText('Collected')).toBeInTheDocument();
     expect(screen.getByText(/Running charges · 1 stay/)).toBeInTheDocument();
     expect(screen.queryByText(/^Dues/)).toBeNull();
+  });
+});
+
+describe('WorkspacePage repeat bookings', () => {
+  const single = mockAppointments;
+  afterEach(() => {
+    cleanup();
+    mockAppointments = single;
+    cancelSeries.mockClear();
+  });
+
+  it("offers to cancel the session and the later ones of its series, as Schedule does", () => {
+    currentDept = 'clinic';
+    const first = { ...apt('a-s-1', 'Repeat One', 'clinic'), seriesId: 's1' } as Appointment;
+    const later = (id: string, days: number) => ({ ...first, id, scheduledAt: new Date(Date.now() + days * 86_400_000).toISOString() });
+    mockAppointments = [first, later('a-s-2', 7), later('a-s-3', 14)];
+    render(<WorkspacePage />);
+    fireEvent.click(screen.getByTestId('apt-a-s-1'));
+    expect(screen.getByTestId('details')).toHaveTextContent('Session 1 of 3 / 3');
+    fireEvent.click(screen.getByText('cancel series'));
+    expect(cancelSeries).toHaveBeenCalledWith('s1', first.scheduledAt);
+  });
+
+  it('offers nothing extra for a single booking', () => {
+    currentDept = 'clinic';
+    render(<WorkspacePage />);
+    fireEvent.click(screen.getByTestId('apt-a-op-1'));
+    expect(screen.getByTestId('details')).toBeInTheDocument();
+    expect(screen.queryByText('cancel series')).toBeNull();
   });
 });
 
