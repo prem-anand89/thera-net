@@ -87,5 +87,8 @@ describe('buildPhaseReport', () => {
     const base = path({ phase: 4, clearance: { outcome: 'not_yet', note: 'Re-test hops on 20 Dec', date: DATE, by: 'AK', at: `${DATE}T09:00:00Z` } });
     const r = buildPhaseReport({ payload: payloadOf(base), episode, noteId: 'cur', noteDate: DATE })!;
     expect(r.next[0]).toBe('Re-test hops on 20 Dec');
+    const dated = path({ phase: 4, clearance: { outcome: 'not_yet', reviewOn: '2027-06-01', date: DATE, by: 'AK', at: `${DATE}T09:00:00Z` } });
+    const next = buildPhaseReport({ payload: payloadOf(dated), episode, noteId: 'cur', noteDate: DATE })!.next;
+    expect(next.filter((x) => /^Test/.test(x))).toEqual([expect.stringMatching(/^Test again on /)]);
   });
 });

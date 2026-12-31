@@ -286,6 +286,8 @@ export interface RomRowV14 {
   endFeel?: string;
   painful?: boolean;
   painNote?: string;
+  /** What the therapist thinks limits the movement. FM doesn't read it. */
+  limitedBy?: string[];
   unit: 'deg' | 'cm';
 }
 export type MmtGrade = '0' | '1' | '2' | '2-' | '2+' | '3' | '3-' | '3+' | '4' | '4-' | '4+' | '5';

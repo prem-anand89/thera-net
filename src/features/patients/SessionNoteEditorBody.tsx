@@ -1243,6 +1243,7 @@ export function SessionNoteEditorView({
               place="session"
               payload={pathwayPayload}
               inherited={inheritedPathway}
+              session={payload}
               onChange={(u) => editor.setPayload((s) => applyToSession(s, inheritedPathway, u))}
               readOnly={readOnly}
               episode={editor.earlierEpisode}
@@ -1364,6 +1365,7 @@ export function SessionNoteEditorView({
                       value={exercises}
                       history={pastExercises}
                       morningAfter={payload.morningAfter}
+                      session={payload}
                       flare={Boolean(safety?.flags.includes(FLARE_FLAG))}
                       pickAt={pickAt}
                       onPick={setPickAt}

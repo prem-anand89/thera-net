@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Field, SheetDialog, btnPrimary, btnSecondary, filterChip, inputCls, segOption, segTrack } from '@/components/ui';
+import { Field, SheetDialog, btnPrimary, btnSecondary, filterChip, inputCls, linkChip } from '@/components/ui';
 import { PhoneField } from '@/components/PhoneField';
 import { usePatientDirectory } from '@/components/usePatientDirectory';
 import { toFriendlyMessage } from '@/lib/errors';
 import { bookingService } from '@/services';
-import type { Appointment, AppointmentRequest, EnquiryKind, EnquiryTopic, ReferringSourceItem, UUID } from '@/domain/types';
-import { KIND_LABEL, TOPICS } from '@/domain/enquiry';
+import type { Appointment, AppointmentRequest, EnquiryKind, EnquiryMode, EnquiryTopic, ReferringSourceItem, UUID } from '@/domain/types';
+import { MODES, shortDay, type EnquiryNextStep } from '@/domain/enquiry';
+import { addDays } from '@/domain/schedule';
 import { phoneProblem } from '@/domain/countryCodes';
 import { phoneKey } from '@/domain/phoneDigits';
 import { awaitingDuplicateNotes } from '@/domain/awaiting';
@@ -20,12 +21,27 @@ const TIME_OF_DAY_OPTIONS: { value: TimeOfDay | 'any'; label: string }[] = [
 
 const MAX_SUGGESTIONS = 4;
 
+type Reason = 'appointment' | EnquiryTopic;
+const REASONS: { value: Reason; label: string }[] = [
+  { value: 'appointment', label: 'Appointment' },
+  { value: 'fees', label: 'Fees' },
+  { value: 'condition_or_service', label: 'Condition or service' },
+  { value: 'availability', label: 'Availability' },
+  { value: 'other', label: 'Other' },
+];
+
+const STEPS: { value: EnquiryNextStep; label: string; hint: string; save: string }[] = [
+  { value: 'book', label: 'Book appointment', hint: 'Opens the calendar', save: 'Save and book' },
+  { value: 'check_in', label: 'Check in', hint: 'Patient is at the clinic', save: 'Save and check in' },
+  { value: 'follow_up', label: 'Schedule follow-up', hint: 'Set a date to call', save: 'Save follow-up' },
+  { value: 'close', label: 'Close enquiry', hint: 'Information provided', save: 'Save and close' },
+];
+
 /**
- * "New enquiry": someone who called in or walked in. Either an appointment request (wants a slot and there is none yet)
- * or a general enquiry (a question: no day, time or therapist). A staff entry in the same `appointment_requests` table
- * as the public page's, so it shows in the same Enquiries list and an appointment request is matched the same way when
- * a time opens. The name box doubles as a patient search: choosing an existing patient fills in their phone.
- * "Source" is the clinic's Referral source (not the online/staff origin). Online only (written by a server call).
+ * "New enquiry": someone who called, wrote or walked in. Phone and name, why they asked, how they got in touch and
+ * where they heard of the clinic, and always a next step: book, check in, a follow-up date, or closed. Preferences and
+ * notes stay folded. A staff entry in the same `appointment_requests` table as the public page's. The name box doubles
+ * as a patient search. "Referral source" is the clinic's own list (not the online/staff origin). Online only.
  */
 export function AddToWaitlistSheet({
   open,
@@ -39,6 +55,7 @@ export function AddToWaitlistSheet({
   sources = [],
   onClose,
   onAdded,
+  onNext,
 }: {
   open: boolean;
   clinicId: UUID;
@@ -56,13 +73,20 @@ export function AddToWaitlistSheet({
   sources?: ReferringSourceItem[];
   onClose: () => void;
   onAdded?: () => void;
+  /** Saved, and the next step is the booking screen or Check in, with these details filled in. */
+  onNext?: (enquiry: AppointmentRequest, step: 'book' | 'check_in') => void;
 }) {
   const { patients } = usePatientDirectory(clinicId);
   // A second tap before the first save returns must not add a second enquiry.
   const saving = useRef(false);
-  const [kind, setKind] = useState<EnquiryKind>('appointment');
+  const [reason, setReason] = useState<Reason>('appointment');
+  const [mode, setMode] = useState<EnquiryMode | null>(null);
+  const [step, setStep] = useState<EnquiryNextStep>('book');
+  const [followUp, setFollowUp] = useState<string | null>(null);
+  const [more, setMore] = useState(false);
+  const kind: EnquiryKind = reason === 'appointment' ? 'appointment' : 'general';
+  const topic: EnquiryTopic | null = reason === 'appointment' ? null : reason;
   const [sourceId, setSourceId] = useState('');
-  const [topic, setTopic] = useState<EnquiryTopic | null>(null);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [picked, setPicked] = useState(false);
@@ -75,9 +99,12 @@ export function AddToWaitlistSheet({
 
   useEffect(() => {
     if (!open) return;
-    setKind('appointment');
+    setReason('appointment');
+    setMode(null);
+    setStep('book');
+    setFollowUp(null);
+    setMore(false);
     setSourceId('');
-    setTopic(null);
     setName('');
     setPhone('');
     setPicked(false);
@@ -87,7 +114,6 @@ export function AddToWaitlistSheet({
     setNotes('');
     setError(null);
     setBusy(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset on open only
   }, [open]);
 
   const duplicateNotes = useMemo(() => awaitingDuplicateNotes(phone, pending, appointments, new Date(), zone, countryCode), [phone, pending, appointments, zone, countryCode]);
@@ -109,31 +135,36 @@ export function AddToWaitlistSheet({
   }, [patients, name, picked]);
 
   async function save() {
-    if (!name.trim()) return setError('Enter their name.');
-    if (!phone.trim()) return setError('A phone number is needed, so you can reach them. Without one they can’t be added.');
+    if (!name.trim()) return setError('Enter a name.');
+    if (!phone.trim()) return setError('Enter a phone number.');
     if (phoneProblem(phone, countryCode) === 'short') return setError('This phone number is too short. Check it with them.');
-    if (kind === 'general' && !topic) return setError('Choose what they asked about.');
+    if (step === 'follow_up' && !followUp) return setError('Select a follow-up date.');
     if (saving.current) return;
     saving.current = true;
     setBusy(true);
     setError(null);
     const general = kind === 'general';
     try {
-      await bookingService.addEnquiry({
+      const details = {
         clinicId,
-        kind,
         name: name.trim(),
         phone: phone.trim(),
-        email: null,
-        preferredTherapistId: general ? null : preferredTherapistId || null,
+        contactMode: mode,
         notes: notes.trim() || null,
+        preferredTherapistId: general ? null : preferredTherapistId || null,
         preferredDate: general ? null : preferredDate || null,
         preferredTimeOfDay: general ? null : preferredTimeOfDay,
         referringSourceId: sourceId || null,
-        topic: general ? topic : null,
-      });
+        topic,
+      };
+      const id = await bookingService.recordEnquiry({ ...details, kind, next: step, followUpOn: followUp });
       onAdded?.();
       onClose();
+      if (step === 'book' || step === 'check_in') {
+        // Not on this device yet (it comes back with the next sync), so the next screen gets what was typed.
+        const at = new Date().toISOString();
+        onNext?.({ ...details, id, kind: 'appointment', email: null, preferredTimeText: null, source: 'staff', status: 'pending', appointmentId: null, createdAt: at, updatedAt: at }, step);
+      }
     } catch (saveError) {
       setError(toFriendlyMessage(saveError));
     } finally {
@@ -141,6 +172,25 @@ export function AddToWaitlistSheet({
       setBusy(false);
     }
   }
+
+  const chips = <T extends string>(id: string, label: string, options: { value: T; label: string }[], value: T | null, pick: (v: T) => void) => (
+    <div className="mt-4">
+      <p id={id} className="mb-1.5 text-xs font-medium text-[var(--muted)]">{label}</p>
+      <div className="flex flex-wrap gap-1.5" role="group" aria-labelledby={id}>
+        {options.map((o) => (
+          <button key={o.value} type="button" className={`${filterChip(value === o.value)} pointer-coarse:min-h-9 pointer-coarse:px-3`} aria-pressed={value === o.value} onClick={() => pick(o.value)}>
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+  const followUps = [
+    { value: addDays(today, 1), label: 'Tomorrow' },
+    { value: addDays(today, 3), label: `In 3 days, ${shortDay(addDays(today, 3))}` },
+    { value: addDays(today, 7), label: `In 1 week, ${shortDay(addDays(today, 7))}` },
+  ];
+  const chosen = STEPS.find((o) => o.value === step)!;
 
   return (
     <SheetDialog
@@ -155,25 +205,15 @@ export function AddToWaitlistSheet({
             Cancel
           </button>
           <button type="button" className={btnPrimary} onClick={() => void save()} disabled={busy}>
-            {busy ? 'Adding…' : 'Add enquiry'}
+            {busy ? 'Saving…' : chosen.save}
           </button>
         </>
       }
     >
-      <div className={`${segTrack} mb-3`} role="group" aria-label="Enquiry type">
-        {(['appointment', 'general'] as const).map((k) => (
-          <button key={k} type="button" className={`${segOption(kind === k)} pointer-coarse:min-h-9`} aria-pressed={kind === k} onClick={() => setKind(k)}>
-            {KIND_LABEL[k]}
-          </button>
-        ))}
-      </div>
-      <p className="text-sm text-[var(--muted)]">
-        {kind === 'general'
-          ? 'They asked a question and do not want a time yet. '
-          : 'They want an appointment but no time is fixed yet. '}
-        They stay on the Enquiries list until you book or close them. Needs a connection.
-      </p>
-      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Field label="Phone" htmlFor="waitlist-phone">
+          <PhoneField id="waitlist-phone" value={phone} onChange={setPhone} autoFocus />
+        </Field>
         <div>
           <Field label="Name" htmlFor="awaiting-name">
             <input
@@ -187,7 +227,6 @@ export function AddToWaitlistSheet({
                 if (picked) setPhone('');
                 setPicked(false);
               }}
-              autoFocus
             />
           </Field>
           {suggestions.length > 0 && (
@@ -211,9 +250,6 @@ export function AddToWaitlistSheet({
             </ul>
           )}
         </div>
-        <Field label="Phone" htmlFor="waitlist-phone">
-          <PhoneField id="waitlist-phone" value={phone} onChange={setPhone} />
-        </Field>
       </div>
       {phoneProblem(phone, countryCode) === 'check' && (
         <p role="note" className="mt-2 text-xs text-[var(--amber-strong)]">Indian numbers usually have 10 digits. Check this one.</p>
@@ -241,9 +277,57 @@ export function AddToWaitlistSheet({
           <p className="text-[var(--muted)]">You can still add them.</p>
         </div>
       )}
-      {kind === 'appointment' && (
-      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Field label="Preferred day (empty = any day)" htmlFor="awaiting-day">
+      {chips('enquiry-reason', 'Reason for enquiry', REASONS, reason, (v) => {
+        setReason(v);
+        setError(null);
+        setStep(v === 'appointment' ? 'book' : 'follow_up');
+      })}
+      {chips('enquiry-mode', 'Mode of enquiry', MODES, mode, setMode)}
+      {sources.length > 0 && chips('enquiry-source', 'Referral source', sources.map((s) => ({ value: s.id, label: s.name })), sourceId || null, (v) => setSourceId(v === sourceId ? '' : v))}
+
+      <div className="mt-4">
+        <p id="enquiry-next" className="mb-1.5 text-xs font-medium text-[var(--muted)]">Next step</p>
+        <div className="grid grid-cols-2 gap-2" role="group" aria-labelledby="enquiry-next">
+          {STEPS.map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              aria-label={o.label}
+              aria-pressed={step === o.value}
+              className={`flex min-h-13 flex-col items-start justify-center rounded-lg border px-3 py-1.5 text-left ${
+                step === o.value ? 'border-[var(--teal)] bg-[var(--teal-light)] ring-1 ring-[var(--teal)]' : 'border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--paper)]'
+              }`}
+              onClick={() => {
+                setStep(o.value);
+                setError(null);
+              }}
+            >
+              <span className={`text-sm font-semibold ${step === o.value ? 'text-[var(--teal-strong)]' : 'text-[var(--ink)]'}`}>{o.label}</span>
+              <span className="text-xs text-[var(--muted)]">{o.hint}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+      {step === 'follow_up' && (
+        <>
+          {chips('enquiry-follow-up', 'Follow-up date', followUps, followUp, (v) => {
+            setFollowUp(v);
+            setError(null);
+          })}
+          <input type="date" aria-label="Other follow-up date" min={today} className={`${inputCls} mt-2 sm:w-48`} value={followUp ?? ''} onChange={(event) => setFollowUp(event.target.value || null)} />
+        </>
+      )}
+
+      <div className="mt-4">
+        <button type="button" className={linkChip} aria-expanded={more} onClick={() => setMore((v) => !v)}>
+          {more ? 'Hide preferences and notes' : '+ Preferences and notes'}
+        </button>
+      </div>
+      {more && (
+        <div className="mt-3 space-y-3">
+          {kind === 'appointment' && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Field label="Preferred day" htmlFor="awaiting-day">
           <input id="awaiting-day" type="date" min={today} className={inputCls} value={preferredDate} onChange={(event) => setPreferredDate(event.target.value)} />
         </Field>
         <Field label="Time of day" htmlFor="awaiting-time">
@@ -255,22 +339,9 @@ export function AddToWaitlistSheet({
             ))}
           </select>
         </Field>
-      </div>
-      )}
-      {kind === 'general' && (
-        <div className="mt-3">
-          <p className="mb-1.5 text-xs font-medium text-[var(--ink)]">Topic *</p>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Topic">
-            {TOPICS.map((t) => (
-              <button key={t.value} type="button" className={`${filterChip(topic === t.value)} pointer-coarse:min-h-10 pointer-coarse:px-3`} aria-pressed={topic === t.value} onClick={() => setTopic(topic === t.value ? null : t.value)}>
-                {t.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-      {kind === 'appointment' && therapists.length > 0 && (
-        <div className="mt-3">
+            </div>
+          )}
+          {kind === 'appointment' && therapists.length > 0 && (
           <Field label="Preferred therapist" htmlFor="awaiting-therapist">
             <select id="awaiting-therapist" className={inputCls} value={preferredTherapistId} onChange={(event) => setPreferredTherapistId(event.target.value)}>
               <option value="">Any</option>
@@ -281,27 +352,12 @@ export function AddToWaitlistSheet({
               ))}
             </select>
           </Field>
-        </div>
-      )}
-      {sources.length > 0 && (
-        <div className="mt-3">
-          <Field label="Source" htmlFor="awaiting-source">
-            <select id="awaiting-source" className={inputCls} value={sourceId} onChange={(event) => setSourceId(event.target.value)}>
-              <option value="">Not recorded</option>
-              {sources.map((source) => (
-                <option key={source.id} value={source.id}>
-                  {source.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-        </div>
-      )}
-      <div className="mt-3">
+          )}
         <Field label="Notes (optional)" htmlFor="awaiting-notes">
           <textarea id="awaiting-notes" rows={2} className={`${inputCls} h-auto py-2`} value={notes} onChange={(event) => setNotes(event.target.value)} />
         </Field>
-      </div>
+        </div>
+      )}
     </SheetDialog>
   );
 }

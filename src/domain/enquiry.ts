@@ -3,6 +3,7 @@ import type {
   EnquiryCloseReason,
   EnquiryContactResult,
   EnquiryKind,
+  EnquiryMode,
   EnquiryTopic,
 } from './types';
 import { ageClass, ageLabel, isPastDay, type AgeClass } from './awaiting';
@@ -22,6 +23,20 @@ export const KIND_LABEL: Record<EnquiryKind, string> = {
   appointment: 'Appointment request',
   general: 'General enquiry',
 };
+
+export const MODES: { value: EnquiryMode; label: string }[] = [
+  { value: 'walk_in', label: 'Walk-in' },
+  { value: 'phone', label: 'Phone' },
+  { value: 'whatsapp', label: 'WhatsApp' },
+  { value: 'social', label: 'Social media' },
+];
+
+export function modeLabel(mode: EnquiryMode | null | undefined): string | null {
+  return MODES.find((m) => m.value === mode)?.label ?? null;
+}
+
+/** What happens to a new enquiry as it is saved: one of these is always chosen, so none is left without an owner. */
+export type EnquiryNextStep = 'book' | 'check_in' | 'follow_up' | 'close';
 
 export const TOPICS: { value: EnquiryTopic; label: string }[] = [
   { value: 'fees', label: 'Fees' },
@@ -55,7 +70,7 @@ export function closeReasonLabel(reason: EnquiryCloseReason | null | undefined):
 
 export const CONTACT_RESULT_LABEL: Record<EnquiryContactResult, string> = {
   spoke: 'Spoke',
-  no_reply: 'No reply',
+  no_reply: 'No answer',
 };
 
 /** New = nobody has contacted them yet; Contacted = a result has been recorded. Derived, never stored. */
@@ -112,11 +127,11 @@ export function enquiryStatus(request: ContactFields, today: string): { label: s
     case 'overdue':
       return { label: `Overdue since ${shortDay(request.followUpOn!)}`, tone: 'overdue' };
     case 'today':
-      return { label: 'Call today', tone: 'due' };
+      return { label: 'Follow-up today', tone: 'due' };
     case 'upcoming':
-      return { label: `${contacted ? 'Call again' : 'Call'} ${shortDay(request.followUpOn!)}`, tone: 'quiet' };
+      return { label: `Follow-up ${shortDay(request.followUpOn!)}`, tone: 'quiet' };
     default:
-      return contacted ? { label: 'No reminder', tone: 'quiet' } : { label: 'New', tone: 'new' };
+      return contacted ? { label: 'No follow-up date', tone: 'quiet' } : { label: 'New', tone: 'new' };
   }
 }
 

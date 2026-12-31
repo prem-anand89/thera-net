@@ -19,6 +19,7 @@ import type { Side } from '@/domain/sports/types';
 import { assessmentInputCls, Block, revealChipCls } from './AssessmentControls';
 import { useUndoRemove } from './AssessmentRefinements';
 import { rememberedMeasuredBy, rememberMeasuredBy } from './measuredBy';
+import { useQuickFold } from './QuickView';
 import { rowHasData, TestRow } from './TestRow';
 import { usePathwayStatus } from './usePathwayStatus';
 
@@ -75,6 +76,7 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today, o
   // Outside results (join mid-rehab) stay in the list for the gates but are never rows of this note's battery.
   const stored = useMemo(() => (payload.objective.tests ?? []).filter((r) => !isExternalRow(r)), [payload.objective.tests]);
   const pathway = payload.pathway;
+  const fold = useQuickFold(stored.length > 0);
 
   // One source for the side, the injury date, the row's pathway slice and the gate results (never rebuilt here).
   const status = usePathwayStatus(payload, episode, date);
@@ -258,6 +260,14 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today, o
 
   const usedGroups = BATTERY_GROUPS.filter((g) => rowEntries.some((r) => r.entry.group === g));
 
+  // The usual examination comes first; the sport tests wait behind one tap until one is recorded.
+  if (fold.folded && !readOnly) {
+    return (
+      <div className="border-b border-[var(--border)] pb-3">
+        <Button type="button" data-testid="open-battery" onClick={fold.open} className={revealChipCls}>+ Sport tests{suggested.length > 0 ? ` (${suggested.length} for this phase)` : ''}</Button>
+      </div>
+    );
+  }
   return (
     <Block
       title="Battery"

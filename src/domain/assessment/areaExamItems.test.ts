@@ -67,7 +67,7 @@ describe('splitExamItems — problem-aware filtering (C2)', () => {
       region: 'Head / Face',
       problems: ['Headache'],
     });
-    expect(ml.first).toEqual(['Suboccipitals']);
+    expect(ml.first).toEqual(['Suboccipitals', 'Sternocleidomastoid']);
     expect(ml.more).toEqual(['Masseter', 'Temporalis']);
   });
 

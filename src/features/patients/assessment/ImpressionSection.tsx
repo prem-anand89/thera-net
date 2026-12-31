@@ -1,3 +1,4 @@
+import { useQuickFold } from './QuickView';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/Button';
 import { diagnosisChips } from '@/domain/assessment/diagnosisSuggestions';
@@ -81,6 +82,8 @@ export function ImpressionSection({
   onJump?: (key: AssessmentSectionKey) => void;
 }) {
   const imp = payload.impression;
+  const quickQualifiers = useQuickFold(Boolean(imp?.irritability || imp?.prognosis));
+  const quickReasoning = quickQualifiers.folded && !imp?.reasoning?.trim();
   const notifyUndo = useUndoRemove();
   // Existing notes with Impression precautions keep them readable; new notes no longer offer this field (moved to Intervention → Restrictions & precautions).
   const [hadStoredPrecautions] = useState(() => Boolean(imp?.precautions?.trim()));
@@ -361,6 +364,11 @@ export function ImpressionSection({
           </div>
         </FieldRow>
 
+        {quickQualifiers.folded ? (
+          <div className="py-2">
+            <Button type="button" onClick={quickQualifiers.open} className={revealChipSmCls}>+ Irritability, prognosis & reasoning</Button>
+          </div>
+        ) : (
         <div
           data-testid="impression-qualifiers-row"
           className="!mt-0 grid grid-cols-1 divide-y divide-[var(--border)]/55 border-t border-[var(--border)]/55 tab:grid-cols-2 tab:divide-y-0 tab:gap-x-6 tab:py-2"
@@ -391,6 +399,7 @@ export function ImpressionSection({
             />
           </div>
         </div>
+        )}
       </Block>
 
       {/* Block 2: Precautions (only rendered when an existing note already holds stored text) */}
@@ -412,6 +421,7 @@ export function ImpressionSection({
       )}
 
       {/* Block 3: Reasoning (keeps content behind its existing "+") */}
+      {!quickReasoning && (
       <Block title="Reasoning" testId="impression-block-reasoning">
         {reasoningOpen ? (
           <FieldRow label="Reasoning & differential" htmlFor="imp-reasoning">
@@ -452,6 +462,7 @@ export function ImpressionSection({
           </FieldRow>
         )}
       </Block>
+      )}
     </div>
   );
 }

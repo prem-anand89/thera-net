@@ -132,6 +132,7 @@ export function TrendsReviewPrintPage() {
           therapistId: r.therapistId,
           retentionPct: rep.ratePct,
           newPackages: counts.newPackages,
+          newPatients: counts.newPatients,
         };
       })
     );
@@ -197,6 +198,7 @@ export function TrendsReviewPrintPage() {
         activeDays: util?.activeDays,
         retentionPct: live?.retentionPct ?? null,
         newPackages: live?.newPackages ?? 0,
+        newPatients: live?.newPatients,
         utilisation: util?.ratio,
         utilisationClinicHours: util?.usesClinicHours,
         workedMinutes: util?.workedMinutes,
@@ -311,7 +313,7 @@ export function TrendsReviewPrintPage() {
             <VisitsRevenueTrendChart
               categories={therapistChartCategories}
               fullCategories={therapistNames}
-              visitCounts={report.rows.map((r) => r.visitCount)}
+              visitCounts={report.rows.map((r) => r.patientsTreated)}
               revenuePaise={report.rows.map((r) => r.netPostTaxPaise)}
               visitsColor={SERIES_COLORS[1]}
               revenueColor={SERIES_COLORS[0]}

@@ -34,6 +34,10 @@ export const END_FEEL_OPTIONS = [
   'Springy block',
   'Empty (pain)',
   'Muscular',
+  'Spasm',
+  'Boggy (swelling)',
+  'Firm (normal stretch)',
+  'Soft (normal)',
 ] as const;
 
 export const JOINT_MOBILITY_GRADES: readonly string[] = KALTENBORN_GRADES.map((g) => g.value);
@@ -229,17 +233,91 @@ export const JOINT_MOBILITY_BY_REGION: Readonly<Record<string, readonly string[]
 };
 
 export const MUSCLE_LENGTH_BY_REGION: Readonly<Record<string, readonly string[]>> = {
-  'Head / Face': ['Suboccipitals', 'Masseter', 'Temporalis'],
-  'Cervical Spine': ['Upper trapezius', 'Levator scapulae', 'Scalenes'],
-  'Thoracic Spine': ['Pectoralis minor', 'Pectoralis major'],
-  'Lumbar Spine': ['Hip flexors (Thomas test)', 'Hamstrings (90/90)'],
-  Shoulder: ['Pectoralis minor (table-to-acromion distance)', 'Posterior capsule (cross-body adduction)'],
-  Elbow: ['Wrist flexors', 'Wrist extensors'],
-  'Wrist / Hand': ['Wrist flexors', 'Wrist extensors'],
-  Hip: ['Hip flexors (Thomas test)', "IT band (Ober's)", 'Piriformis (FAIR position)'],
-  Knee: ['Quadriceps', 'Hamstrings', 'Gastrocnemius'],
-  'Ankle / Foot': ['Gastrocnemius / soleus', 'Plantar fascia (Windlass)'],
+  'Head / Face': ['Suboccipitals', 'Masseter', 'Temporalis', 'Sternocleidomastoid'],
+  'Cervical Spine': ['Upper trapezius', 'Levator scapulae', 'Scalenes', 'Sternocleidomastoid', 'Suboccipitals'],
+  'Thoracic Spine': ['Pectoralis minor', 'Pectoralis major', 'Latissimus dorsi'],
+  'Lumbar Spine': [
+    'Hip flexors (Thomas test)',
+    'Hamstrings (90/90)',
+    'Quadratus lumborum',
+    'Erector spinae',
+    "Rectus femoris (Ely's)",
+    'Gluteus maximus',
+    'Piriformis (FAIR position)',
+  ],
+  Shoulder: [
+    'Pectoralis minor (table-to-acromion distance)',
+    'Posterior capsule (cross-body adduction)',
+    'Pectoralis major',
+    'Latissimus dorsi / teres major',
+    'Subscapularis',
+    'Upper trapezius',
+    'Levator scapulae',
+    'Biceps (long head)',
+    'Triceps (long head)',
+  ],
+  Elbow: ['Wrist flexors', 'Wrist extensors', 'Biceps', 'Triceps', 'Pronator teres'],
+  'Wrist / Hand': ['Wrist flexors', 'Wrist extensors', 'Finger flexors', 'Finger extensors', 'Hand intrinsics (Bunnell-Littler)'],
+  Hip: [
+    'Hip flexors (Thomas test)',
+    "IT band (Ober's)",
+    'Piriformis (FAIR position)',
+    'Gluteus maximus',
+    'Gluteus medius / minimus',
+    'TFL',
+    'Hamstrings (90/90)',
+    "Rectus femoris (Ely's)",
+    'Adductors',
+  ],
+  Knee: ['Quadriceps', 'Hamstrings', 'Gastrocnemius', 'Soleus', "IT band (Ober's)", 'Hip flexors (Thomas test)', 'Adductors'],
+  'Ankle / Foot': [
+    'Gastrocnemius / soleus',
+    'Plantar fascia (Windlass)',
+    'Gastrocnemius (knee straight)',
+    'Soleus (knee bent)',
+    'Tibialis posterior',
+    'Peroneals',
+    'Tibialis anterior',
+    'Toe flexors (FHL / FDL)',
+  ],
 };
+
+/** Offered behind "+ more", so the first view stays as short as before. Knee-to-wall and fingertip-to-floor are distances in cm. */
+export const ROM_MORE_BY_REGION: Readonly<Record<string, readonly string[]>> = {
+  'Cervical Spine': ['Upper cervical flexion (nod)', 'Protraction', 'Retraction'],
+  'Thoracic Spine': ['Lateral flexion (L)', 'Lateral flexion (R)'],
+  'Lumbar Spine': ['Fingertip to floor (cm)'],
+  Shoulder: ['External rotation at 90° abduction', 'Internal rotation at 90° abduction', 'Scaption'],
+  'Wrist / Hand': ['MCP flexion', 'PIP flexion', 'DIP flexion', 'Thumb abduction', 'Thumb flexion (MCP)', 'Thumb flexion (IP)'],
+  Knee: ['Tibial internal rotation', 'Tibial external rotation'],
+  'Ankle / Foot': ['Knee to wall (cm)', 'Great toe extension', 'Great toe flexion'],
+};
+
+export const MMT_MORE_BY_REGION: Readonly<Record<string, readonly string[]>> = {
+  'Head / Face': ['Facial muscles', 'Pterygoids'],
+  'Cervical Spine': ['Sternocleidomastoid', 'Side flexors', 'Rotators'],
+  'Thoracic Spine': ['Middle trapezius / rhomboids', 'Lower trapezius', 'Trunk rotators'],
+  'Lumbar Spine': ['Trunk side flexors', 'Trunk rotators', 'Hip extensors (glutes)', 'Hip abductors'],
+  Shoulder: ['Extensors', 'Adductors', 'Upper trapezius', 'Middle trapezius / rhomboids', 'Biceps', 'Triceps'],
+  Elbow: ['Pronators', 'Supinators', 'Grip strength'],
+  'Wrist / Hand': ['Finger flexors', 'Finger extensors', 'Finger abductors (interossei)', 'Thumb abductors', 'Thumb opposition', 'Pinch strength'],
+  Hip: ['Hip internal rotators', 'Hip external rotators', 'Gluteus medius', 'Hamstrings', 'Quadriceps'],
+  Knee: ['Hip extensors (glutes)', 'Hip adductors', 'Soleus (knee bent)'],
+  'Ankle / Foot': ['Tibialis posterior', 'Soleus (knee bent)', 'Great toe extensors', 'Toe flexors', 'Foot intrinsics'],
+};
+
+export const SPECIAL_TESTS_MORE_BY_REGION: Readonly<Record<string, readonly string[]>> = {
+  'Lumbar Spine': ['Crossed SLR', 'Prone instability test', 'Passive lumbar extension'],
+  Shoulder: ["Speed's", "O'Brien's", 'Cross-body adduction', 'Sulcus sign', 'Painful arc'],
+  Elbow: ["Golfer's elbow test", 'UCL test (elbow valgus)', 'LCL test (elbow varus)', "Tinel's (elbow)", 'Hook test'],
+  'Wrist / Hand': ['Scaphoid shift (Watson)', 'TFCC compression', 'Thumb CMC grind', "Allen's", 'Durkan compression'],
+  Hip: ['Adductor squeeze', 'Log roll', "Ober's", 'Puranen-Orava test', 'Single-leg stance 30 s'],
+  Knee: ['Posterior drawer', 'Thessaly', 'Joint line tenderness', 'Noble compression'],
+  'Ankle / Foot': ['Squeeze test (syndesmosis)', 'External rotation stress (syndesmosis)', 'Calcaneal squeeze', 'Single-leg heel raise'],
+};
+
+/** Why a movement is short, as the therapist judges it. More than one can apply. */
+export const LIMITED_BY_OPTIONS = ['Pain', 'Spasm / guarding', 'Muscle tightness', 'Joint stiffness', 'Contracture', 'Swelling', 'Weakness', 'Bony block'] as const;
 
 export const FUNC_SCREEN_BY_REGION: Readonly<Record<string, readonly string[]>> = {
   'Lumbar Spine': ['Squat pattern', 'Hip hinge quality'],
@@ -409,7 +487,7 @@ export const REFLEX_POOL: readonly string[] = [
 ];
 
 export function neuroScreenGroupForRegion(region: string): 'cervical' | 'lumbar' | null {
-  if (region === 'Cervical Spine' || region === 'Shoulder') return 'cervical';
+  if (region === 'Cervical Spine' || region === 'Shoulder' || region === 'Elbow' || region === 'Wrist / Hand') return 'cervical';
   if (
     region === 'Lumbar Spine' ||
     region === 'Hip' ||

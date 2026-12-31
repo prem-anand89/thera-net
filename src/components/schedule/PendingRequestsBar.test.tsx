@@ -56,7 +56,7 @@ describe('PendingRequestsBar', () => {
     expect(screen.queryByRole('button', { name: /more/ })).toBeNull();
     cleanup();
     setup([{ ...spoken, followUpOn: '2026-10-20' }]);
-    expect(screen.getByRole('region', { name: 'Enquiries' })).toHaveTextContent('Call today');
+    expect(screen.getByRole('region', { name: 'Enquiries' })).toHaveTextContent('Follow-up today');
   });
 
   it('renders nothing when no request waits', () => {

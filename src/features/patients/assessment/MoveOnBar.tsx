@@ -13,17 +13,23 @@ export interface MoveOnBarProps {
   onMove?: (reason?: { reasonCode: string; note?: string }) => string | null;
   /** The move made in this note. */
   moved?: { text: string; why?: string; onUndo?: () => void };
+  /** The next stage is well before its usual time (therapist only, never a block). */
+  early?: string | null;
+  /** The knee has reacted since the last move (therapist only, never a block). */
+  reaction?: string | null;
   /** Test day and decision buttons. */
   children?: ReactNode;
 }
 
 /** Where the phase stands and the one way forward: Move on, or Move on anyway with a reason. */
-export function MoveOnBar({ count, preOp, nextName, onMove, moved, children }: MoveOnBarProps) {
+export function MoveOnBar({ count, preOp, nextName, onMove, moved, early, reaction, children }: MoveOnBarProps) {
   const [asking, setAsking] = useState(false);
   const [other, setOther] = useState(false);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const needsReason = !preOp && !count.all;
+  // The time matters once moving on is on the table: every goal met, or "Move on anyway" opened.
+  const showEarly = Boolean(early && onMove && !preOp && (!needsReason || asking));
 
   function move(reason?: { reasonCode: string; note?: string }) {
     const err = onMove!(reason);
@@ -38,6 +44,11 @@ export function MoveOnBar({ count, preOp, nextName, onMove, moved, children }: M
           <p className="min-w-0 flex-1 basis-56 text-sm text-[var(--ink)]"><b>{moved.text}</b>{moved.why && <span className="block text-caption text-[var(--muted)]">{moved.why}</span>}</p>
           {moved.onUndo && <Button type="button" data-testid="undo-move" className={goalPill} onClick={moved.onUndo}>Undo</Button>}
         </div>
+      )}
+      {(reaction || showEarly) && (
+        <p role="status" data-testid="pace-note" className="rounded-xl bg-[var(--amber-light)] px-4 py-3 text-sm text-[var(--ink)]">
+          {reaction}{reaction && showEarly ? ' ' : ''}{showEarly && <><b>Earlier than usual.</b> {early}</>}
+        </p>
       )}
       {(count.total > 0 || onMove || children) && (
         <div className={`flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl px-4 py-3 ${count.all ? 'bg-[var(--teal-light)]' : 'bg-[var(--teal-mist)]'}`}>

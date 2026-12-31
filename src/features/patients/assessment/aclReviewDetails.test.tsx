@@ -13,7 +13,7 @@ import { complaintWithSurgery } from '@/domain/sports/pathwayComplaint';
 import { AssessmentUndoProvider } from './AssessmentRefinements';
 import { AttachPathwaySheet } from './AttachPathwaySheet';
 import { ConditionCard } from './ConditionCard';
-import { InterventionSection } from './InterventionSection';
+import { LimitsBlock } from './LimitsBlock';
 import { ObjectiveSection } from './ObjectiveSection';
 
 afterEach(cleanup);
@@ -103,7 +103,7 @@ describe('14: a phase not seen here has no tick', () => {
 describe('13: limits live on the ACL card', () => {
   function Tx({ initial }: { initial: AssessmentPayloadV14 }) {
     const [p, setP] = useState(initial);
-    return <AssessmentUndoProvider><InterventionSection payload={p} onChange={setP} readOnly={false} /></AssessmentUndoProvider>;
+    return <AssessmentUndoProvider><LimitsBlock payload={p} today={TODAY} onChange={setP} readOnly={false} /></AssessmentUndoProvider>;
   }
   const openPanel = () => {
     if (!screen.queryByTestId('load-management-panel')) fireEvent.click(screen.getByRole('button', { name: /Limits & precautions/ }));
@@ -113,7 +113,7 @@ describe('13: limits live on the ACL card', () => {
   it('lists them under Limits & precautions and does not ask for them again', () => {
     render(<Tx initial={knee({}, rec({ limits }))} />);
     openPanel();
-    expect(screen.getByTestId('pathway-limits').textContent).toContain('Knee flexion up to 90°, until 31/12/26');
+    expect(screen.getByTestId('limits').textContent).toMatch(/Knee flexion up to 90°.*31\/12\/26/);
     expect(within(screen.getByTestId('load-management-panel')).queryByText('Weight-bearing status')).toBeNull();
   });
   it('an older entry stays visible, and a note without a pathway is unchanged', () => {
@@ -125,7 +125,7 @@ describe('13: limits live on the ACL card', () => {
     cleanup();
     render(<Tx initial={knee()} />);
     openPanel();
-    expect(screen.queryByTestId('pathway-limits')).toBeNull();
+    expect(screen.queryByTestId('limits')).toBeNull();
     expect(within(screen.getByTestId('load-management-panel')).getByText('Weight-bearing status')).toBeTruthy();
   });
 });

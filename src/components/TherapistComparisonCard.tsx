@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { dashboardService, repos } from '@/services';
 import type { MonthlyReport } from '@/services/reportService';
@@ -13,6 +13,7 @@ import {
   TherapistComparisonTable,
   type TherapistComparisonRow,
 } from '@/components/TherapistComparisonTable';
+import { ContributionBar, contributorColor } from '@/components/ContributionBar';
 import { MonthlyRevenueChart } from '@/components/MonthlyRevenueChart';
 import { MonthlyVisitsChart } from '@/components/MonthlyVisitsChart';
 
@@ -96,6 +97,7 @@ export function TherapistComparisonCard({
             name: t.name,
             retentionPct: rep.ratePct,
             newPackages: counts.newPackages,
+            newPatients: counts.newPatients,
           };
         })
       );
@@ -126,6 +128,7 @@ export function TherapistComparisonCard({
         activeDays: util?.activeDays,
         retentionPct: live?.retentionPct ?? null,
         newPackages: live?.newPackages ?? 0,
+        newPatients: live?.newPatients,
         utilisation: util ? util.ratio : undefined,
         utilisationClinicHours: util?.usesClinicHours,
         workedMinutes: util?.workedMinutes,
@@ -188,7 +191,7 @@ export function TherapistComparisonCard({
     if (!activeDrillName) return [];
     return (trend ?? []).map((m) => {
       const row = m.rows.find((r) => r.therapistName === activeDrillName);
-      return row?.visitCount ?? 0;
+      return row?.patientsTreated ?? 0;
     });
   }, [trend, activeDrillName]);
 
@@ -201,6 +204,22 @@ export function TherapistComparisonCard({
     [individualVisitCounts]
   );
 
+  const panelRef = useRef<HTMLDivElement>(null);
+  /** From the contribution bar or the table: their charts change, and come into view when they are off the screen. */
+  const pick = (name: string) => {
+    setSelectedTherapistName(name);
+    setIndividualIndex(null);
+    requestAnimationFrame(() => panelRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+  };
+
+  /** The selected therapist's part of the clinic's net share, for the focus month and the month before. */
+  const contribution = (index: number): number | null => {
+    const rows = trend?.[index]?.rows ?? [];
+    const total = rows.reduce((sum, r) => sum + Math.max(0, r.netPostTaxPaise), 0);
+    const mine = rows.find((r) => r.therapistName === activeDrillName)?.netPostTaxPaise ?? 0;
+    return total > 0 ? Math.round((Math.max(0, mine) / total) * 100) : null;
+  };
+
   if (!showComparison) return null;
 
   const activeMonthLabel = categories[chartMonthIndex];
@@ -211,7 +230,7 @@ export function TherapistComparisonCard({
       badge={
         <InfoTip
           align="left"
-          text="Productivity, 30d retention, utilisation and yield per therapist. Tap any column header to sort, or tap a therapist row to inspect their multi-month trend."
+          text="Tap a therapist to see their charts below. Tap a column heading to sort by it."
         />
       }
       action={
@@ -247,29 +266,50 @@ export function TherapistComparisonCard({
             </div>
           )}
 
+          <ContributionBar
+            label={activeMonthLabel}
+            people={therapistNames.map((name) => {
+              const row = chartMonth?.rows.find((r) => r.therapistName === name);
+              return { name, netPaise: row?.netPostTaxPaise ?? 0, billedPaise: (row?.billPaise ?? 0) + (row?.sharedPaise ?? 0) };
+            })}
+            selected={activeDrillName}
+            onSelect={pick}
+          />
+
           <TherapistComparisonTable
             rows={comparisonRows}
             total={comparisonTotal}
             showPostTax={partnerSplit}
             ownLabel={labels.own}
             selectedTherapistName={activeDrillName}
-            onSelectTherapist={(name) => {
-              setSelectedTherapistName(name);
-              setIndividualIndex(null);
-            }}
+            onSelectTherapist={pick}
           />
 
           {activeDrillName && categories.length > 1 && (
             <div
+              ref={panelRef}
               data-testid="therapist-trend-drilldown"
-              className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--paper)]/70 p-3.5 sm:p-4"
+              className="scroll-mt-32 scroll-mb-4 space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--paper)]/70 p-3.5 sm:p-4"
             >
               <div className="space-y-2">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
                   <span className="text-sm font-semibold text-[var(--ink)]">
+                    <span
+                      aria-hidden="true"
+                      className="mr-1.5 inline-block h-2.5 w-2.5 rounded-sm"
+                      style={{ background: contributorColor(therapistNames.indexOf(activeDrillName)) }}
+                    />
                     {activeDrillName}
-                    <span className="ml-2 text-xs font-normal text-[var(--muted)]">trend · tap another therapist above to switch</span>
+                    <span className="ml-2 text-xs font-normal text-[var(--muted)]">
+                      {categories[0]} to {categories[categories.length - 1]}
+                    </span>
                   </span>
+                  {contribution(chartMonthIndex) != null && (
+                    <span className="text-xs text-[var(--muted)]">
+                      Contribution in {activeMonthLabel}: <strong className="font-num text-[var(--ink)]">{contribution(chartMonthIndex)}%</strong>
+                      {chartMonthIndex > 0 && contribution(chartMonthIndex - 1) != null && ` (${categories[chartMonthIndex - 1]}: ${contribution(chartMonthIndex - 1)}%)`}
+                    </span>
+                  )}
                   <span className="text-xs text-[var(--muted)]">
                     Period total:{' '}
                     <strong className="font-num text-[var(--ink)]">
@@ -284,13 +324,13 @@ export function TherapistComparisonCard({
                   categories={categories}
                   revenuePaise={individualRevenuePaise}
                   formatRevenue={formatAmount}
-                  selectedIndex={individualIndex}
+                  selectedIndex={individualIndex ?? chartMonthIndex}
                   onSelectIndex={setIndividualIndex}
                 />
                 <MonthlyVisitsChart
                   categories={categories}
                   visitCounts={individualVisitCounts}
-                  selectedIndex={individualIndex}
+                  selectedIndex={individualIndex ?? chartMonthIndex}
                   onSelectIndex={setIndividualIndex}
                 />
               </div>

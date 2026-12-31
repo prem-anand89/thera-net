@@ -1498,6 +1498,17 @@ describe('dashboardService.monthlyNewCounts', () => {
     expect(counts.newPackages).toBe(0);
   });
 
+  it('counts a package once, for the therapist who gave its first session', async () => {
+    const session = (id: string, visitDate: string, therapistId: string, sessionIndex: number) =>
+      fake.visits.set(id, baseVisit(id, { visitDate, therapistId, patientId: 'p1', packageGroupId: 'g1', packageTotal: 5, sessionIndex }));
+    session('v1', '2026-06-05', 'th-prem', 1);
+    session('v2', '2026-06-05', 'th-other', 2);
+    session('v3', '2026-06-09', 'th-other', 3);
+    const svc = createDashboardService(fake.repos);
+    const june = (id?: string) => svc.monthlyNewCounts('clinic-1', new Date('2026-06-15'), id).then((c) => c.newPackages);
+    expect([await june('th-prem'), await june('th-other'), await june()]).toEqual([1, 0, 1]);
+  });
+
   it('owes only what is left after partial payments, and totals the remaining', async () => {
     fake.invoices.set('inv-1', baseInvoice('inv-1', { totalPaise: rs(1500) }));
     fake.invoicePayments.set('p1', { id: 'p1', clinicId: 'clinic-1', invoiceId: 'inv-1', status: 'outstanding', paidAt: null, updatedAt: '' });

@@ -1320,8 +1320,10 @@ export function createDashboardService(repos: Repos) {
       therapistId?: UUID,
       department?: Department
     ): Promise<MonthlyNewCounts> {
-      const allVisits = await repos.visits.list({ clinicId, therapistId });
-      const visits = department ? allVisits.filter((v) => inDepartment(department, v)) : allVisits;
+      const inScope = (list: Visit[]) => (department ? list.filter((v) => inDepartment(department, v)) : list);
+      // Packages are read clinic-wide: one that a colleague started is not a new one for whoever gives a later session.
+      const everyone = inScope(await repos.visits.list({ clinicId }));
+      const visits = therapistId ? inScope(await repos.visits.list({ clinicId, therapistId })) : everyone;
       // Bounded both ends — an unbounded `>= monthStart` check (the old bug)
       // silently turns "new last month" into "new since last month started,"
       // double-counting anything new this month too.
@@ -1331,15 +1333,18 @@ export function createDashboardService(repos: Repos) {
       });
 
       const packageGroups = new Map<UUID, Visit[]>();
-      for (const v of visits) {
+      for (const v of everyone) {
         if (!v.packageGroupId) continue;
         if (!packageGroups.has(v.packageGroupId)) packageGroups.set(v.packageGroupId, []);
         packageGroups.get(v.packageGroupId)!.push(v);
       }
       let newPackages = 0;
       for (const group of packageGroups.values()) {
-        const earliest = group.map((v) => v.visitDate).sort()[0];
-        if (earliest >= monthStart && earliest <= monthEnd) newPackages++;
+        const first = group.reduce((a, b) =>
+          b.visitDate < a.visitDate || (b.visitDate === a.visitDate && (b.sessionIndex ?? 0) < (a.sessionIndex ?? 0)) ? b : a
+        );
+        if (therapistId && first.therapistId !== therapistId) continue;
+        if (first.visitDate >= monthStart && first.visitDate <= monthEnd) newPackages++;
       }
 
       let newPatients = 0;

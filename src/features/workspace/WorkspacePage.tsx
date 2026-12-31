@@ -489,6 +489,8 @@ export function WorkspacePage() {
   const [addAwaitingOpen, setAddAwaitingOpen] = useState(false);
   const [enquiriesExpand, setEnquiriesExpand] = useState(0);
   const [checkInOpen, setCheckInOpen] = useState(false);
+  /** Set when Check in was the next step of a new enquiry. */
+  const [checkInEnquiry, setCheckInEnquiry] = useState<AppointmentRequest | null>(null);
   const deskPresent = useDeskPresent();
   // Booking from the "a time opened" strip: the sheet opens on that time, not the person's own wish.
   const [openedSlot, setOpenedSlot] = useState<OpenedSlot | null>(null);
@@ -1203,7 +1205,12 @@ export function WorkspacePage() {
         open={checkInOpen}
         clinicId={clinic.id}
         therapists={(workspaceTherapists ?? []).filter((t) => t.active !== false)}
-        onClose={() => setCheckInOpen(false)}
+        enquiry={checkInEnquiry}
+        countryCode={clinicCountryCode(clinic)}
+        onClose={() => {
+          setCheckInOpen(false);
+          setCheckInEnquiry(null);
+        }}
       />
       <AddToWaitlistSheet
         open={addAwaitingOpen}
@@ -1216,6 +1223,11 @@ export function WorkspacePage() {
         appointments={workspaceAppointments ?? []}
         sources={referralSources.active}
         onClose={() => setAddAwaitingOpen(false)}
+        onNext={(enquiry, step) => {
+          if (step === 'book') return enquiryActions.bookRequest(enquiry);
+          setCheckInEnquiry(enquiry);
+          setCheckInOpen(true);
+        }}
       />
       <AwaitingOpenedStrip
         matches={awaitingOpening.matches}

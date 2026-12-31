@@ -25,6 +25,7 @@ import {
   isImplausibleForce,
   makePinId,
   MMT_BY_REGION,
+  MMT_MORE_BY_REGION,
   sidesForRegion,
   STRENGTH_TOOLS,
 } from './objectiveCatalogs';
@@ -168,6 +169,7 @@ export function ObjectiveStrengthCard({
   // Measure strip defaults
   const [stripMmt, setStripMmt] = useState(true);
   const [stripHhd, setStripHhd] = useState(false);
+  const [showMore, setShowMore] = useState(false);
   const [stripUnit, setStripUnit] = useState<'N' | 'kg' | 'lb'>('N');
   const [stripMethod, setStripMethod] = useState<'make' | 'break' | undefined>(undefined);
 
@@ -677,7 +679,8 @@ export function ObjectiveStrengthCard({
     });
   }
 
-  const suggestions = suggestionRegion ? (MMT_BY_REGION[suggestionRegion] ?? []) : [];
+  const moreItems = MMT_MORE_BY_REGION[suggestionRegion] ?? [];
+  const suggestions = [...(MMT_BY_REGION[suggestionRegion] ?? []), ...(showMore ? moreItems : [])];
   const activeEntryNames = new Set(entries.map((e) => e.name));
   const hasSidedRows = entries.some((e) => e.sides.length === 2);
 
@@ -703,6 +706,11 @@ export function ObjectiveStrengthCard({
                 </ChipButton>
               );
             })}
+            {!readOnly && moreItems.length > 0 && (
+              <ChipButton selected={false} dashed onClick={() => setShowMore((v) => !v)}>
+                {showMore ? 'Less' : `+ ${moreItems.length} more`}
+              </ChipButton>
+            )}
             <Button
               type="button"
               disabled={readOnly}

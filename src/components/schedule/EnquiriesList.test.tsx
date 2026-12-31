@@ -37,16 +37,31 @@ describe('EnquiriesList full page', () => {
         onBook={vi.fn()} onMessage={vi.fn()} onUpdate={vi.fn()} onReopen={vi.fn()} onSeeAll={vi.fn()} />
     );
   }
-  it('lists every open row (no cap) and filters by kind', () => {
+  it('lists every open row (no cap)', () => {
     full([req('a'), req('b'), req('c'), req('d', { kind: 'general' })]);
-    expect(screen.getAllByRole('listitem').length).toBe(4);
-    fireEvent.click(screen.getByRole('button', { name: /General enquiries/ }));
-    expect(screen.getAllByRole('listitem').length).toBe(1);
+    for (const name of ['a', 'b', 'c', 'd']) expect(screen.getByRole('link', { name: `Call ${name}` })).toBeInTheDocument();
+  });
+  it('groups by what to do next, what is due first', () => {
+    full([
+      req('later', { lastContactResult: 'spoke', followUpOn: '2026-11-09' }),
+      req('new'),
+      req('undated', { lastContactResult: 'spoke' }),
+      req('due', { lastContactResult: 'spoke', followUpOn: '2026-11-05' }),
+    ]);
+    const text = document.body.textContent ?? '';
+    const at = ['Follow-up due', 'New enquiries', 'Scheduled follow-ups', 'No follow-up date'].map((h) => text.indexOf(h));
+    expect(at.every((n) => n >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(screen.getAllByRole('link', { name: /^Call / }).map((l) => l.getAttribute('aria-label'))).toEqual(['Call due', 'Call new', 'Call later', 'Call undated']);
+  });
+  it('says how they got in touch, beside the referral source', () => {
+    full([req('Meera', { source: 'staff', contactMode: 'walk_in' })]);
+    expect(screen.getByText('Walk-in')).toBeInTheDocument();
   });
   it('searches by name or phone digits', () => {
     full([req('Meera', { phone: '9820000111' }), req('Ravi', { phone: '9811112222' })]);
     fireEvent.change(screen.getByLabelText('Search enquiries'), { target: { value: '98200' } });
-    expect(screen.getAllByRole('listitem').length).toBe(1);
+    expect(screen.queryByText('Ravi')).toBeNull();
     expect(screen.getByText('Meera')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Search enquiries'), { target: { value: 'rav' } });
     expect(screen.getByText('Ravi')).toBeInTheDocument();
@@ -58,19 +73,13 @@ describe('EnquiriesList full page', () => {
     );
     const search = (value: string) => fireEvent.change(screen.getByLabelText('Search enquiries'), { target: { value } });
     search('shoulder');
-    expect(screen.getAllByRole('listitem').map((r) => r.textContent)).toEqual([expect.stringContaining('Meera')]);
+    expect(screen.getAllByRole('link', { name: /^Call / }).map((r) => r.getAttribute('aria-label'))).toEqual(['Call Meera']);
     search('fees');
-    expect(screen.getAllByRole('listitem').map((r) => r.textContent)).toEqual([expect.stringContaining('Ravi')]);
+    expect(screen.getAllByRole('link', { name: /^Call / }).map((r) => r.getAttribute('aria-label'))).toEqual(['Call Ravi']);
     search('google');
-    expect(screen.getAllByRole('listitem').map((r) => r.textContent)).toEqual([expect.stringContaining('Tara')]);
+    expect(screen.getAllByRole('link', { name: /^Call / }).map((r) => r.getAttribute('aria-label'))).toEqual(['Call Tara']);
     search('zzz');
     expect(screen.getByText('Nothing matches')).toBeInTheDocument();
-  });
-  it('filters to what needs attention', () => {
-    full([req('due', { lastContactResult: 'spoke', followUpOn: '2026-11-05' }), req('later', { lastContactResult: 'spoke', followUpOn: '2026-11-09' })]);
-    fireEvent.click(screen.getByRole('button', { name: 'Needs attention 1' }));
-    expect(screen.getAllByRole('listitem').length).toBe(1);
-    expect(screen.getByText('due')).toBeInTheDocument();
   });
   it('pages closed history 20 at a time', () => {
     const closed = Array.from({ length: 25 }, (_, i) => req(`x${i}`, { status: 'declined', closedAt: `2026-11-0${(i % 4) + 1}T10:00:00Z` }));
@@ -195,8 +204,8 @@ describe('EnquiriesList', () => {
       const fresh = screen.getAllByRole('listitem').find((r) => r.textContent?.includes('fresh'))!;
       const talked = screen.getAllByRole('listitem').find((r) => r.textContent?.includes('talked'))!;
       expect(within(fresh).getByText('New')).toBeInTheDocument();
-      expect(within(talked).getByText('Call today')).toBeInTheDocument();
-      expect(screen.getByText('Call again 8 Nov')).toBeInTheDocument();
+      expect(within(talked).getByText('Follow-up today')).toBeInTheDocument();
+      expect(screen.getByText('Follow-up 8 Nov')).toBeInTheDocument();
       expect(talked).toHaveTextContent('Spoke, 2 h ago · Wants Friday');
       expect(talked).toHaveTextContent('Wants Friday');
     });

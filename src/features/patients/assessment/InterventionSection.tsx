@@ -1,10 +1,10 @@
+import { QuickViewContext } from './QuickView';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ClinicContext } from '@/app/clinicContext';
 import { readFm } from '@/domain/fm/fmPayload';
 import { fmCounts } from '@/domain/fm/fmRemaining';
 import { Button } from '@/components/Button';
 import { normalizeExerciseName } from '@/domain/assessment/exerciseName';
-import { limitLine, openLimits, takesLimits } from '@/domain/sports/limits';
 import type { ImportedExerciseLine } from '@/domain/assessment/hepImport';
 import type {
   AssessmentPayloadV14,
@@ -14,7 +14,6 @@ import type {
   Response3,
   TreatmentV14,
 } from '@/domain/assessment/payload';
-import { formatLoadStatus } from '@/domain/assessment/clinicalPicture';
 import { safetyAlerts, type SafetyAlert } from '@/domain/assessment/safetyAlerts';
 import {
   findTreatment,
@@ -42,14 +41,12 @@ import {
 } from '@/domain/assessment/treatmentDose';
 import {
   JOINT_MOB_TECHNIQUES,
-  loadFieldsFor,
   manualFieldsFor,
-  regionGroup,
-  type LoadField,
 } from '@/domain/assessment/treatmentFields';
 import { ExerciseCard } from './ExerciseCard';
 import { CreateHomeProgramButton } from './CreateHomeProgramButton';
 import { HomeProgramNoteLine } from '@/features/hep/HomeProgramNoteLine';
+import { limitsInWords } from './LimitsBlock';
 import { ImportExercisesButton } from './ImportExercisesButton';
 import { CurrentProgramLoader } from './CurrentProgramLoader';
 import type { ProgramBundle } from '@/services/hepService';
@@ -125,25 +122,6 @@ const ASSISTANCE_OPTIONS = [
   { key: 'Min assist', label: 'Min assist' },
   { key: 'Mod assist', label: 'Mod assist' },
   { key: 'Max assist', label: 'Max assist' },
-] as const;
-
-const WB_OPTIONS = ['NWB', 'TDWB', 'PWB', 'WBAT', 'FWB'] as const;
-
-const SLING_OPTIONS = [
-  { key: 'Sling worn', label: 'Sling worn' },
-  { key: 'Weaning', label: 'Weaning' },
-  { key: 'Out of sling', label: 'Out of sling' },
-] as const;
-
-const MOTION_PERMISSION_OPTIONS = [
-  { key: 'PROM only', label: 'PROM only' },
-  { key: 'AAROM', label: 'AAROM' },
-  { key: 'AROM', label: 'AROM' },
-] as const;
-
-const PAIN_CEILING_OPTIONS = [
-  { key: '≤3/10', label: '≤3/10' },
-  { key: '≤5/10', label: '≤5/10' },
 ] as const;
 
 function collectRiskAlerts(p: AssessmentPayloadV14): { alerts: string[]; hasAllergy: boolean } {
@@ -248,32 +226,6 @@ function cleanExerciseLine(line: ExerciseLineV14): ExerciseLineV14 {
     if (line.side && regionHasSide(next.region)) next.side = line.side;
   }
   return next;
-}
-
-/** Drops blank fields. Values are kept as typed: this runs on every keystroke, so trimming would eat the space between words. */
-/** Load fields whose place is the ACL card once a pathway is on. */
-const ON_ACL_CARD: ReadonlySet<LoadField> = new Set<LoadField>(['weightBearing', 'romLimit', 'brace']);
-
-function cleanLoadManagement(
-  lm?: TreatmentV14['loadManagement']
-): TreatmentV14['loadManagement'] | undefined {
-  if (!lm) return undefined;
-  const next: NonNullable<TreatmentV14['loadManagement']> = {};
-  if (lm.weightBearing?.trim()) next.weightBearing = lm.weightBearing;
-  if (lm.brace?.trim()) next.brace = lm.brace;
-  if (lm.romLimit?.trim()) next.romLimit = lm.romLimit;
-  if (lm.sling?.trim()) next.sling = lm.sling;
-  if (lm.motionPermission?.trim()) next.motionPermission = lm.motionPermission;
-  if (lm.liftCap?.trim()) next.liftCap = lm.liftCap;
-  if (lm.painCeiling?.trim()) next.painCeiling = lm.painCeiling;
-  if (lm.volumeCap?.trim()) next.volumeCap = lm.volumeCap;
-  if (lm.restrictions?.trim()) next.restrictions = lm.restrictions;
-  return Object.keys(next).length > 0 ? next : undefined;
-}
-
-function countLoadFields(lm?: TreatmentV14['loadManagement']): number {
-  if (!lm) return 0;
-  return Object.values(lm).filter((v) => typeof v === 'string' && v.trim().length > 0).length;
 }
 
 /** Duration input + tap-to-fill/clear DURATION_PRESETS chips. */
@@ -405,7 +357,10 @@ export function InterventionSection({
   visitDate,
   onChange,
   readOnly,
+  onOpenSafety,
 }: {
+  /** Goes to Safety, where the limits are typed. */
+  onOpenSafety?: () => void;
   payload: AssessmentPayloadV14;
   previous?: AssessmentPayloadV14 | null;
   usual?: Record<TreatmentCategory, string[]> | null;
@@ -417,6 +372,9 @@ export function InterventionSection({
 }) {
   const clinic = useContext(ClinicContext);
   const notifyRemove = useUndoRemove();
+  const quick = useContext(QuickViewContext) && !readOnly;
+  const [quickOpen, setQuickOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const openInQuick = (key: string) => setQuickOpen((prev) => new Set([...prev, key]));
   const fmTreated = fmCounts(readFm(payload)).treated;
   const tx = payload.treatment;
   const doses = useMemo(() => tx.interventionDosage ?? [], [tx.interventionDosage]);
@@ -461,7 +419,6 @@ export function InterventionSection({
     () => clinicLibrary.map((e) => e.title.trim()).filter(Boolean),
     [clinicLibrary]
   );
-  const [showAllLoadFields, setShowAllLoadFields] = useState(false);
   const [showNotes, setShowNotes] = useState(() => Boolean(tx.notes?.trim()));
   const { reveal, isHighlighted } = useRevealFocus();
   const notesRef = useRef<HTMLTextAreaElement>(null);
@@ -523,56 +480,7 @@ export function InterventionSection({
     [doses]
   );
 
-  const loadCount = countLoadFields(tx.loadManagement);
-  // On an ACL pathway the weight-bearing, bend and brace limits have one home, the ACL card, with an end date and who set
-  // them. They are listed here, and typed here only while an older entry still holds one.
-  const pathwayHasLimits = Boolean(payload.pathway && takesLimits(payload.pathway));
-  const pathwayLimits = payload.pathway && pathwayHasLimits ? openLimits(payload.pathway) : [];
-  const rawPrevLoad = useMemo(() => {
-    const load = previous?.treatment?.loadManagement;
-    if (!load || !pathwayHasLimits) return load;
-    const { weightBearing: _w, romLimit: _r, brace: _b, ...rest } = load;
-    void [_w, _r, _b];
-    return rest;
-  }, [previous, pathwayHasLimits]);
-  const prevImpPrecautions = (previous?.impression?.precautions ?? '').trim();
-  const prevLoad = useMemo(() => {
-    if (!rawPrevLoad && !prevImpPrecautions) return undefined;
-    if (prevImpPrecautions && !rawPrevLoad?.restrictions?.trim()) {
-      return { ...rawPrevLoad, restrictions: prevImpPrecautions };
-    }
-    return rawPrevLoad;
-  }, [rawPrevLoad, prevImpPrecautions]);
-  const prevLoadText = formatLoadStatus(prevLoad);
-
-  const region = payload.chiefComplaint.anatomicalRegion;
-  const tplId = payload.template?.id;
-  const loadGroup = regionGroup(region || '');
-  const defaultLoadFields = useMemo(
-    () => new Set<LoadField>(loadFieldsFor(region || '')),
-    [region]
-  );
-  const showLoad = (field: LoadField) =>
-    readOnly
-      ? Boolean(tx.loadManagement?.[field])
-      : Boolean(tx.loadManagement?.[field]) || (!(pathwayHasLimits && ON_ACL_CARD.has(field)) && (showAllLoadFields || defaultLoadFields.has(field)));
-  const bracePlaceholder =
-    loadGroup === 'lower'
-      ? 'e.g. hinged knee brace locked 0–90°'
-      : loadGroup === 'upper'
-        ? 'e.g. counterforce strap / wrist splint'
-        : 'e.g. soft collar / lumbar support';
-  const restrictionsPlaceholder =
-    loadGroup === 'lower'
-      ? 'e.g. no running or jumping for 4 weeks'
-      : loadGroup === 'upper'
-        ? 'e.g. sling 3 weeks, no lifting > 2 kg'
-        : loadGroup === 'spine'
-          ? 'e.g. no lifting > 5 kg, avoid sustained flexion'
-          : 'e.g. no lifting over 5 kg for 6 weeks';
-  const isTendonCtx = !readOnly && tplId === 'postop-achilles';
-  const hasTendonData = Boolean(tx.loadManagement?.painCeiling || tx.loadManagement?.volumeCap);
-
+  const limitsText = limitsInWords(payload, visitDate ?? undefined);
   const neuroOn = Boolean(payload.lenses?.neuro);
   const cardioOn = Boolean(payload.lenses?.cardio);
 
@@ -846,13 +754,6 @@ export function InterventionSection({
     setProgramRefresh((n) => n + 1);
   }
 
-  function patchLoad(patch: Partial<NonNullable<TreatmentV14['loadManagement']>>) {
-    updateTreatment((cur) => ({
-      ...cur,
-      loadManagement: cleanLoadManagement({ ...cur.loadManagement, ...patch }),
-    }));
-  }
-
   function setSessionResponse(response: Response3 | undefined) {
     updateTreatment((cur) => {
       if (!response) {
@@ -871,6 +772,10 @@ export function InterventionSection({
     tx.session?.response === 'Worse'
       ? tx.session.response
       : undefined;
+
+  const quickChips = quick
+    ? rows.map((r) => r.category).filter((c) => !quickOpen.has(c) && !doses.some((d) => d.category === c))
+    : [];
 
   return (
     <div onKeyDown={handleNumberEnterNav}>
@@ -891,7 +796,7 @@ export function InterventionSection({
       )}
 
       {/* 1. Treatment today — top search bar + 3 unified category bands + Limits & precautions */}
-      {(!readOnly || alerts.length > 0 || dosesByCategory.length > 0 || loadCount > 0) && (
+      {(!readOnly || alerts.length > 0 || dosesByCategory.length > 0 || limitsText) && (
         <Block title="Treatment today" testId="tx-block-today">
           {/* Risk summary line — amber alert strip kept as a message, not a container */}
           {alerts.length > 0 && (
@@ -1017,6 +922,21 @@ export function InterventionSection({
           )}
 
           {/* Three unified category bands: Manual therapy, Modalities, Therapeutic exercise */}
+          {limitsText && (
+            <p data-testid="limits-reminder" className="flex flex-wrap items-center gap-2 pb-2 text-sm text-[var(--ink)]">
+              <span><b className="font-semibold">Limits:</b> {limitsText}</span>
+              {!readOnly && onOpenSafety && <Button type="button" onClick={onOpenSafety} className={revealChipSmCls}>Change in Safety</Button>}
+            </p>
+          )}
+          {quickChips.length > 0 && (
+            <div data-testid="quick-treatment-chips" className="flex flex-wrap items-center gap-1.5">
+              {quickChips.map((category) => (
+                <Button key={category} type="button" onClick={() => openInQuick(category)} className={revealChipSmCls}>
+                  + {CATEGORY_HEADING[category]}
+                </Button>
+              ))}
+            </div>
+          )}
           <div data-testid={readOnly ? undefined : 'treatment-picker-rows'}>
             <div data-testid="selected-treatments-list" className="space-y-4">
               {rows.map((row) => {
@@ -1029,6 +949,7 @@ export function InterventionSection({
                 const items = dosesByCategory.find((g) => g.category === category)?.items ?? [];
                 const catResp = categoryResponse(tx, category);
                 if (readOnly && items.length === 0) return null;
+                if (quick && items.length === 0 && !quickOpen.has(category)) return null;
 
                 return (
                   <div
@@ -1862,210 +1783,6 @@ export function InterventionSection({
                 );
               })}
 
-              {/* Fourth band: Limits & precautions (always visible on editable notes; only filled values when read-only) */}
-              {(!readOnly || loadCount > 0) && (
-                <div
-                  data-testid="limits-band"
-                  className="flex flex-col gap-2.5 border-t-2 border-[var(--teal)]/40 pt-4"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="border-l-2 border-[var(--teal)] pl-2 text-xs font-bold uppercase tracking-wider text-[var(--ink)]">
-                      Limits & precautions
-                    </span>
-                    {!readOnly && (
-                      <Button
-                        type="button"
-                        onClick={() => setShowAllLoadFields((v) => !v)}
-                        className={revealChipSmCls}
-                      >
-                        {showAllLoadFields ? "Fewer load fields" : "+ All load fields"}
-                      </Button>
-                    )}
-                  </div>
-
-                  <div data-testid="load-management-panel" className="space-y-2.5 pl-2.5">
-                    {!readOnly && pathwayHasLimits && (
-                      <div data-testid="pathway-limits" className="rounded-lg bg-[var(--paper)] px-3 py-2 text-sm text-[var(--ink)]">
-                        {pathwayLimits.length > 0 && (
-                          <ul className="mb-1 space-y-0.5">{pathwayLimits.map((l) => <li key={l.id}>{limitLine(l)}</li>)}</ul>
-                        )}
-                        <p className="text-caption text-[var(--muted)]">Weight-bearing, knee bend and brace limits are set on the ACL card, under Limits now.</p>
-                      </div>
-                    )}
-                    {!readOnly && prevLoadText && loadCount === 0 && prevLoad && (
-                      <div
-                        data-testid="load-management-last"
-                        className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-[var(--border)] bg-[var(--paper)]/70 px-3 py-2 text-xs text-[var(--muted)]"
-                      >
-                        <span>
-                          <strong className="font-semibold text-[var(--ink)]">last:</strong>{" "}
-                          {prevLoadText}
-                        </span>
-                        <Button
-                          type="button"
-                          onClick={() => patchLoad({ ...prevLoad })}
-                          className="rounded-full border border-[var(--teal)] bg-[var(--surface)] px-2.5 py-0.5 text-xs font-semibold text-[var(--teal)] hover:bg-[var(--teal-mist)]"
-                        >
-                          Keep
-                        </Button>
-                      </div>
-                    )}
-
-                    <div className="grid grid-cols-1 gap-x-4 gap-y-2.5 tab:grid-cols-2">
-                      {showLoad("weightBearing") && (
-                        <div>
-                          <FieldLabel>Weight-bearing status</FieldLabel>
-                          <div
-                            className="flex flex-wrap gap-1.5"
-                            role="group"
-                            aria-label="Weight-bearing status"
-                          >
-                            {WB_OPTIONS.map((wb) => (
-                              <ChipButton
-                                key={wb}
-                                selected={tx.loadManagement?.weightBearing === wb}
-                                disabled={readOnly}
-                                onClick={() =>
-                                  patchLoad({
-                                    weightBearing:
-                                      tx.loadManagement?.weightBearing === wb ? undefined : wb,
-                                  })
-                                }
-                              >
-                                {wb}
-                              </ChipButton>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {showLoad("motionPermission") && (
-                        <div>
-                          <FieldLabel>Motion permission</FieldLabel>
-                          <SegmentedChoice
-                            ariaLabel="Motion permission"
-                            disabled={readOnly}
-                            value={tx.loadManagement?.motionPermission}
-                            options={MOTION_PERMISSION_OPTIONS}
-                            onChange={(motionPermission) => patchLoad({ motionPermission })}
-                          />
-                        </div>
-                      )}
-
-                      {showLoad("sling") && (
-                        <div>
-                          <FieldLabel>Sling / immobilizer</FieldLabel>
-                          <SegmentedChoice
-                            ariaLabel="Sling or immobilizer"
-                            disabled={readOnly}
-                            value={tx.loadManagement?.sling}
-                            options={SLING_OPTIONS}
-                            onChange={(sling) => patchLoad({ sling })}
-                          />
-                        </div>
-                      )}
-
-                      {showLoad("romLimit") && (
-                        <div>
-                          <FieldLabel htmlFor="lm-rom-limit">ROM limit</FieldLabel>
-                          <input
-                            id="lm-rom-limit"
-                            type="text"
-                            disabled={readOnly}
-                            value={tx.loadManagement?.romLimit ?? ""}
-                            onChange={(e) => patchLoad({ romLimit: e.target.value || undefined })}
-                            placeholder="e.g. 0–110° pain-free"
-                            className={assessmentInputCls}
-                          />
-                        </div>
-                      )}
-
-                      {showLoad("brace") && (
-                        <div>
-                          <FieldLabel htmlFor="lm-brace">Brace</FieldLabel>
-                          <input
-                            id="lm-brace"
-                            type="text"
-                            disabled={readOnly}
-                            value={tx.loadManagement?.brace ?? ""}
-                            onChange={(e) => patchLoad({ brace: e.target.value || undefined })}
-                            placeholder={bracePlaceholder}
-                            className={assessmentInputCls}
-                          />
-                        </div>
-                      )}
-
-                      {Boolean(tx.loadManagement?.liftCap) && (
-                        <div>
-                          <FieldLabel htmlFor="lm-lift-cap">Lifting / weight cap</FieldLabel>
-                          <input
-                            id="lm-lift-cap"
-                            type="text"
-                            disabled={readOnly}
-                            value={tx.loadManagement?.liftCap ?? ""}
-                            onChange={(e) => patchLoad({ liftCap: e.target.value || undefined })}
-                            placeholder="e.g. no lifting > 5 kg"
-                            className={assessmentInputCls}
-                          />
-                        </div>
-                      )}
-
-                      {(isTendonCtx || hasTendonData || (!readOnly && showAllLoadFields)) && (
-                        <>
-                          {(!readOnly || Boolean(tx.loadManagement?.painCeiling)) && (
-                            <div>
-                              <FieldLabel>Pain-monitoring ceiling</FieldLabel>
-                              <SegmentedChoice
-                                ariaLabel="Pain-monitoring ceiling"
-                                disabled={readOnly}
-                                value={tx.loadManagement?.painCeiling}
-                                options={PAIN_CEILING_OPTIONS}
-                                onChange={(painCeiling) => patchLoad({ painCeiling })}
-                              />
-                            </div>
-                          )}
-
-                          {(!readOnly || Boolean(tx.loadManagement?.volumeCap)) && (
-                            <div>
-                              <FieldLabel htmlFor="lm-volume-cap">Load / volume cap</FieldLabel>
-                              <input
-                                id="lm-volume-cap"
-                                type="text"
-                                disabled={readOnly}
-                                value={tx.loadManagement?.volumeCap ?? ""}
-                                onChange={(e) =>
-                                  patchLoad({ volumeCap: e.target.value || undefined })
-                                }
-                                placeholder="e.g. Heavy slow 3×/wk; avoid plyos if next-day AM pain ↑"
-                                className={assessmentInputCls}
-                              />
-                            </div>
-                          )}
-                        </>
-                      )}
-
-                      {showLoad("restrictions") && (
-                        <div className="tab:col-span-2">
-                          <FieldLabel htmlFor="lm-restrictions">
-                            Restrictions & precautions
-                          </FieldLabel>
-                          <input
-                            id="lm-restrictions"
-                            type="text"
-                            disabled={readOnly}
-                            value={tx.loadManagement?.restrictions ?? ""}
-                            onChange={(e) =>
-                              patchLoad({ restrictions: e.target.value || undefined })
-                            }
-                            placeholder={restrictionsPlaceholder}
-                            className={assessmentInputCls}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
             </div>
           </div>
 

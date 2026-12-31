@@ -215,7 +215,8 @@ export function buildPhaseReport(i: {
   if (moved) next.push(`Moved on to phase ${p.phase}: ${phaseDef(p.kind, p.phase).name}`);
   if (p.status === 'active') {
     const due = pathwayReminders({ pathway: p, episode: i.episode, today: i.noteDate }).find((r) => r.kind === 'phase_check');
-    if (due) next.push(`Testing due around ${reportDate(due.dueOn)}`);
+    // The date picked with "not yet" is already printed above.
+    if (due && due.dueOn !== p.clearance?.reviewOn) next.push(`Testing due around ${reportDate(due.dueOn)}`);
   }
 
   const metCount = gates.filter((g) => g.status === 'met').length;

@@ -347,7 +347,7 @@ describe('removing an extra region (fix 6)', () => {
       { name: 'Tibiofemoral', side: 'R', value: '3' },
       { name: 'Hip joint (femoroacetabular)', side: 'R', value: '2' },
     ];
-    p.objective.muscleLength = [{ name: 'Hip flexors (Thomas test)', side: 'R', value: 'Very tight' }];
+    p.objective.muscleLength = [{ name: 'Piriformis (FAIR position)', side: 'R', value: 'Very tight' }];
     p.objective.observation = [
       { finding: 'Muscle bulk', grade: 'Mild atrophy', where: { region: 'Hip', side: 'R', site: 'Glute med' } },
       { finding: 'Joint effusion', grade: 'Mild', where: { region: 'Knee', side: 'R' } },

@@ -93,6 +93,7 @@ import { NoTherapistsNotice } from './NoTherapistsNotice';
 import { AppointmentDetailsPanel } from '@/components/schedule/AppointmentDetailsPanel';
 import { ClosedDaysSheet } from '@/components/schedule/ClosedDaysSheet';
 import { AddToWaitlistSheet } from '@/components/schedule/AddToWaitlistSheet';
+import { CheckInSheet } from '@/components/schedule/CheckInSheet';
 import { FindTimePanel } from '@/components/schedule/FindTimePanel';
 import { MiniMonth, ScheduleRail, rangeLabel } from '@/components/schedule/ScheduleRail';
 import { TherapistColorSheet } from '@/components/schedule/TherapistColorPicker';
@@ -654,6 +655,7 @@ export function ScheduleBookingsView({
       setDeclined({ name: request.name, phone: request.phone, requestedFor: requestWants(request), doNotMessage: !canMessageRequest(request) });
     },
   });
+  const [checkInEnquiry, setCheckInEnquiry] = useState<AppointmentRequest | null>(null);
   const [pickAdmittedOpen, setPickAdmittedOpen] = useState(false);
   const [pendingWardSlot, setPendingWardSlot] = useState<SheetState | null>(null);
 
@@ -1660,6 +1662,15 @@ export function ScheduleBookingsView({
         appointments={allAppointments ?? []}
         sources={referralSources.active}
         onClose={() => setAddWaitlistOpen(false)}
+        onNext={(enquiry, step) => (step === 'book' ? enquiryActions.bookRequest(enquiry) : setCheckInEnquiry(enquiry))}
+      />
+      <CheckInSheet
+        open={checkInEnquiry !== null}
+        clinicId={clinic.id}
+        therapists={bookableRoster.filter((t) => t.active !== false)}
+        enquiry={checkInEnquiry}
+        countryCode={clinicCountryCode(clinic)}
+        onClose={() => setCheckInEnquiry(null)}
       />
 
       {undo && (

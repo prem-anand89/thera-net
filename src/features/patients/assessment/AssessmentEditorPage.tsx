@@ -1,3 +1,4 @@
+import { QuickViewContext } from './QuickView';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
@@ -57,7 +58,7 @@ import { ObjectiveSection } from './ObjectiveSection';
 import { PlanSection } from './PlanSection';
 import { SafetySection } from './SafetySection';
 import { useAssessmentEditor, type AssessmentSectionKey } from './useAssessmentEditor';
-import { patientAge } from '@/domain/athleteProfile';
+import { athleteLine, patientAge } from '@/domain/athleteProfile';
 
 const RAIL_STORAGE_KEY = 'theranet.assessment.railOpen';
 const PHONE_MAX_WIDTH = 743;
@@ -349,6 +350,9 @@ function AssessmentEditorInner({
   const fmWithData = hasFmData(editor.payload);
   const canRemoveFm = hasFm && !editor.readOnly;
   const inFm = editorView === 'fm' && hasFm;
+  // One form: extras wait behind a "+" in their own place until "Expand all" opens the whole form.
+  const [showAll, setShowAll] = useState(false);
+  const quick = !editor.readOnly && !showAll;
   const fmGradedCount = fmCounts(readFm(editor.payload)).graded;
   const fmCardsData = useMemo(() => fmCardHasData(editor.payload), [editor.payload]);
   const complaintSegments = useMemo(() => fmSegmentRows(editor.payload).length, [editor.payload]);
@@ -740,10 +744,12 @@ function AssessmentEditorInner({
   }
 
   function expandAllSections() {
+    setShowAll(true);
     setOpenSections(new Set(ALL_SECTION_KEYS));
   }
 
   function collapseAllSections() {
+    setShowAll(false);
     setOpenSections(new Set());
   }
 
@@ -2066,10 +2072,12 @@ function AssessmentEditorInner({
             readOnly={editor.readOnly}
             onAttachPathway={() => setPathwaySheetOpen(true)}
           />
+          <QuickViewContext.Provider value={quick}>
           <ConditionCard
             payload={editor.payload}
             onChange={editor.updatePayload}
             readOnly={editor.readOnly}
+            onOpenLimits={() => jumpTo('safety')}
             onAttachPathway={() => setPathwaySheetOpen(true)}
             episode={editor.episodeBatteryNotes}
             today={editor.fmVisitDate}
@@ -2083,6 +2091,7 @@ function AssessmentEditorInner({
             onSuggestFollowUp={(s) => setFollowUpSuggestion(s)}
             ageYears={patientAge(editor.patient, editor.fmVisitDate)}
           />
+          </QuickViewContext.Provider>
           {patientId && followUpSuggestion && (
             <FollowUpDialog
               open
@@ -2157,6 +2166,7 @@ function AssessmentEditorInner({
               visitKind="assessment"
             />
           )}
+          <QuickViewContext.Provider value={quick}>
           <div
             hidden={inFm}
             className={inFm ? 'hidden' : 'flex flex-col gap-2.5'}
@@ -2175,6 +2185,7 @@ function AssessmentEditorInner({
               onNext={!editor.readOnly ? () => goToNextSection('history') : undefined}
             >
               <ChiefComplaintSection
+                athlete={editor.patient.athleteProfile ? athleteLine(editor.patient.athleteProfile) : undefined}
                 payload={editor.payload}
                 previous={editor.previous ?? null}
                 intakeCondition={editor.patient.primaryCondition}
@@ -2188,6 +2199,7 @@ function AssessmentEditorInner({
                 previous={editor.previous ?? null}
                 onChange={editor.updatePayload}
                 readOnly={editor.readOnly}
+                today={editor.fmVisitDate}
               />
             </SectionShell>
 
@@ -2229,6 +2241,8 @@ function AssessmentEditorInner({
                 readOnly={editor.readOnly}
                 patientSex={editor.patient.sex}
                 last={editor.lastSafety}
+                previous={editor.previous ?? null}
+                today={editor.fmVisitDate}
                 consentDefaults={{ on: editor.fmVisitDate, today: editor.today, by: editor.myName }}
               />
             </SectionShell>
@@ -2301,6 +2315,7 @@ function AssessmentEditorInner({
                 visitDate={editor.visitDate ?? null}
                 onChange={editor.updatePayload}
                 readOnly={editor.readOnly}
+                onOpenSafety={() => jumpTo('safety')}
               />
             </SectionShell>
 
@@ -2323,6 +2338,7 @@ function AssessmentEditorInner({
               />
             </SectionShell>
           </div>
+          </QuickViewContext.Provider>
         </main>
 
         {/* Right collapsible rail / drawer / sheet */}

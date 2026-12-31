@@ -24,10 +24,10 @@ export function useReferralSources(clinicId: UUID): { all: ReferringSourceItem[]
 type UpdateOutcome = 'spoke' | 'no_reply' | 'wants_to_book' | 'not_going_ahead';
 
 const OUTCOMES: { value: UpdateOutcome; label: string; hint: string }[] = [
-  { value: 'spoke', label: 'Spoke, call again', hint: 'Still deciding' },
-  { value: 'no_reply', label: 'No reply', hint: 'Try again later' },
-  { value: 'wants_to_book', label: 'Wants to book', hint: 'Opens the booking screen' },
-  { value: 'not_going_ahead', label: 'Not going ahead', hint: 'Closes the enquiry' },
+  { value: 'spoke', label: 'Spoke, follow up', hint: 'Decision pending' },
+  { value: 'no_reply', label: 'No answer', hint: 'Try again later' },
+  { value: 'wants_to_book', label: 'Book appointment', hint: 'Opens the calendar' },
+  { value: 'not_going_ahead', label: 'Close enquiry', hint: 'Not proceeding' },
 ];
 
 type Reminder = 'tomorrow' | 'three_days' | 'week' | 'date' | 'none';
@@ -37,24 +37,24 @@ const REMINDERS: { value: Reminder; label: string; days?: number }[] = [
   { value: 'three_days', label: 'In 3 days', days: 3 },
   { value: 'week', label: 'In a week', days: 7 },
   { value: 'date', label: 'Pick a date' },
-  { value: 'none', label: 'No reminder' },
+  { value: 'none', label: 'No follow-up' },
 ];
 
 const SAVE_LABEL: Record<UpdateOutcome, string> = {
   spoke: 'Save',
   no_reply: 'Save',
   wants_to_book: 'Save and book',
-  not_going_ahead: 'Close enquiry',
+  not_going_ahead: 'Save and close',
 };
 
 /** For a question, the usual end is that it was answered, so the closing choice says that. */
-const QUESTION_CLOSE = { label: 'Nothing more needed', hint: 'Answered, or not going ahead' };
+const QUESTION_CLOSE = { label: 'Close enquiry', hint: 'Information provided' };
 
 /**
- * "Update": what happened with this person? One sheet for every outcome of a call. Spoke and No reply need a reminder
- * choice ("No reminder" is one), so nobody is dropped by leaving a box empty; an existing later reminder is offered
- * again rather than wiped. After No reply it offers a WhatsApp (its own tap, because browsers block a window opened
- * after a save). Wants to book saves the call, then opens booking. Not going ahead asks why and closes it.
+ * "Call outcome": one sheet for every outcome of a call. "Spoke, follow up" and "No answer" need a follow-up choice
+ * ("No follow-up" is one), so nobody is dropped by leaving a box empty; an existing later date is offered again rather
+ * than wiped. After No answer it offers a WhatsApp (its own tap, because browsers block a window opened after a save).
+ * Book appointment saves the call, then opens booking. Close enquiry asks why and closes it.
  * Online only.
  */
 export function UpdateEnquirySheet({
@@ -92,23 +92,23 @@ export function UpdateEnquirySheet({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  /** No reply is saved and the WhatsApp is on offer. */
+  /** No answer is saved and the WhatsApp is on offer. */
   const [missedCallSaved, setMissedCallSaved] = useState(false);
 
   const asksReminder = outcome === 'spoke' || outcome === 'no_reply';
-  // Until staff choose: No reply means try tomorrow; Spoke keeps the reminder already set, if there is one.
+  // Until staff choose: No answer means try tomorrow; Spoke keeps the reminder already set, if there is one.
   const reminder = pickedReminder ?? (outcome === 'no_reply' ? 'tomorrow' : outcome === 'spoke' && current ? 'date' : null);
   const wants = question ? topicLabel(request.topic) ?? KIND_LABEL.general : awaitingWants(request, today);
   const last = contactLine(request);
 
   function problem(): string | null {
-    if (!outcome) return 'Choose what happened.';
+    if (!outcome) return 'Select an outcome.';
     if (outcome === 'not_going_ahead') {
       if (!reason) return 'Choose why you are closing it.';
       if (reason === 'other' && !note.trim()) return 'Add a note for Other.';
     }
     if (asksReminder) {
-      if (!reminder) return 'Choose when to call again, or No reminder.';
+      if (!reminder) return 'Select a follow-up date.';
       if (reminder === 'date' && !date) return 'Pick a date.';
       if (reminder === 'date' && date < today) return 'Pick today or a later date.';
     }
@@ -177,9 +177,9 @@ export function UpdateEnquirySheet({
         }
       >
         <p className="text-sm text-[var(--ink)]">
-          {request.name} did not answer. {next ? `You will be reminded to call again on ${shortDay(next)}.` : 'No reminder is set.'}
+          {request.name} did not answer. {next ? `Follow-up is set for ${shortDay(next)}.` : 'No follow-up date is set.'}
         </p>
-        <p className="mt-1 text-sm text-[var(--muted)]">Want to let them know you tried to call?</p>
+        <p className="mt-1 text-sm text-[var(--muted)]">Send a WhatsApp message about the missed call?</p>
       </SheetDialog>
     );
   }
@@ -187,7 +187,7 @@ export function UpdateEnquirySheet({
   return (
     <SheetDialog
       open
-      title={`What happened with ${request.name}?`}
+      title={`Call outcome: ${request.name}`}
       onClose={onClose}
       busy={busy}
       error={error}
@@ -229,7 +229,7 @@ export function UpdateEnquirySheet({
         </div>
       )}
 
-      <div className="mt-3 grid grid-cols-2 gap-2" role="group" aria-label="What happened">
+      <div className="mt-3 grid grid-cols-2 gap-2" role="group" aria-label="Call outcome">
         {OUTCOMES.map((o) => (question && o.value === 'not_going_ahead' ? { ...o, ...QUESTION_CLOSE } : bookedNote && o.value === 'wants_to_book' ? { ...o, hint: 'Books another appointment' } : o)).map(({ value, label, hint }) => (
           <button
             key={value}
@@ -253,8 +253,8 @@ export function UpdateEnquirySheet({
 
       {asksReminder && (
         <div className="mt-4">
-          <p className="text-xs font-medium text-[var(--muted)]">Remind me to call again</p>
-          <div className="mt-1.5 flex flex-wrap gap-2" role="group" aria-label="Remind me to call again">
+          <p className="text-xs font-medium text-[var(--muted)]">Next follow-up</p>
+          <div className="mt-1.5 flex flex-wrap gap-2" role="group" aria-label="Next follow-up">
             {REMINDERS.map(({ value, label }) => (
               <button key={value} type="button" className={`${filterChip(reminder === value)} pointer-coarse:min-h-10 pointer-coarse:px-3`} aria-pressed={reminder === value} onClick={() => setPickedReminder(value)}>
                 {label}
@@ -264,8 +264,8 @@ export function UpdateEnquirySheet({
           {reminder === 'date' && (
             <input type="date" aria-label="Reminder date" min={today} className={`${inputCls} mt-2 sm:w-48`} value={date} onChange={(event) => setDate(event.target.value)} />
           )}
-          {reminder === 'none' && <p className="mt-1.5 text-xs text-[var(--muted)]">Nobody will be reminded, and the enquiry closes by itself later.</p>}
-          {current && reminder !== 'date' && <p className="mt-1.5 text-xs text-[var(--muted)]">This replaces the reminder for {shortDay(current)}.</p>}
+          {reminder === 'none' && <p className="mt-1.5 text-xs text-[var(--muted)]">Without a date, the enquiry closes automatically later.</p>}
+          {current && reminder !== 'date' && <p className="mt-1.5 text-xs text-[var(--muted)]">This replaces the follow-up on {shortDay(current)}.</p>}
         </div>
       )}
 
@@ -467,7 +467,7 @@ export function useEnquiryActions({
   therapists: { id: UUID; name: string }[];
   onBook: (request: AppointmentRequest) => void;
   onClosed?: (request: AppointmentRequest) => void;
-  /** Opens the WhatsApp for a row; offered after No reply. */
+  /** Opens the WhatsApp for a row; offered after No answer. */
   onMessage?: (request: AppointmentRequest) => void;
   /** False when this number belongs to a patient who asked not to be messaged. */
   canMessage?: (request: AppointmentRequest) => boolean;

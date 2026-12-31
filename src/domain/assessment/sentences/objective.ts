@@ -216,7 +216,7 @@ export function objectiveSentence(p: AssessmentPayloadV14, mode: 'fold' | 'print
   );
   const otherCount =
     countDistinctWithValue(obj.jointMobility, (r) => r.name, namedHasValue) +
-    countDistinctWithValue(obj.muscleLength, (r) => r.name, namedHasValue) +
+    countDistinctWithValue(obj.muscleLength, (r) => r.name, (r) => namedHasValue(r) || Boolean(r.note?.trim())) +
     countDistinctWithValue(obj.functionalScreen, (r) => r.name, namedHasValue);
 
   const counted = [

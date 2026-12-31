@@ -1,7 +1,9 @@
+import { useQuickFold } from './QuickView';
 import { useEffect, useId, useMemo, useState } from 'react';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import {
   ATHLETE_NUMBER_RANGES,
+  athleteLine,
   LEG_DOMINANCE,
   parseAthleteNumber,
   POSITION_MAX_LENGTH,
@@ -16,11 +18,14 @@ import {
   type LegDominance,
   type SeasonPhase,
 } from '@/domain/athleteProfile';
+import { formatDateDMY } from '@/domain/fiscalYear';
+import { CONFIGS } from '@/domain/sports/aclTemplate';
+import { daysBetween, weeksSinceSurgery } from '@/domain/sports/time';
 import { unlockedPacks, type PacksPatient } from '@/domain/sports/packs';
 import { PARTICIPATION_LABELS, PARTICIPATION_STATUSES, type ParticipationStatus } from '@/domain/sports/participation';
 import { toFriendlyMessage } from '@/lib/errors';
 import { commitAthleteProfile, syncAthleteLatest } from './athleteProfileSave';
-import { assessmentInputCls, Block, ChipButton, FieldRow } from './AssessmentControls';
+import { assessmentInputCls, Block, ChipButton, FieldRow, revealChipSmCls } from './AssessmentControls';
 
 const LEG_LABELS: Record<LegDominance, string> = { right: 'Right', left: 'Left', both: 'Both' };
 const SEASON_LABELS: Record<SeasonPhase, string> = {
@@ -59,6 +64,35 @@ function draftFrom(p: AthleteProfile | null | undefined): Draft {
   };
 }
 
+/** Quick picks for the position; anything else is typed. */
+const POSITIONS: Readonly<Record<string, readonly string[]>> = {
+  athletics: ['Sprints', 'Middle distance', 'Long distance', 'Jumps', 'Throws'],
+  badminton: ['Singles', 'Doubles'],
+  basketball: ['Guard', 'Forward', 'Center'],
+  cricket: ['Batter', 'Fast bowler', 'Spin bowler', 'All-rounder', 'Wicketkeeper'],
+  football: ['Goalkeeper', 'Defender', 'Midfielder', 'Winger', 'Striker'],
+  hockey: ['Goalkeeper', 'Defender', 'Midfielder', 'Forward'],
+  kabaddi: ['Raider', 'Defender', 'All-rounder'],
+  tennis: ['Singles', 'Doubles'],
+  volleyball: ['Setter', 'Hitter', 'Middle blocker', 'Libero'],
+};
+
+/** The target event against today, and against the usual earliest return after ACL surgery. A note, never a block. */
+function targetLine(p: AthleteProfile, payload: AssessmentPayloadV14, today: string | undefined): { text: string; amber: boolean } | null {
+  const e = p.targetEvent;
+  if (!e?.name) return null;
+  const days = e.date && today ? daysBetween(today, e.date) : null;
+  if (!e.date || days === null) return { text: `Target: ${e.name}`, amber: false };
+  const when = `${e.name}, ${formatDateDMY(e.date)}`;
+  if (days < 0) return { text: `Target event has passed: ${when}`, amber: true };
+  const ahead = days < 14 ? `in ${days} day${days === 1 ? '' : 's'}` : `in ${Math.floor(days / 7)} weeks`;
+  const pathway = payload.pathway;
+  const floor = pathway ? CONFIGS[pathway.kind].floorMonths : null;
+  const months = pathway && floor !== null ? weeksSinceSurgery(pathway.surgeryDate, e.date)?.months : undefined;
+  if (floor !== null && months !== undefined && months < floor) return { text: `Target: ${when} (${ahead}), ${months} months after surgery. The usual earliest is ${floor}.`, amber: true };
+  return { text: `Target: ${when} (${ahead})`, amber: false };
+}
+
 /**
  * The Athlete block inside the Chief complaint section, shown only when the Sport pack is unlocked. It edits the
  * profile on the PATIENT (one profile serves every episode) and keeps a snapshot in the note (`athleteSnapshot`),
@@ -72,7 +106,10 @@ export function AthleteBlock({
   previous,
   onChange,
   readOnly,
+  today,
 }: {
+  /** The note's clinic date. */
+  today?: string;
   payload: AssessmentPayloadV14;
   patient: (PacksPatient & { id: string; athleteProfile?: AthleteProfile | null }) | null | undefined;
   previous?: AssessmentPayloadV14 | null;
@@ -93,6 +130,7 @@ export function AthleteBlock({
   const [errors, setErrors] = useState<Partial<Record<DraftKey, string>>>({});
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const fold = useQuickFold(false);
 
   // The patient record can change under us (front desk edit, our own save, the shank box on the Strength card): follow it.
   useEffect(() => {
@@ -189,6 +227,7 @@ export function AthleteBlock({
   }
 
   const dis = readOnly;
+  const positions = POSITIONS[base.sport.trim().toLowerCase()] ?? [];
   const textField = (key: DraftKey, id: string, props: Record<string, unknown>, onBlur: () => void) => (
     <input
       id={id}
@@ -207,6 +246,46 @@ export function AthleteBlock({
         {errors[key]}
       </p>
     ) : null;
+
+  const participationChips = (
+    <div role="group" aria-label="Participation now" className="flex flex-wrap gap-1.5">
+      {PARTICIPATION_STATUSES.map((st: ParticipationStatus) => (
+        <ChipButton
+          key={st}
+          selected={payload.participation === st}
+          disabled={dis}
+          onClick={() =>
+            onChange((prev) => {
+              const { participation: _old, ...rest } = prev;
+              void _old;
+              return prev.participation === st ? rest : { ...rest, participation: st };
+            })
+          }
+        >
+          {PARTICIPATION_LABELS[st]}
+        </ChipButton>
+      ))}
+    </div>
+  );
+  const target = targetLine(base, payload, today);
+
+  if (fold.folded && !readOnly) {
+    const line = [athleteLine(base), base.seasonPhase ? SEASON_LABELS[base.seasonPhase] : ''].filter(Boolean).join(' · ');
+    return (
+      <div data-testid="athlete-block" className="mt-3 space-y-2 border-t border-[var(--border)] pt-3">
+        <p className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="font-semibold text-[var(--muted)]">Athlete</span>
+          <span className="text-[var(--ink)]">{line}</span>
+          <button type="button" onClick={fold.open} className={revealChipSmCls}>+ Season, training & target event</button>
+        </p>
+        {target && <p data-testid="athlete-target" className={`w-fit rounded-md px-2 py-1 text-sm ${target.amber ? 'bg-[var(--amber-light)] text-[var(--amber-strong)]' : 'text-[var(--ink)]'}`}>{target.text}</p>}
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-[var(--muted)]">Playing now</span>
+          {participationChips}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div data-testid="athlete-block" className="mt-3 border-t-2 border-[var(--teal)]/30">
@@ -231,6 +310,15 @@ export function AthleteBlock({
         </FieldRow>
         <FieldRow label="Position" htmlFor={fid('position')}>
           {textField('position', fid('position'), { type: 'text', maxLength: POSITION_MAX_LENGTH, placeholder: 'Optional' }, savePosition)}
+          {!readOnly && positions.length > 0 && (
+            <div role="group" aria-label="Common positions" className="mt-1.5 flex flex-wrap gap-1.5">
+              {positions.map((p) => (
+                <ChipButton key={p} selected={base.position === p} onClick={() => commit((cur) => { const { position: _old, ...rest } = cur; void _old; return cur.position === p ? rest : { ...rest, position: p }; })}>
+                  {p}
+                </ChipButton>
+              ))}
+            </div>
+          )}
         </FieldRow>
         <FieldRow label="Leg dominance">
           <div role="group" aria-label="Leg dominance" className="flex flex-wrap gap-1.5">
@@ -295,6 +383,7 @@ export function AthleteBlock({
           </div>
           {errLine('targetName')}
           {errLine('targetDate')}
+          {target && <p className={`mt-1 text-xs ${target.amber ? 'text-[var(--amber-strong)]' : 'text-[var(--muted)]'}`}>{target.text}</p>}
         </FieldRow>
         <FieldRow label="Usual training (before the injury)">
           <div className="flex flex-wrap items-start gap-3">
@@ -315,24 +404,7 @@ export function AthleteBlock({
           </div>
         </FieldRow>
         <FieldRow label="Participation now">
-          <div role="group" aria-label="Participation now" className="flex flex-wrap gap-1.5">
-            {PARTICIPATION_STATUSES.map((st: ParticipationStatus) => (
-              <ChipButton
-                key={st}
-                selected={payload.participation === st}
-                disabled={dis}
-                onClick={() =>
-                  onChange((prev) => {
-                    const { participation: _old, ...rest } = prev;
-                    void _old;
-                    return prev.participation === st ? rest : { ...rest, participation: st };
-                  })
-                }
-              >
-                {PARTICIPATION_LABELS[st]}
-              </ChipButton>
-            ))}
-          </div>
+          {participationChips}
         </FieldRow>
         {!readOnly && (
           <p aria-live="polite" className="mt-2 text-xs text-[var(--muted)]">

@@ -98,6 +98,54 @@ describe('who gets reminders', () => {
   });
 });
 
+describe('after a return-to-sport decision', () => {
+  const decided = (over: Record<string, unknown>) => ({ outcome: 'not_yet', date: '2026-09-01', by: 'AK', at: '2026-09-01T08:00:00Z', ...over }) as PathwayRecord['clearance'];
+  const p4 = (over: Partial<PathwayRecord> = {}) => base({
+    phase: 4, surgeryDate: '2025-11-03', events: [{ type: 'phase_confirmed', date: '2026-08-20', phase: 4 }],
+    clearance: decided({ reviewOn: '2026-10-20' }), ...over,
+  });
+  const cleared = (over: Record<string, unknown> = {}, p: Partial<PathwayRecord> = {}) => base({
+    status: 'cleared', phase: 5, clearance: decided({ outcome: 'cleared', level: 'sport', reviewOn: '2026-10-20', ...over }), ...p,
+  });
+  const phaseCheck = (p: PathwayRecord, today: string, e = ep()) => at(p, today, e).find((x) => x.kind === 'phase_check')?.dueOn;
+
+  it('"not yet, test again on" uses the date the therapist picked, not 28 days', () => {
+    expect(phaseCheck(p4(), '2026-09-02')).toBe('2026-10-20');
+    expect(phaseCheck(p4(), '2026-11-02')).toBe('2026-10-20');
+    expect(phaseCheck(p4({ clearance: decided({ note: 'More strength' }) }), '2026-09-02')).toBe('2026-09-17');
+  });
+
+  it('a test in between keeps the date; testing around it starts the usual interval again', () => {
+    const early = ep(note('a', '2026-09-15', tests(hop(80, 100))));
+    expect(phaseCheck(p4(), '2026-09-16', early)).toBe('2026-10-20');
+    const done = ep(note('a', '2026-10-15', tests(hop(95, 100))));
+    expect(phaseCheck(p4(), '2026-10-16', done)).toBe('2026-11-12');
+  });
+
+  it('session 2 waits for that date, and a step taken after the decision ends it', () => {
+    const e = ep(note('a', '2026-08-30', tests(hop(80, 100))));
+    expect(at(p4(), '2026-09-05', e).some((x) => x.kind === 'rts_session_2')).toBe(false);
+    const back = { kind: 'step_back', phase: 4, toPhase: 3, at: '2026-09-10T08:00:00Z' } as never;
+    expect(phaseCheck(p4({ confirmations: [back] }), '2026-09-12')).toBe('2026-10-08');
+    expect(phaseCheck(p4({ phase: 3 }), '2026-09-12')).toBe('2026-09-17');
+  });
+
+  it('a cleared athlete is reminded of the planned review, until it is long past', () => {
+    expect(kinds(at(cleared(), '2026-09-05'))).toEqual(['clearance_review:Return-to-sport review due']);
+    expect(kinds(at(cleared({ outcome: 'cleared_with_limits', limits: 'No matches' }), '2026-09-05'))).toEqual(['clearance_review:Review of the return-to-sport limits due']);
+    expect(at(cleared(), '2027-01-19')).toHaveLength(1);
+    expect(at(cleared({}, { surgeryDate: undefined }), '2027-01-20')).toEqual([]);
+    expect(at(cleared({ reviewOn: undefined }), '2026-09-05')).toEqual([]);
+  });
+
+  it('and of the 12-month questionnaires only', () => {
+    const p = cleared({ reviewOn: undefined }, { surgeryDate: '2025-11-03' });
+    expect(at(p, '2026-10-20')).toEqual([]);
+    expect(kinds(at(p, '2026-11-05'))).toEqual(['questionnaire:KOOS due (12 months)', 'questionnaire:IKDC due (12 months)', 'questionnaire:ACL-RSI due (12 months)']);
+    expect(kinds(at(p, '2026-11-05', ep(withScore('a', '2026-11-01', 'koos', 90))))).not.toContain('questionnaire:KOOS due (12 months)');
+  });
+});
+
 describe('suggestedFollowUp', () => {
   const r = [
     { kind: 'phase_check' as const, dueOn: '2026-09-29', label: 'Testing due' },

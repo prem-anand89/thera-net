@@ -168,7 +168,7 @@ export function pastFlexionLimit(p: Pick<PathwayRecord, 'limits'>, angle: number
 }
 
 /** Knee tests that load a healing repair. */
-const STRESSES_REPAIR = /mcmurray|valgus stress/i;
+const STRESSES_REPAIR = /mcmurray|valgus stress|thessaly/i;
 
 /** Tests not to suggest in the first 12 weeks after a meniscus repair. They can still be added by name. */
 export function testsHeldAfterRepair(p: PathwayRecord | null | undefined, tests: readonly string[], onDate: string): string[] {

@@ -4,10 +4,12 @@ import type {
   EnquiryCloseReason,
   EnquiryContactResult,
   EnquiryKind,
+  EnquiryMode,
   EnquiryTopic,
   UUID,
   WorkingHours,
 } from '@/domain/types';
+import type { EnquiryNextStep } from '@/domain/enquiry';
 import type { TimeOfDay } from '@/domain/waitlistMatch';
 import { getSupabase } from '@/lib/supabase';
 import { openPatientWhatsAppChat } from '@/lib/pdfShare';
@@ -198,6 +200,56 @@ export const bookingService = {
     if (error) throw new Error(error.message);
     syncEngine.schedule(0);
     return data as UUID;
+  },
+
+  /**
+   * A new enquiry with its next step, in one call (`record_enquiry`): the contact is recorded, and it is given a
+   * follow-up date or closed. Book and Check in leave it due today until `confirm_booking_slot` or `enquiryCheckedIn`
+   * marks it booked.
+   */
+  async recordEnquiry(params: {
+    clinicId: UUID;
+    kind: EnquiryKind;
+    name: string;
+    phone: string;
+    next: EnquiryNextStep;
+    followUpOn?: string | null;
+    contactMode?: EnquiryMode | null;
+    preferredTherapistId?: UUID | null;
+    notes?: string | null;
+    preferredDate?: string | null;
+    preferredTimeOfDay?: TimeOfDay | 'any' | null;
+    referringSourceId?: UUID | null;
+    topic?: EnquiryTopic | null;
+  }): Promise<UUID> {
+    const supabase = supabaseOrThrow();
+    const general = params.kind === 'general';
+    const { data, error } = await supabase.rpc('record_enquiry', {
+      p_clinic_id: params.clinicId,
+      p_kind: params.kind,
+      p_name: params.name,
+      p_phone: params.phone,
+      p_next: params.next,
+      p_follow_up_on: params.next === 'follow_up' ? params.followUpOn ?? null : null,
+      p_contact_mode: params.contactMode ?? null,
+      p_preferred_therapist_id: general ? null : params.preferredTherapistId ?? null,
+      p_notes: params.notes ?? null,
+      p_preferred_date: general ? null : params.preferredDate ?? null,
+      p_preferred_time_of_day: general ? null : params.preferredTimeOfDay ?? null,
+      p_referring_source_id: params.referringSourceId ?? null,
+      p_topic: general ? params.topic ?? null : null,
+    });
+    if (error) throw new Error(error.message);
+    syncEngine.schedule(0);
+    return data as UUID;
+  },
+
+  /** The person from this enquiry was checked in at the desk: the enquiry is booked with that appointment. */
+  async enquiryCheckedIn(requestId: UUID, appointmentId: UUID): Promise<void> {
+    const supabase = supabaseOrThrow();
+    const { error } = await supabase.rpc('enquiry_checked_in', { p_request_id: requestId, p_appointment_id: appointmentId });
+    if (error) throw new Error(error.message);
+    syncEngine.schedule(0);
   },
 
   /** Every contact recorded for an enquiry, newest first. Online only (read through a server call, not synced). */

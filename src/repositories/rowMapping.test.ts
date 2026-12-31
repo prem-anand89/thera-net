@@ -78,6 +78,7 @@ describe('rowMapping (enquiry columns on appointment_requests)', () => {
       kind: 'general',
       referring_source_id: 's1',
       topic: 'fees',
+      contact_mode: 'whatsapp',
       first_contact_at: '2026-12-19T10:00:00Z',
       last_contact_result: 'no_reply',
       last_contact_at: '2026-12-19T10:00:00Z',
@@ -90,7 +91,7 @@ describe('rowMapping (enquiry columns on appointment_requests)', () => {
       closed_by: null,
     });
     expect(r).toMatchObject({
-      kind: 'general', referringSourceId: 's1', topic: 'fees', firstContactAt: '2026-12-19T10:00:00Z',
+      kind: 'general', referringSourceId: 's1', topic: 'fees', contactMode: 'whatsapp', firstContactAt: '2026-12-19T10:00:00Z',
       lastContactResult: 'no_reply', lastContactBy: 'u1', lastContactNote: 'Voicemail', followUpOn: '2026-12-21', closedReason: 'cost',
     });
   });

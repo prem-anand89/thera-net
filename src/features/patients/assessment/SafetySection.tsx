@@ -14,6 +14,7 @@ import {
   SegmentedChoice,
   useRevealFocus,
 } from './AssessmentControls';
+import { LimitsBlock } from './LimitsBlock';
 import { toneClasses } from './assessmentColours';
 
 /** Unpressed gates look like any other unselected pill: a tint or a tick here read as "already screened". */
@@ -83,7 +84,12 @@ export function SafetySection({
   patientSex,
   last,
   consentDefaults,
+  previous,
+  today,
 }: {
+  previous?: AssessmentPayloadV14 | null;
+  /** The note's clinic date, for limits that end. */
+  today?: string;
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   readOnly: boolean;
@@ -581,6 +587,8 @@ export function SafetySection({
           </div>
         </FieldRow>
       </Block>
+
+      {today && <LimitsBlock payload={payload} previous={previous} today={today} onChange={onChange} readOnly={readOnly} />}
 
       {(consentDefaults || payload.consent) && (
         <Block title="Consent" testId="safety-block-consent">

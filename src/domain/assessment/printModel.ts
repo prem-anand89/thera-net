@@ -539,6 +539,7 @@ function romExamRow(movement: string, rows: RomRowV14[]): ExamRow | null {
       const items = [
         trimmed(row.endFeel) ? `${trimmed(row.endFeel).toLowerCase()} end-feel` : '',
         trimmed(row.painNote),
+        row.limitedBy?.length ? `likely limited by ${row.limitedBy.map((x) => x.toLowerCase()).join(', ')}` : '',
       ].filter(Boolean);
       if (!items.length) return [];
       return [
