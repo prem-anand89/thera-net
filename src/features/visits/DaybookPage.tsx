@@ -1,15 +1,18 @@
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState, useEffect, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/lib/db';
 import { useClinic } from '@/app/clinicContext';
 import { useDepartment } from '@/app/DepartmentContext';
 import { paymentsForDepartment, advancesForDepartment } from '@/domain/departmentMoney';
+import { departmentOf, DEPARTMENT_LABELS, type Department } from '@/domain/departments';
+import { totalsByPlace, type DaybookMethod } from '@/domain/dayClose';
+import { CloseDayCard } from './CloseDayCard';
 import { repos } from '@/services';
 import { localDateTime } from '@/domain/schedule';
 import { useToday } from '@/lib/useToday';
 import { formatAmount } from '@/domain/money';
 import { formatDateDMY, currentWeekRange } from '@/domain/fiscalYear';
-import { th, td, tdNum, thNum, SectionCard, Pill, chipSelectChevron, linkChip } from '@/components/ui';
+import { th, td, tdNum, thNum, SectionCard, Pill, chipSelectChevron, filterChip, linkChip } from '@/components/ui';
 import { paymentMethodLabel } from '@/domain/paymentMethods';
 import { DatePresetBar, DAYBOOK_DATE_PRESETS, type DatePreset } from '@/components/DatePresetBar';
 import { methodMatchesFilter } from './daybookFilters';
@@ -23,7 +26,11 @@ const toIsoDate = (d: Date) =>
 
 export function DaybookPage() {
   const clinic = useClinic();
-  const { department } = useDepartment();
+  const { department, departments } = useDepartment();
+  // Every place this person can open, together, or only the one picked in the top bar.
+  const [allPlaces, setAllPlaces] = useState(false);
+  const together = allPlaces && departments.length > 1;
+  const places = useMemo<Department[]>(() => (together ? departments : [department]), [together, departments, department]);
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
   const therapistNameById = useMemo(
     () => new Map((therapists ?? []).map((t) => [t.id, t.name])),
@@ -38,7 +45,7 @@ export function DaybookPage() {
   const [methodFilter, setMethodFilter] = useState<'all' | 'cash' | 'upi' | 'card' | 'other' | 'partner'>('all');
   const [typeFilter, setTypeFilter] = useState<'all' | 'Bill Payment' | 'Advance Deposit' | 'Refund'>('all');
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const { canChangePayments } = usePermissions();
+  const { canChangePayments, canCloseDay } = usePermissions();
   const [opened, setOpened] = useState<{ of: PaymentsOf; patientName: string } | null>(null);
   const changeButton = (t: { visitId?: string; patientId?: string; patientName: string }) =>
     canChangePayments && (
@@ -122,18 +129,18 @@ export function DaybookPage() {
 
   const visitById = useMemo(() => new Map((data.visits ?? []).map((v) => [v.id, v])), [data.visits]);
   const deptPayments = useMemo(
-    () => paymentsForDepartment(department, data.payments ?? [], visitById),
-    [department, data.payments, visitById]
+    () => places.flatMap((d) => paymentsForDepartment(d, data.payments ?? [], visitById)),
+    [places, data.payments, visitById]
   );
   const deptAdvances = useMemo(
-    () => advancesForDepartment(department, data.advances ?? []),
-    [department, data.advances]
+    () => places.flatMap((d) => advancesForDepartment(d, data.advances ?? [])),
+    [places, data.advances]
   );
 
   const therapistHandovers = useMemo(() => {
-    if (department !== 'home') return [];
+    if (!places.includes('home')) return [];
     const map = new Map<string, { therapistId: string; therapistName: string; cash: number; upi: number; card: number; other: number; total: number; count: number }>();
-    for (const p of deptPayments) {
+    for (const p of paymentsForDepartment('home', deptPayments, visitById)) {
       if (p.advanceId || p.method === 'partner') continue;
       const visit = visitById.get(p.visitId);
       const tId = visit?.therapistId ?? 'unassigned';
@@ -149,16 +156,15 @@ export function DaybookPage() {
       map.set(tId, cur);
     }
     return Array.from(map.values()).sort((a, b) => b.total - a.total);
-  }, [department, deptPayments, visitById, therapistNameById]);
+  }, [places, deptPayments, visitById, therapistNameById]);
 
   const totalHandover = useMemo(
     () => therapistHandovers.reduce((sum, h) => sum + h.total, 0),
     [therapistHandovers]
   );
 
-  const { cash, upi, card, other, partner, total, transactions } = useMemo(() => {
-    let cash = 0, upi = 0, card = 0, other = 0, partner = 0;
-    const transactions: { id: string; date: string; patientName: string; type: string; method: string; amount: number; notes: string; visitId?: string; patientId?: string }[] = [];
+  const transactions = useMemo(() => {
+    const transactions: { id: string; place: Department; date: string; patientName: string; type: string; method: string; amount: number; notes: string; visitId?: string; patientId?: string }[] = [];
 
     const patientNameById = new Map((data.patients ?? []).map((p) => [p.id, p.name]));
 
@@ -166,12 +172,6 @@ export function DaybookPage() {
     for (const p of deptPayments) {
       if (p.advanceId) continue;
       const amt = p.amountPaise;
-      if (p.method === 'cash') cash += amt;
-      else if (p.method === 'upi') upi += amt;
-      else if (p.method === 'card') card += amt;
-      else if (p.method === 'partner') partner += amt;
-      else other += amt;
-
       const visit = visitById.get(p.visitId);
       const pId = visit?.patientId;
       const pName = pId ? (patientNameById.get(pId) ?? 'Unknown') : 'Unknown';
@@ -193,6 +193,7 @@ export function DaybookPage() {
 
       transactions.push({
         id: p.id,
+        place: departmentOf(visit),
         date: p.receivedDate,
         patientName: pName,
         type: p.refundOf ? 'Refund' : 'Bill Payment',
@@ -206,15 +207,10 @@ export function DaybookPage() {
     // 2. New Advances collected
     for (const a of deptAdvances) {
       const amt = a.amountPaise;
-      if (a.method === 'cash') cash += amt;
-      else if (a.method === 'upi') upi += amt;
-      else if (a.method === 'card') card += amt;
-      else if (a.method === 'partner') partner += amt;
-      else other += amt;
-
       const pName = patientNameById.get(a.patientId) ?? 'Unknown';
       transactions.push({
         id: a.id,
+        place: a.department === 'home' || a.department === 'ward' ? a.department : 'clinic',
         date: a.receivedDate,
         patientName: pName,
         type: a.refundOf ? 'Refund' : 'Advance Deposit',
@@ -226,10 +222,16 @@ export function DaybookPage() {
     }
 
     transactions.sort((a, b) => b.date.localeCompare(a.date));
-
-    // `total` is money that reached the clinic; what the partner collected is shown on its own line.
-    return { cash, upi, card, other, partner, total: cash + upi + card + other, transactions };
+    return transactions;
   }, [deptPayments, deptAdvances, data.patients, visitById]);
+
+  // One column a place, and a total when there is more than one. Totals are money that reached the clinic; what the
+  // partner collected is on its own line.
+  const columns = useMemo(() => totalsByPlace(transactions, places), [transactions, places]);
+  const sumOf = (m: DaybookMethod) => columns.reduce((sum, c) => sum + c.totals[m], 0);
+  const other = sumOf('other');
+  const partner = sumOf('partner');
+  const total = columns.reduce((sum, c) => sum + c.collected, 0);
 
   const activeFilterCount = [methodFilter !== 'all', typeFilter !== 'all'].filter(Boolean).length;
   const filteredTransactions = useMemo(() => {
@@ -247,6 +249,21 @@ export function DaybookPage() {
       return true;
     });
   }, [transactions, query, methodFilter, typeFilter]);
+
+  // Closing is for one day that has come.
+  const oneDay = from === to && from !== '' && from <= todayIso;
+  const methodRow = (label: ReactNode, method: DaybookMethod, quiet = false) => (
+    <tr className="border-b border-[var(--border)] group hover:bg-[var(--paper)]">
+      <td className={quiet ? `${td} text-[var(--muted)]` : td}>{label}</td>
+      {together &&
+        columns.map((c) => (
+          <td key={c.place} className={quiet ? `${tdNum} text-[var(--muted)]` : tdNum}>
+            {formatAmount(c.totals[method])}
+          </td>
+        ))}
+      <td className={quiet ? `${tdNum} text-[var(--muted)]` : tdNum}>{formatAmount(sumOf(method))}</td>
+    </tr>
+  );
 
   return (
     <div className="space-y-6">
@@ -282,6 +299,16 @@ export function DaybookPage() {
               value={to}
               onChange={(e) => setTo(e.target.value)}
             />
+          </div>
+        )}
+        {departments.length > 1 && (
+          <div role="group" aria-label="Places" className="flex items-center gap-1.5">
+            <button type="button" aria-pressed={!together} className={filterChip(!together)} onClick={() => setAllPlaces(false)}>
+              {DEPARTMENT_LABELS[department]} only
+            </button>
+            <button type="button" aria-pressed={together} className={filterChip(together)} onClick={() => setAllPlaces(true)}>
+              All places
+            </button>
           </div>
         )}
         <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
@@ -337,61 +364,46 @@ export function DaybookPage() {
         </div>
       )}
 
-      <div className="max-w-xl">
+      <div className={`grid items-start gap-4 ${canCloseDay && oneDay ? 'tab:grid-cols-[minmax(0,1fr)_20rem]' : together ? '' : 'max-w-xl'}`}>
         <SectionCard title={`Collections for ${from === to ? formatDateDMY(from) : `${formatDateDMY(from)} – ${formatDateDMY(to)}`}`}>
           <div className="overflow-x-auto">
-            <table className="w-full table-fixed text-sm">
-              <colgroup>
-                <col className="w-3/5" />
-                <col className="w-2/5" />
-              </colgroup>
+            <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-[var(--border)]">
                   <th className={th}>Payment Method</th>
-                  <th className={thNum}>Amount</th>
+                  {together && columns.map((c) => <th key={c.place} className={thNum}>{DEPARTMENT_LABELS[c.place]}</th>)}
+                  <th className={thNum}>{together ? 'Total' : 'Amount'}</th>
                 </tr>
               </thead>
               <tbody>
-                <tr className="border-b border-[var(--border)] group hover:bg-[var(--paper)]">
-                  <td className={td}>Cash</td>
-                  <td className={tdNum}>{formatAmount(cash)}</td>
-                </tr>
-                <tr className="border-b border-[var(--border)] group hover:bg-[var(--paper)]">
-                  <td className={td}>UPI</td>
-                  <td className={tdNum}>{formatAmount(upi)}</td>
-                </tr>
-                <tr className="border-b border-[var(--border)] group hover:bg-[var(--paper)]">
-                  <td className={td}>Card</td>
-                  <td className={tdNum}>{formatAmount(card)}</td>
-                </tr>
-                {other !== 0 && (
-                  <tr className="border-b border-[var(--border)] group hover:bg-[var(--paper)]">
-                    <td className={td}>Other (Bank/Cheque)</td>
-                    <td className={tdNum}>{formatAmount(other)}</td>
-                  </tr>
-                )}
-                {partner !== 0 && (
-                  <tr className="border-b border-[var(--border)] group hover:bg-[var(--paper)]">
-                    <td className={`${td} text-[var(--muted)]`}>
-                      {department === 'ward' ? 'Hospital partner clearance' : paymentMethodLabel('partner', clinic)}
+                {methodRow('Cash', 'cash')}
+                {methodRow('UPI', 'upi')}
+                {methodRow('Card', 'card')}
+                {(other !== 0 || columns.some((c) => c.totals.other !== 0)) && methodRow('Other (Bank/Cheque)', 'other')}
+                {(partner !== 0 || columns.some((c) => c.totals.partner !== 0)) &&
+                  methodRow(
+                    <>
+                      {!together && department === 'ward' ? 'Hospital partner clearance' : paymentMethodLabel('partner', clinic)}
                       <span className="block text-xs">Not in your drawer — settled with them later</span>
-                    </td>
-                    <td className={`${tdNum} text-[var(--muted)]`}>{formatAmount(partner)}</td>
-                  </tr>
-                )}
+                    </>,
+                    'partner',
+                    true
+                  )}
               </tbody>
               <tfoot>
                 <tr>
                   <td className="py-3 px-3 text-right font-semibold text-[var(--ink)]">Total Collected</td>
+                  {together && columns.map((c) => <td key={c.place} className={`${tdNum} font-semibold`}>{formatAmount(c.collected)}</td>)}
                   <td className="py-3 px-3 text-right text-base font-bold text-[var(--ink)]">{formatAmount(total)}</td>
                 </tr>
               </tfoot>
             </table>
           </div>
         </SectionCard>
+        {canCloseDay && oneDay && <CloseDayCard day={from} place={together ? 'all' : department} showPlace={departments.length > 1} expectedPaise={sumOf('cash')} />}
       </div>
 
-      {department === 'home' && (
+      {places.includes('home') && (
         <div className="max-w-xl">
           <SectionCard title="To hand over">
             <div className="overflow-x-auto">
@@ -455,6 +467,7 @@ export function DaybookPage() {
               <col className="w-28" />
               <col className="w-48" />
               <col className="w-36" />
+              {together && <col className="w-20" />}
               <col className="w-24" />
               <col className="w-32" />
               <col />
@@ -465,6 +478,7 @@ export function DaybookPage() {
                 <th className={th}>Date</th>
                 <th className={th}>Patient</th>
                 <th className={th}>Type</th>
+                {together && <th className={th}>Place</th>}
                 <th className={th}>Mode</th>
                 <th className={thNum}>Amount</th>
                 <th className={th}>Notes</th>
@@ -481,6 +495,7 @@ export function DaybookPage() {
                       {t.type}
                     </Pill>
                   </td>
+                  {together && <td className={td}>{DEPARTMENT_LABELS[t.place]}</td>}
                   <td className={td}>{t.method === '—' ? '—' : methodText(t.method)}</td>
                   <td className={tdNum}>{formatAmount(t.amount)}</td>
                   <td className={`${td} text-[var(--muted)] whitespace-normal break-words leading-snug`} title={t.notes}>{t.notes || '—'}</td>
@@ -489,7 +504,7 @@ export function DaybookPage() {
               ))}
               {filteredTransactions.length === 0 && (
                 <tr>
-                  <td colSpan={canChangePayments ? 7 : 6} className="py-8 text-center text-[var(--muted)]">
+                  <td colSpan={(canChangePayments ? 7 : 6) + (together ? 1 : 0)} className="py-8 text-center text-[var(--muted)]">
                     {transactions.length === 0 ? 'No transactions in this period.' : 'No transactions match filters.'}
                   </td>
                 </tr>
@@ -511,6 +526,7 @@ export function DaybookPage() {
                 </div>
                 <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted)]">
                   <Pill tone="slate">{formatDateDMY(t.date)}</Pill>
+                  {together && <Pill tone="slate">{DEPARTMENT_LABELS[t.place]}</Pill>}
                   <Pill tone="slate">{t.method === '—' ? '—' : methodText(t.method)}</Pill>
                   <Pill tone={t.type === 'Advance Deposit' ? 'amber' : t.type === 'Refund' ? 'rust' : t.type === 'Price Top-up' ? 'teal' : 'green'}>
                     {t.type}

@@ -7,7 +7,7 @@ import { latestPathwayNote } from '@/domain/assessment/freshAssessment';
 import { upcastToV14 } from '@/domain/assessment/upcast';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { athleteLine, type AthleteProfile, type LegDominance, type SeasonPhase } from '@/domain/athleteProfile';
-import { formatDateDM } from '@/domain/fiscalYear';
+import { formatDateDMOrYear } from '@/domain/fiscalYear';
 import { isAclPathwayEnabled } from '@/domain/sports/aclSwitch';
 import { clearanceLevelLabel, clearanceOutcomeLabel } from '@/domain/sports/clearance';
 import { BASE_PHASES, keyTiles, phaseDef, type TileDef, type TileValue } from '@/domain/sports/aclTemplate';
@@ -202,7 +202,7 @@ export function AthleteCard({
           {profile?.targetEvent?.name && (
             <p className="text-xs text-[var(--muted)]">
               Target: {profile.targetEvent.name}
-              {profile.targetEvent.date ? ` (${formatDateDM(profile.targetEvent.date)})` : ''}
+              {profile.targetEvent.date ? ` (${formatDateDMOrYear(profile.targetEvent.date)})` : ''}
             </p>
           )}
         </div>
@@ -235,7 +235,7 @@ export function AthleteCard({
           {clearanceOutcomeLabel(pathway.clearance.outcome)}
           {pathway.clearance.level ? ` · ${clearanceLevelLabel(pathway.clearance.level).toLowerCase()}` : ''}
           {pathway.clearance.limits ? ` · limits: ${pathway.clearance.limits}` : ''}
-          {pathway.clearance.reviewOn ? ` · ${pathway.clearance.outcome === 'not_yet' ? 'test again' : 'review'} ${formatDateDM(pathway.clearance.reviewOn)}` : ''}
+          {pathway.clearance.reviewOn ? ` · ${pathway.clearance.outcome === 'not_yet' ? 'test again' : 'review'} ${formatDateDMOrYear(pathway.clearance.reviewOn)}` : ''}
         </p>
       )}
       {reinjured && <p className="text-xs font-medium text-[var(--ink)]" data-testid="athlete-reinjury">{reinjured}</p>}

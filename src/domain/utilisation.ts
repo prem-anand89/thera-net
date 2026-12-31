@@ -1,10 +1,10 @@
-import { addDays, isClosedDay, workingIntervals, type ClinicHoursInput } from './schedule';
+import { addDays, isClosedDay, workingIntervals, type ClinicHoursInput, type Interval } from './schedule';
 import type { Visit, VisitItem, WorkingHours } from './types';
 import { therapistMinutes, treatedTherapists } from './visitLines';
 
 /**
  * A visit as utilisation sees it. Visits with live service lines (`items`) count each therapist's
- * minutes from those lines; visits without keep the legacy "one slot x share" rule.
+ * minutes from those lines; visits without count the sitting (the appointment's length, else one slot) x share.
  */
 export type UtilisationVisit = Pick<Visit, 'therapistId' | 'visitDate' | 'sharedTherapistId' | 'sharedPct'> & {
   /** The visit's service lines (soft-deleted ones are ignored). */
@@ -25,6 +25,11 @@ export type UtilisationInput = {
   closedDates: { closedDate: string; label: string | null }[];
   /** Each logged visit counts as one slot of this length. */
   slotMinutes: number;
+  /**
+   * The time they were there to work on a date, with past hours, leave, closed days and their time at the clinic already
+   * taken into account (`loadUtilisationDays`). Without it: `workingHours` on every day that is not closed.
+   */
+  workingOn?: (date: string) => Interval[];
   /** Today's date and minutes-since-midnight: later days are skipped and today only counts elapsed time. */
   asOf?: { date: string; minutes: number };
 };
@@ -34,9 +39,9 @@ export type Utilisation = {
   availableMinutes: number;
   /** workedMinutes / availableMinutes; null when nothing was available. */
   ratio: number | null;
-  /** Visit time logged on days off or closed days — real work, but not counted against capacity. */
+  /** Visit time logged on days off, leave or closed days: real work, but not counted against capacity. */
   offHoursMinutes: number;
-  /** No personal hours set, so the clinic's booking hours were used as capacity. */
+  /** No shift hours set, so there is no figure for them: they are left out of the clinic's, and shown without one. */
   usesClinicHours: boolean;
   /** Distinct days in the range (up to asOf) where this therapist logged at least one visit/line. */
   activeDays?: number;
@@ -77,7 +82,7 @@ export function therapistUtilisation(input: UtilisationInput): Utilisation {
     const minutes =
       items.length > 0
         ? therapistMinutes(items, v.therapistId, input.therapistId, v.sittingMinutes ?? input.slotMinutes)
-        : visitShare(v, input.therapistId) * input.slotMinutes;
+        : visitShare(v, input.therapistId) * (v.sittingMinutes ?? input.slotMinutes);
     if (minutes <= 0) continue;
     byDate.set(v.visitDate, (byDate.get(v.visitDate) ?? 0) + minutes);
   }
@@ -91,8 +96,11 @@ export function therapistUtilisation(input: UtilisationInput): Utilisation {
     if (input.asOf && date > input.asOf.date) break;
     const worked = byDate.get(date) ?? 0;
     if (worked > 0) activeDays += 1;
-    const closed = isClosedDay(date, input.closedWeekdays, input.closedDates).closed;
-    const intervals = closed ? [] : workingIntervals(input.workingHours, date, input.clinicHours);
+    const intervals = input.workingOn
+      ? input.workingOn(date)
+      : isClosedDay(date, input.closedWeekdays, input.closedDates).closed
+        ? []
+        : workingIntervals(input.workingHours, date, input.clinicHours);
     const elapsedTo = input.asOf && date === input.asOf.date ? input.asOf.minutes : Infinity;
     const available = intervals.reduce(
       (sum, w) => sum + Math.max(0, Math.min(w.end, elapsedTo) - w.start),

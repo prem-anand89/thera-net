@@ -334,7 +334,7 @@ export function MonthRegister({
             {checks.length > CHECKS_SHOWN && <span className="px-1 text-xs text-[var(--muted)]">and {checks.length - CHECKS_SHOWN} more</span>}
           </div>
         )}
-        <div ref={box} className="max-h-[75vh] overflow-auto rounded-2xl bg-[var(--surface)] [--names:10rem] tab:[--names:13rem]">
+        <div ref={box} className="max-h-[75dvh] overflow-auto rounded-2xl bg-[var(--surface)] [--names:10rem] tab:[--names:13rem]">
           <table
             className="w-full table-fixed border-separate border-spacing-0 text-xs"
             style={{ minWidth: `calc(var(--names) + ${register.days.reduce((n, d) => n + (d.date > todayDate ? DAY_AHEAD : DAY), HOURS)}rem)` }}

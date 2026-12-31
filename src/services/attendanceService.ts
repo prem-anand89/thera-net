@@ -86,6 +86,8 @@ const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 const kindOf = (v: unknown): 'therapist' | 'staff' | null => (v === 'therapist' || v === 'staff' ? v : null);
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
 const mismatchKindOf = (v: unknown): MismatchKind | null => (v === 'visit_no_clock' || v === 'appt_outside_clock' || v === 'clocked_no_visit' ? v : null);
+/** A long span is asked for in weeks (see `day`). */
+const WEEK_MS = 7 * 86_400_000;
 const rows = (data: unknown): Row[] => (Array.isArray(data) ? (data as Row[]) : []);
 
 const toSession = (r: Row): AttendanceSession => ({
@@ -112,7 +114,15 @@ export const attendanceService = {
   /** Every session overlapping [from, to) (at most 62 days); a night shift that began yesterday is included. */
   async day(clinicId: UUID, from: string, to: string): Promise<AttendanceSession[]> {
     needOnline('Attendance needs a connection.');
-    return rows(await call('attendance_day', { p_clinic: clinicId, p_from: from, p_to: to })).map(toSession);
+    // The server answers at most 1,000 rows, so a long span is read a week at a time. A session across two weeks comes twice.
+    const found = new Map<string, AttendanceSession>();
+    const end = Date.parse(to);
+    const spans: [string, string][] = [];
+    for (let at = Date.parse(from); at < end; at += WEEK_MS) spans.push([new Date(at).toISOString(), at + WEEK_MS >= end ? to : new Date(at + WEEK_MS).toISOString()]);
+    if (spans.length <= 2) return rows(await call('attendance_day', { p_clinic: clinicId, p_from: from, p_to: to })).map(toSession);
+    const parts = await Promise.all(spans.map(([a, b]) => call('attendance_day', { p_clinic: clinicId, p_from: a, p_to: b })));
+    for (const s of parts.flatMap((p) => rows(p)).map(toSession)) found.set(s.sessionId, s);
+    return [...found.values()].sort((a, b) => a.startedAt.localeCompare(b.startedAt));
   },
 
   /** Sessions still marked "needs a check" in the last `days` days (default 60, at most 120), however old. */

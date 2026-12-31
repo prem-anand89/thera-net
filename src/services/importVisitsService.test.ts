@@ -366,6 +366,30 @@ describe('importVisitsService.commit', () => {
     fake = makeFakeRepos();
   });
 
+  it('imported again after stopping half way, adds only what is missing and rejoins the package', async () => {
+    const rows = [
+      makeRow({ sheet: 'April', sheetRowIndex: 0 }),
+      // The same patient twice on one day for the same service is two visits, not a repeat.
+      makeRow({ sheet: 'April', sheetRowIndex: 1 }),
+      ...[1, 2, 3].map((n) => makeRow({ sheet: 'April', sheetRowIndex: n + 1, dateRaw: new Date(2026, 3, n + 5), serviceNameRaw: `Physio ${n}/5`, billAmountRupees: n === 1 ? 3500 : 0 })),
+    ];
+    const svc = createImportVisitsService(fake.repos);
+    const first = await svc.commit(await svc.preview(rows, 'clinic-1'), {}, 'clinic-1');
+    expect(first).toMatchObject({ visitsCreated: 5, alreadyImported: 0 });
+    const packages = () => new Set([...fake.visits.values()].map((v) => v.packageGroupId).filter(Boolean)).size;
+    expect(packages()).toBe(1);
+
+    // The connection dropped after three: the last two were never written.
+    const written = [...fake.visits.values()].sort((a, b) => a.visitDate.localeCompare(b.visitDate));
+    for (const v of written.slice(3)) fake.visits.delete(v.id);
+    const again = await svc.commit(await svc.preview(rows, 'clinic-1'), {}, 'clinic-1');
+    expect(again).toMatchObject({ visitsCreated: 2, alreadyImported: 3, patientsCreated: 0 });
+    expect(fake.visits.size).toBe(5);
+    expect(packages()).toBe(1);
+
+    expect(await svc.commit(await svc.preview(rows, 'clinic-1'), {}, 'clinic-1')).toMatchObject({ visitsCreated: 0, alreadyImported: 5 });
+  });
+
   it('creates a new patient and a visit whose split matches computeVisitSplit', async () => {
     const svc = createImportVisitsService(fake.repos);
     const preview = await svc.preview([makeRow({ sheet: 'April', sheetRowIndex: 0 })], 'clinic-1');

@@ -16,6 +16,8 @@ import { filterChip, LoadingRows, Pill, SectionCard, pillAccent, pillSmAccent, p
 import { IssueInvoiceDialog, type IssueInvoiceTarget } from '@/components/IssueInvoiceDialog';
 import { AddPatientSheet } from '@/features/patients/AddPatientSheet';
 import { AdmissionSheet } from '@/features/patients/AdmissionSheet';
+import { DischargeSheet } from '@/features/patients/DischargeSheet';
+import { askConfirm } from '@/lib/notify';
 import { AdmitPatientPicker } from './AdmitPatientPicker';
 
 export interface InpatientsCardProps {
@@ -61,6 +63,7 @@ export function InpatientsCard({ viewTherapistId }: InpatientsCardProps = {}) {
   const [addingPatient, setAddingPatient] = useState(false);
   const [admitting, setAdmitting] = useState<Patient | null>(null);
   const [editingStay, setEditingStay] = useState<{ stay: Admission; patient: Patient } | null>(null);
+  const [discharging, setDischarging] = useState<{ stay: Admission; patient: Patient; bill: IssueInvoiceTarget | null } | null>(null);
   const [invoicingStay, setInvoicingStay] = useState<IssueInvoiceTarget | null>(null);
   const [selectedWard, setSelectedWard] = useState<string>('all');
 
@@ -166,6 +169,33 @@ export function InpatientsCard({ viewTherapistId }: InpatientsCardProps = {}) {
     if (activeWard === 'all') return groups;
     return groups.filter((g) => g.key === activeWard);
   }, [groups, activeWard]);
+
+  /** What a bill for this stay covers, or null when there is nothing to bill here. */
+  const stayBill = (row: (typeof rows)[number]): IssueInvoiceTarget | null =>
+    canBill && canBillInpatientStay(clinic) && row.unbilledSessions.length > 0 && row.unbilledPaise > 0
+      ? {
+          visitId: row.unbilledSessions[0].id,
+          visitIds: row.unbilledSessions.map((v) => v.id),
+          patientId: row.patient.id,
+          patientLabel: row.patient.name,
+          serviceLabel: `Inpatient stay, ${row.unbilledSessions.length} session${row.unbilledSessions.length === 1 ? '' : 's'}`,
+          isPackage: false,
+          alreadyCollected: false,
+        }
+      : null;
+
+  // The same question the patient page asks after a discharge.
+  async function offerDischargeBill(bill: IssueInvoiceTarget | null) {
+    if (!bill) return;
+    const n = bill.visitIds?.length ?? 1;
+    const now = await askConfirm({
+      title: 'Discharge bill',
+      message: `Generate the bill for the ${n} session${n === 1 ? '' : 's'} on this stay now?`,
+      confirmLabel: 'Generate bill',
+      cancelLabel: 'Bill later',
+    });
+    if (now) setInvoicingStay(bill);
+  }
 
   const canAdmit = entitlements.can('inpatient');
   if (!wardOn || (data && data.stays.length === 0 && !canAdmit)) return null;
@@ -350,28 +380,19 @@ export function InpatientsCard({ viewTherapistId }: InpatientsCardProps = {}) {
                               >
                                 Edit stay
                               </button>
-                              {canBill &&
-                                canBillInpatientStay(clinic) &&
-                                row.unbilledSessions.length > 0 &&
-                                row.unbilledPaise > 0 && (
-                                  <button
-                                    type="button"
-                                    className={pillSmNeutral}
-                                    onClick={() =>
-                                      setInvoicingStay({
-                                        visitId: row.unbilledSessions[0].id,
-                                        visitIds: row.unbilledSessions.map((v) => v.id),
-                                        patientId: row.patient.id,
-                                        patientLabel: row.patient.name,
-                                        serviceLabel: `Inpatient stay, ${row.unbilledSessions.length} session${row.unbilledSessions.length === 1 ? '' : 's'}`,
-                                        isPackage: false,
-                                        alreadyCollected: false,
-                                      })
-                                    }
-                                  >
-                                    Bill stay
-                                  </button>
-                                )}
+                              <button
+                                type="button"
+                                className={pillSmNeutral}
+                                aria-label={`Discharge ${row.patient.name}`}
+                                onClick={() => setDischarging({ stay: row.stay, patient: row.patient, bill: stayBill(row) })}
+                              >
+                                Discharge
+                              </button>
+                              {stayBill(row) && (
+                                <button type="button" className={pillSmNeutral} onClick={() => setInvoicingStay(stayBill(row))}>
+                                  Bill stay
+                                </button>
+                              )}
                               <Link
                                 to="/visits/new"
                                 search={{
@@ -429,6 +450,15 @@ export function InpatientsCard({ viewTherapistId }: InpatientsCardProps = {}) {
           onClose={() => setEditingStay(null)}
           patient={editingStay.patient}
           stay={editingStay.stay}
+        />
+      )}
+      {discharging && (
+        <DischargeSheet
+          open
+          onClose={() => setDischarging(null)}
+          patient={discharging.patient}
+          stay={discharging.stay}
+          onDischarged={() => void offerDischargeBill(discharging.bill)}
         />
       )}
       {invoicingStay && (

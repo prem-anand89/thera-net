@@ -181,12 +181,12 @@ describe('utilisation from service lines', () => {
     expect(run('t2', [v]).workedMinutes).toBe(0);
   });
 
-  it('legacy visits keep today’s utilisation exactly', () => {
+  it('a visit without service lines counts one slot, or its appointment when that is known, and is still shared', () => {
     const legacy = visit('2026-10-12', { sharedTherapistId: 't2', sharedPct: 40 });
     expect(run('t1', [legacy]).workedMinutes).toBeCloseTo(18);
     expect(run('t2', [legacy]).workedMinutes).toBeCloseTo(12);
-    const allDeleted = visit('2026-10-12', { items: [line({ deleted: true })], sittingMinutes: 90 });
-    expect(run('t1', [allDeleted]).workedMinutes).toBe(30);
+    const booked = visit('2026-10-12', { items: [line({ deleted: true })], sittingMinutes: 90 });
+    expect(run('t1', [booked]).workedMinutes).toBe(90);
   });
 });
 

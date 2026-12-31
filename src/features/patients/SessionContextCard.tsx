@@ -7,7 +7,7 @@ import { chipSelect, chipSelectChevron, linkChip } from '@/components/ui';
 import type { ClinicalPicture } from '@/domain/assessment/clinicalPicture';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { safetyAlerts } from '@/domain/assessment/safetyAlerts';
-import { formatDateDM } from '@/domain/fiscalYear';
+import { formatDateDMOrYear } from '@/domain/fiscalYear';
 import { limitLine, openLimits } from '@/domain/sports/limits';
 import type { PathwayRecord } from '@/domain/sports/pathway';
 import type { Problem } from '@/domain/problems';
@@ -96,7 +96,7 @@ export function SessionContextCard({
             {picture.region ? ` · ${picture.region}` : ''}
           </p>
           <p className="mt-0.5 text-[var(--muted)]">
-            {[picture.phase, `Assessed ${formatDateDM(picture.asOf)}`].filter(Boolean).join(' · ')}
+            {[picture.phase, `Assessed ${formatDateDMOrYear(picture.asOf)}`].filter(Boolean).join(' · ')}
           </p>
           {picture.reassessDue && (
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--amber)]/35 bg-[var(--amber-light)] px-2.5 py-1.5 text-[var(--amber-strong)]">
@@ -135,7 +135,7 @@ export function SessionContextCard({
           <p className="mt-0.5 font-medium">
             {picture.loadStatus.text}{' '}
             <span className="font-normal text-[var(--muted)]">
-              ({formatDateDM(picture.loadStatus.date)})
+              ({formatDateDMOrYear(picture.loadStatus.date)})
             </span>
           </p>
         </div>
@@ -181,7 +181,7 @@ export function SessionContextCard({
       {previousSession && (
         <div>
           <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">
-            Last visit ({formatDateDM(previousSession.clinicalDate ?? previousSession.note.updatedAt.slice(0, 10))})
+            Last visit ({formatDateDMOrYear(previousSession.clinicalDate ?? previousSession.note.updatedAt.slice(0, 10))})
           </p>
           <p className="mt-0.5 text-[var(--ink)]">
             {[
@@ -212,7 +212,7 @@ export function SessionContextCard({
             {picture.goals.map((g, i) => (
               <li key={`${g.description}-${i}`}>
                 • {g.description}
-                {g.targetDate ? <span className="text-[var(--muted)]"> ({formatDateDM(g.targetDate)})</span> : null}
+                {g.targetDate ? <span className="text-[var(--muted)]"> ({formatDateDMOrYear(g.targetDate)})</span> : null}
               </li>
             ))}
           </ul>

@@ -207,12 +207,13 @@ async function resolveRecipients(req: SendRequest, tz: string, now: Date): Promi
     if (!personName) return NOTHING;
     const details = { personName, startDate: r.start_date as string, endDate: r.end_date as string, requestId: r.id as string };
     if (req.kind === 'leave_request') {
-      if (r.status !== 'pending') return NOTHING;
+      // 'withdrawn' reaches here only for leave that had been approved (`end_leave` says so): it was already planned around.
+      if (r.status !== 'pending' && r.status !== 'withdrawn') return NOTHING;
       // Admins and managers decide; the person who asked never gets their own request pushed back to them.
       const { data: deciders } = await admin
         .from('clinic_members').select('user_id').eq('clinic_id', req.clinic_id).in('role', ['admin', 'manager']);
       const userIds = (deciders ?? []).map((m) => m.user_id as string).filter((id) => id !== r.requested_by);
-      return { userIds, sameDay: false, build: () => buildLeavePayload({ kind: 'leave_request', ...details }) };
+      return { userIds, sameDay: false, build: () => buildLeavePayload({ kind: 'leave_request', withdrawn: r.status === 'withdrawn', ...details }) };
     }
     const outcome = r.status === 'approved' || r.status === 'rejected' || r.status === 'cancelled' ? (r.status as 'approved' | 'rejected' | 'cancelled') : null;
     // No login, still pending, or the person made the change themselves: nothing to send.

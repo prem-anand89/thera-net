@@ -152,6 +152,12 @@ Deno.test('leave request names the person and the dates, never the type or reaso
   assertEquals(p.tag, 'leave-r1');
 });
 
+Deno.test('approved leave taken back says the person will be in', () => {
+  const p = buildLeavePayload({ kind: 'leave_request', withdrawn: true, personName: 'Asha', startDate: '2026-12-21', endDate: '2026-12-23', requestId: 'r1' });
+  assertEquals(p.title, 'Leave withdrawn');
+  assertEquals(p.body, 'Asha will be in after all, 21–23 Dec');
+});
+
 Deno.test('leave decision tells the person how it ended and opens My leave', () => {
   const base = { kind: 'leave_decision' as const, personName: 'Asha', startDate: '2026-12-30', endDate: '2027-01-02', requestId: 'r2' };
   assertEquals(buildLeavePayload({ ...base, outcome: 'approved' }).body, 'Your leave, 30 Dec – 2 Jan, is approved');

@@ -4,7 +4,8 @@ import { BackLink } from '@/components/BackLink';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { useSession } from '@/app/useSession';
-import { clinicStaffService } from '@/services';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { clinicStaffService, repos } from '@/services';
 import type { ClinicStaff } from '@/domain/clinicStaff';
 import { therapistColor } from '@/components/schedule/scheduleColors';
 import { clinicToday, clinicCountryCode, clinicTimezone } from '@/domain/clinicRegion';
@@ -16,6 +17,9 @@ import { toFriendlyMessage } from '@/lib/errors';
 import { leaveService } from '@/services/leaveService';
 import { deskService, type OpenSession } from '@/services/deskService';
 import { telHref } from '@/features/hep/programRows';
+import { alsoAwayNames, bookedOnLeave } from '@/features/leave/leaveImpact';
+import { shortWarning } from '@/features/team/approvals/LeaveApprovals';
+import { notify } from '@/lib/notify';
 import { LeaveSheet } from '@/features/leave/LeaveSheet';
 import { LEAVE_CHANGED_EVENT } from '@/features/leave/useTeamLeaveNav';
 import { useLeaveLookup } from '@/features/leave/useLeaveLookup';
@@ -130,6 +134,8 @@ export function PersonView({
   const [logOpen, setLogOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [leave, setLeave] = useState<LeaveRequest[] | null>(null);
+  /** Everyone's leave, to say who else is away before this person's request is approved. */
+  const [allLeave, setAllLeave] = useState<LeaveRequest[]>([]);
   const [leaveError, setLeaveError] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
   const [openNow, setOpenNow] = useState<OpenSession[] | null>(null);
@@ -176,6 +182,7 @@ export function PersonView({
     if (!showLeave) return;
     try {
       const all = await leaveService.list(clinic.id);
+      setAllLeave(all);
       setLeave(all.filter((r) => (therapist ? r.therapistId === therapist.id : r.staffId === staff?.id)));
       setLeaveError(null);
     } catch (e) {
@@ -241,11 +248,18 @@ export function PersonView({
 
   const year = today.slice(0, 4);
   const approvedThisYear = (leave ?? []).filter((r) => r.status === 'approved' && r.startDate.slice(0, 4) === year);
-  const leaveDaysThisYear = approvedThisYear.reduce((sum, r) => sum + r.days, 0);
+  // Taken = days that have come. Leave approved for later shows as "next away" until then.
+  const takenDays = (r: LeaveRequest) => r.dayList.reduce((sum, d) => sum + (d.date <= today && d.date.slice(0, 4) === year ? (d.part === 'full' ? 1 : 0.5) : 0), 0);
+  const leaveDaysThisYear = approvedThisYear.reduce((sum, r) => sum + takenDays(r), 0);
   const byType = new Map<LeaveRequest['leaveType'], number>();
-  for (const r of approvedThisYear) byType.set(r.leaveType, (byType.get(r.leaveType) ?? 0) + r.days);
+  for (const r of approvedThisYear) if (takenDays(r) > 0) byType.set(r.leaveType, (byType.get(r.leaveType) ?? 0) + takenDays(r));
   const upcoming = (leave ?? []).filter((r) => r.status === 'approved' && r.endDate >= today).sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
   const pending = (leave ?? []).filter((r) => r.status === 'pending');
+  // The same three facts Approvals shows before leave is approved: cover, who else is away, what is booked.
+  const hasPending = pending.length > 0;
+  const appointments = useLiveQuery(() => (hasPending ? repos.appointments.listByClinic(clinic.id) : []), [clinic.id, hasPending]);
+  const nameOfLeave = (r: LeaveRequest) => leavePeople?.find((p) => p.key === (r.therapistId ? `t:${r.therapistId}` : `s:${r.staffId}`))?.label ?? r.personName ?? 'Someone';
+  const bookedFor = (r: LeaveRequest) => (appointments ? bookedOnLeave(r, appointments, clinicTimezone(clinic), leavePerson?.workingOn).length : 0);
   const recent = (leave ?? []).slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 4);
 
   const staffCanBeToggled = Boolean(staff) && (canAdmin || canManageHr) && !isOwnStaffRow;
@@ -270,8 +284,10 @@ export function PersonView({
   async function decide(r: LeaveRequest, approve: boolean) {
     setDeciding(r.id);
     setPageError(null);
+    const toMove = approve ? bookedFor(r) : 0;
     try {
       await leaveService.decide(r.id, approve, undefined, r.updatedAt);
+      if (toMove > 0) notify.info(`Leave approved. ${toMove} ${toMove === 1 ? 'appointment' : 'appointments'} to move: open the Leave tab and tap this leave.`);
       window.dispatchEvent(new Event(LEAVE_CHANGED_EVENT));
       await loadLeave();
     } catch (e) {
@@ -448,6 +464,11 @@ export function PersonView({
                 <span>
                   Leave request · {leaveRangeLabel(r.startDate, r.endDate)} · {leaveTypeShortLabel(r.leaveType, india)}
                   {r.reason ? <span className="text-[var(--muted)]"> · “{r.reason}”</span> : null}
+                  <LeaveClash
+                    short={shortWarning(r, allLeave, leavePeople ?? [], clinic.minTherapistsIn ?? null)}
+                    away={alsoAwayNames(r, allLeave, nameOfLeave)}
+                    booked={bookedFor(r)}
+                  />
                 </span>
                 <span className="flex gap-2">
                   <button type="button" className={pillSmNeutral} disabled={deciding === r.id} onClick={() => void decide(r, false)}>
@@ -672,5 +693,21 @@ export function PersonView({
         <LeaveSheet open={logOpen} clinic={clinic} people={[leavePerson]} mode="log" onClose={() => setLogOpen(false)} onSaved={() => { setLogOpen(false); void loadLeave(); window.dispatchEvent(new Event(LEAVE_CHANGED_EVENT)); }} />
       )}
     </div>
+  );
+}
+
+/** What approving this leave would run into, in the words Approvals uses. Nothing to say, nothing shown. */
+function LeaveClash({ short, away, booked }: { short: string | null; away: string[]; booked: number }) {
+  if (!short && away.length === 0 && booked === 0) return null;
+  return (
+    <span className="mt-1 block space-y-0.5 text-xs text-[var(--amber-strong)]">
+      {short && <span className="block">{short}</span>}
+      {away.length > 0 && <span className="block">Also away: {away.join(', ')}</span>}
+      {booked > 0 && (
+        <span className="block">
+          {booked} {booked === 1 ? 'appointment is' : 'appointments are'} booked on these days.
+        </span>
+      )}
+    </span>
   );
 }

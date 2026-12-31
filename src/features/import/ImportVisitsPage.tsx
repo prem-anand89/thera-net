@@ -42,7 +42,7 @@ export function ImportVisitsPage() {
       const rawRows = await extractHistoricalRows(file);
       if (rawRows.length === 0) {
         setError(
-          'No visit rows found. Expected month tabs named April/May/June with a Date/Patients/MRNO/Service Name/Bill Amount header row.'
+          'No visits found. Each tab needs a month as its name (April, May 2026) and the columns Date, Patients, MRNO, Therapist, Service Name and Bill Amount.'
         );
         return;
       }
@@ -172,6 +172,7 @@ export function ImportVisitsPage() {
             <li>{stage.summary.patientsReused} existing patients reused</li>
             <li>{stage.summary.visitsCreated} visits created</li>
             <li>{stage.summary.rowsSkipped} rows skipped</li>
+            {stage.summary.alreadyImported > 0 && <li>{stage.summary.alreadyImported} visits were already here, so they were left as they are</li>}
           </ul>
           <div className="mt-4 flex gap-2">
             <Link to="/ledger" className={btnPrimary}>

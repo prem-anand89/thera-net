@@ -18,6 +18,7 @@ import { withOpenDays } from '@/domain/operatingHours';
 import { LetterheadPreview } from './LetterheadPreview';
 import { clampBufferHours } from './shiftUtils';
 import { toFriendlyMessage } from '@/lib/errors';
+import { askConfirm } from '@/lib/notify';
 import { isValidUpiVpa } from '@/domain/upiPay';
 import { useClinicSectionForm, SectionSaveBar, SavedIndicator, SwitchRow } from './settingsShared';
 
@@ -1186,6 +1187,21 @@ export function PaymentsSection({ onDirtyChange }: { onDirtyChange: (dirty: bool
     await saveFieldNow({ upiQrPath: path } as Partial<PaymentsFields>);
   }
 
+  async function removeUpiQr() {
+    setError(null);
+    if (!(form.upiVpa ?? '').trim() && form.upiQrEnabled) {
+      setError('Add a UPI ID first, or turn UPI QR off. Without either, patients would have nothing to scan.');
+      return;
+    }
+    const yes = await askConfirm({
+      title: 'Remove the QR image?',
+      message: 'Patients will scan a code made from your UPI ID instead.',
+      confirmLabel: 'Remove image',
+      destructive: true,
+    });
+    if (yes) await saveFieldNow({ upiQrPath: null } as Partial<PaymentsFields>);
+  }
+
   async function savePayments() {
     const vpa = (form.upiVpa ?? '').trim();
     if (form.upiQrEnabled && vpa && !isValidUpiVpa(vpa)) {
@@ -1249,6 +1265,11 @@ export function PaymentsSection({ onDirtyChange }: { onDirtyChange: (dirty: bool
                     onChange={(e) => e.target.files?.[0] && void uploadUpiQr(e.target.files[0])}
                   />
                   {qrPreviewUrl && <img src={qrPreviewUrl} alt="Uploaded clinic UPI QR" className="mt-2 h-24 w-24 object-contain" />}
+                  {form.upiQrPath && (
+                    <button type="button" className={`mt-2 ${pillSmDanger}`} onClick={() => void removeUpiQr()}>
+                      Remove image
+                    </button>
+                  )}
                 </Field>
               </>
             )}

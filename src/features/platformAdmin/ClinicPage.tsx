@@ -85,6 +85,8 @@ export function ClinicPage({ clinic: c, checks, now, onBack, onChanged }: { clin
   const [changing, setChanging] = useState(false);
   const [closing, setClosing] = useState<string | null>(null);
   const [warning, setWarning] = useState(false);
+  /** The account type picked, waiting for a yes. */
+  const [marking, setMarking] = useState<BillingMark | null>(null);
   const [writing, setWriting] = useState(false);
   const [sent, setSent] = useState(false);
   const [note, setNote] = useState('');
@@ -164,7 +166,7 @@ export function ClinicPage({ clinic: c, checks, now, onBack, onChanged }: { clin
 
       <div className="flex flex-wrap gap-2">
         <select aria-label="Account type" className={chipSelect} style={chipSelectChevron} value={c.mark} disabled={busy || !detail}
-          onChange={(e) => void act(() => platformAdminService.setFlags(c.id, e.target.value as BillingMark, contact))}>
+          onChange={(e) => setMarking(e.target.value as BillingMark)}>
           {(Object.keys(MARKS) as BillingMark[]).map((m) => (
             <option key={m} value={m}>Account: {MARKS[m]}</option>
           ))}
@@ -315,6 +317,22 @@ export function ClinicPage({ clinic: c, checks, now, onBack, onChanged }: { clin
           onChange={(tier, on, why) => void act(() => platformAdminService.changePlan(c.id, tier, on, why)).then((ok) => ok && setChanging(false))}
         />
       )}
+      <ConfirmDialog
+        open={marking !== null}
+        title={`Change the account type to ${MARKS[marking ?? 'normal']}?`}
+        message={
+          marking === 'normal'
+            ? `${c.name} counts as a paying account again.`
+            : `${c.name} is no longer counted as a paying account${marking === 'test' ? ', and is treated as a test clinic' : ''}.`
+        }
+        confirmLabel="Change type"
+        onCancel={() => setMarking(null)}
+        onConfirm={() => {
+          const mark = marking!;
+          setMarking(null);
+          void act(() => platformAdminService.setFlags(c.id, mark, contact));
+        }}
+      />
       <ConfirmDialog
         open={warning}
         title="Send the warning?"

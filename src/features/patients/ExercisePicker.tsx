@@ -114,7 +114,7 @@ export function ExercisePicker({ pathway, phaseName, goals, focus, today, list, 
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4" data-testid="exercise-picker">
-      <div ref={ref} role="dialog" aria-modal="true" aria-label={`Exercises for ${phaseName}`} className="flex max-h-[92vh] w-full max-w-xl flex-col rounded-t-2xl bg-[var(--surface)] sm:rounded-2xl">
+      <div ref={ref} role="dialog" aria-modal="true" aria-label={`Exercises for ${phaseName}`} className="flex max-h-[92dvh] w-full max-w-xl flex-col rounded-t-2xl bg-[var(--surface)] sm:rounded-2xl">
         <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-2">
           <h2 className="text-lg font-semibold text-[var(--ink)]">Exercises for {phaseName}</h2>
           <Button type="button" onClick={onClose} aria-label="Close" className="inline-flex h-11 w-11 items-center justify-center rounded-full text-xl">×</Button>

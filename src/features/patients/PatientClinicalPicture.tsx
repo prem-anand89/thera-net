@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
 import { Pill, linkChip } from '@/components/ui';
 import type { ClinicalPicture } from '@/domain/assessment/clinicalPicture';
-import { formatDateDM, formatDateDMY } from '@/domain/fiscalYear';
+import { formatDateDMOrYear, formatDateDMY } from '@/domain/fiscalYear';
 import {
   ALL_SESSION_ASSESSMENT_OPTIONS,
   PROGRESS_PLAN_OPTIONS,
@@ -125,7 +125,7 @@ export function PatientClinicalPicture({
 
   const lastSessionParts: string[] = [];
   if (picture.lastSession) {
-    lastSessionParts.push(`Last ${formatDateDM(picture.lastSession.date)}`);
+    lastSessionParts.push(`Last ${formatDateDMOrYear(picture.lastSession.date)}`);
     const resp = labelOf(ALL_SESSION_ASSESSMENT_OPTIONS, picture.lastSession.response);
     if (resp) lastSessionParts.push(resp);
     const plan = labelOf([...SESSION_PLAN_OPTIONS, ...PROGRESS_PLAN_OPTIONS], picture.lastSession.plan);
@@ -338,7 +338,7 @@ export function PatientClinicalPicture({
                           {(g.target || g.targetDate) && (
                             <span className="text-[var(--muted)]">
                               {' · '}
-                              {[g.target, g.targetDate ? `by ${formatDateDM(g.targetDate)}` : null]
+                              {[g.target, g.targetDate ? `by ${formatDateDMOrYear(g.targetDate)}` : null]
                                 .filter(Boolean)
                                 .join(' ')}
                             </span>

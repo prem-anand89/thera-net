@@ -1,9 +1,10 @@
+import { PasswordInput } from '@/components/PasswordInput';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { getSupabase } from '@/lib/supabase';
 import { hasSupabaseConfig } from '@/lib/env';
 import { authErrorMessage } from '@/lib/errors';
-import { Field, inputCls, btnPrimary, ErrorNote, AuthBrandHeader } from '@/components/ui';
+import { Field, btnPrimary, ErrorNote, AuthBrandHeader } from '@/components/ui';
 
 /**
  * Landing page for a Supabase password-recovery or team-invite email link.
@@ -100,27 +101,31 @@ export function ResetPasswordPage() {
             </button>
           </>
         ) : !ready ? (
-          <p className="text-sm text-[var(--muted)]">
-            This link is invalid or has expired. Go back to the login page and request a new one.
-          </p>
+          <>
+            <p className="text-sm text-[var(--muted)]">
+              This link has expired or was already used. If you set a password before, sign in with it. If not, choose
+              Forgot password on the sign-in page, or ask your clinic to send the invite again.
+            </p>
+            <button type="button" className={`${btnPrimary} w-full`} onClick={() => void navigate({ to: '/' })}>
+              Go to sign in
+            </button>
+          </>
         ) : (
           <form onSubmit={onSubmit} className="space-y-4">
             <Field label="New password">
-              <input
-                type="password"
+              <PasswordInput
+                autoComplete="new-password"
                 required
                 minLength={8}
-                className={inputCls}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
             </Field>
             <Field label="Confirm new password">
-              <input
-                type="password"
+              <PasswordInput
+                autoComplete="new-password"
                 required
                 minLength={8}
-                className={inputCls}
                 value={confirm}
                 onChange={(e) => setConfirm(e.target.value)}
               />

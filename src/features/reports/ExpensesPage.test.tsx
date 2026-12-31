@@ -376,9 +376,27 @@ describe('ExpensesPage', () => {
       startsFrom: '2026-12-01',
     });
     expect(saveExpense.mock.calls[0][1]).toMatchObject({
-      recurringId: 'r-new',
+      recurringId: (saveRecurring.mock.calls[0][1] as { id: string }).id,
       recurringMonth: '2026-12',
     });
+  });
+
+  it('tried again after the expense itself was not saved, sends the same two ids, so nothing is set up twice', async () => {
+    saveExpense.mockRejectedValueOnce(new Error('Failed to fetch'));
+    render(<ExpensesPage selectedMonth={{ year: 2026, month: 12 }} />);
+    await screen.findByTestId('expenses-list');
+    fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '45000' } });
+    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'rent' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /Repeat every month/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add expense' }));
+    await waitFor(() => expect(saveExpense).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add expense' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Add expense' }));
+    await waitFor(() => expect(saveExpense).toHaveBeenCalledTimes(2));
+    const ids = (calls: unknown[][]) => new Set(calls.map((c) => (c[1] as { id: string }).id));
+    expect(ids(saveRecurring.mock.calls).size).toBe(1);
+    expect(ids(saveExpense.mock.calls).size).toBe(1);
+    expect([...ids(saveExpense.mock.calls)][0]).toBeTruthy();
   });
 
   it('copies non-equipment operating expenses from the previous month into an empty month', async () => {

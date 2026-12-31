@@ -5,6 +5,8 @@ import { db } from '@/lib/db';
 import { getSupabase } from '@/lib/supabase';
 import { rowToDomain } from '@/repositories/rowMapping';
 import { syncEngine } from '@/sync/engine';
+import { clinicToday } from '@/domain/clinicRegion';
+import { addDaysISO } from '@/domain/hep';
 import type {
   DoseType,
   Exercise,
@@ -502,12 +504,13 @@ export const hepService = {
     return fetchBundles((q) => q.eq('clinic_id', clinicId), since);
   },
 
-  /** How many active programs the clinic has: the same rule the server's free-plan cap counts by. For the plan meter. */
+  /** How many programs are running (active, last day not passed): the rule the server's free-plan cap counts by. For the plan meter. */
   async countActivePrograms(clinicId: string): Promise<number> {
     const supabase = requireOnline();
-    const { count, error } = await supabase.from('programs').select('id', { count: 'exact', head: true }).eq('clinic_id', clinicId).eq('status', 'active');
+    const { data, error } = await supabase.from('programs').select('start_date, duration_days').eq('clinic_id', clinicId).eq('status', 'active');
     if (error) fail(error);
-    return count ?? 0;
+    const today = clinicToday((await db.clinics.get(clinicId)) ?? {});
+    return ((data ?? []) as Row[]).filter((r) => r.duration_days == null || today < addDaysISO(String(r.start_date), Number(r.duration_days))).length;
   },
 
   /** Remembers which TheraNet Library item a clinic's copy came from (so an update can be offered later). */
@@ -575,17 +578,26 @@ export const hepService = {
   },
 };
 
+const PROGRAMS_PAGE = 500;
+
 // The filter receives the PostgREST query builder (its type depends on the select string, so it is left loose here).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function fetchBundles(filter: (q: any) => any, since: string): Promise<ProgramBundle[]> {
   const supabase = requireOnline();
-  const query = filter(supabase.from('programs').select(PROGRAM_SELECT))
-    .gte('program_items.program_logs.log_date', since)
-    .gte('program_session_feedback.log_date', since)
-    .order('created_at', { ascending: false });
-  const { data, error } = await query;
-  if (error) fail(error);
-  const list = (data ?? []) as Row[];
+  // The server answers at most 1,000 rows at a time, so a big clinic is read page by page (`id` keeps the pages apart).
+  const list: Row[] = [];
+  for (let start = 0; ; start += PROGRAMS_PAGE) {
+    const { data, error } = await filter(supabase.from('programs').select(PROGRAM_SELECT))
+      .gte('program_items.program_logs.log_date', since)
+      .gte('program_session_feedback.log_date', since)
+      .order('created_at', { ascending: false })
+      .order('id')
+      .range(start, start + PROGRAMS_PAGE - 1);
+    if (error) fail(error);
+    const page = (data ?? []) as Row[];
+    list.push(...page);
+    if (page.length < PROGRAMS_PAGE) break;
+  }
   const patientIds = [...new Set(list.map((r) => String(r.patient_id)))];
   const access = new Map<string, Row>();
   for (let i = 0; i < patientIds.length; i += 100) {

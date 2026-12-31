@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAdmissionService } from './admissionService';
 import type { Repos } from '@/repositories/types';
 import type { Admission, Visit } from '@/domain/types';
@@ -7,6 +7,7 @@ function setup() {
   const stays = new Map<string, Admission>();
   const visits: Visit[] = [];
   const repos = {
+    clinics: { get: async () => ({ timezone: 'Asia/Kolkata' }) },
     admissions: {
       get: async (id: string) => stays.get(id),
       listByPatient: async (_c: string, patientId: string) => [...stays.values()].filter((a) => a.patientId === patientId && !a.deleted),
@@ -20,7 +21,21 @@ const visit = (over: Partial<Visit>) => ({ id: 'v', clinicId: 'c', patientId: 'p
 
 describe('admissionService', () => {
   let t: ReturnType<typeof setup>;
-  beforeEach(() => { t = setup(); });
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date('2026-11-20T06:00:00Z') });
+    t = setup();
+  });
+  afterEach(() => void vi.useRealTimers());
+
+  it('refuses a day that has not come, for an admission or a discharge', async () => {
+    await expect(t.svc.admit('c', 'p', { admittedOn: '2026-11-21' })).rejects.toThrow(/cannot be in the future/);
+    const a = await t.svc.admit('c', 'p', { admittedOn: '2026-11-20' });
+    await expect(t.svc.update(a.id, { admittedOn: '2026-11-21' })).rejects.toThrow(/cannot be in the future/);
+    await expect(t.svc.discharge(a.id, '2026-11-21')).rejects.toThrow(/cannot be in the future/);
+    // A stay saved with a future date before this rule can still have its bed changed.
+    t.stays.set(a.id, { ...a, admittedOn: '2026-11-25' });
+    await expect(t.svc.update(a.id, { admittedOn: '2026-11-25', wardBed: 'B2' })).resolves.toMatchObject({ wardBed: 'B2' });
+  });
 
   it('admits with trimmed optional details and refuses a second open stay for the patient', async () => {
     const a = await t.svc.admit('c', 'p', { admittedOn: '2026-11-01', ipdNo: ' IP-9 ', wardBed: '', admittingDoctor: 'Dr Rao' });

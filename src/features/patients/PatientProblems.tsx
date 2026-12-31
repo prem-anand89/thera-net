@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/Button';
 import { Pill, linkChip } from '@/components/ui';
-import { formatDateDM } from '@/domain/fiscalYear';
+import { formatDateDMOrYear } from '@/domain/fiscalYear';
 import type { Problem } from '@/domain/problems';
 
 /** Scores listed under Details; the header line keeps first → last. */
@@ -45,7 +45,7 @@ export function PatientProblems({ problems }: { problems: readonly Problem[] }) 
                   <span className="text-[var(--muted)]">
                     {[
                       p.main && active > 1 ? 'Main problem' : '',
-                      `${p.lastFrom === 'session' ? 'Last treated' : 'Assessed'} ${formatDateDM(p.lastOn)}`,
+                      `${p.lastFrom === 'session' ? 'Last treated' : 'Assessed'} ${formatDateDMOrYear(p.lastOn)}`,
                       last ? `Pain\u00a0${p.pain.length > 1 ? `${first.value}\u00a0→\u00a0` : ''}${last.value}` : '',
                       p.linkedTo ? `Linked to ${p.linkedTo.label}` : '',
                     ]
@@ -71,7 +71,7 @@ export function PatientProblems({ problems }: { problems: readonly Problem[] }) 
                     <ul className="flex flex-wrap gap-1.5" aria-label={`${p.label} pain scores`}>
                       {p.pain.slice(-SCORES_SHOWN).map((s, i) => (
                         <li key={i} className="font-num rounded-md bg-[var(--paper)] px-2 py-1">
-                          <strong>{s.value}</strong> <span className="text-[var(--muted)]">{formatDateDM(s.date)}</span>
+                          <strong>{s.value}</strong> <span className="text-[var(--muted)]">{formatDateDMOrYear(s.date)}</span>
                         </li>
                       ))}
                     </ul>

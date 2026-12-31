@@ -16,7 +16,9 @@ import {
 import { attributablePackageGroupIds, payBaseByTherapist } from '@/domain/payBase';
 import { loadUtilisationVisits } from '@/services/utilisationVisits';
 import { useDepartment } from '@/app/DepartmentContext';
-import { inDepartment } from '@/domain/departments';
+import { inDepartment, therapistsInDepartment } from '@/domain/departments';
+import { loadUtilisationDays } from '@/services/utilisationDays';
+import { usePastHours } from './usePastHours';
 import { PerformanceFilterBar } from './PerformanceFilterBar';
 import { UtilisationTrendCard } from './UtilisationTrendCard';
 import { CapacityHoursCard } from './CapacityHoursCard';
@@ -38,26 +40,40 @@ export function ClinicUtilisationCard({
   onSelectMonth?: (m: FyMonth) => void;
 } = {}) {
   const clinic = useClinic();
-  const { department } = useDepartment();
+  const { department, departments } = useDepartment();
   const [localGranularity, setLocalGranularity] = useState<UtilisationGranularity>('ytd');
   const granularity = controlledGranularity ?? localGranularity;
+
+  const hoursKey = useLiveQuery(
+    async () => JSON.stringify([clinic.closedWeekdays, (await repos.therapists.list(clinic.id, true)).map((t) => [t.id, t.workingHours, t.careLocations])]),
+    [clinic.id, clinic.closedWeekdays]
+  );
+  // Offline, or until they are read, past days go by today's hours.
+  const { history } = usePastHours(clinic.id, true, hoursKey ?? '');
 
   const report = useLiveQuery(async () => {
     const buckets = utilisationBuckets(granularity, clinic.fyStartMonth);
     if (buckets.length === 0) return [];
-    const [allVisits, therapists, closedDates] = await Promise.all([
+    const [allVisits, everyone] = await Promise.all([
       repos.visits.list({
         clinicId: clinic.id,
         from: buckets[0].from,
         to: buckets[buckets.length - 1].to,
       }),
       repos.therapists.list(clinic.id, true),
-      repos.clinicClosedDates.listByClinic(clinic.id),
     ]);
     const visits = allVisits.filter((v) => inDepartment(department, v));
     const slotMinutes = clinic.slotDurationMinutes || 30;
     const range = { from: buckets[0].from, to: buckets[buckets.length - 1].to };
-    const withLines = await loadUtilisationVisits(clinic.id, visits, range, slotMinutes, repos);
+    // Shift hours aren't split by department, so work isn't either: everyone who works in this one, with all their visits.
+    const withLines = await loadUtilisationVisits(clinic.id, allVisits, range, slotMinutes, repos);
+    const lines = withLines.filter((v) => inDepartment(department, v));
+    const worksHere = new Set([
+      ...therapistsInDepartment(department, everyone).map((t) => t.id),
+      ...lines.flatMap((v) => [v.therapistId, ...(v.sharedTherapistId ? [v.sharedTherapistId] : []), ...(v.items ?? []).flatMap((i) => i.assistingTherapistId ?? [])]),
+    ]);
+    const therapists = everyone.filter((t) => worksHere.has(t.id));
+    const workingOn = await loadUtilisationDays(clinic, therapists, history, repos);
     const groupIds = attributablePackageGroupIds(visits);
     const groups = await Promise.all(groupIds.map((g) => repos.visits.listByPackageGroup(g)));
     const packageGroups = new Map(groupIds.map((g, i) => [g, groups[i]]));
@@ -94,25 +110,21 @@ export function ClinicUtilisationCard({
         photoPath: (t as unknown as { photoPath?: string | null }).photoPath,
       })),
       visits: withLines,
+      countedVisits: lines,
+      workingOn,
       clinicHours: {
         startHour: clinic.bookingStartHour ?? 9,
         endHour: clinic.bookingEndHour ?? 17,
         operating: clinic.operatingHours ?? null,
       },
-      closedWeekdays: clinic.closedWeekdays,
-      closedDates,
+      closedDates: [],
       slotMinutes,
       asOf: { date: toLocalDateStr(now), minutes: minutesOfDay(now.toISOString()) },
       revenueByBucket,
     });
   }, [
-    clinic.id,
-    clinic.fyStartMonth,
-    clinic.bookingStartHour,
-    clinic.bookingEndHour,
-    clinic.closedWeekdays,
-    clinic.slotDurationMinutes,
-    clinic.enableTherapistSplit,
+    clinic,
+    history,
     granularity,
     department,
   ]);
@@ -120,6 +132,7 @@ export function ClinicUtilisationCard({
   return (
     <ClinicUtilisationView
       report={report}
+      severalDepartments={departments.length > 1}
       granularity={granularity}
       onGranularityChange={setLocalGranularity}
       hideGranularity={controlledGranularity !== undefined}
@@ -134,10 +147,13 @@ export function ClinicUtilisationView({
   granularity,
   onGranularityChange,
   hideGranularity = false,
+  severalDepartments = false,
   focusMonth,
   onSelectMonth,
 }: {
   report: BucketReport[] | undefined;
+  /** The page shows one department at a time, but work and shift hours are counted across all of them. */
+  severalDepartments?: boolean;
   granularity: UtilisationGranularity;
   onGranularityChange: (g: UtilisationGranularity) => void;
   hideGranularity?: boolean;
@@ -189,9 +205,9 @@ export function ClinicUtilisationView({
       const row = b.rows.find((r) => r.therapistId === selectedPractitionerId);
       return {
         ...b,
-        clinicRatio: row?.utilisation.ratio ?? null,
-        clinicWorkedMinutes: row?.utilisation.workedMinutes ?? 0,
-        clinicAvailableMinutes: row?.utilisation.availableMinutes ?? 0,
+        clinicRatio: row && !row.utilisation.usesClinicHours ? row.utilisation.ratio : null,
+        clinicWorkedMinutes: (row?.utilisation.workedMinutes ?? 0) + (row?.utilisation.usesClinicHours ? row.utilisation.offHoursMinutes : 0),
+        clinicAvailableMinutes: row && !row.utilisation.usesClinicHours ? row.utilisation.availableMinutes : 0,
         clinicRevenuePaise: row?.revenuePaise ?? 0,
         priorClinicRatio: null,
         priorClinicWorkedMinutes: null,
@@ -214,8 +230,10 @@ export function ClinicUtilisationView({
 
   const hasAnyData =
     report?.some(
-      (b) => (b.clinicRatio != null && b.clinicRatio > 0) || b.clinicRevenuePaise > 0
+      (b) => (b.clinicRatio != null && b.clinicRatio > 0) || b.clinicRevenuePaise > 0 || b.rows.some((r) => r.utilisation.workedMinutes > 0)
     ) ?? false;
+  // Worth naming only when they work: someone without visits is no gap in the figure.
+  const noHours = [...new Set((report ?? []).flatMap((b) => b.rows.filter((r) => r.utilisation.usesClinicHours && (r.patientsTreated > 0 || r.utilisation.workedMinutes > 0 || r.utilisation.offHoursMinutes > 0)).map((r) => r.name)))];
 
   return (
     <SectionCard
@@ -292,6 +310,12 @@ export function ClinicUtilisationView({
               }
             />
           </div>
+          {(noHours.length > 0 || severalDepartments) && (
+            <div className="space-y-1 text-xs text-[var(--muted)]">
+              {noHours.length > 0 && <p>Not counted, no shift hours: {noHours.join(', ')}. Set them in Team.</p>}
+              {severalDepartments && <p>Counts each therapist's work in every department, against all their shift hours.</p>}
+            </div>
+          )}
         </div>
       )}
     </SectionCard>

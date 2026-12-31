@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { admissionService, repos } from '@/services';
 import type { Admission, Patient } from '@/domain/types';
-import { toLocalDateStr } from '@/domain/schedule';
+import { clinicToday } from '@/domain/clinicRegion';
 import { btnPrimary, btnSecondary, Field, inputCls, SheetDialog } from '@/components/ui';
 import { askConfirm } from '@/lib/notify';
 import { toFriendlyMessage } from '@/lib/errors';
@@ -44,7 +44,7 @@ function AdmissionForm({ onClose, patient, stay, onSaved }: AdmissionSheetProps)
   const [bedRoom, setBedRoom] = useState(initial.bed);
 
   const [form, setForm] = useState({
-    admittedOn: stay?.admittedOn ?? toLocalDateStr(new Date()),
+    admittedOn: stay?.admittedOn ?? clinicToday(clinic),
     ipdNo: stay?.ipdNo ?? '',
     wardBed: stay?.wardBed ?? '',
     admittingDoctor: stay?.admittingDoctor ?? '',
@@ -123,6 +123,7 @@ function AdmissionForm({ onClose, patient, stay, onSaved }: AdmissionSheetProps)
           <input
             id="admission-date"
             type="date"
+            max={clinicToday(clinic)}
             className={inputCls}
             value={form.admittedOn}
             onChange={(e) => set({ admittedOn: e.target.value })}

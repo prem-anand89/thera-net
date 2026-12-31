@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { btnPrimary, btnSecondary } from '@/components/ui';
+import { isCountedStep } from '@/domain/setupGuide';
 import type { SetupGroup, SetupStep, SetupStepLink, SetupStatus } from '@/domain/setupGuide';
 import { useSetupProgress } from './useSetupProgress';
 import { SetupTicks } from './SetupTicks';
@@ -136,7 +137,7 @@ export function SetupPage() {
           {setup.allDone ? 'Setup complete' : 'Set up your clinic'}
         </h1>
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <SetupTicks statuses={setup.steps.filter((s) => s.group !== 'optional').map((s) => s.status)} size="lg" />
+          <SetupTicks statuses={setup.steps.filter(isCountedStep).map((s) => s.status)} size="lg" />
           <span className="font-num text-sm text-white/80">
             {setup.done} of {setup.total} done
           </span>

@@ -1,7 +1,8 @@
+import { PasswordInput } from '@/components/PasswordInput';
 import { useState } from 'react';
 import { getSupabase } from '@/lib/supabase';
 import { authErrorMessage } from '@/lib/errors';
-import { btnPrimary, btnSecondary, inputCls, ErrorNote, Field } from '@/components/ui';
+import { btnPrimary, btnSecondary, ErrorNote, Field } from '@/components/ui';
 
 export function OnboardingPasswordStep({
   onSkip,
@@ -52,19 +53,17 @@ export function OnboardingPasswordStep({
         You can add one any time from your account menu, under My account.
       </div>
       <Field label="New password">
-        <input
-          type="password"
+        <PasswordInput
+          autoComplete="new-password"
           minLength={8}
-          className={inputCls}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
       </Field>
       <Field label="Confirm password">
-        <input
-          type="password"
+        <PasswordInput
+          autoComplete="new-password"
           minLength={8}
-          className={inputCls}
           value={confirm}
           onChange={(e) => setConfirm(e.target.value)}
         />

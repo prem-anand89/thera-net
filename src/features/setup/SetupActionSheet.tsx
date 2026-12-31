@@ -73,7 +73,7 @@ function SheetFrame({
         role="dialog"
         aria-modal="true"
         aria-labelledby="setup-sheet-title"
-        className={`dialog-panel max-h-[90vh] w-full overflow-y-auto rounded-2xl bg-[var(--surface)] p-4 sm:p-5 ${
+        className={`dialog-panel max-h-[90dvh] w-full overflow-y-auto rounded-2xl bg-[var(--surface)] p-4 sm:p-5 ${
           wide ? 'max-w-lg' : 'max-w-md'
         }`}
       >

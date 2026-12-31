@@ -32,6 +32,8 @@ export type TherapistComparisonRow = {
   /** True when personal working hours are unset (never divided against full clinic hours). */
   utilisationClinicHours?: boolean;
   workedMinutes?: number;
+  /** Visit time on days off, leave or closed days: named under the table, never part of utilisation. */
+  offHoursMinutes?: number;
   availableMinutes?: number;
 };
 
@@ -51,7 +53,7 @@ const rupees = (v: number) => formatAmount((Math.round(v / 100) * 100) as Paise)
 
 const COLUMNS: Column[] = [
   { key: 'visits', title: 'Visits', about: 'Visits given in the month, assisted visits included.', value: (r) => r.patientsTreated, show: String },
-  { key: 'utilisation', title: 'Utilisation', about: 'Hours with patients as a share of shift hours.', value: (r) => (r.utilisationClinicHours || r.utilisation == null ? null : r.utilisation), show: (v) => `${Math.round(v * 100)}%` },
+  { key: 'utilisation', title: 'Utilisation', about: 'Visit time as a share of shift hours, with leave taken out.', value: (r) => (r.utilisationClinicHours || r.utilisation == null ? null : r.utilisation), show: (v) => `${Math.round(v * 100)}%` },
   { key: 'newPatients', title: 'New patients', about: 'Patients seen by this therapist for the first time.', value: (r) => r.newPatients ?? null, show: String },
   { key: 'repeat', title: 'Repeat visits', about: 'Share of visits within 30 days of the patient’s last one.', value: (r) => r.retentionPct, show: (v) => `${v}%` },
   { key: 'packages', title: 'Packages', about: 'Packages started in the month.', value: (r) => r.newPackages, show: String },
@@ -121,6 +123,8 @@ export function TherapistComparisonTable({
   const shownRows = collapseIdle && !showIdle ? sortedRows.filter((r) => !idleRows.includes(r)) : sortedRows;
   const unsetHours = rows.filter((r) => r.utilisationClinicHours).map((r) => r.therapistName);
 
+  const offDays = rows.filter((r) => !r.utilisationClinicHours && r.offHoursMinutes).map((r) => `${r.therapistName} ${formatHrs(r.offHoursMinutes!)}`);
+
   const view = (c: Column, r: TherapistComparisonRow): ReactNode => {
     const value = c.value(r);
     return c.key === 'utilisation' && value ? <PiePct ratio={value}>{c.show(value)}</PiePct> : text(c, r);
@@ -141,6 +145,7 @@ export function TherapistComparisonTable({
         </p>
       )}
       {unsetHours.length > 0 && <p>Utilisation needs shift hours. Set them in Team for {unsetHours.join(', ')}.</p>}
+      {offDays.length > 0 && <p>Not in utilisation, worked on days off: {offDays.join(', ')}.</p>}
       <details className="print:hidden">
         <summary className="w-fit cursor-pointer py-1 font-medium text-[var(--teal)]">About these figures</summary>
         <dl className="mt-1 grid gap-x-6 gap-y-1 tab:grid-cols-2">

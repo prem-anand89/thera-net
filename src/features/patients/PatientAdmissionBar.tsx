@@ -6,7 +6,7 @@ import { repos, admissionService } from '@/services';
 import type { Patient } from '@/domain/types';
 import { clinicCareLocations } from '@/domain/careLocations';
 import { dayOfStay, openAdmissionOf } from '@/domain/admissions';
-import { formatDateDM } from '@/domain/fiscalYear';
+import { formatDateDMOrYear } from '@/domain/fiscalYear';
 import { toLocalDateStr } from '@/domain/schedule';
 import { btnSecondary, Pill } from '@/components/ui';
 import { usePermissions } from '@/app/usePermissions';
@@ -101,7 +101,7 @@ export function PatientAdmissionBar({ patient, bare = false }: { patient: Patien
               </span>
             </div>
             <p className="mt-1 text-xs text-[var(--muted)]">
-              Day {dayOfStay(open.admittedOn, toLocalDateStr(new Date()))} · since {formatDateDM(open.admittedOn)}
+              Day {dayOfStay(open.admittedOn, toLocalDateStr(new Date()))} · since {formatDateDMOrYear(open.admittedOn)}
               {open.admittingDoctor ? ` · ${open.admittingDoctor}` : ''}
             </p>
           </div>
@@ -122,7 +122,7 @@ export function PatientAdmissionBar({ patient, bare = false }: { patient: Patien
       ) : (
         <div className="space-y-2.5">
           <p className="text-sm text-[var(--muted)]">
-            {last ? `Last stay ${formatDateDM(last.admittedOn)} to ${formatDateDM(last.dischargedOn!)}` : 'Not admitted'}
+            {last ? `Last stay ${formatDateDMOrYear(last.admittedOn)} to ${formatDateDMOrYear(last.dischargedOn!)}` : 'Not admitted'}
             {last && (
               <button type="button" className="ml-2 text-xs text-[var(--teal)] hover:underline" onClick={() => void reopen(last.id)}>
                 Reopen

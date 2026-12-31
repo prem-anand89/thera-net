@@ -15,7 +15,12 @@ function builder(table: string) {
   seen.push(rec);
   const q: Record<string, unknown> = {};
   for (const m of ['select', 'eq', 'gte', 'in', 'not', 'order']) q[m] = (...a: unknown[]) => { rec.calls.push([m, a]); return q; };
-  q.then = (resolve: (v: unknown) => unknown) => resolve(tables[table] ?? { data: [], error: null });
+  let page: [number, number] | null = null;
+  q.range = (from: number, to: number) => { rec.calls.push(['range', [from, to]]); page = [from, to]; return q; };
+  q.then = (resolve: (v: unknown) => unknown) => {
+    const answer = (tables[table] ?? { data: [], error: null }) as { data: unknown };
+    resolve(page && Array.isArray(answer.data) ? { ...answer, data: answer.data.slice(page[0], page[1] + 1) } : answer);
+  };
   return q;
 }
 
@@ -258,6 +263,13 @@ describe('programs for the Programs tab and the chart', () => {
     expect(select).not.toContain('pin_hash');
   });
 
+  it('reads a big clinic page by page', async () => {
+    tables.programs = { error: null, data: Array.from({ length: 501 }, (_, i) => ({ ...row, id: `pr-${i}` })) };
+    tables.patient_hep_access = { error: null, data: [] };
+    expect(await hepService.listClinicPrograms('c-1', '2026-10-30')).toHaveLength(501);
+    expect(seen.filter((s) => s.table === 'programs').flatMap((s) => s.calls).filter((c) => c[0] === 'range').map((c) => c[1])).toEqual([[0, 499], [500, 999]]);
+  });
+
   it('fetches one patient\'s programs', async () => {
     tables.programs = { error: null, data: [] };
     await hepService.listPatientPrograms('pt-1', '2026-10-30');
@@ -266,11 +278,12 @@ describe('programs for the Programs tab and the chart', () => {
 });
 
 describe('active programs count (the plan meter)', () => {
-  it('counts the clinic\'s active programs with a head-only exact count, as the server cap does', async () => {
-    (tables as Record<string, unknown>).programs = { data: null, error: null, count: 3 };
-    await expect(hepService.countActivePrograms('c-1')).resolves.toBe(3);
+  it('counts the programs still running, leaving out those past their last day, as the server cap does', async () => {
+    const long = '2020-01-01';
+    const soon = '2999-01-01';
+    tables.programs = { error: null, data: [{ start_date: long, duration_days: 7 }, { start_date: long, duration_days: null }, { start_date: soon, duration_days: 7 }] };
+    await expect(hepService.countActivePrograms('c-1')).resolves.toBe(2);
     const calls = seen.find((s) => s.table === 'programs')!.calls;
-    expect(calls).toContainEqual(['select', ['id', { count: 'exact', head: true }]]);
     expect(calls).toContainEqual(['eq', ['clinic_id', 'c-1']]);
     expect(calls).toContainEqual(['eq', ['status', 'active']]);
   });

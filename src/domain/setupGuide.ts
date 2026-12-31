@@ -81,7 +81,7 @@ export interface SetupStep {
   sheet?: SetupSheetId;
   /** Button label, naming the action. */
   action?: string;
-  /** True for card items that are marked Optional in their copy (e.g. Logo and signature). */
+  /** Shown on the card and marked Optional in its copy; never counted, so the list can finish without it. */
   optional?: boolean;
   /** Derives done from signals. Steps without it are marked done by hand. */
   auto?: (signals: SetupSignals) => boolean;
@@ -226,9 +226,10 @@ export function buildSetupSteps(
       id: 'invite-team',
       group: 'essentials',
       title: 'Invite your team',
-      why: 'Team plans only',
+      why: 'Optional · for the people who work with you',
       link: { kind: 'team', tab: 'people' },
       action: 'Invite',
+      optional: true,
       auto: (s) => s.teamInvited,
     });
   }
@@ -382,6 +383,11 @@ export function stepIsDone(step: SetupStep, signals: SetupSignals, completed: Se
   return step.auto ? step.auto(signals) : completed.has(step.id);
 }
 
+/** Whether a step counts toward "3 of 5 done" and toward finishing the list. */
+export function isCountedStep(step: Pick<SetupStep, 'group' | 'optional'>): boolean {
+  return step.group !== 'optional' && !step.optional;
+}
+
 export function summarizeSetup(
   steps: SetupStep[],
   signals: SetupSignals,
@@ -389,7 +395,7 @@ export function summarizeSetup(
 ): SetupProgress {
   const doneFlags = steps.map((s) => stepIsDone(s, signals, completed));
   // Optional steps never count toward progress, "next" or completion.
-  const isRequired = (i: number) => steps[i].group !== 'optional';
+  const isRequired = (i: number) => isCountedStep(steps[i]);
   const nextIndex = doneFlags.findIndex((d, i) => !d && isRequired(i));
   const requiredIdx = steps.map((_, i) => i).filter(isRequired);
   return {

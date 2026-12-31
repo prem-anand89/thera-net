@@ -46,6 +46,11 @@ describe('TherapistComparisonTable', () => {
     expect(screen.getByText('Utilisation needs shift hours. Set them in Team for Priya, Kiran.')).toBeInTheDocument();
   });
 
+  it('names work on days off, which is not in the percentage', () => {
+    render(<TherapistComparisonTable rows={[row({ utilisation: 0.5, offHoursMinutes: 120 }), row({ therapistName: 'Kiran', utilisationClinicHours: true, offHoursMinutes: 60 })]} />);
+    expect(screen.getByText('Not in utilisation, worked on days off: Priya 2h.')).toBeInTheDocument();
+  });
+
   it('adds up the clinic', () => {
     render(<TherapistComparisonTable rows={[row()]} total={row({ therapistName: 'Total', patientsTreated: 30, activeDays: undefined })} />);
     expect(cells('Clinic')[1]).toBe('30');

@@ -27,6 +27,7 @@ import { CreateClinicForm } from '@/features/settings/CreateClinicForm';
 import { setClinicRuntime } from '@/domain/clinicRuntime';
 import { clinicCountryCode, clinicToday } from '@/domain/clinicRegion';
 import { enquiryAlertLabel, enquiryAlerts, type EnquiryAlert } from '@/domain/enquiry';
+import { PatientFinder } from '@/components/PatientFinder';
 import { activePhoneTab, isNavActive } from './navActive';
 import { PAGE_WIDTH_CLS, pageWidthFor } from './pageWidth';
 import { SyncBadge, SyncStatusBanners } from '@/components/SyncBadge';
@@ -461,10 +462,10 @@ export function Shell() {
                 1. Only the clinic name shrinks (truncates). Nav and the
                    sync/account cluster are shrink-0, so a tight row eats
                    into the name rather than squeezing things you click.
-                2. Nav labels: every item from desktop:; on iPad widths
-                   (tab: to desktop:) only the active item, the rest are
-                   icons with tooltips + aria-labels (all five labels plus
-                   the clinic pill don't fit 744–999px); icons only below.
+                2. Nav labels: beside the icon from desktop:; on iPad widths
+                   (tab: to desktop:), and wherever the row is short, small
+                   under the icon, because a tooltip can't be read by
+                   touch; icons only below.
                 3. SyncBadge is just a dot while there's nothing to say. When
                    it has a message it shows text at every width, but below
                    desktop: it overlays the bell slot so the account avatar
@@ -498,6 +499,7 @@ export function Shell() {
                 />
                 <DepartmentSwitch />
                 <div className="flex shrink-0 items-center gap-1 tab:gap-2 group-data-[tight3]/hdr:gap-1">
+                  <PatientFinder look="icon" />
                   {/* Phones and tablets: the bell and the sync badge share one fixed-width slot. While the badge has a
                       message it overlays the bell (which goes invisible but keeps its space), so the account avatar
                       never moves; desktop has room for the badge to grow in-flow instead. */}
@@ -608,6 +610,14 @@ export function Shell() {
   );
 }
 
+/** Icon with its name beside it on a computer, and small under it on an iPad or when the row is short of room. */
+const NAV_ITEM_STACK =
+  'relative tab:max-desktop:flex-col tab:max-desktop:gap-0.5 tab:max-desktop:px-2 group-data-[tight1]/hdr:flex-col group-data-[tight1]/hdr:gap-0.5 group-data-[tight1]/hdr:px-2';
+const NAV_LABEL =
+  'hidden tab:inline tab:max-desktop:text-[11px] tab:max-desktop:leading-none group-data-[tight1]/hdr:text-[11px] group-data-[tight1]/hdr:leading-none group-data-[tight3]/hdr:hidden';
+/** A count sits on the icon's corner when the name is under it, so it never pushes the row taller. */
+const NAV_COUNT = 'tab:max-desktop:absolute tab:max-desktop:right-0.5 tab:max-desktop:top-0 group-data-[tight1]/hdr:absolute group-data-[tight1]/hdr:right-0.5 group-data-[tight1]/hdr:top-0';
+
 export function DesktopNav({
   nav,
   pathname,
@@ -634,10 +644,10 @@ export function DesktopNav({
               aria-disabled="true"
               aria-label={`${item.label} (Coming soon)`}
               title={`${item.label} — Coming soon`}
-              className="flex min-h-10 cursor-not-allowed items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm text-[var(--muted)] opacity-75 desktop:px-3 group-data-[tight3]/hdr:px-1.5"
+              className={`flex min-h-10 cursor-not-allowed items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm text-[var(--muted)] opacity-75 desktop:px-3 group-data-[tight3]/hdr:px-1.5 ${NAV_ITEM_STACK}`}
             >
               <item.Icon className="shrink-0" />
-              <span className="hidden desktop:inline group-data-[tight1]/hdr:hidden">{item.label}</span>
+              <span className={NAV_LABEL}>{item.label}</span>
               <span className="hidden wide:inline-flex group-data-[tight1]/hdr:hidden">
                 <Pill tone="slate">Coming soon</Pill>
               </span>
@@ -656,28 +666,28 @@ export function DesktopNav({
             aria-current={isNavActive(pathname, item.to) ? 'page' : undefined}
             title={item.label}
             activeProps={{}}
-            className={`flex min-h-10 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm transition-colors motion-reduce:transition-none desktop:px-3 group-data-[tight3]/hdr:px-1.5 ${isNavActive(pathname, item.to)
+            className={`flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm transition-colors motion-reduce:transition-none desktop:px-3 group-data-[tight3]/hdr:px-1.5 ${NAV_ITEM_STACK} ${isNavActive(pathname, item.to)
               ? 'bg-[var(--teal-light)] font-semibold text-[var(--teal-strong)]'
               : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
               }`}
           >
             <item.Icon className={`shrink-0 ${isNavActive(pathname, item.to) ? '[&_path]:stroke-[2.1]' : ''}`} />
-            <span className={`${isNavActive(pathname, item.to) ? 'hidden tab:inline group-data-[tight2]/hdr:hidden' : 'hidden desktop:inline group-data-[tight1]/hdr:hidden'}`}>{item.label}</span>
+            <span className={NAV_LABEL}>{item.label}</span>
             {item.to === '/schedule' && enquiryAlert && enquiryAlert.total > 0 && (
               <span
                 title={enquiryAlertLabel(enquiryAlert)}
-                className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--rust)] px-1 text-[10px] font-bold text-white"
+                className={`flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--rust)] px-1 text-[10px] font-bold text-white ${NAV_COUNT}`}
               >
                 {enquiryAlert.total}
               </span>
             )}
             {item.to === '/team' && teamLeavePending > 0 && (
-              <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--rust)] px-1 text-[10px] font-bold text-white">
+              <span className={`flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--rust)] px-1 text-[10px] font-bold text-white ${NAV_COUNT}`}>
                 {teamLeavePending}
               </span>
             )}
             {showHepDot && (
-              <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-[var(--rust)]" />
+              <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full bg-[var(--rust)] ${NAV_COUNT}`} />
             )}
           </Link>
         );

@@ -1,3 +1,4 @@
+import { PasswordInput } from '@/components/PasswordInput';
 import { useEffect, useState, type FormEvent } from 'react';
 import { getSupabase } from '@/lib/supabase';
 import { hasSupabaseConfig } from '@/lib/env';
@@ -334,6 +335,7 @@ export function LoginPage() {
                 <Field label="Email">
                   <input
                     type="email"
+                    autoComplete="email"
                     required
                     className={inputCls}
                     value={email}
@@ -341,21 +343,19 @@ export function LoginPage() {
                   />
                 </Field>
                 <Field label="Password">
-                  <input
-                    type="password"
+                  <PasswordInput
+                    autoComplete="new-password"
                     required
                     minLength={8}
-                    className={inputCls}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                   />
                 </Field>
                 <Field label="Confirm Password">
-                  <input
-                    type="password"
+                  <PasswordInput
+                    autoComplete="new-password"
                     required
                     minLength={8}
-                    className={inputCls}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                   />
@@ -399,6 +399,7 @@ export function LoginPage() {
               <Field label="Email">
                 <input
                   type="email"
+                  autoComplete="email"
                   required
                   className={inputCls}
                   value={email}
@@ -459,6 +460,7 @@ export function LoginPage() {
           <Field label="Email">
             <input
               type="email"
+              autoComplete="username"
               required
               className={inputCls}
               value={email}
@@ -466,10 +468,9 @@ export function LoginPage() {
             />
           </Field>
           <Field label="Password">
-            <input
-              type="password"
+            <PasswordInput
+              autoComplete="current-password"
               required
-              className={inputCls}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />

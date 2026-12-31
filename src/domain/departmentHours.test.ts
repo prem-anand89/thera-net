@@ -26,6 +26,15 @@ describe('departmentHours', () => {
     expect(departmentHours(base, 'ward')).toEqual(departmentHours(base, 'clinic'));
   });
 
+  it('a half hour keeps its real edge as the open interval, on a grid of whole hours', () => {
+    const { clinicHours } = departmentHours({ ...base, departmentHours: { home: { startHour: 9.5, endHour: 18 } } }, 'home');
+    expect([clinicHours.startHour, clinicHours.endHour]).toEqual([9, 18]);
+    expect(clinicHours.operating?.['1']).toEqual([[570, 1080]]);
+    // Only half hours: anything finer is ignored and OP's hours are used.
+    expect(departmentHours({ ...base, departmentHours: { home: { startHour: 9.25 } } }, 'home').clinicHours.startHour).toBe(9);
+    expect(departmentHours({ ...base, departmentHours: { home: { startHour: 9.25 } } }, 'home').clinicHours.operating).toBeNull();
+  });
+
   it('a partial override changes only what it sets, and OP is untouched', () => {
     const clinic = { ...base, departmentHours: { home: { startHour: 6, endHour: 20, slotMinutes: 60 } } };
     const home = departmentHours(clinic, 'home');

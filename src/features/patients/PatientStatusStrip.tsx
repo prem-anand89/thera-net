@@ -6,7 +6,7 @@ import { Button } from '@/components/Button';
 import { Pill, linkChip, pillSmAccent, pillSmDue } from '@/components/ui';
 import { formatAppointmentWhen } from '@/domain/appointmentWhen';
 import { clinicTimezone } from '@/domain/clinicRegion';
-import { formatDateDM, formatDateDMY } from '@/domain/fiscalYear';
+import { formatDateDMOrYear, formatDateDMY } from '@/domain/fiscalYear';
 import { formatAmount } from '@/domain/money';
 import type { Appointment } from '@/domain/types';
 import type { OpenPackageRow } from '@/services/dashboardService';
@@ -321,7 +321,7 @@ export function PatientStatusStrip({
                           <span className="block h-full rounded-full bg-[var(--teal)]" style={{ width: `${pct}%` }} />
                         </div>
                         <p className="font-num text-[11px] text-[var(--muted)]" data-testid="package-last-visit">
-                          {p.sessionsLogged} {p.sessionsLogged === 1 ? 'session' : 'sessions'} · last {formatDateDM(p.lastVisitOn)} ·{' '}
+                          {p.sessionsLogged} {p.sessionsLogged === 1 ? 'session' : 'sessions'} · last {formatDateDMOrYear(p.lastVisitOn)} ·{' '}
                           {daysAgoText(p.daysSinceLastVisit)}
                         </p>
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--muted)]">
@@ -415,7 +415,7 @@ export function PatientStatusStrip({
                     {schedule.lastVisit ? (
                       <>
                         <strong className="font-num font-semibold text-[var(--ink)]">
-                          {formatDateDM(schedule.lastVisit.date)}
+                          {formatDateDMOrYear(schedule.lastVisit.date)}
                         </strong>{' '}
                         · {daysAgoText(schedule.lastVisit.daysAgo)} · {schedule.lastVisit.therapist}
                       </>

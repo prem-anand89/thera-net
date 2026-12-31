@@ -73,7 +73,7 @@ export function ReminderSheet({
         ref={dialogRef} role="dialog"
         aria-modal="true"
         aria-labelledby="reminder-sheet-title"
-        className="flex max-h-[90vh] w-full flex-col rounded-t-2xl bg-[var(--surface)] pb-[env(safe-area-inset-bottom)] shadow-xl sm:max-w-lg sm:rounded-2xl sm:pb-0"
+        className="flex max-h-[90dvh] w-full flex-col rounded-t-2xl bg-[var(--surface)] pb-[env(safe-area-inset-bottom)] shadow-xl sm:max-w-lg sm:rounded-2xl sm:pb-0"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="border-b border-[var(--border)] p-4 sm:p-5">

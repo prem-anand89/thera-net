@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { clinicUtilisationReport, type ReportTherapist } from './utilisationReport';
 
 const bucket = { key: 'oct', label: 'Oct', from: '2026-10-12', to: '2026-10-12' }; // one Monday
+const workingHours = { '1': [[540, 1020]] } as ReportTherapist['workingHours']; // Mondays, 9 to 5
 const therapists: ReportTherapist[] = [
-  { id: 'a', name: 'A', active: true },
-  { id: 'b', name: 'B', active: true },
-  { id: 'gone', name: 'Gone', active: false },
+  { id: 'a', name: 'A', active: true, workingHours },
+  { id: 'b', name: 'B', active: true, workingHours },
+  { id: 'gone', name: 'Gone', active: false, workingHours },
 ];
 const visit = (therapistId: string, visitDate = '2026-10-12') => ({ therapistId, visitDate, sharedTherapistId: null, sharedPct: null });
 const common = {
@@ -23,6 +24,20 @@ describe('clinicUtilisationReport', () => {
     const r = clinicUtilisationReport({ ...common, visits: Array.from({ length: 8 }, () => visit('a')) });
     expect(r[0].clinicRatio).toBeCloseTo(0.25);
     expect(r[0].rows.find((x) => x.therapistId === 'a')?.utilisation.ratio).toBeCloseTo(0.5);
+  });
+
+  it('leaves people without shift hours out of the clinic figure, but keeps their row', () => {
+    const r = clinicUtilisationReport({ ...common, therapists: [therapists[0], { id: 'b', name: 'B', active: true }], visits: [...Array.from({ length: 8 }, () => visit('a')), visit('b')] });
+    expect(r[0].clinicRatio).toBeCloseTo(0.5);
+    expect(r[0].clinicAvailableMinutes).toBe(480);
+    expect(r[0].rows.map((x) => x.therapistId)).toEqual(['a', 'b']);
+  });
+
+  it('counts all their work, but revenue and visits only from the visits given for that', () => {
+    const [here, elsewhere] = [{ ...visit('a'), actualBillPaise: 1000 }, { ...visit('a'), actualBillPaise: 9000 }];
+    const r = clinicUtilisationReport({ ...common, visits: [here, elsewhere], countedVisits: [here] });
+    expect(r[0].rows[0]).toMatchObject({ visitCount: 1, revenuePaise: 1000, utilisation: { workedMinutes: 60 } });
+    expect(r[0].clinicRevenuePaise).toBe(1000);
   });
 
   it('omits an inactive therapist with no work in the period', () => {

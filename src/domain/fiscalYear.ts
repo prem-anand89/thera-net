@@ -129,6 +129,14 @@ export function formatDateDM(isoDate: string): string {
   return `${d}/${m}`;
 }
 
+/** Like `formatDateDM`, but a date from another year says so: "05/07" this year, "5 Jul 2025" for last year's. */
+export function formatDateDMOrYear(isoDate: string, today: Date = new Date()): string {
+  const [y, m, d] = isoDate.slice(0, 10).split('-').map(Number);
+  if (!y || !m || !d || y === today.getFullYear()) return formatDateDM(isoDate);
+  const month = new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' }).slice(0, 3);
+  return `${d} ${month} ${y}`;
+}
+
 /** First/last ISO dates of the Monday–Sunday calendar week containing `asOf`. */
 export function currentWeekRange(asOf: Date = new Date()): { from: string; to: string } {
   const d = new Date(asOf.getFullYear(), asOf.getMonth(), asOf.getDate());

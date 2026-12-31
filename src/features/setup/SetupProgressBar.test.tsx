@@ -55,7 +55,7 @@ afterEach(() => {
 describe('SetupProgressBar', () => {
   it('shows "N of M done" count (not Step N of M), calls hide(), and renders nothing after', async () => {
     const { container } = render(<SetupProgressBar clinicId="c1" />);
-    expect(screen.getByText(/0 of 7 done:/)).toBeInTheDocument();
+    expect(screen.getByText(/0 of 5 done:/)).toBeInTheDocument();
     expect(screen.queryByText(/Step 1 of/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Hide' }));
     expect(hide).toHaveBeenCalledTimes(1);

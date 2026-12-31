@@ -72,7 +72,7 @@ describe('FinishSettingUpCard (F1)', () => {
 
     rerender(<FinishSettingUpCard clinicId="c1" isAdmin />);
     expect(screen.getByTestId('finish-setting-up-card')).toBeInTheDocument();
-    expect(screen.getByTestId('finish-setting-up-count')).toHaveTextContent('1 of 6 done');
+    expect(screen.getByTestId('finish-setting-up-count')).toHaveTextContent('1 of 5 done');
     expect(screen.queryByText(/Step \d+ of/)).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Hide' }));

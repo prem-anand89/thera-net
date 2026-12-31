@@ -383,12 +383,12 @@ export function IssueInvoiceDialog({
   }
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[var(--ink)]/40 p-3 sm:p-4">
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-[var(--ink)]/40 sm:items-center sm:p-4">
       <div
         ref={dialogRef} role="dialog"
         aria-modal="true"
         aria-labelledby="issue-invoice-title"
-        className="max-h-[90vh] w-full max-w-sm space-y-4 overflow-y-auto rounded-2xl bg-[var(--surface)] p-4 sm:p-5"
+        className="max-h-[92dvh] w-full sm:max-w-sm space-y-4 overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-[var(--surface)] p-4 sm:p-5 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))]"
       >
         {issued ? (
           <>

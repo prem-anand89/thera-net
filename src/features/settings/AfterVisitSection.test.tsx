@@ -15,7 +15,9 @@ vi.mock('@/services', () => ({
 }));
 // Without Supabase env (CI has no .env) toFriendlyMessage answers every error with the offline message.
 vi.mock('@/lib/env', () => ({ hasSupabaseConfig: true }));
-vi.mock('@/lib/supabase', () => ({ getSupabase: () => null, publicLogoUrl: () => null }));
+/** The server's answer to a new booking link. */
+let linkAnswer: { error: { code: string; message: string } | null } = { error: null };
+vi.mock('@/lib/supabase', () => ({ getSupabase: () => ({ from: () => ({ update: () => ({ eq: async () => linkAnswer }) }), auth: { getSession: async () => ({ data: { session: null } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) } }), publicLogoUrl: () => null }));
 
 import { AfterVisitSection } from './ClinicSections';
 import { PatientCommsSection } from './BookingSections';
@@ -158,9 +160,10 @@ describe('Booking link', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Let patients book online' }));
     expect(linkInput()).toHaveValue('sumathi-physio-clinic');
 
-    put.mockRejectedValueOnce({ code: '23505', message: 'duplicate key value violates unique constraint "clinics_booking_slug_key"' });
+    linkAnswer = { error: { code: '23505', message: 'duplicate key value violates unique constraint "clinics_booking_slug_key"' } };
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText(/already taken by another clinic/i)).toBeInTheDocument();
+    linkAnswer = { error: null };
   });
 });
 

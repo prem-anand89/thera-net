@@ -75,6 +75,8 @@ export interface ImportSummary {
   patientsReused: number;
   visitsCreated: number;
   rowsSkipped: number;
+  /** Rows whose visit was in the app before this run (an import that stopped half way and was started again). */
+  alreadyImported: number;
 }
 
 function rowKey(raw: RawImportRow): string {
@@ -226,10 +228,12 @@ export function createImportVisitsService(repos: Repos) {
     const patientIdByMrno = new Map<string, UUID>();
     let patientsCreated = 0;
     let patientsReused = 0;
+    // Looked up now, not from the preview: an import that stopped half way has added patients since the file was read.
     for (const row of ordered) {
       if (patientIdByMrno.has(row.mrno)) continue;
-      if (row.existingPatientId) {
-        patientIdByMrno.set(row.mrno, row.existingPatientId);
+      const existingId = row.existingPatientId ?? (await repos.patients.getByMrno(clinicId, row.mrno))?.id;
+      if (existingId) {
+        patientIdByMrno.set(row.mrno, existingId);
         patientsReused++;
         continue;
       }
@@ -247,8 +251,31 @@ export function createImportVisitsService(repos: Repos) {
       patientsCreated++;
     }
 
-    let visitsCreated = 0;
+    // Visits already in the app, one per patient, day and service, so a file imported again (or after stopping half way)
+    // adds only what is missing. Two the same in the file and one in the app leaves one to add.
+    const here = new Map<string, { packageGroupId: UUID | null }[]>();
+    const visitKey = (patientId: UUID, date: string, serviceId: UUID) => `${patientId}|${date}|${serviceId}`;
+    for (const patientId of new Set(patientIdByMrno.values())) {
+      for (const v of await repos.visits.list({ clinicId, patientId })) {
+        if (v.deleted || v.patientId !== patientId) continue;
+        const key = visitKey(patientId, v.visitDate, v.serviceCatalogId);
+        here.set(key, [...(here.get(key) ?? []), { packageGroupId: v.packageGroupId ?? null }]);
+      }
+    }
+    const kept = new Set<string>();
+    // The rest of a package half imported joins the package that is already here.
+    const groupHere = new Map<string, UUID>();
     for (const row of ordered) {
+      const res = resolutions[row.key];
+      const found = here.get(visitKey(patientIdByMrno.get(row.mrno)!, res?.visitDate ?? row.visitDate!, res?.catalogItemId ?? row.catalogItemId!))?.shift();
+      if (!found) continue;
+      kept.add(row.key);
+      if (row.packageGroupId && found.packageGroupId) groupHere.set(row.packageGroupId, found.packageGroupId);
+    }
+
+    let visitsCreated = 0;
+    const toAdd = ordered.filter((r) => !kept.has(r.key));
+    for (const row of toAdd) {
       const res = resolutions[row.key];
       const catalogItemId = res?.catalogItemId ?? row.catalogItemId!;
       const catalogItem = catalogById.get(catalogItemId)!;
@@ -277,15 +304,15 @@ export function createImportVisitsService(repos: Repos) {
               isContinuation,
               sessionIndex: row.sessionIndex,
               packageTotal: row.packageTotal,
-              packageGroupId: row.packageGroupId,
+              packageGroupId: (row.packageGroupId && groupHere.get(row.packageGroupId)) || row.packageGroupId,
             }
           : {}),
       });
       visitsCreated++;
-      onProgress?.({ done: visitsCreated, total: ordered.length });
+      onProgress?.({ done: visitsCreated, total: toAdd.length });
     }
 
-    return { patientsCreated, patientsReused, visitsCreated, rowsSkipped };
+    return { patientsCreated, patientsReused, visitsCreated, rowsSkipped, alreadyImported: kept.size };
   }
 
   return { preview, commit };

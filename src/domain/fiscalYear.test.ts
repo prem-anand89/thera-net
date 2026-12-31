@@ -10,6 +10,7 @@ import {
   currentWeekRange,
   formatDateDMY,
   formatDateDM,
+  formatDateDMOrYear,
 } from './fiscalYear';
 import { formatInvoiceNo } from './invoiceNumber';
 import { effectivePricePerSession } from './types';
@@ -132,6 +133,15 @@ describe('currentWeekRange', () => {
       from: '2026-08-24',
       to: '2026-08-30',
     });
+  });
+});
+
+describe('formatDateDMOrYear', () => {
+  it('leaves the year out this year and says it for any other year', () => {
+    const today = new Date(2026, 11, 31);
+    expect(formatDateDMOrYear('2026-07-05', today)).toBe('05/07');
+    expect(formatDateDMOrYear('2025-07-05T10:00:00Z', today)).toBe('5 Jul 2025');
+    expect(formatDateDMOrYear('2027-09-14', today)).toBe('14 Sep 2027');
   });
 });
 

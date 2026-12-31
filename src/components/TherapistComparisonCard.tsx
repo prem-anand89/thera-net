@@ -132,6 +132,7 @@ export function TherapistComparisonCard({
         utilisation: util ? util.ratio : undefined,
         utilisationClinicHours: util?.usesClinicHours,
         workedMinutes: util?.workedMinutes,
+        offHoursMinutes: util?.offHoursMinutes,
         availableMinutes: util?.availableMinutes,
       };
     });

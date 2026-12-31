@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { clinicStaffService, repos } from '@/services';
 import { therapistColor, UNASSIGNED_COLOR } from '@/components/schedule/scheduleColors';
@@ -6,10 +6,9 @@ import { departmentHours } from '@/domain/departmentHours';
 import { closedForPerson, staffWorkingOn, therapistWorkingOn } from '@/domain/leave';
 import type { Interval } from '@/domain/schedule';
 import type { ClinicStaff } from '@/domain/clinicStaff';
-import { NO_HOURS_HISTORY, hoursHistory, type HoursHistory } from '@/domain/hoursHistory';
 import type { Clinic } from '@/domain/types';
 import { CLINIC_STAFF_CHANGED_EVENT } from '@/services/clinicStaffService';
-import { HOURS_START_CHANGED_EVENT, hoursHistoryService } from '@/services/hoursHistoryService';
+import { usePastHours } from '@/components/usePastHours';
 
 /** Someone leave can be recorded for, with what is needed to count their leave days. */
 export interface LeavePerson {
@@ -31,37 +30,6 @@ export interface LeavePerson {
    * then `workingOn` answers past days with today's hours, so nothing may be counted as absent. Unset = past days are right.
    */
   pastHours?: 'loading' | 'failed';
-}
-
-/** Hours as they were before each change, read again whenever `changedKey` (the live hours) or a start date changes. */
-function usePastHours(clinicId: string, on: boolean, changedKey: string): { history: HoursHistory; state?: 'loading' | 'failed' } {
-  const [got, setGot] = useState<{ clinicId: string; history: HoursHistory; failed: boolean } | null>(null);
-  const seq = useRef(0);
-  const load = useCallback(() => {
-    if (!on) return;
-    const mine = ++seq.current;
-    hoursHistoryService.list(clinicId).then(
-      (entries) => mine === seq.current && setGot({ clinicId, history: hoursHistory(entries), failed: false }),
-      () => mine === seq.current && setGot({ clinicId, history: NO_HOURS_HISTORY, failed: true })
-    );
-  }, [clinicId, on]);
-  useEffect(() => {
-    load();
-    return () => {
-      seq.current += 1;
-    };
-  }, [load, changedKey]);
-  useEffect(() => {
-    window.addEventListener(HOURS_START_CHANGED_EVENT, load);
-    window.addEventListener('online', load);
-    return () => {
-      window.removeEventListener(HOURS_START_CHANGED_EVENT, load);
-      window.removeEventListener('online', load);
-    };
-  }, [load]);
-  if (!on) return { history: NO_HOURS_HISTORY };
-  if (got?.clinicId !== clinicId) return { history: NO_HOURS_HISTORY, state: 'loading' };
-  return { history: got.history, state: got.failed ? 'failed' : undefined };
 }
 
 /**
