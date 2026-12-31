@@ -2422,6 +2422,7 @@ src/features/            UI pages and components (React + TanStack Router)
                          itself so Workspace's eager bundle can read them
                          without pulling in the route-code-split page)
   ├── publicFeedback/    FeedbackFormPage at /f/$token (anonymous, no Shell)
+  ├── publicBill/        SharedBillPage at /b/$token (anonymous, no Shell)
   ├── publicBooking/     BookingFormPage at /book/$clinicSlug (anonymous, no Shell)
   └── more/              Mobile-only overflow nav page
 
@@ -2462,6 +2463,7 @@ supabase/                SQL migrations, RLS policies, RPCs, realtime
 | `/schedule` (`?tab=feedback\|bookings`, `?view=schedule\|requests\|history`, `?mode=day\|week`, `?date=`, `?therapist=`) | Clinic calendar (see Patient Communications → Schedule), booking requests, appointment history; Feedback tab | Calendar + History: all roles (therapists scoped to their own appointments). Requests: admins + front_desk. Feedback: admins only |
 | `/reset-password` | Password reset | Unauthenticated |
 | `/f/$token` | Public patient feedback form (Patient Communications, Phase 0) | Unauthenticated — token-scoped, no clinic membership |
+| `/b/$token` | A patient's own bill, from the link sent on WhatsApp | Unauthenticated — token-scoped, 30 days |
 | `/book/$clinicSlug` | Public booking request form (Patient Communications, Phase 5) | Unauthenticated — slug-scoped, no clinic membership |
 | `/archive`, `/setup`, `/setup/import-visits`, `/invoices`, `/reports`, `/reports/print` | Legacy redirects for old bookmarks | All roles |
 
@@ -2470,7 +2472,7 @@ supabase/                SQL migrations, RLS policies, RPCs, realtime
 - **Internal hooks fail closed.** `send-push`, `send-agenda`, `notify-therapist` and the plan request path of `brevo-mailer` (database-triggered, `verify_jwt = false`) accept a call only with the `x-hook-secret` header equal to the `EDGE_HOOK_SECRET` function secret (`_shared/hookAuth.ts`). With no secret set every call is refused, so the secret (same value as the vault's `edge_hook_secret`) must exist before these functions are deployed.
 - **`brevo-mailer` needs a signed-in user, or the database's hook secret** (plan requests only). The emails are written in `_shared/supportEmails.ts` and sent by `_shared/sendSupportEmail.ts` (three tries). Reply goes to the customer's **confirmed** address (`replyTo`), never to one the browser names; the clinic's name and phone are read as that person, so a clinic they are not in stays unnamed. For a signed-in user it verifies the login (`auth.getUser`), takes the sender's id and name from it, accepts only the `bug`/`feature`/`support` categories, and caps every field's length. `src/lib/errorReporting.ts` sends only a sanitised path (`sanitizeUrl`: no query/hash, tokens and ids replaced) and only while signed in; the message and stack go through `scrubText`, which removes phone numbers, emails, ids, tokens, dumped records and the values a database error quotes. It works by shape and cannot recognise a bare name, so never put patient details in an error message.
 - **CORS.** Functions the browser calls (`invite-therapist`, `brevo-mailer`, `send-whatsapp-template`, `hep-media`) answer only the app's own origins (`_shared/cors.ts`, `applyCors`): the `ALLOWED_ORIGINS` secret (comma-separated exact origins) or, when unset, the production URL and localhost 5173/5174. Add a new domain or preview URL to the secret before using it, or the browser blocks its calls. Other origins get no `Access-Control-Allow-Origin`.
-- **HTTP headers (`vercel.json`).** Every page gets `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy` (camera, microphone and geolocation off) and HSTS, plus an **enforced** `Content-Security-Policy` (since 2026-12-24) that allows only the app, Google Fonts, Supabase (https and wss) and the R2 picture host. `/f/` and `/p/` links also get `X-Robots-Tag: noindex, nofollow`. The page has no inline script (the blank-page recovery code is `public/blank-recovery.js`); a new third-party host or inline script needs the policy updated, or the browser blocks it (test the built app with these headers: the dev server sends none).
+- **HTTP headers (`vercel.json`).** Every page gets `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy` (camera, microphone and geolocation off) and HSTS, plus an **enforced** `Content-Security-Policy` (since 2026-12-24) that allows only the app, Google Fonts, Supabase (https and wss) and the R2 picture host. `/f/`, `/p/`, `/b/` and `/pay/` links also get `X-Robots-Tag: noindex, nofollow`; `/b/` also `Referrer-Policy: no-referrer`. The page has no inline script (the blank-page recovery code is `public/blank-recovery.js`); a new third-party host or inline script needs the policy updated, or the browser blocks it (test the built app with these headers: the dev server sends none).
 - **CSV exports** (`src/domain/csv.ts`): every export cell goes through `csvQuoted`/`csvMinimal`, which prefix text starting with `=`, `+`, `-` or `@` with an apostrophe; numbers and numeric text are left alone.
 
 
@@ -3089,7 +3091,15 @@ clinical-fields form itself (`InvoiceClinicalFieldsForm`,
 `src/components/InvoiceClinicalFields.tsx`) is shared between this dialog
 and `IssueInvoiceDialog` rather than duplicated.
 
-**Share via WhatsApp.** Builds a real PDF on the device (`renderElementToPdf` in `src/lib/pdfShare.ts`, via `html2canvas`
+**Send on WhatsApp (a bill link).** A `wa.me` link opens the patient's own chat but carries only text, so the button sends a private link instead of a file:
+`billLinkService.create` → `create_bill_link()` (migration `20270217100000_bill_links.sql`), then `openPatientWhatsAppChat` with the bill's one-line summary, `/b/$token` and its last day, to the
+patient's present number. What the link shows is `BillView` (`features/invoices/billView.ts`: plain data, only what the bill prints), drawn by the same `BillDocument` as the clinic's own page and the PDF.
+`SharedBillPage` (`features/publicBill/`) needs no login, offers **Save PDF**, and says so when the link has ended or the bill was voided or replaced. The link lasts 30 days; sending the bill again
+keeps the link and refreshes both. It shows the bill as it was when last sent, so a payment taken later shows after sending again. Not offered for a voided or superseded bill. Needs a connection.
+Table `bill_links` (`invoice_id` pk, `clinic_id`, `patient_id`, `token`, `bill` jsonb, `expires_at`): no direct access, only the two functions (`get_shared_bill()` is public, rate-limited); rows go with
+their bill, patient or clinic. Checks: `supabase/tests/bill_link_checks.sql`.
+
+**Share PDF.** Builds a real PDF on the device (`renderElementToPdf` in `src/lib/pdfShare.ts`, via `html2canvas`
 + `jsPDF`, dynamically imported), in colour, from an off-screen copy laid out as a fixed A4/A5 page, so it matches
 whichever device issued it. Pages are cut between rows (`computePageSlices`), never through one. Building takes seconds
 and browsers refuse the share sheet that long after a tap, so `useBillShare` works like this: a device that can share
@@ -3098,7 +3108,7 @@ files prepares the PDF while the page is idle and one tap sends it; if it isn't 
 since a `wa.me` link can't carry a file. A refused share never turns silently into a text message; text only is an
 explicit choice after a failure. **Never send a bill without its styles:** the drawn copy asks for the stylesheet again, which is gone in a tab left
 open across an update, so `restoreAppStyles` writes the tab's own rules into the copy, and fails if it can't. **Never send a stale bill:** a prepared PDF is used only while `freshnessKey` still
-matches, so anything printed on the bill must be in that key. The share sheet can't pre-select a contact, so the dialog
+matches; the key is the whole `BillView`, so anything printed on the bill is in it. The share sheet can't pre-select a contact, so the dialog
 names the patient.
 
 **UPI listed and defaulted first.** `PAYMENT_MODES` in `IssueInvoiceDialog`/
