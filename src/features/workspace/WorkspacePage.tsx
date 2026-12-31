@@ -157,6 +157,8 @@ function SplitChangeBanner({ clinicId, changedAt }: { clinicId: string; changedA
   );
 }
 
+const agoText = (days: number) => (days <= 0 ? 'today' : `${days}d ago`);
+
 export function todayRowToCardData(
   row: TodayVisitRow,
   openPackageGroupIds: Set<string>,
@@ -1801,43 +1803,38 @@ export function WorkspacePage() {
                     </p>
                   ) : (
                     <>
-                      {/* Cards where the card is narrow (phones, half the page, the side column); the table needs 640px of its own. */}
-                      <div className="@[40rem]:hidden space-y-2">
+                      {/* A list, like the enquiries beside it, wherever this card is half the page or less (phones, iPads, laptops, the
+                          side column of a wide screen). The table has eight columns and needs 900px of its own. */}
+                      <ul className="divide-y divide-[var(--border)] border-t border-[var(--border)] @[56rem]:hidden">
                         {packageList.visible.map((p) => (
-                          <div
-                            key={p.packageGroupId}
-                            className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5 shadow-sm"
-                          >
+                          <li key={p.packageGroupId} className="py-3">
                             <div className="flex items-start justify-between gap-2">
-                              <Link
-                                to="/patients/$patientId"
-                                params={{ patientId: p.patientId }}
-                                search={{ from: '/workspace' }}
-                                className="min-w-0"
-                              >
-                                <div className="font-display text-sm font-medium text-[var(--ink)]">
+                              <div className="min-w-0">
+                                <Link
+                                  to="/patients/$patientId"
+                                  params={{ patientId: p.patientId }}
+                                  search={{ from: '/workspace' }}
+                                  className="break-words font-display text-sm font-medium text-[var(--ink)] hover:underline"
+                                >
                                   {p.patientName}
-                                </div>
-                                <div className="font-num text-xs text-[var(--muted)]">{p.mrno}</div>
-                              </Link>
-                              <PackageStatusPill pkg={p} />
+                                </Link>
+                                <span className="ml-1.5 font-num text-xs text-[var(--muted)]">{p.mrno}</span>
+                              </div>
+                              <div className="shrink-0">
+                                <PackageStatusPill pkg={p} />
+                              </div>
                             </div>
-                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                              <Pill tone="slate">{p.serviceName}</Pill>
-                              <Pill tone="slate">{p.startedByTherapistName}</Pill>
-                            </div>
-                            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5 text-xs text-[var(--muted)]">
-                                <PackageThread
-                                  sessionIndex={p.sessionsLogged}
-                                  packageTotal={p.packageTotal}
-                                />
+                            <p className="mt-0.5 text-sm text-[var(--ink)]">
+                              {p.serviceName} <span className="text-[var(--muted)]">· {p.startedByTherapistName}</span>
+                            </p>
+                            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[var(--muted)]">
+                                <PackageThread sessionIndex={p.sessionsLogged} packageTotal={p.packageTotal} />
                                 <span className="font-num">
                                   {p.sessionsLogged}/{p.packageTotal}
                                 </span>
-                                <span className="ml-1">
-                                  Started {formatDateDM(p.startedOn)} · Last {formatDateDM(p.lastVisitOn)} (
-                                  {p.daysSinceLastVisit}d ago)
+                                <span>
+                                  · Last {formatDateDM(p.lastVisitOn)} ({agoText(p.daysSinceLastVisit)})
                                 </span>
                               </div>
                               <div className="flex items-center gap-2">
@@ -1869,11 +1866,11 @@ export function WorkspacePage() {
                                 </Link>
                               </div>
                             </div>
-                          </div>
+                          </li>
                         ))}
-                      </div>
+                      </ul>
 
-                      <div className="hidden @[40rem]:block overflow-x-auto">
+                      <div className="hidden overflow-x-auto @[56rem]:block">
                         <table className="min-w-full divide-y divide-[var(--border)]">
                           <thead className="bg-[var(--paper)]">
                             <tr>
@@ -1917,7 +1914,7 @@ export function WorkspacePage() {
                                 <td className={td}>{formatDateDM(p.startedOn)}</td>
                                 <td className={td}>
                                   {formatDateDM(p.lastVisitOn)}{' '}
-                                  <span className="text-[var(--muted)]">({p.daysSinceLastVisit}d ago)</span>
+                                  <span className="text-[var(--muted)]">({agoText(p.daysSinceLastVisit)})</span>
                                 </td>
                                 <td className={td}>
                                   <PackageStatusPill pkg={p} />

@@ -205,6 +205,7 @@ TheraNet is an offline-first visit ledger, revenue-split tracker, and invoice bo
 - **Quick actions** — take payment / issue invoice / split revenue / delete directly from each visit row's kebab menu; "Log visit" from a Packages row resumes the right package
 
 #### Ledger & History
+- **Packages in Follow up:** a plain list (name and status, package and therapist, sessions, last visit, Log visit) wherever the card is narrower than 56rem: phones, iPads and laptops, where Enquiries and Follow up sit side by side, and the side column of a wide screen. The eight-column table shows only when the card has the full page. "Last visit" counts whole days (`daysSince`): today, 1d ago.
 - **Arrived row on a phone** (`TodayAppointments`, owner 2026-12-31): two lines, the time (and Walk-in, condition, flags) above the name, and one line of buttons, "+ Note" (or "Draft") and "Complete". Undo is a button only on computers; on phones and iPads tap the name, the appointment panel has "Undo arrived".
 - **Find a patient** (`PatientFinder`): the patient page it opens goes back to the screen the search was opened on (Workspace, Schedule or Ledger), else to the patients list.
 - **Dense table view** with patient enrichment (last visit + count, treatment, condition, bill amount)

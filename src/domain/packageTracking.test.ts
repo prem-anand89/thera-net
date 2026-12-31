@@ -95,6 +95,9 @@ describe('groupOpenPackages', () => {
 describe('daysSince / isStale', () => {
   it('computes whole days between two dates', () => {
     expect(daysSince('2026-06-01', '2026-06-15')).toBe(14);
+    // The time of day doesn't count: a visit today is 0 days ago in the evening too.
+    expect(daysSince('2026-06-15', new Date(2026, 5, 15, 23, 5))).toBe(0);
+    expect(daysSince('2026-06-14', new Date(2026, 5, 15, 0, 5))).toBe(1);
     expect(daysSince('2026-06-15', '2026-06-15')).toBe(0);
   });
 
