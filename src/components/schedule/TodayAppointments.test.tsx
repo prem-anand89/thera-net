@@ -10,8 +10,8 @@ import type { ConsultationNote } from '@/domain/types';
 import type { ArrivedNoteContext } from '@/domain/pendingNotes';
 
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children, className, to, search, params }: { children: React.ReactNode; className?: string; to?: string; search?: unknown; params?: unknown }) => (
-    <a href="#complete" className={className} data-to={to} data-search={JSON.stringify(search)} data-params={JSON.stringify(params)}>{children}</a>
+  Link: ({ children, className, to, search, params, 'aria-label': ariaLabel }: { children: React.ReactNode; 'aria-label'?: string; className?: string; to?: string; search?: unknown; params?: unknown }) => (
+    <a href="#complete" aria-label={ariaLabel} className={className} data-to={to} data-search={JSON.stringify(search)} data-params={JSON.stringify(params)}>{children}</a>
   ),
 }));
 
@@ -387,6 +387,9 @@ describe('TodayAppointments arrived-appointment note button', () => {
     const link = screen.getByRole('link', { name: 'Continue draft' });
     expect(link).toHaveAttribute('data-to', '/patients/$patientId/notes/$noteId');
     expect(JSON.parse(link.getAttribute('data-params')!)).toEqual({ patientId: 'pat', noteId: 'd1' });
+    // A phone's row has one line for the buttons, so the label is short there.
+    expect(screen.getByText('Draft')).toHaveClass('tab:hidden');
+    expect(screen.getByText('Continue draft')).toHaveClass('hidden', 'tab:inline');
   });
 
   it('shows nothing without a patient file, for a non-arrived appointment, or without the clinical context', () => {
