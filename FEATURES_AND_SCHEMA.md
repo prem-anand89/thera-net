@@ -3093,7 +3093,8 @@ and browsers refuse the share sheet that long after a tap, so `useBillShare` wor
 files prepares the PDF while the page is idle and one tap sends it; if it isn't ready, the first tap prepares and
 `ShareBillDialog` offers "Send PDF" (a fresh tap). A desktop downloads the file and then offers "Open WhatsApp chat",
 since a `wa.me` link can't carry a file. A refused share never turns silently into a text message; text only is an
-explicit choice after a failure. **Never send a stale bill:** a prepared PDF is used only while `freshnessKey` still
+explicit choice after a failure. **Never send a bill without its styles:** the drawn copy asks for the stylesheet again, which is gone in a tab left
+open across an update, so `restoreAppStyles` writes the tab's own rules into the copy, and fails if it can't. **Never send a stale bill:** a prepared PDF is used only while `freshnessKey` still
 matches, so anything printed on the bill must be in that key. The share sheet can't pre-select a contact, so the dialog
 names the patient.
 

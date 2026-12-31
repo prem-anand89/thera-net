@@ -87,6 +87,38 @@ function offscreenCopy(element: HTMLElement, paper: 'A4' | 'A5'): { copy: HTMLEl
   return { copy, remove: () => holder.remove() };
 }
 
+/** The rules a stylesheet link has loaded, or null when it has none (still missing, refused, or from another site). */
+function loadedRules(link: HTMLLinkElement | undefined): CSSRuleList | null {
+  try {
+    const rules = link?.sheet?.cssRules;
+    return rules?.length ? rules : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * html2canvas draws from a copy of the page, and the copy asks for the app's stylesheet again. In a tab left open while
+ * another tab updated the app, that older file is no longer on the device or the host, so the copy had no styles and a
+ * patient's bill came out as plain text with a page-wide logo (Neoflex, 2026-12-31). The tab itself still has the
+ * rules, so they are written into the copy. With no rules to give, it fails: a broken bill must never be sent.
+ */
+export function restoreAppStyles(copy: Document, page: Document = document): void {
+  const own = (doc: Document) =>
+    Array.from(doc.querySelectorAll<HTMLLinkElement>('link[rel~="stylesheet"]')).filter(
+      (link) => new URL(link.getAttribute('href') ?? '', location.href).origin === location.origin
+    );
+  const originals = own(page);
+  for (const link of own(copy)) {
+    if (loadedRules(link)) continue;
+    const rules = loadedRules(originals.find((l) => l.getAttribute('href') === link.getAttribute('href')));
+    if (!rules) throw new Error("The bill's styles are not available. Refresh the page.");
+    const style = copy.createElement('style');
+    style.textContent = Array.from(rules, (rule) => rule.cssText).join('\n');
+    link.after(style);
+  }
+}
+
 export async function renderElementToPdf(
   element: HTMLElement,
   fileName: string,
@@ -114,6 +146,7 @@ export async function renderElementToPdf(
       useCORS: true,
       backgroundColor: '#ffffff',
       windowWidth: 900,
+      onclone: (copyOfPage) => restoreAppStyles(copyOfPage),
     });
 
     const pdf = new jsPDF({ unit: 'mm', format: paper.toLowerCase() as 'a4' | 'a5' });
