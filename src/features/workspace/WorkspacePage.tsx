@@ -1275,6 +1275,7 @@ export function WorkspacePage() {
         <BookedStrip
           booked={booked}
           clinicName={clinic.name}
+          clinicAddress={clinic.address}
           therapist={workspaceTherapists?.find((t) => t.id === booked.therapistId)}
           onDismiss={() => setBooked(null)}
         />

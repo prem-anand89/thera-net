@@ -19,6 +19,16 @@ describe('booking messages', () => {
     expect(patientMessage('reminder', input)).toContain('a reminder of your appointment');
   });
 
+  it('says where to come for a clinic visit, and "home visit" for one at home', () => {
+    const input = { patientName: 'Priya', clinicName: 'BM Physio', scheduledAt: at('2026-10-02', '10:30'), clinicAddress: '1st floor, Test House,\nTest Road\n' };
+    for (const kind of ['booked', 'rescheduled', 'reminder'] as const) expect(patientMessage(kind, input)).toMatch(/\n1st floor, Test House, Test Road$/);
+    expect(patientMessage('cancelled', input)).not.toContain('Test Road');
+    const home = patientMessage('booked', { ...input, location: 'home' });
+    expect(home).toContain('your home visit from BM Physio is confirmed');
+    expect(home).not.toContain('Test Road');
+    expect(patientMessage('booked', { ...input, clinicAddress: null })).toMatch(/See you then!$/);
+  });
+
   it('never puts the full patient name in therapist messages', () => {
     const text = therapistMessage('booked', { therapistName: 'Asha', patientName: 'Priya Nair', scheduledAt: at('2026-10-02', '10:30') });
     expect(text).toContain('Priya N.');

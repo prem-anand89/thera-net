@@ -41,6 +41,7 @@ export function SearchableSelect({
   hideLabel = false,
   variant = 'boxed',
   inputClassName,
+  emptyText = 'No matching services found',
   emptyAction,
 }: {
   label: string;
@@ -51,7 +52,9 @@ export function SearchableSelect({
   hideLabel?: boolean;
   variant?: 'boxed' | 'embedded';
   inputClassName?: string;
-  /** Shown under "No matching services found" when a search finds nothing (e.g. an add button). Gets the typed text. */
+  /** What a search that finds nothing says. */
+  emptyText?: string;
+  /** Shown under `emptyText` when a search finds nothing (e.g. an add button). Gets the typed text. */
   emptyAction?: (query: string, close: () => void) => ReactNode;
 }) {
   const listId = useId();
@@ -156,7 +159,7 @@ export function SearchableSelect({
           >
             {filtered.length === 0 ? (
               <li className="px-3.5 py-3 text-xs text-center text-[var(--muted)]">
-                <div>No matching services found</div>
+                <div>{emptyText}</div>
                 {emptyAction && q.trim() ? (
                   <div className="mt-2">
                     {emptyAction(q.trim(), () => {

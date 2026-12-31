@@ -27,8 +27,11 @@ vi.mock('@/domain/publicBookingDays', async (importOriginal) => {
   };
 });
 
+const getBookingClinicContact = vi.fn(async (): Promise<{ name: string; phone: string } | null> => null);
+
 const mockClinicInfo = {
   name: 'Sunrise Wellness',
+  phone: '+91 9800000001',
   logoPath: null,
   slotDurationMinutes: 30,
   bookingStartHour: 9,
@@ -50,6 +53,7 @@ vi.mock('@/services', () => ({
   bookingService: {
     getBookingClinicInfo: vi.fn(async () => mockClinicInfo),
     listBookingTherapists: vi.fn(async () => mockTherapists),
+    getBookingClinicContact: () => getBookingClinicContact(),
     getBookingAvailability: vi.fn(async () => mockAvailability),
     submitAppointmentRequest: (...args: unknown[]) => submitAppointmentRequest(...(args as [])),
   },
@@ -180,7 +184,7 @@ describe('BookingFormPage', () => {
     vi.mocked(bookingService.getBookingClinicInfo).mockRejectedValueOnce(new Error('TypeError: Failed to fetch'));
     render(<BookingFormPage />);
     expect(await screen.findByText('Couldn’t load the booking page')).toBeInTheDocument();
-    expect(screen.queryByText(/not active or has been disabled/)).toBeNull();
+    expect(screen.queryByText(/Online booking is not available/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Sunrise Wellness')).toBeInTheDocument();
   });
@@ -188,7 +192,28 @@ describe('BookingFormPage', () => {
   it("the clinic's own closed answer still says so", async () => {
     vi.mocked(bookingService.getBookingClinicInfo).mockRejectedValueOnce(Object.assign(new Error('This booking page is not available.'), { name: 'BookingClosedError' }));
     render(<BookingFormPage />);
-    expect(await screen.findByText(/not active or has been disabled/)).toBeInTheDocument();
+    expect(await screen.findByText(/Online booking is not available/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('after sending: whose number it will answer on, when the clinic replies, and Call and WhatsApp', async () => {
+    mockClinicNowTime = { dateIso: '2026-10-13', minutes: 20 * 60 };
+    render(<BookingFormPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /flexible/i }));
+    fireEvent.change(screen.getByLabelText(/name/i), { target: { value: 'Sample Patient' } });
+    fireEvent.change(screen.getByLabelText(/Phone number/i), { target: { value: '9876543210' } });
+    fireEvent.click(screen.getByRole('button', { name: /Request appointment/i }));
+    expect(await screen.findByText('The clinic is closed now. It opens tomorrow at 9:00 AM and will reply after that.')).toBeInTheDocument();
+    expect(screen.getByText('+91 9876543210')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Call Sunrise Wellness' })).toHaveAttribute('href', 'tel:+919800000001');
+    expect(screen.getByRole('link', { name: 'WhatsApp Sunrise Wellness' }).getAttribute('href')).toContain('wa.me/919800000001');
+  });
+
+  it("a switched-off page gives the clinic's number, and no WhatsApp for a landline", async () => {
+    vi.mocked(bookingService.getBookingClinicInfo).mockRejectedValueOnce(Object.assign(new Error('x'), { name: 'BookingClosedError' }));
+    getBookingClinicContact.mockResolvedValueOnce({ name: 'Sunrise Wellness', phone: '040 2345 6789 / 9800000001' });
+    render(<BookingFormPage />);
+    expect(await screen.findByRole('link', { name: 'Call Sunrise Wellness' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /WhatsApp/ })).toBeNull();
   });
 });

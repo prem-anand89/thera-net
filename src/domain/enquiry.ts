@@ -120,9 +120,24 @@ export function shortDay(isoDate: string): string {
 
 type ContactFields = Pick<AppointmentRequest, 'followUpOn' | 'firstContactAt' | 'lastContactAt' | 'lastContactResult'>;
 
+type WantedDay = Partial<Pick<AppointmentRequest, 'preferredDate'>>;
+
+/** Asked for today or tomorrow (or a day already gone) and nobody has contacted them: it can't wait for the 24 h rule. */
+export function wantedSoon(request: ContactFields & WantedDay, today: string): boolean {
+  return Boolean(request.preferredDate) && request.preferredDate! <= addDays(today, 1) && !request.followUpOn && enquiryStage(request) === 'new';
+}
+
 /** The status words on an open row, which say what to do next rather than what was done. */
-export function enquiryStatus(request: ContactFields, today: string): { label: string; tone: 'new' | 'quiet' | 'due' | 'overdue' } {
+export function enquiryStatus(
+  request: ContactFields & WantedDay,
+  today: string
+): { label: string; tone: 'new' | 'quiet' | 'due' | 'overdue' } {
   const contacted = enquiryStage(request) === 'contacted';
+  if (wantedSoon(request, today)) {
+    const day = request.preferredDate!;
+    if (day < today) return { label: `Wanted ${shortDay(day)}, not contacted`, tone: 'overdue' };
+    return { label: day === today ? 'Wants today' : 'Wants tomorrow', tone: 'due' };
+  }
   switch (followUpState(request, today)) {
     case 'overdue':
       return { label: `Overdue since ${shortDay(request.followUpOn!)}`, tone: 'overdue' };
@@ -139,7 +154,8 @@ export function enquiryStatus(request: ContactFields, today: string): { label: s
  * The colour of an open row's stripe. Age only matters while nobody has dealt with it: once there is a reminder the
  * reminder decides (quiet until it is due), and a contacted row left without one is quiet.
  */
-export function rowUrgency(request: ContactFields & Pick<AppointmentRequest, 'createdAt'>, today: string, now: number = Date.now()): AgeClass {
+export function rowUrgency(request: ContactFields & WantedDay & Pick<AppointmentRequest, 'createdAt'>, today: string, now: number = Date.now()): AgeClass {
+  if (wantedSoon(request, today)) return request.preferredDate! < today ? 'rust' : 'amber';
   const followUp = followUpState(request, today);
   if (followUp) return followUp === 'overdue' ? 'rust' : followUp === 'today' ? 'amber' : 'normal';
   return enquiryStage(request) === 'new' ? ageClass(request.createdAt, now) : 'normal';
@@ -239,22 +255,23 @@ export function linkableEnquiry<T extends Pick<AppointmentRequest, 'status' | 'k
 const DAY_MS = 24 * 3_600_000;
 
 /**
- * Needs a person now: a follow-up that is due or overdue, or a New enquiry nobody has contacted for over 24 h (a later
+ * Needs a person now: a follow-up that is due or overdue, a New enquiry for today or tomorrow, or one nobody has contacted for over 24 h (a later
  * reminder keeps it quiet until then). This is what the Workspace tile, the card's header chip and the Needs attention
  * filter count (not age alone). The Schedule badge and the bell use `enquiryAlerts`, which also counts fresh ones.
  */
 export function needsAttention(
-  request: Pick<AppointmentRequest, 'status' | 'followUpOn' | 'createdAt' | 'firstContactAt' | 'lastContactAt' | 'lastContactResult'>,
+  request: Pick<AppointmentRequest, 'status' | 'followUpOn' | 'createdAt' | 'firstContactAt' | 'lastContactAt' | 'lastContactResult'> & WantedDay,
   today: string,
   now: number = Date.now()
 ): boolean {
   if (request.status !== 'pending') return false;
+  if (wantedSoon(request, today)) return true;
   if (request.followUpOn) return request.followUpOn <= today;
   return enquiryStage(request) === 'new' && now - new Date(request.createdAt).getTime() > DAY_MS;
 }
 
 export function countNeedsAttention(
-  requests: readonly Pick<AppointmentRequest, 'status' | 'followUpOn' | 'createdAt' | 'firstContactAt' | 'lastContactAt' | 'lastContactResult'>[],
+  requests: readonly (Pick<AppointmentRequest, 'status' | 'followUpOn' | 'createdAt' | 'firstContactAt' | 'lastContactAt' | 'lastContactResult'> & WantedDay)[],
   today: string,
   now: number = Date.now()
 ): number {
@@ -278,7 +295,10 @@ export function reopenFollowUp(request: Pick<AppointmentRequest, 'preferredDate'
   return reopenWouldLapse(request, today) ? addDays(today, 3) : null;
 }
 
-/** Open list order: needs-attention rows first, then the rest, past-day rows last; oldest first within each. */
+/**
+ * Open list order: people nobody has contacted whose day is today, tomorrow or gone (soonest day first), the other
+ * needs-attention rows, then the rest, and past-day rows already dealt with last; oldest first within each.
+ */
 export function workOrder<T extends Pick<AppointmentRequest, 'status' | 'followUpOn' | 'createdAt' | 'firstContactAt' | 'lastContactAt' | 'lastContactResult' | 'preferredDate'>>(
   requests: readonly T[],
   today: string,
@@ -286,6 +306,7 @@ export function workOrder<T extends Pick<AppointmentRequest, 'status' | 'followU
 ): T[] {
   const byAge = (a: T, b: T) => a.createdAt.localeCompare(b.createdAt);
   const rows = requests.filter((r) => r.status === 'pending');
-  const rank = (r: T) => (isPastDay(r, today) ? 2 : needsAttention(r, today, now) ? 0 : 1);
-  return [...rows].sort((a, b) => rank(a) - rank(b) || byAge(a, b));
+  const rank = (r: T) => (wantedSoon(r, today) ? 0 : isPastDay(r, today) ? 3 : needsAttention(r, today, now) ? 1 : 2);
+  const byDay = (a: T, b: T) => (rank(a) === 0 ? a.preferredDate!.localeCompare(b.preferredDate!) : 0);
+  return [...rows].sort((a, b) => rank(a) - rank(b) || byDay(a, b) || byAge(a, b));
 }

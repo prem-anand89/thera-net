@@ -14,10 +14,13 @@ export function RequestDeclinedStrip({
   clinicName: string;
   onDismiss: () => void;
 }) {
+  // Stays until someone messages them or dismisses it; with nobody to message it goes by itself.
+  const waits = !declined.doNotMessage;
   useEffect(() => {
+    if (waits) return;
     const timer = setTimeout(onDismiss, 15_000);
     return () => clearTimeout(timer);
-  }, [declined, onDismiss]);
+  }, [declined, onDismiss, waits]);
 
   return (
     <div
@@ -32,12 +35,13 @@ export function RequestDeclinedStrip({
           <button
             type="button"
             className="min-h-9 text-xs font-medium text-[var(--teal)]"
-            onClick={() =>
+            onClick={() => {
               bookingService.sendText(
                 requestDeclinedMessage({ patientName: declined.name, clinicName, requestedFor: declined.requestedFor }),
                 declined.phone
-              )
-            }
+              );
+              onDismiss();
+            }}
           >
             Message patient
           </button>

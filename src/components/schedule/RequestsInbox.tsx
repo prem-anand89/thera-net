@@ -16,6 +16,12 @@ export function OnlineTag({ request }: { request: AppointmentRequest }) {
   return <span className="rounded-full bg-[var(--teal-light)] px-1.5 text-[10px] font-semibold leading-4 text-[var(--teal-strong)]">Online</span>;
 }
 
+/** "Waitlist": the day they asked for was full, so they want a time that opens up. */
+export function WaitlistTag({ request }: { request: AppointmentRequest }) {
+  if (!request.isWaitlist) return null;
+  return <span title="The day they asked for was full" className="rounded-full bg-[var(--amber-light)] px-1.5 text-[10px] font-semibold leading-4 text-[var(--amber-strong)]">Waitlist</span>;
+}
+
 export function requestWants(request: AppointmentRequest): string {
   if (!request.preferredDate) return request.preferredTimeText ? request.preferredTimeText : 'Any day';
   const day = new Date(`${request.preferredDate}T00:00:00`).toLocaleDateString('en-IN', {
@@ -49,7 +55,7 @@ function RequestRow({
   const summary = (
     <>
       <span className="block text-sm font-medium text-[var(--ink)]">
-        {request.name} <OnlineTag request={request} /> <span className="text-xs font-normal text-[var(--muted)]">· {timeAgo(request.createdAt)}</span>
+        {request.name} <OnlineTag request={request} /> <WaitlistTag request={request} /> <span className="text-xs font-normal text-[var(--muted)]">· {timeAgo(request.createdAt)}</span>
       </span>
       <span className="block text-xs text-[var(--muted)]">
         {requestWants(request)}

@@ -100,6 +100,7 @@ export function EnquiriesPage() {
         <BookedStrip
           booked={booked}
           clinicName={clinic.name}
+          clinicAddress={clinic.address}
           therapist={therapists?.find((t) => t.id === booked.therapistId)}
           onDismiss={() => setBooked(null)}
         />

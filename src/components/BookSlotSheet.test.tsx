@@ -35,6 +35,8 @@ const data = {
   closed: [] as { closedDate: string; label: string | null }[],
   catalog: [] as { id: string; name: string; active: boolean; durationMinutes?: number | null; defaultLocation?: string }[],
   clinic: {} as Record<string, unknown>,
+  /** What was typed in the patient search without a match. */
+  typed: '',
 };
 const confirmBookingSlot = vi.fn(async () => 'new-id');
 const rescheduleAppointment = vi.fn(async () => undefined);
@@ -77,11 +79,14 @@ vi.mock('@/services', () => ({
   dashboardService: { openPackages: () => openPackages() },
 }));
 vi.mock('@/components/SearchableSelect', () => ({
-  SearchableSelect: ({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: { value: string; label: string }[] }) => (
+  SearchableSelect: ({ value, onChange, options, emptyAction }: { value: string; onChange: (v: string) => void; options: { value: string; label: string }[]; emptyAction?: (q: string, close: () => void) => React.ReactNode }) => (
+    <>
+    {data.typed && emptyAction?.(data.typed, () => {})}
     <select aria-label="Patient search" value={value} onChange={(event) => onChange(event.target.value)}>
       <option value="">—</option>
       {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
     </select>
+    </>
   ),
 }));
 
@@ -197,6 +202,54 @@ describe('BookSlotSheet', () => {
     } finally {
       data.clinic = {};
     }
+  });
+
+  describe('Any therapist', () => {
+    beforeEach(() => { scope.myTherapistId = undefined; });
+    const checked = (group: string) => within(screen.getByRole('radiogroup', { name: group })).getAllByRole('radio').filter((r) => r.getAttribute('aria-checked') === 'true').map((r) => r.textContent);
+
+    it('shows the free times before a therapist is chosen, and a time brings someone free then', async () => {
+      // Asha is taken at 11:00, so only Ravi can take it.
+      render(<BookSlotSheet isOpen onClose={() => { }} prefilledDate="2026-10-01" appointments={[appointment({})]} />);
+      expect(checked('Therapist')).toEqual(['Any therapist']);
+      expect(screen.queryByText('Choose a therapist to see free times.')).toBeNull();
+      fireEvent.click(slot('11:00 AM'));
+      expect(checked('Free then')).toEqual(['Dr Ravi']);
+      expect(within(screen.getByRole('radiogroup', { name: 'Free then' })).queryByText('Dr Asha')).toBeNull();
+      // 9:00: both free, the least booked first, and the other is one tap away.
+      fireEvent.click(slot('9:00 AM'));
+      fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Free then' })).getByText('Dr Asha'));
+      fireEvent.click(screen.getByRole('button', { name: 'New patient' }));
+      fireEvent.change(screen.getByLabelText('Patient name'), { target: { value: 'Meera' } });
+      fireEvent.change(screen.getByLabelText('Phone'), { target: { value: '9820000002' } });
+      fireEvent.click(screen.getByRole('button', { name: /^Confirm booking/ }));
+      await waitFor(() => expect(confirmBookingSlot).toHaveBeenCalledWith(expect.objectContaining({ therapistId: 't1' })));
+    });
+
+    it('leaves out a time when everyone is busy', () => {
+      render(<BookSlotSheet isOpen onClose={() => { }} prefilledDate="2026-10-01" appointments={[appointment({}), appointment({ id: 'a2', therapistId: 't2' })]} />);
+      expect(screen.queryByRole('button', { name: '11:00 AM' })).toBeNull();
+      expect(slot('10:30 AM')).toBeEnabled();
+    });
+
+    it('a request for a time with no therapist named opens on that time with someone free then', () => {
+      render(<BookSlotSheet isOpen onClose={() => { }} requestId="r5" prefilledDate="2026-10-01" prefilledPatientName="A" prefilledPatientPhone="+91 9000000009" requestAsked="Thu, 1 Oct, 11:00 AM" requestPreferredTimeText="11:00 AM" appointments={[appointment({})]} />);
+      expect(slot('11:00 AM')).toHaveAttribute('aria-pressed', 'true');
+      expect(checked('Free then')).toEqual(['Dr Ravi']);
+    });
+  });
+
+  it('a search that finds nobody adds them: a name fills Name, a number fills Phone', () => {
+    data.typed = 'Sample Person';
+    render(<BookSlotSheet isOpen onClose={() => { }} prefilledDate="2026-10-01" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add Sample Person as a new patient' }));
+    expect(screen.getByLabelText('Patient name')).toHaveValue('Sample Person');
+    cleanup();
+    data.typed = '98200 00077';
+    render(<BookSlotSheet isOpen onClose={() => { }} prefilledDate="2026-10-01" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add 98200 00077 as a new patient' }));
+    expect((screen.getByLabelText('Phone') as HTMLInputElement).value.replace(/\D/g, '')).toContain('9820000077');
+    data.typed = '';
   });
 
   it('defaults the therapist to the logged-in therapist', () => {

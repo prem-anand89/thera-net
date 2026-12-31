@@ -1,3 +1,5 @@
+import type { CareLocation } from './types';
+
 /**
  * WhatsApp message text for appointments. Pure so the wording is tested in
  * one place; sending (wa.me) lives in `bookingService`.
@@ -28,24 +30,38 @@ export function shortPatientName(name: string): string {
   return `${parts[0]} ${parts[parts.length - 1][0].toUpperCase()}.`;
 }
 
+/** The clinic's address as one line: Settings keeps it on several. */
+export function oneLineAddress(address: string | null | undefined): string {
+  return (address ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.trim().replace(/,$/, ''))
+    .filter(Boolean)
+    .join(', ');
+}
+
 export type PatientMessageKind = 'booked' | 'rescheduled' | 'cancelled' | 'reminder';
 
 export function patientMessage(
   kind: PatientMessageKind,
-  input: { patientName: string; clinicName: string; scheduledAt: string; therapistName?: string | null; sessions?: number }
+  input: { patientName: string; clinicName: string; scheduledAt: string; therapistName?: string | null; sessions?: number; clinicAddress?: string | null; location?: CareLocation }
 ): string {
+  const home = input.location === 'home';
+  const visit = home ? `home visit from ${input.clinicName}` : `appointment at ${input.clinicName}`;
+  // Where to come: only for a visit at the clinic that is still on.
+  const address = !home && input.location !== 'ward' ? oneLineAddress(input.clinicAddress) : '';
+  const where = address ? `\n${address}` : '';
   const series = input.sessions && input.sessions > 1 ? ` — the first of your ${input.sessions} sessions` : '';
   const who = input.therapistName ? ` with ${input.therapistName}` : '';
   const when = whenLabel(input.scheduledAt);
   switch (kind) {
     case 'booked':
-      return `Hi ${input.patientName}, your appointment at ${input.clinicName}${who} is confirmed for ${when}${series}. See you then!`;
+      return `Hi ${input.patientName}, your ${visit}${who} is confirmed for ${when}${series}. See you then!${where}`;
     case 'rescheduled':
-      return `Hi ${input.patientName}, your appointment at ${input.clinicName}${who} has been moved to ${when}. Reply here if that doesn't work for you.`;
+      return `Hi ${input.patientName}, your ${visit}${who} has been moved to ${when}. Reply here if that doesn't work for you.${where}`;
     case 'cancelled':
-      return `Hi ${input.patientName}, your appointment at ${input.clinicName} on ${when} has been cancelled. Reply here to book a new time.`;
+      return `Hi ${input.patientName}, your ${visit} on ${when} has been cancelled. Reply here to book a new time.`;
     case 'reminder':
-      return `Hi ${input.patientName}, a reminder of your appointment at ${input.clinicName}${who} on ${when}. Reply here if you need to change it.`;
+      return `Hi ${input.patientName}, a reminder of your ${visit}${who} on ${when}. Reply here if you need to change it.${where}`;
   }
 }
 

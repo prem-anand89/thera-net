@@ -766,7 +766,9 @@ export function ScheduleBookingsView({
     // No usable day or time (a flexible request, or one whose day has passed): open the sheet on the earliest free slot in
     // the patient's morning / afternoon / evening wish, so staff see the resolved day and time before confirming, instead
     // of whatever day happens to be on screen. A request that named a day only looks within that day.
-    if (!time) {
+    // A clock time on that day is never swapped for another: the booking window offers it with whoever is free then, or
+    // says it is taken.
+    if (!time && !(wantedDate && clockTextMinutes(request.preferredTimeText) !== null)) {
       const candidates = request.preferredTherapistId
         ? [request.preferredTherapistId]
         : bookableRoster.filter((t) => t.active !== false && canBookFor(t.id)).map((t) => t.id);
@@ -1482,6 +1484,7 @@ export function ScheduleBookingsView({
         <BookedStrip
           booked={confirmed}
           clinicName={clinic.name}
+          clinicAddress={clinic.address}
           therapist={rosterById.get(confirmed.therapistId)}
           onDismiss={() => setConfirmed(null)}
         />
@@ -1599,6 +1602,7 @@ export function ScheduleBookingsView({
         open={reminderOpen}
         initialDate={addDays(today, 1)}
         clinicName={clinic.name}
+        clinicAddress={clinic.address}
         appointments={allAppointments ?? []}
         therapists={roster.filter(t => t.active !== false)}
         slotMinutes={slotMinutes}

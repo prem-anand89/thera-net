@@ -5,17 +5,18 @@ import { hasSupabaseConfig } from '@/lib/env';
 import { bookingService } from '@/services';
 import type { UUID, WorkingHours } from '@/domain/types';
 import { publicLogoUrl } from '@/lib/supabase';
-import { addDays, clinicIntervals, generateScheduleSlots, isPublicSlotTaken, toLocalDateStr } from '@/domain/schedule';
+import { addDays, clinicIntervals, generateScheduleSlots, isPublicSlotTaken, minutesLabel, toLocalDateStr } from '@/domain/schedule';
 import {
   CLINIC_TIMEZONE,
   clinicNow,
   getDayStatus,
+  nextClinicOpening,
   normalizeAndValidatePhone,
-  validateEmail,
   type PublicDayStatus,
 } from '@/domain/publicBookingDays';
 import { PoweredBy } from '@/components/BrandMark';
 import { btnPrimary } from '@/components/ui';
+import { ClinicContact } from './ClinicContact';
 import { leaveLookup, type LeaveDayRow } from '@/domain/leave';
 
 type AvailabilityData = {
@@ -260,6 +261,11 @@ export function BookingFormPage() {
   // Clinic meta
   const [clinicName, setClinicName] = useState<string | null>(null);
   const [clinicLogo, setClinicLogo] = useState<string | null>(null);
+  const [clinicPhone, setClinicPhone] = useState<string | null>(null);
+  /** The page is switched off: the clinic's name and number, if it has one on file. */
+  const [closedContact, setClosedContact] = useState<{ name: string; phone: string } | null>(null);
+  /** The number a sent request will be answered on. */
+  const [sentPhone, setSentPhone] = useState('');
   const [slotDuration, setSlotDuration] = useState(30);
   const [startHour, setStartHour] = useState(9);
   const [endHour, setEndHour] = useState(17);
@@ -280,7 +286,6 @@ export function BookingFormPage() {
   const [name, setName] = useState('');
   const [countryCode, setCountryCode] = useState('+91');
   const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState('');
   const [preferredTherapistId, setPreferredTherapistId] = useState('');
   const [notes, setNotes] = useState('');
   const [calendarOpen, setCalendarOpen] = useState(false);
@@ -297,7 +302,6 @@ export function BookingFormPage() {
   const [fieldErrors, setFieldErrors] = useState<{
     name?: string;
     phone?: string;
-    email?: string;
   }>({});
   /** The page could not be loaded (no connection, server busy): offers Try again, unlike `invalid`. */
   const [loadFailed, setLoadFailed] = useState(false);
@@ -329,6 +333,7 @@ export function BookingFormPage() {
         ]);
         setClinicName(info.name);
         setClinicLogo(publicLogoUrl(info.logoPath) ?? null);
+        setClinicPhone(info.phone ?? null);
         setSlotDuration(info.slotDurationMinutes);
         setStartHour(info.bookingStartHour);
         setEndHour(info.bookingEndHour);
@@ -342,7 +347,10 @@ export function BookingFormPage() {
         loadedOnce.current = true;
       } catch (e) {
         // Only the server saying so means the page is closed. A dropped connection must never tell a patient that.
-        if (e instanceof Error && e.name === 'BookingClosedError') setInvalid(true);
+        if (e instanceof Error && e.name === 'BookingClosedError') {
+          setInvalid(true);
+          setClosedContact(await bookingService.getBookingClinicContact(clinicSlug).catch(() => null));
+        }
         else if (!loadedOnce.current) setLoadFailed(true);
       }
       setChecking(false);
@@ -484,7 +492,6 @@ export function BookingFormPage() {
   function resetForm() {
     setName('');
     setPhone('');
-    setEmail('');
     setPreferredTherapistId('');
     setNotes('');
     setScheduleMode('specific');
@@ -503,7 +510,7 @@ export function BookingFormPage() {
     e.preventDefault();
     setSubmitError(null);
 
-    const errors: { name?: string; phone?: string; email?: string } = {};
+    const errors: { name?: string; phone?: string } = {};
     if (!name.trim()) {
       errors.name = 'Please add your name.';
     }
@@ -511,16 +518,11 @@ export function BookingFormPage() {
     if (!phoneResult.valid) {
       errors.phone = phoneResult.error;
     }
-    const emailErr = validateEmail(email);
-    if (emailErr) {
-      errors.email = emailErr;
-    }
 
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
       if (errors.name) document.getElementById('field-name')?.focus();
       else if (errors.phone) document.getElementById('field-phone')?.focus();
-      else if (errors.email) document.getElementById('field-email')?.focus();
       return;
     }
     if (!phoneResult.valid) return;
@@ -540,7 +542,7 @@ export function BookingFormPage() {
         clinicSlug,
         name.trim(),
         phoneResult.stored,
-        email.trim() || null,
+        null,
         preferredTherapistId || null,
         notes.trim() || null,
         isFlexible ? null : (preferredDate || null),
@@ -549,6 +551,7 @@ export function BookingFormPage() {
         isFlexible ? false : dayFull
       );
       setJoinedWaitlist(isFlexible ? false : dayFull);
+      setSentPhone(phoneResult.stored);
       setDone(true);
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'Something went wrong. Please try again.');
@@ -595,11 +598,13 @@ export function BookingFormPage() {
     return (
       <Centered>
         <div className="flex flex-col items-center gap-3 max-w-sm text-center">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-2xl">🔒</div>
-          <h2 className="font-display text-lg font-bold text-[var(--ink)]">Booking Page Unavailable</h2>
+          <h2 className="font-display text-lg font-bold text-[var(--ink)]">Online booking is not available</h2>
           <p className="text-sm text-[var(--muted)]">
-            This booking link is not active or has been disabled. Please contact the clinic directly.
+            {closedContact ? `${closedContact.name} is not taking bookings here at the moment. Please call or message to book.` : 'This booking link is not active. Please contact the clinic directly.'}
           </p>
+          {closedContact && (
+            <ClinicContact phone={closedContact.phone} clinicName={closedContact.name} message={`Hi ${closedContact.name}, I would like to book an appointment.`} />
+          )}
         </div>
       </Centered>
     );
@@ -627,6 +632,21 @@ export function BookingFormPage() {
         : 'No date picked — clinic will suggest one';
 
   if (done) {
+    const opening = nextClinicOpening({
+      todayIso,
+      nowMinutes: clinicCurrent.minutes,
+      closedWeekdays: availability?.closedWeekdays ?? [],
+      closedDates: availability?.closedDates ?? [],
+      clinicHours,
+    });
+    const openingDay =
+      opening?.dateIso === todayIso
+        ? 'today'
+        : opening?.dateIso === addDays(todayIso, 1)
+          ? 'tomorrow'
+          : opening && `on ${new Date(`${opening.dateIso}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' })}`;
+    // Without the closed days we can't say when it opens.
+    const reply = availabilityFailed ? null : opening ? `The clinic is closed now. It opens ${openingDay} at ${minutesLabel(opening.minutes)} and will reply after that.` : 'The clinic is open now and will reply as soon as it can.';
     return (
       <Centered>
         <div className="flex flex-col items-center gap-4 max-w-md text-center">
@@ -639,11 +659,10 @@ export function BookingFormPage() {
             </h2>
             <p className="mt-2 text-sm text-[var(--muted)] leading-relaxed">
               {joinedWaitlist
-                ? `Thanks! Your chosen day is currently full, but ${clinicName} has added you to the waitlist and will reach out if a slot opens up.`
-                : scheduleMode === 'flexible'
-                  ? `Thank you! Since you're flexible with dates and times, ${clinicName} will check the earliest openings and contact you on WhatsApp or phone to confirm.`
-                  : `Thank you! Your request has been sent to ${clinicName}. The front desk will verify the slot and confirm via WhatsApp or phone.`}
+                ? `That day is full. ${clinicName} will contact you if a time opens up.`
+                : `This is a request, not a booking yet. ${clinicName} will confirm the time with you.`}
             </p>
+            {reply && <p className="mt-2 text-sm font-medium text-[var(--ink)]">{reply}</p>}
           </div>
           <div className="mt-2 w-full rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xs">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)]">Requested Details</p>
@@ -654,7 +673,16 @@ export function BookingFormPage() {
                 {therapistName ?? 'First available'}
               </span>
             </p>
+            <p className="mt-1 text-xs text-slate-500">
+              We’ll contact you on <span className="font-num font-semibold tabular-nums text-[var(--ink)]">{sentPhone}</span>
+            </p>
           </div>
+          {clinicPhone && (
+            <div className="w-full">
+              <p className="mb-2 text-sm text-[var(--muted)]">Need to change something, or can’t wait?</p>
+              <ClinicContact phone={clinicPhone} clinicName={clinicName ?? 'the clinic'} message={`Hi ${clinicName}, I just sent an appointment request (${name.trim()}, ${summary}).`} />
+            </div>
+          )}
           <button
             type="button"
             onClick={resetForm}
@@ -1068,7 +1096,7 @@ export function BookingFormPage() {
                 id="field-name"
                 type="text"
                 autoComplete="name"
-                placeholder="e.g. John Doe"
+                placeholder="Name of the patient"
                 className={`${inputCls} ${fieldErrors.name ? 'border-red-300 focus:border-red-500 focus:ring-red-200' : ''}`}
                 aria-invalid={!!fieldErrors.name}
                 aria-describedby={fieldErrors.name ? 'field-name-error' : undefined}
@@ -1132,23 +1160,6 @@ export function BookingFormPage() {
                 </span>
                 <span>We will confirm your booking details via WhatsApp or phone.</span>
               </p>
-            </Field>
-
-            <Field label="Email" optional htmlFor="field-email" error={fieldErrors.email}>
-              <input
-                id="field-email"
-                type="email"
-                autoComplete="email"
-                placeholder="you@example.com"
-                className={`${inputCls} ${fieldErrors.email ? 'border-red-300 focus:border-red-500 focus:ring-red-200' : ''}`}
-                aria-invalid={!!fieldErrors.email}
-                aria-describedby={fieldErrors.email ? 'field-email-error' : undefined}
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  if (fieldErrors.email) setFieldErrors((prev) => ({ ...prev, email: undefined }));
-                }}
-              />
             </Field>
 
             <Field label="Reason for visit" optional htmlFor="field-notes">

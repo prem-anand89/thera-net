@@ -2,7 +2,7 @@ import { linkChip, pillSmAccent, pillSmPrimary } from '@/components/ui';
 import { followUpState } from '@/domain/enquiry';
 import type { AppointmentRequest, UUID } from '@/domain/types';
 import { EnquiryStatusChip } from './EnquiryStatusChip';
-import { requestWants, timeAgo } from './RequestsInbox';
+import { requestWants, timeAgo, WaitlistTag } from './RequestsInbox';
 
 /** The request staff should look at first: the one wanted soonest (no date = last), then the one waiting longest. */
 export function mostUrgentRequest(requests: AppointmentRequest[]): AppointmentRequest | null {
@@ -52,7 +52,7 @@ export function PendingRequestsBar({
       <span className="min-w-0">
         <strong className="font-medium">{request.name}</strong> asked for {requestWants(request)}
         {therapist ? ` · ${therapist}` : ''}
-        <span className="text-xs text-[var(--muted)]"> · {timeAgo(request.createdAt)}</span> <EnquiryStatusChip request={request} today={today} />
+        <span className="text-xs text-[var(--muted)]"> · {timeAgo(request.createdAt)}</span> <WaitlistTag request={request} /> <EnquiryStatusChip request={request} today={today} />
         {others > 0 && (
           <button type="button" className={`ml-2 ${linkChip}`} onClick={onSeeAll}>
             +{others} more

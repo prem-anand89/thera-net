@@ -17,6 +17,7 @@ export function ReminderSheet({
   open,
   initialDate,
   clinicName,
+  clinicAddress,
   appointments,
   therapists,
   slotMinutes,
@@ -25,6 +26,7 @@ export function ReminderSheet({
   open: boolean;
   initialDate: string;
   clinicName: string;
+  clinicAddress?: string | null;
   appointments: Appointment[];
   therapists: Therapist[];
   slotMinutes: number;
@@ -130,7 +132,7 @@ export function ReminderSheet({
                       className={done ? `${btnSecondary} shrink-0` : 'min-h-11 shrink-0 rounded-lg bg-[var(--teal)] px-4 text-sm font-medium text-white disabled:opacity-40'}
                       onClick={() => {
                         bookingService.sendText(
-                          patientMessage('reminder', { patientName: a.patientName, clinicName, scheduledAt: a.scheduledAt, therapistName: therapist?.name }),
+                          patientMessage('reminder', { patientName: a.patientName, clinicName, clinicAddress, location: a.location, scheduledAt: a.scheduledAt, therapistName: therapist?.name }),
                           a.patientPhone
                         );
                         markSent(`p:${a.id}`);
