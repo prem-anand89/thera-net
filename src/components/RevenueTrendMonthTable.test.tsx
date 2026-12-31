@@ -15,7 +15,7 @@ import { RevenueTrendMonthTable } from './RevenueTrendMonthTable';
 afterEach(cleanup);
 
 describe('RevenueTrendMonthTable', () => {
-  it('orders active months newest-first, hides leading empty months without green +₹0 noise, and previews on hover without pinning selection', () => {
+  it('orders active months newest-first, folds away empty months from before the start, and previews on hover without pinning selection', () => {
     const onSelectIndex = vi.fn();
     const onHoverIndex = vi.fn();
 
@@ -44,9 +44,21 @@ describe('RevenueTrendMonthTable', () => {
     expect(onSelectIndex).not.toHaveBeenCalled();
 
     // Expanding earlier empty months never prints "+₹0"
-    fireEvent.click(screen.getByRole('button', { name: /Show 2 earlier months with no visits/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show 2 empty months' }));
     expect(screen.getByText("Jan '26")).toBeInTheDocument();
     expect(screen.getByText("Feb '26")).toBeInTheDocument();
     expect(screen.queryByText('+₹0')).not.toBeInTheDocument();
+  });
+
+  it('shows the change under each figure, in rupees and percent for the money, and none for the first month', () => {
+    render(
+      <RevenueTrendMonthTable monthLabels={["Oct '26", "Nov '26", "Dec '26"]} revenuePaise={[1000000, 1450000, 500000]} visitCounts={[10, 8, 4]} revenueColumnLabel="Billed" inProgressIndices={[2]} />
+    );
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Month', 'Billed', 'Visits', 'Avg / visit']);
+    const cells = (i: number) => [...(screen.getAllByRole('row')[i] as HTMLTableRowElement).cells].map((c) => c.textContent);
+    expect(cells(1)).toEqual(["Dec '26so far", '₹5,000−₹9,500 (−66%)', '4−50%', '₹1,250']);
+    expect(cells(2)).toEqual(["Nov '26", '₹14,500+₹4,500 (+45%)', '8−20%', '₹1,813']);
+    expect(cells(3)).toEqual(["Oct '26", '₹10,000', '10', '₹1,000']);
+    expect(cells(4)).toEqual(['Total', '₹29,500', '22', '₹1,341']);
   });
 });

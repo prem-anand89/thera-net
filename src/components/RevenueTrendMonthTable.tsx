@@ -2,61 +2,30 @@ import { useMemo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { FyMonth } from '@/domain/fiscalYear';
 import { currencySymbol, formatAmount } from '@/domain/money';
-import { td, tdNum, th, thNum } from '@/components/ui';
 import { monthOverMonthDelta, monthOverMonthPctSeries } from '@/components/chartTrendMath';
 
-function PctCell({ value }: { value: number | null }) {
-  if (value == null) return <span className="text-[var(--muted)]">—</span>;
-  if (value === 0) return <span className="font-num text-[var(--muted)]">0%</span>;
-  const cls = value > 0 ? 'text-[var(--moss)]' : 'text-[var(--rust)]';
+const signed = (n: number, show: string) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${show}`;
+
+/** The change from the month before, small under the figure: "+₹30,900 (+45%)", or only the percentage for visits. */
+function Change({ pct, paise }: { pct: number | null; paise?: number | null }) {
+  if (pct == null && !paise) return null;
+  const way = paise ?? pct ?? 0;
+  const tone = way > 0 ? 'text-[var(--moss)]' : way < 0 ? 'text-[var(--rust)]' : 'text-[var(--muted)]';
+  const percent = pct == null ? null : signed(pct, `${Math.abs(pct)}%`);
   return (
-    <span className={`font-num font-medium ${cls}`}>
-      {value > 0 ? '+' : ''}
-      {value}%
+    <span className={`block text-xs font-normal ${tone}`}>
+      {paise ? `${signed(paise, formatAmount(Math.abs(paise)))}${percent ? ` (${percent})` : ''}` : percent}
     </span>
   );
 }
 
-function DeltaInrCell({ deltaPaise, hasActivity }: { deltaPaise: number | null; hasActivity: boolean }) {
-  if (deltaPaise == null || !hasActivity) return <span className="text-[var(--muted)]">—</span>;
-  if (deltaPaise === 0) return <span className="font-num text-[var(--muted)]">{formatAmount(0)}</span>;
-  const cls = deltaPaise > 0 ? 'text-[var(--moss)]' : 'text-[var(--rust)]';
-  return (
-    <span className={`font-num ${cls}`}>
-      {deltaPaise > 0 ? '+' : '−'}
-      {formatAmount(Math.abs(deltaPaise))}
-    </span>
-  );
-}
-
-const SECONDARY = 'hidden tab:table-cell';
-const PHONE_PAD = 'max-tab:px-2';
-
-function ColumnHead({
-  title,
-  detail,
-  sticky,
-  secondary,
-}: {
-  title: string;
-  detail: string;
-  sticky?: boolean;
-  secondary?: boolean;
-}) {
-  const base = sticky ? `${th} sticky left-0 z-[1] bg-[var(--paper)] shadow-[2px_0_4px_rgba(0,0,0,0.04)]` : thNum;
-  return (
-    <th className={`${base} ${PHONE_PAD} ${secondary ? SECONDARY : ''}`}>
-      <div>{title}</div>
-      <div className="mt-0.5 hidden text-[9px] font-normal normal-case tracking-normal text-[var(--muted)] tab:block">
-        {detail}
-      </div>
-    </th>
-  );
-}
+const head = 'px-2 py-2.5 text-xs font-medium text-[var(--muted)] first:pl-4 last:pr-4';
+const cell = 'px-2 py-2.5 align-top text-right font-num text-sm tabular-nums whitespace-nowrap first:pl-4 last:pr-4';
 
 /**
- * Month-by-month trend table — ordered newest-first so current & recent months sit
- * at the top, collapsing leading pre-activity empty months behind a disclosure toggle.
+ * Month by month: what was billed, the visits and the average, newest first, with the change from the month before under
+ * each figure. A month still running says "so far", since part of a month is set against a whole one. Empty
+ * months from before the clinic started fold away.
  * Hover previews transiently (`onHoverIndex`) and resets on mouse leave; clicking pins a month.
  */
 export function RevenueTrendMonthTable({
@@ -112,10 +81,10 @@ export function RevenueTrendMonthTable({
       'Month',
       revenueColumnLabel,
       `Change ${currencySymbol()}`,
-      'Revenue MoM %',
+      `${revenueColumnLabel} change %`,
       'Visits',
-      'Visit MoM %',
-      `${currencySymbol()}/visit`,
+      'Visits change %',
+      'Avg / visit',
     ].join('\t');
     const rows = monthLabels.map((lab, i) => {
       const hasAct =
@@ -159,115 +128,80 @@ export function RevenueTrendMonthTable({
           className="overflow-x-auto overscroll-x-contain"
           onMouseLeave={() => onHoverIndex?.(null)}
         >
-          <table className="min-w-full divide-y divide-[var(--border)]">
-            <thead className="bg-[var(--paper)]">
-              <tr>
-                <ColumnHead title="Month" detail="Newest first" sticky />
-                <ColumnHead title={revenueColumnLabel} detail="Total for the month" />
-                <ColumnHead title={`Change ${currencySymbol()}`} detail="Net change vs prior month" secondary />
-                <ColumnHead title="Rev. MoM" detail="% change vs prior month" />
-                <ColumnHead title="Visits" detail="Completed sessions" />
-                <ColumnHead title="Visit MoM" detail="% change vs prior month" secondary />
-                <ColumnHead title={`${currencySymbol()}/visit`} detail="Average revenue per visit" secondary />
+          <table className="w-full border-collapse">
+            <thead>
+              <tr className="border-b border-[var(--border)]">
+                <th className={`${head} text-left`}>Month</th>
+                <th className={`${head} text-right`}>{revenueColumnLabel}</th>
+                <th className={`${head} text-right`}>Visits</th>
+                <th className={`${head} text-right`}>Avg / visit</th>
+                {months && <th className={`${head} hidden tab:table-cell`}><span className="sr-only">Statement</span></th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border)]">
               {visibleIndices.map((i) => {
-                const lab = monthLabels[i];
                 const fyM = months?.[i];
                 const selected = selectedIndex === i;
                 const inProgress = inProgressIndices.includes(i);
-                const hasActivity =
-                  (revenuePaise[i] ?? 0) > 0 ||
-                  (visitCounts[i] ?? 0) > 0 ||
-                  (i > 0 && ((revenuePaise[i - 1] ?? 0) > 0 || (visitCounts[i - 1] ?? 0) > 0));
-                const rpv =
-                  revenuePaise[i] > 0 && visitCounts[i] > 0
-                    ? Math.round(revenuePaise[i] / 100 / visitCounts[i])
-                    : null;
+                const rpv = revenuePaise[i] > 0 && visitCounts[i] > 0 ? Math.round(revenuePaise[i] / 100 / visitCounts[i]) : null;
                 return (
                   <tr
-                    key={lab}
-                    className={`cursor-pointer transition-colors ${
-                      selected ? 'bg-[var(--teal-light)]/40 font-medium' : 'hover:bg-[var(--paper)]/60'
-                    }`}
+                    key={monthLabels[i]}
+                    className={`cursor-pointer transition-colors ${selected ? 'bg-[var(--teal-mist)]' : 'hover:bg-[var(--paper)]/60'}`}
                     onMouseEnter={() => onHoverIndex?.(i)}
                     onClick={() => onSelectIndex?.(i)}
                   >
-                    <td
-                      className={`${td} ${PHONE_PAD} sticky left-0 z-[1] whitespace-nowrap shadow-[2px_0_4px_rgba(0,0,0,0.04)] ${
-                        selected ? 'bg-[var(--teal-light)]/40' : 'bg-[var(--surface)]'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span>
-                          {lab}
-                          {inProgress && (
-                            <span className="block text-[10px] font-normal text-[var(--muted)] tab:ml-1 tab:inline">
-                              <span className="hidden tab:inline">· </span>in progress
-                            </span>
-                          )}
-                        </span>
+                    <td className={`px-2 py-2.5 pl-4 align-top text-sm text-[var(--ink)] ${selected ? 'font-semibold shadow-[inset_3px_0_0_var(--teal)]' : ''}`}>
+                      {monthLabels[i]}
+                      {inProgress && <span className="block text-xs font-normal text-[var(--muted)]">so far</span>}
+                    </td>
+                    <td className={`${cell} text-[var(--ink)]`}>
+                      {revenuePaise[i] > 0 ? formatAmount(revenuePaise[i]) : '—'}
+                      {i > firstActiveIdx && <Change pct={revPct[i]} paise={revDelta[i]} />}
+                    </td>
+                    <td className={`${cell} text-[var(--ink)]`}>
+                      {visitCounts[i] > 0 ? visitCounts[i] : '—'}
+                      {i > firstActiveIdx && <Change pct={visitPct[i]} />}
+                    </td>
+                    <td className={`${cell} text-[var(--ink)]`}>{rpv != null ? formatAmount(rpv * 100) : '—'}</td>
+                    {months && (
+                      <td className="hidden px-2 py-2.5 pr-4 text-right align-top tab:table-cell">
                         {fyM && (visitCounts[i] > 0 || revenuePaise[i] > 0) && (
                           <Link
                             to="/insights"
                             search={{ tab: 'monthly', year: fyM.year, month: fyM.month }}
                             onClick={(e) => e.stopPropagation()}
-                            className="hidden text-[11px] font-medium text-[var(--teal)] hover:underline sm:inline"
+                            className="text-sm font-medium text-[var(--teal)] hover:underline"
                           >
-                            Statement ›
+                            Statement
                           </Link>
                         )}
-                      </div>
-                    </td>
-                    <td className={`${tdNum} ${PHONE_PAD}`}>{revenuePaise[i] > 0 ? formatAmount(revenuePaise[i]) : '—'}</td>
-                    <td className={`${tdNum} ${PHONE_PAD} ${SECONDARY}`}>
-                      <DeltaInrCell deltaPaise={revDelta[i]} hasActivity={hasActivity} />
-                    </td>
-                    <td className={`${tdNum} ${PHONE_PAD}`}>
-                      <PctCell value={revPct[i]} />
-                    </td>
-                    <td className={`${tdNum} ${PHONE_PAD}`}>{visitCounts[i] > 0 ? visitCounts[i] : '—'}</td>
-                    <td className={`${tdNum} ${PHONE_PAD} ${SECONDARY}`}>
-                      <PctCell value={visitPct[i]} />
-                    </td>
-                    <td className={`${tdNum} ${PHONE_PAD} ${SECONDARY}`}>{rpv != null ? formatAmount(rpv * 100) : '—'}</td>
+                      </td>
+                    )}
                   </tr>
                 );
               })}
             </tbody>
-            <tfoot className="border-t-2 border-[var(--border)] bg-[var(--paper)] font-semibold">
-              <tr>
-                <td
-                  className={`${td} ${PHONE_PAD} sticky left-0 z-[1] bg-[var(--paper)] shadow-[2px_0_4px_rgba(0,0,0,0.04)] font-semibold text-[var(--ink)]`}
-                >
-                  Total
-                </td>
-                <td className={`${tdNum} ${PHONE_PAD} font-bold text-[var(--ink)]`}>
-                  {totalRevenue > 0 ? formatAmount(totalRevenue) : '—'}
-                </td>
-                <td className={`${tdNum} ${PHONE_PAD} ${SECONDARY}`}>—</td>
-                <td className={`${tdNum} ${PHONE_PAD}`}>—</td>
-                <td className={`${tdNum} ${PHONE_PAD} font-bold text-[var(--ink)]`}>
-                  {totalVisits > 0 ? totalVisits : '—'}
-                </td>
-                <td className={`${tdNum} ${PHONE_PAD} ${SECONDARY}`}>—</td>
-                <td className={`${tdNum} ${PHONE_PAD} ${SECONDARY} font-bold text-[var(--ink)]`}>
-                  {avgRpv != null ? formatAmount(avgRpv * 100) : '—'}
-                </td>
+            <tfoot>
+              <tr className="border-t border-[var(--border)] bg-[var(--paper)] font-semibold text-[var(--ink)]">
+                <td className="px-2 py-2.5 pl-4 text-sm">Total</td>
+                <td className={cell}>{totalRevenue > 0 ? formatAmount(totalRevenue) : '—'}</td>
+                <td className={cell}>{totalVisits > 0 ? totalVisits : '—'}</td>
+                <td className={cell}>{avgRpv != null ? formatAmount(avgRpv * 100) : '—'}</td>
+                {months && <td className="hidden tab:table-cell" />}
               </tr>
             </tfoot>
           </table>
         </div>
       </div>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
           <button
             type="button"
             className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] shadow-xs transition-colors hover:bg-[var(--paper)]"
             onClick={() => void copyTable()}
           >
-            {copyOk ? '✓ Copied table' : 'Copy month table'}
+            {copyOk ? 'Copied' : 'Copy table'}
           </button>
           {hiddenEmptyCount > 0 && (
             <button
@@ -275,15 +209,11 @@ export function RevenueTrendMonthTable({
               onClick={() => setShowLeadingEmpty((v) => !v)}
               className="text-xs font-medium text-[var(--teal)] hover:underline"
             >
-              {showLeadingEmpty
-                ? `Hide ${hiddenEmptyCount} earlier empty month${hiddenEmptyCount === 1 ? '' : 's'}`
-                : `Show ${hiddenEmptyCount} earlier month${hiddenEmptyCount === 1 ? '' : 's'} with no visits`}
+              {showLeadingEmpty ? 'Hide' : 'Show'} {hiddenEmptyCount} empty month{hiddenEmptyCount === 1 ? '' : 's'}
             </button>
           )}
         </div>
-        <p className="text-[11px] text-[var(--muted)]">
-          Click a month to focus it across the charts above.
-        </p>
+        <p className="text-xs text-[var(--muted)]">Small figures: change from the month before.<span className="print:hidden"> Tap a month to see it on the whole page.</span></p>
       </div>
     </div>
   );

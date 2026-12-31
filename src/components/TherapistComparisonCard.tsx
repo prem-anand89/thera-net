@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { dashboardService, repos } from '@/services';
 import type { MonthlyReport } from '@/services/reportService';
 import { useClinic } from '@/app/clinicContext';
 import { clinicBillingConfig, clinicShareLabels } from '@/domain/types';
 import { formatAmount, type Paise } from '@/domain/money';
+import type { Department } from '@/domain/departments';
 import { monthName } from '@/domain/fiscalYear';
 import { InfoTip, SectionCard, filterChip } from '@/components/ui';
 import { useTherapistUtilisation } from '@/components/useTherapistUtilisation';
@@ -28,6 +29,8 @@ type TherapistComparisonCardProps = {
   controlledTrend?: boolean;
   trendData?: MonthlyReport[];
   chartMonthIndex?: number;
+  /** The department chosen in the header: every figure from visits follows it. */
+  department?: Department;
   onChartMonthIndexChange?: (index: number) => void;
 };
 
@@ -35,6 +38,7 @@ export function TherapistComparisonCard({
   controlledTrend = false,
   trendData,
   chartMonthIndex: chartMonthIndexProp,
+  department,
   onChartMonthIndexChange,
 }: TherapistComparisonCardProps = {}) {
   const clinic = useClinic();
@@ -86,11 +90,11 @@ export function TherapistComparisonCard({
     async () => {
       if (!showComparison || !chartMonth || !therapists?.length) return undefined;
       const asOf = new Date(chartMonth.month.year, chartMonth.month.month - 1, 15);
-      return Promise.all(
+      const people = await Promise.all(
         therapists.map(async (t) => {
           const [rep, counts] = await Promise.all([
-            dashboardService.repeatVisits(clinic.id, chartMonth.month, t.id),
-            dashboardService.monthlyNewCounts(clinic.id, asOf, t.id),
+            dashboardService.repeatVisits(clinic.id, chartMonth.month, t.id, department),
+            dashboardService.monthlyNewCounts(clinic.id, asOf, t.id, department),
           ]);
           return {
             therapistId: t.id,
@@ -101,14 +105,19 @@ export function TherapistComparisonCard({
           };
         })
       );
+      const [rep, counts] = await Promise.all([
+        dashboardService.repeatVisits(clinic.id, chartMonth.month, undefined, department),
+        dashboardService.monthlyNewCounts(clinic.id, asOf, undefined, department),
+      ]);
+      return { people, clinic: { retentionPct: rep.ratePct, newPatients: counts.newPatients } };
     },
-    [clinic.id, showComparison, chartMonth?.month.year, chartMonth?.month.month, therapists]
+    [clinic.id, showComparison, chartMonth?.month.year, chartMonth?.month.month, therapists, department]
   );
 
   const utilisationById = useTherapistUtilisation(chartMonth?.month, therapists, showComparison);
 
   const statsByName = useMemo(
-    () => new Map((therapistLiveStats ?? []).map((s) => [s.name, s])),
+    () => new Map((therapistLiveStats?.people ?? []).map((s) => [s.name, s])),
     [therapistLiveStats]
   );
 
@@ -159,8 +168,9 @@ export function TherapistComparisonCard({
       netPostTaxPaise: chartMonth.total.netPostTaxPaise,
       visitCount: chartMonth.total.visitCount,
       patientsTreated: chartMonth.total.patientsTreated,
-      retentionPct: null,
-      newPackages: (therapistLiveStats ?? []).reduce((s, t) => s + t.newPackages, 0),
+      retentionPct: therapistLiveStats?.clinic.retentionPct ?? null,
+      newPatients: therapistLiveStats?.clinic.newPatients,
+      newPackages: (therapistLiveStats?.people ?? []).reduce((s, t) => s + t.newPackages, 0),
       utilisation: clinicUtilRatio,
     };
   }, [chartMonth, therapistLiveStats, utilisationById]);
@@ -205,12 +215,10 @@ export function TherapistComparisonCard({
     [individualVisitCounts]
   );
 
-  const panelRef = useRef<HTMLDivElement>(null);
-  /** From the contribution bar or the table: their charts change, and come into view when they are off the screen. */
+  /** From the table or the names in the contribution chart: the charts change where they are, the page stays still. */
   const pick = (name: string) => {
     setSelectedTherapistName(name);
     setIndividualIndex(null);
-    requestAnimationFrame(() => panelRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
   };
 
   /** The selected therapist's part of the clinic's net share, for the focus month and the month before. */
@@ -231,7 +239,7 @@ export function TherapistComparisonCard({
       badge={
         <InfoTip
           align="left"
-          text="Tap a therapist to see their charts below. Tap a column heading to sort by it."
+          text="Tap a therapist to show their charts at the bottom of this card. Tap a column heading to sort by it."
         />
       }
       action={
@@ -267,6 +275,16 @@ export function TherapistComparisonCard({
             </div>
           )}
 
+          <TherapistComparisonTable
+            rows={comparisonRows}
+            total={comparisonTotal}
+            showPostTax={partnerSplit}
+            ownLabel={labels.own}
+            selectedTherapistName={activeDrillName}
+            colorOf={(name) => contributorColor(therapistNames.indexOf(name))}
+            onSelectTherapist={pick}
+          />
+
           <ContributionBar
             label={activeMonthLabel}
             people={therapistNames.map((name) => {
@@ -277,20 +295,10 @@ export function TherapistComparisonCard({
             onSelect={pick}
           />
 
-          <TherapistComparisonTable
-            rows={comparisonRows}
-            total={comparisonTotal}
-            showPostTax={partnerSplit}
-            ownLabel={labels.own}
-            selectedTherapistName={activeDrillName}
-            onSelectTherapist={pick}
-          />
-
           {activeDrillName && categories.length > 1 && (
             <div
-              ref={panelRef}
               data-testid="therapist-trend-drilldown"
-              className="scroll-mt-32 scroll-mb-4 space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--paper)]/70 p-3.5 sm:p-4"
+              className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--paper)]/70 p-3.5 sm:p-4"
             >
               <div className="space-y-2">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">

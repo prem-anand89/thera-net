@@ -443,18 +443,18 @@ describe('Reports department scoping (G8)', () => {
     expect(screen.getByTestId('clinic-utilisation-card')).toBeInTheDocument();
   });
 
-  it('KPI strip follows focusMonth with a ‹ Month Year › stepper, hides pacing/projection on past months, and steps cleanly across Jan 1 YTD rollover', () => {
+  it('the month in the bar drives the KPI strip, hides pacing/projection on past months, and steps back over Jan 1 without changing the period', () => {
     // 1. Current month (Nov 2026): Compare chips visible, Next disabled, Previous steps to Oct 2026
     mockTodayIso = '2026-11-15';
     mockSearch = { period: 'ytd', year: 2026, month: 11 };
     const { unmount } = render(<ReportsOverviewPage />);
 
-    expect(screen.getByTestId('kpi-month-label')).toHaveTextContent('November 2026');
-    expect(screen.getByRole('button', { name: 'Next KPI month' })).toBeDisabled();
+    expect(screen.getByTestId('numbers-month')).toHaveTextContent('Nov 2026');
+    expect(screen.getByRole('button', { name: 'Next month' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Same day last month' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Month-end projection' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Previous KPI month' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Previous month' }));
     expect(mockNavigate).toHaveBeenCalledTimes(1);
     const prevSearchFn = mockNavigate.mock.calls[0][0].search as (p: Record<string, unknown>) => Record<string, unknown>;
     expect(prevSearchFn({})).toEqual({ period: 'ytd', year: 2026, month: 10 });
@@ -471,7 +471,7 @@ describe('Reports department scoping (G8)', () => {
     ];
     const { unmount: unmountPast } = render(<ReportsOverviewPage />);
 
-    expect(screen.getByTestId('kpi-month-label')).toHaveTextContent('November 2026');
+    expect(screen.getByTestId('numbers-month')).toHaveTextContent('Nov 2026');
     const kpiStrip = screen.getByTestId('kpi-strip');
     expect(within(kpiStrip).getByText('₹950')).toBeInTheDocument();
     expect(within(kpiStrip).getByText('vs Oct: ₹400')).toBeInTheDocument();
@@ -479,21 +479,22 @@ describe('Reports department scoping (G8)', () => {
     expect(screen.getByTestId('kpi-past-month-compare')).toHaveTextContent('Comparing November vs October');
     expect(screen.queryByRole('button', { name: 'Same day last month' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Month-end projection' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Next KPI month' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'This month' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next month' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: /Nov 2026/, expanded: false }));
+    expect(screen.getByRole('button', { name: 'Back to this month' })).toBeInTheDocument();
     unmountPast();
 
-    // 3. Jan 1st in YTD mode: stepping back from Jan 2027 switches window to 6m so Dec 2026 is reachable
+    // 3. Jan 1st in YTD mode: stepping back from Jan 2027 keeps the calendar year, now 2026
     mockNavigate.mockReset();
     mockTodayIso = '2027-01-01';
     mockSearch = { period: 'ytd', year: 2027, month: 1 };
     mockCustomTrend = [mockMonthlyReport(0, { year: 2027, month: 1 }, 0)];
     render(<ReportsOverviewPage />);
 
-    expect(screen.getByTestId('kpi-month-label')).toHaveTextContent('January 2027');
-    fireEvent.click(screen.getByRole('button', { name: 'Previous KPI month' }));
+    expect(screen.getByTestId('numbers-month')).toHaveTextContent('Jan 2027');
+    fireEvent.click(screen.getByRole('button', { name: 'Previous month' }));
     expect(mockNavigate).toHaveBeenCalledTimes(1);
     const janBackSearchFn = mockNavigate.mock.calls[0][0].search as (p: Record<string, unknown>) => Record<string, unknown>;
-    expect(janBackSearchFn({})).toEqual({ period: '6m', year: 2026, month: 12 });
+    expect(janBackSearchFn({})).toEqual({ period: 'ytd', year: 2026, month: 12 });
   });
 });
