@@ -129,7 +129,7 @@ describe('BookingFormPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /Flexible/i }));
 
     // Fill in name and phone with leading 0
-    fireEvent.change(screen.getByLabelText(/Full name/i), { target: { value: 'Priya Sharma' } });
+    fireEvent.change(screen.getByLabelText(/Patient’s name/), { target: { value: 'Priya Sharma' } });
     fireEvent.change(screen.getByLabelText(/Phone number/i), { target: { value: '098765 43210' } });
 
     fireEvent.click(screen.getByRole('button', { name: /Request appointment/i }));
@@ -147,26 +147,26 @@ describe('BookingFormPage', () => {
       false
     );
 
-    expect(await screen.findByText('Appointment requested!')).toBeInTheDocument();
+    expect(await screen.findByText('Request sent')).toBeInTheDocument();
   });
 
-  it('resets form completely when "Book another appointment" is clicked', async () => {
+  it('keeps the phone and clears the rest when "Book for someone else" is clicked', async () => {
     render(<BookingFormPage />);
     expect(await screen.findByText('Sunrise Wellness')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Flexible/i }));
-    fireEvent.change(screen.getByLabelText(/Full name/i), { target: { value: 'Anand Patel' } });
+    fireEvent.change(screen.getByLabelText(/Patient’s name/), { target: { value: 'Anand Patel' } });
     fireEvent.change(screen.getByLabelText(/Phone number/i), { target: { value: '9876543210' } });
 
     fireEvent.click(screen.getByRole('button', { name: /Request appointment/i }));
-    expect(await screen.findByText('Appointment requested!')).toBeInTheDocument();
+    expect(await screen.findByText('Request sent')).toBeInTheDocument();
 
-    // Click "Book another appointment"
-    fireEvent.click(screen.getByRole('button', { name: /Book another appointment/i }));
+    // Click "Book for someone else"
+    fireEvent.click(screen.getByRole('button', { name: /Book for someone else/i }));
 
     // Form is back to initial state
-    expect(await screen.findByLabelText(/Full name/i)).toHaveValue('');
-    expect(screen.getByLabelText(/Phone number/i)).toHaveValue('');
+    expect(await screen.findByLabelText(/Patient’s name/)).toHaveValue('');
+    expect(screen.getByLabelText(/Phone number/i)).toHaveValue('9876543210');
   });
 
   it('disables today in the 14-day strip when visited after closing (8 PM)', async () => {
@@ -215,5 +215,39 @@ describe('BookingFormPage', () => {
     render(<BookingFormPage />);
     expect(await screen.findByRole('link', { name: 'Call Sunrise Wellness' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /WhatsApp/ })).toBeNull();
+  });
+
+  describe('day and time', () => {
+    const fill = () => {
+      fireEvent.change(screen.getByLabelText(/Patient’s name/), { target: { value: 'Sample Patient' } });
+      fireEvent.change(screen.getByLabelText(/Phone number/i), { target: { value: '9876543210' } });
+    };
+    it('opens on the first day with a free time, showing free times only', async () => {
+      // 10:00 now and an hour's notice: nothing left today (last start 10:30), so tomorrow, where 9:00 is taken.
+      mockAvailability.appointments = [{ scheduled_at: '2026-10-14T09:00:00', therapist_id: 't1', duration_minutes: 30 }];
+      render(<BookingFormPage />);
+      expect(await screen.findByRole('button', { name: /14 October/ })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('button', { name: '9:30 AM' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^9:00 AM/ })).toBeNull();
+    });
+    it('asks for a time before sending, and takes Any time as an answer', async () => {
+      render(<BookingFormPage />);
+      await screen.findByText('Sunrise Wellness');
+      fill();
+      fireEvent.click(screen.getByRole('button', { name: 'Request appointment' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Please choose a time, or Any time.');
+      expect(submitAppointmentRequest).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Any time that day' }));
+      expect(screen.queryByRole('alert')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Request appointment' }));
+      await vi.waitFor(() => expect(submitAppointmentRequest).toHaveBeenCalledWith('test-clinic', 'Sample Patient', '+91 9876543210', null, null, null, '2026-10-14', null, 'any', false));
+    });
+    it('sends the time that was tapped', async () => {
+      render(<BookingFormPage />);
+      fireEvent.click(await screen.findByRole('button', { name: '9:30 AM' }));
+      fill();
+      fireEvent.click(screen.getByRole('button', { name: 'Request appointment' }));
+      await vi.waitFor(() => expect(submitAppointmentRequest).toHaveBeenCalledWith('test-clinic', 'Sample Patient', '+91 9876543210', null, null, null, '2026-10-14', '9:30 AM', null, false));
+    });
   });
 });
