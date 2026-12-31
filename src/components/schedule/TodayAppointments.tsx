@@ -199,7 +199,7 @@ export function TodayAppointments({
     const wideDetail = [note, reason?.text].filter(Boolean).join(', ');
     // Only states worth a word on a phone; "Visit logged" / "Done" are said by the Paid / Due marker.
     const mobileNote = note && note !== 'Visit logged' && note !== 'Done' && !(twoButtons && note === 'Arrived') ? note : undefined;
-    // A row with two buttons gives its first line to the name, so the time moves to the line below.
+    // A row with two buttons gives the name a line of its own; the time stays first, on the line above it.
     const phoneTime = (
       <span className="shrink-0 whitespace-nowrap font-semibold tabular-nums text-[var(--ink)] tab:hidden font-num">
         {minutesLabel(minutesOfDay(a.scheduledAt))}
@@ -234,7 +234,7 @@ export function TodayAppointments({
         {/* Col 2: Patient */}
         <button
           type="button"
-          className={`min-w-0 flex-1 ${twoButtons ? 'basis-24' : 'basis-36'} text-left cursor-pointer focus:outline-none tab:flex-none tab:basis-auto`}
+          className={`min-w-0 flex-1 ${twoButtons ? 'flex basis-24 flex-col tab:block' : 'basis-36'} text-left cursor-pointer focus:outline-none tab:flex-none tab:basis-auto`}
           onClick={() => onSelect(a)}
         >
           <div className="flex items-center gap-1.5">
@@ -252,9 +252,9 @@ export function TodayAppointments({
               {mrnoFor(a.patientId)}
             </div>
           )}
-          {/* Mobile line 2 */}
+          {/* Phone: the line under the name, or above it when the row has two buttons (time first). */}
           {(twoButtons || mobileNote || reason?.text || flags.length > 0) && (
-            <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[var(--muted)] tab:hidden">
+            <div className={`${twoButtons ? 'order-first mb-0.5' : 'mt-0.5'} flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[var(--muted)] tab:hidden`}>
               {twoButtons && phoneTime}
               {twoButtons && (mobileNote || reason?.text || flags.length > 0) && <span>·</span>}
               {mobileNote && <span className={noteClass}>{mobileNote}</span>}
