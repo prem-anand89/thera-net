@@ -1271,6 +1271,7 @@ next morning or a flare-up within 14 days of moving on. Both share one line, whi
 - **Automatic sync** when connection returns
 - **Invoice issuance is deliberately online-only** — gap-free numbers need server counter
 - **Dexie (IndexedDB)** local store with Supabase sync engine
+- **Own clinics by name**: every pull request names the clinics from the same sync's membership check (`clinic_id in (…)`, `id` for `clinics`), so the server uses its clinic indexes instead of checking every clinic's rows. RLS still decides what comes back. If the membership check fails, the pull asks without names. A new synced table therefore needs a non-null `clinic_id`.
 - **Pull paging**: each table is pulled in `(updated_at, id)` order (PostgREST `or` keyset, `afterKeyFilter`) so rows that share a timestamp across a 1,000-row page edge are never skipped, and every pull starts `PULL_OVERLAP_MS` (2 minutes) before the saved cursor so a slow transaction that commits late is still picked up (re-pulled rows are identical)
 - **Deletes sync too**: an `after delete` trigger on every synced table (`record_sync_tombstone`) writes `sync_tombstones` (clinic_id, table_name, row_id, updated_at); devices pull it after the tables and delete their copy unless it has a pending edit or changed after the delete (`rowsToDelete`). Markers older than 90 days are pruned nightly by pg_cron `prune-sync-tombstones`
 - **Role changes re-pull**: memberships are remembered as `clinic:role`, so a role change resets every cursor like a new clinic does; a front-desk membership deletes clinical notes already cached for that clinic
@@ -3092,7 +3093,8 @@ and browsers refuse the share sheet that long after a tap, so `useBillShare` wor
 files prepares the PDF while the page is idle and one tap sends it; if it isn't ready, the first tap prepares and
 `ShareBillDialog` offers "Send PDF" (a fresh tap). A desktop downloads the file and then offers "Open WhatsApp chat",
 since a `wa.me` link can't carry a file. A refused share never turns silently into a text message; text only is an
-explicit choice after a failure. **Never send a stale bill:** a prepared PDF is used only while `freshnessKey` still
+explicit choice after a failure. **Never send a bill without its styles:** the drawn copy asks for the stylesheet again, which is gone in a tab left
+open across an update, so `restoreAppStyles` writes the tab's own rules into the copy, and fails if it can't. **Never send a stale bill:** a prepared PDF is used only while `freshnessKey` still
 matches, so anything printed on the bill must be in that key. The share sheet can't pre-select a contact, so the dialog
 names the patient.
 

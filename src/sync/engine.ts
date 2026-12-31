@@ -119,6 +119,11 @@ export function afterKeyFilter(updatedAt: string, id: string): string {
   return `updated_at.gt.${ts},and(updated_at.eq.${ts},id.gt.${id})`;
 }
 
+/** The column that says whose row it is: a clinic's own row has no `clinic_id`. */
+export function clinicColumnOf(table: string): 'id' | 'clinic_id' {
+  return table === 'clinics' ? 'id' : 'clinic_id';
+}
+
 /** A membership as reconcileClinicMembership remembers it, so a role change counts as new access. */
 export function membershipKey(clinicId: string, role: string): string {
   return `${clinicId}:${role}`;
@@ -287,10 +292,10 @@ export class SyncEngine {
     this.running = true;
     syncStatus.set({ syncing: true });
     try {
-      await this.reconcileClinicMembership(session.user.id);
+      const clinicIds = await this.reconcileClinicMembership(session.user.id);
       await this.push();
       const sentLinks = await this.flushAppointmentLinks();
-      await this.pull();
+      await this.pull(clinicIds);
       // Cleared only now: removing a link before the pull let the appointment
       // flash back to "not done" until the linked row arrived. If the pull
       // fails, the link stays queued and the next cycle's RPC answers "already
@@ -367,14 +372,16 @@ export class SyncEngine {
    * pull. Detecting membership growth via this cheap, uncursored query
    * and resetting every cursor when it grows forces one full re-pull,
    * which is always safe since RLS still scopes exactly what returns.
+   *
+   * Returns the clinics this login belongs to, for the pull to ask for by name; null when the server didn't say.
    */
-  private async reconcileClinicMembership(userId: string) {
+  private async reconcileClinicMembership(userId: string): Promise<string[] | null> {
     const supabase = this.supabase!;
     const { data, error } = await supabase
       .from('clinic_members')
       .select('clinic_id, role')
       .eq('user_id', userId);
-    if (error) return; // best-effort — next sync cycle gets another chance
+    if (error) return null; // best-effort — next sync cycle gets another chance
     const rows = (data ?? []) as { clinic_id: string; role: string }[];
     // Pure Ops Managers (role = 'manager' with no active linked therapists row) cannot read clinical notes on
     // the server, same as Front Desk. Look up active therapist rows only when the user holds a manager role.
@@ -387,7 +394,7 @@ export class SyncEngine {
         .eq('user_id', userId)
         .in('clinic_id', managerClinicIds)
         .neq('active', false);
-      if (tErr) return; // best-effort — wait for next sync cycle rather than purging a Clinical Manager's notes
+      if (tErr) return null; // best-effort — wait for next sync cycle rather than purging a Clinical Manager's notes
       for (const t of (tRows ?? []) as { clinic_id: string }[]) {
         clinicalManagerClinics.add(t.clinic_id);
       }
@@ -427,6 +434,7 @@ export class SyncEngine {
       await db.meta.where('key').startsWith('cursor:').delete();
     }
     await db.meta.put({ key: 'knownClinicIds', value: JSON.stringify(nowIds) });
+    return [...memberOf];
   }
 
   /** Removed from a clinic: its records leave this device, once the server has said so (see lostClinic.ts). */
@@ -754,7 +762,12 @@ export class SyncEngine {
       .delete();
   }
 
-  private async pull() {
+  /**
+   * `clinicIds` (from the membership check of the same sync) names the clinics asked for. RLS decides what comes back
+   * either way; without the names the server has to check every clinic's rows to find this login's (2026-12-31). Null or
+   * empty: ask without names, so a failed check never leaves records out.
+   */
+  private async pull(clinicIds: string[] | null) {
     if (!this.started) return;
     // One table's pages are still fetched in order (a page's cursor depends
     // on the previous page), but the tables themselves have no dependency on
@@ -763,16 +776,20 @@ export class SyncEngine {
     // a first sync's wait from "sum of every table's round-trips" into
     // roughly "the slowest table's round-trips," which is most of the
     // startup delay on a fresh login/device.
-    await Promise.all(SYNC_TABLES.map((table) => this.pullTable(table)));
+    await Promise.all(SYNC_TABLES.map((table) => this.pullTable(table, clinicIds)));
     // After the tables, so a row deleted and then created again under the same id is already current.
-    await this.pullTombstones();
+    await this.pullTombstones(clinicIds);
   }
 
   /**
    * Pages a table in (updated_at, id) order from the saved cursor (minus the overlap) and hands each page
    * to `onPage`. The cursor moves only after a page is handled, so a failure resumes where it stopped.
    */
-  private async pullPages(table: string, onPage: (rows: Record<string, unknown>[]) => Promise<void>) {
+  private async pullPages(
+    table: string,
+    clinicIds: string[] | null,
+    onPage: (rows: Record<string, unknown>[]) => Promise<void>
+  ) {
     const supabase = this.supabase!;
     const cursorKey = `cursor:${table}`;
     const saved = (await db.meta.get(cursorKey))?.value ?? EPOCH;
@@ -780,6 +797,7 @@ export class SyncEngine {
     for (;;) {
       if (!this.started) break;
       let query = supabase.from(table).select('*');
+      if (clinicIds?.length) query = query.in(clinicColumnOf(table), clinicIds);
       query = after ? query.or(afterKeyFilter(after.updatedAt, after.id)) : query.gte('updated_at', pullStartFrom(saved));
       const { data, error } = await query
         .order('updated_at', { ascending: true })
@@ -800,8 +818,8 @@ export class SyncEngine {
     }
   }
 
-  private async pullTombstones() {
-    await this.pullPages(TOMBSTONES, async (rows) => {
+  private async pullTombstones(clinicIds: string[] | null) {
+    await this.pullPages(TOMBSTONES, clinicIds, async (rows) => {
       const tombstones: Tombstone[] = rows.map((r) => ({
         table: r.table_name as string,
         rowId: r.row_id as string,
@@ -820,8 +838,8 @@ export class SyncEngine {
     });
   }
 
-  private async pullTable(table: SyncedTable) {
-    await this.pullPages(table, async (data) => {
+  private async pullTable(table: SyncedTable, clinicIds: string[] | null) {
+    await this.pullPages(table, clinicIds, async (data) => {
       const pendingIds = new Set(
         (await db.outbox.where('table').equals(table).toArray()).filter((e) => !e.settled).map((e) => e.rowId)
       );

@@ -57,7 +57,7 @@ export function ShareBillDialog({
           )}
           {phase === 'failed' && (
             <>
-              <ErrorNote message="The bill PDF could not be shared. Try again, or send a message without the bill." />
+              <ErrorNote message="The bill PDF could not be shared. Refresh the page and try again, or send a message without the bill." />
               <button type="button" className={`${btnPrimary} w-full`} onClick={onSend}>
                 Try again
               </button>
