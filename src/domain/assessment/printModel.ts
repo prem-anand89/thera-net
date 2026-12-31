@@ -23,7 +23,7 @@ import type {
   RomRowV14,
   StrengthRowV14,
 } from './payload';
-import { regionLabel } from './regions';
+import { REGION_PROSE, regionLabel } from './regions';
 import { splitRegionPrefix } from './regionPrefix';
 import { safetyAlerts, type SafetyAlert } from './safetyAlerts';
 import { chiefComplaintParts } from './sentences/chiefComplaint';
@@ -35,7 +35,7 @@ import {
   posturePrintSentences,
 } from './sentences/located';
 import { findingsParts } from './sentences/objective';
-import { batteryPrintLines, pathwayPrintText } from '../sports/printRows';
+import { batteryPrintLines, batteryPrintRows, pathwayPrintLines, type TestPrintRow } from '../sports/printRows';
 import { vitalsLine } from '../sports/vitals';
 import { formatDateDMY } from '../fiscalYear';
 import { CONSENT_STATEMENT } from './consent';
@@ -69,6 +69,8 @@ export interface PrintRow {
   label: string;
   lines: Span[][];
   list?: 'bullet' | 'number';
+  /** The Battery as a small table; `lines` say the same in words. */
+  tests?: TestPrintRow[];
 }
 export interface PrintCell {
   text: string;
@@ -158,6 +160,8 @@ export interface PrintContext {
   audience?: 'clinical' | 'insurer';
   /** Clinical print only: the therapist chooses to include psychosocial (yellow-flag) notes; off by default. */
   includePsychosocial?: boolean;
+  /** ACL: how many criteria are met, from every test day (the page counts them; this note alone cannot). */
+  criteriaLine?: string;
   /** Fold runs of normal range-of-motion and 5/5 strength rows into one line each. On unless explicitly false. */
   condenseNormal?: boolean;
 }
@@ -477,6 +481,7 @@ const SIDE_FIRST = (row: { side?: string }) => (row.side === 'R' ? 0 : row.side 
 function romValue(row: RomRowV14 | undefined): string {
   if (!row) return '';
   if (row.full) return 'Full';
+  if (row.level) return row.level;
   if (typeof row.active !== 'number' || !Number.isFinite(row.active)) return '';
   return row.unit === 'cm' ? `${row.active} cm` : `${row.active}°`;
 }
@@ -821,6 +826,95 @@ function specialTestRegion(
 
 type NeuroLevels = Record<string, { R?: string; L?: string }>;
 
+/** One recorded result, for folding the normal ones into a single line. */
+interface NormalItem {
+  name: string;
+  side?: string;
+  normal: boolean;
+}
+
+/**
+ * Normal results in one line instead of a line's worth of words each: "FADIR, FABER negative both sides; Slump
+ * (R only) negative". A name folds only when every result recorded for it is normal and carries no note, so an abnormal
+ * side always keeps its normal partner beside it. A side that was not tested is never implied. Fewer than two normal
+ * results stay as they are.
+ */
+function foldNormal<T>(
+  items: readonly T[],
+  read: (item: T) => NormalItem,
+  word: string
+): { rest: T[]; line: string } {
+  const byName = groupInOrder([...items], (i) => read(i).name);
+  const folded = byName.filter(([, rs]) => rs.every((i) => read(i).normal));
+  if (folded.reduce((n, [, rs]) => n + rs.length, 0) < 2) return { rest: [...items], line: '' };
+  const names = new Set(folded.map(([n]) => n));
+  const both: string[] = [];
+  const other: string[] = [];
+  for (const [name, rs] of folded) {
+    const sides = new Set(rs.map((i) => read(i).side ?? ''));
+    if (sides.has('Bilateral') || sides.has('Both') || (sides.has('R') && sides.has('L'))) both.push(name);
+    else if (sides.has('R') || sides.has('L')) other.push(`${name} (${sides.has('R') ? 'R' : 'L'} only)`);
+    else other.push(name);
+  }
+  return {
+    rest: items.filter((i) => !names.has(read(i).name)),
+    line: [
+      both.length ? `${both.join(', ')} ${word} both sides` : '',
+      other.length ? `${other.join(', ')} ${word}` : '',
+    ]
+      .filter(Boolean)
+      .join('; '),
+  };
+}
+
+const isNegative = (v: string | undefined): boolean => trimmed(v).toLowerCase() === 'negative';
+/** Negative with nothing more to say; a graded test's 0 is its negative. */
+const isPlainNegative = (s: { result: string; grade?: string; note?: string }): boolean =>
+  isNegative(s.result) && !trimmed(s.note) && ['', '0'].includes(trimmed(s.grade));
+const isNormalLength = (v: string | undefined): boolean => trimmed(v) === 'WNL';
+
+/**
+ * The opening line of an exam with nothing to report (owner, 2026-12-31): "No significant findings on hip
+ * examination." It is written only from results recorded as normal: two kinds of examination or more, every one of them
+ * normal, and nothing else noted. A measured number, a note or any other finding leaves it out, since the app can't tell
+ * that those are normal.
+ */
+function nothingFoundLine(
+  p: AssessmentPayloadV14,
+  exam: readonly ExamGroup[],
+  rows: readonly PrintRow[]
+): string {
+  const obj = p.objective;
+  if (exam.some((g) => g.rows.length) || trimmed(p.notes?.objective)) return '';
+  const tests = (obj.specialTests ?? []).filter((s) => trimmed(s.test) && s.result);
+  const recorded = (list: NamedFindingV14[] | undefined) =>
+    (list ?? []).filter((r) => trimmed(r.name) && (trimmed(r.value) || trimmed(r.note)));
+  const mobility = recorded(obj.jointMobility);
+  const length = recorded(obj.muscleLength);
+  const tension = recorded(obj.neurodynamics);
+  // The neuro rows colour everything that isn't normal (`toneSpan`).
+  const neuro = rows.filter((r) => ['Dermatomes', 'Myotomes', 'Reflexes', 'UMN signs'].includes(r.label));
+  const clean =
+    tests.every(isPlainNegative) &&
+    tension.every((r) => isNegative(r.value) && !trimmed(r.note)) &&
+    mobility.every((r) => trimmed(r.value) === '3' && !trimmed(r.note)) &&
+    length.every((r) => isNormalLength(r.value) && !trimmed(r.note));
+  const known = new Set(['Vitals & body', 'Special tests', 'Joint mobility', 'Muscle length', 'Neurodynamics', ...neuro.map((r) => r.label)]);
+  if (!clean || neuro.some((r) => r.lines.flat().some((span) => span.flag)) || rows.some((r) => !known.has(r.label))) return '';
+  const kinds =
+    Number(exam.some((g) => g.normal?.rom)) +
+    Number(exam.some((g) => g.normal?.strength)) +
+    [tests, mobility, length, tension, neuro].filter((l) => l.length).length;
+  if (kinds < 2) return '';
+  const keys = [...new Set([
+    ...(obj.rom ?? []).map((r) => r.region ?? inferRegionFromFindingName(r.movement)),
+    ...(obj.strength ?? []).map((r) => r.region ?? inferRegionFromFindingName(r.muscle)),
+    ...tests.map((s) => specialTestRegion(p, s)),
+  ].map((k) => k || p.chiefComplaint.anatomicalRegion || ''))];
+  const named = keys.every((k) => k in REGION_PROSE) ? andList(keys.map((k) => REGION_PROSE[k as RegionKey])) : '';
+  return `No significant findings on ${named ? `${named} ` : ''}examination.`;
+}
+
 /** Print colour for a finding tone: only caution / concern are coloured (normal stays plain). */
 function toneSpan(text: string, tone: FindingTone): Span {
   if (tone === 'concern') return t(text, { flag: 'concern', strong: true });
@@ -839,17 +933,29 @@ const NEURO_GROUPS: readonly {
 ];
 
 /** The neuro screen as one row per group: "C6 R reduced, L normal; C7 normal both sides". Abnormal values in rust. */
-function neuroScreenRows(ns: AssessmentPayloadV14['objective']['neuroScreen']): PrintRow[] {
+function neuroScreenRows(ns: AssessmentPayloadV14['objective']['neuroScreen'], condense: boolean): PrintRow[] {
   const rows: PrintRow[] = [];
   for (const g of NEURO_GROUPS) {
     const raw = ns?.[g.key];
     if (!raw || typeof raw !== 'object') continue;
     const items: Span[][] = [];
+    // Levels that read the same normal value on both sides share one entry: "C5, C6, C7 normal both sides".
+    const alike = new Map<string, Span>();
     for (const [level, sides] of Object.entries(raw as NeuroLevels)) {
       const r = trimmed(sides?.R);
       const l = trimmed(sides?.L);
       if (!r && !l) continue;
       const val = (v: string): Span => toneSpan(g.show(v), neuroTone(g.key, v));
+      if (condense && r && r === l && neuroTone(g.key, r) === 'neutral') {
+        const prev = alike.get(r);
+        if (prev) prev.text = `${prev.text.trimEnd()}, ${level} `;
+        else {
+          const names = t(`${level} `);
+          alike.set(r, names);
+          items.push([names, val(r), t(' both sides')]);
+        }
+        continue;
+      }
       if (r && l && r === l) items.push([t(`${level} `), val(r), t(' both sides')]);
       else
         items.push([
@@ -869,12 +975,14 @@ function neuroScreenRows(ns: AssessmentPayloadV14['objective']['neuroScreen']): 
       ...Object.keys(umn).filter((k) => !(UMN_SIGNS as readonly string[]).includes(k)),
     ];
     const items: Span[][] = [];
+    const clear = condense ? names.filter((n) => umn[n]?.R === 'Negative' && umn[n]?.L === 'Negative') : [];
     for (const name of names) {
       const r = umn[name]?.R;
       const l = umn[name]?.L;
       if (!r && !l) continue;
       const val = (v: string): Span =>
         toneSpan(v.toLowerCase(), v === 'Positive' ? 'concern' : 'neutral');
+      if (clear.length > 1 && clear.includes(name)) continue;
       if (r && l && r === l) items.push([t(`${name} `), val(r), t(' both sides')]);
       else
         items.push([
@@ -884,6 +992,7 @@ function neuroScreenRows(ns: AssessmentPayloadV14['objective']['neuroScreen']): 
           ...(l ? [t('L '), val(l)] : []),
         ]);
     }
+    if (clear.length > 1) items.push([t(`${clear.join(', ')} negative both sides`)]);
     if (items.length) rows.push({ label: 'UMN signs', lines: one(...joinLines(items)) });
   }
   return rows;
@@ -892,11 +1001,12 @@ function neuroScreenRows(ns: AssessmentPayloadV14['objective']['neuroScreen']): 
 function objectiveSection(p: AssessmentPayloadV14, ctx: PrintContext): PrintSection | null {
   const obj = p.objective;
   const rows: PrintRow[] = [];
+  const condense = ctx.condenseNormal !== false;
 
   const vitals = vitalsLine(p.generalHealth);
   if (vitals) rows.push({ label: 'Vitals & body', lines: one(t(vitals)) });
-  const pathway = pathwayPrintText(p);
-  if (pathway) rows.push({ label: 'Rehabilitation pathway', lines: one(t(pathway)) });
+  const pathway = pathwayPrintLines(p);
+  if (pathway.length) rows.push({ label: 'Rehabilitation pathway', lines: [...pathway.map((l) => [t(l)]), ...(ctx.criteriaLine ? [[t(ctx.criteriaLine)]] : [])] });
 
   // Observation and palpation are separate rows (print review, 2026-11-27).
   const { observed, palpated } = findingsParts(obj);
@@ -925,7 +1035,18 @@ function objectiveSection(p: AssessmentPayloadV14, ctx: PrintContext): PrintSect
         : undefined;
     const hoistedSide = region ? sharedSide : undefined;
     const head = region ? `${regionLabel(region)}${hoistedSide ? ` (${hoistedSide})` : ''}: ` : '';
-    const items = list.map((s) => {
+    const fold = condense
+      ? foldNormal(
+          list,
+          (s) => ({
+            name: splitRegionPrefix(s.test.trim()).display,
+            side: hoistedSide ? '' : s.side,
+            normal: isPlainNegative(s),
+          }),
+          'negative'
+        )
+      : { rest: list, line: '' };
+    const items = fold.rest.map((s) => {
       const sideTag = s.side && !hoistedSide ? ` ${s.side}` : '';
       const res = s.result.toLowerCase();
       // Lachman's "positive (grade 2+)", pivot shift "positive (clunk)"; the therapist's note after it.
@@ -939,28 +1060,43 @@ function objectiveSection(p: AssessmentPayloadV14, ctx: PrintContext): PrintSect
     });
     const first = items[0];
     if (!head && first?.[0]) first[0] = t(upperFirst(first[0].text));
-    testLines.push([...(head ? [t(head, { strong: true })] : []), ...joinLines(items, ', ')]);
+    testLines.push([
+      ...(head ? [t(head, { strong: true })] : []),
+      ...joinLines(items, ', '),
+      ...(fold.line ? [t(items.length ? `; ${fold.line}` : head ? fold.line : upperFirst(fold.line))] : []),
+    ]);
   });
   // One "Special tests" row, one line per region (print review, 2026-11-27).
   if (testLines.length) rows.push({ label: 'Special tests', lines: testLines });
 
-  const named = (label: string, list: NamedFindingV14[] | undefined, flagPositive = false) => {
+  const withFolded = (items: Span[][], line: string): Span[] =>
+    line ? [...joinLines(items), t(items.length ? `; ${line}` : upperFirst(line))] : joinLines(items);
+  const named = (
+    label: string,
+    list: NamedFindingV14[] | undefined,
+    flagPositive = false,
+    normal?: { is: (v: string | undefined) => boolean; word: string }
+  ) => {
     // A note on its own prints too: what was seen counts even when no rating was picked.
     const withValue = (list ?? []).filter((r) => trimmed(r.name) && (trimmed(r.value) || trimmed(r.note)));
-    if (withValue.length)
-      rows.push({
-        label,
-        lines: one(...joinLines(withValue.map((r) => namedLine(r, flagPositive)))),
-      });
+    if (!withValue.length) return;
+    const fold =
+      normal && condense
+        ? foldNormal(withValue, (r) => ({ name: r.name.trim(), side: r.side, normal: normal.is(r.value) && !trimmed(r.note) }), normal.word)
+        : { rest: withValue, line: '' };
+    rows.push({ label, lines: one(...withFolded(fold.rest.map((r) => namedLine(r, flagPositive)), fold.line)) });
   };
   // Joint mobility: "grade 2 — slight hypomobility"; considerable 1 / 5 amber, 0 / 6 rust (review 2026-11-28, H4).
   const mobility = (obj.jointMobility ?? []).filter((r) => trimmed(r.name) && (trimmed(r.value) || trimmed(r.note)));
+  const mobilityFold = condense
+    ? foldNormal(mobility, (r) => ({ name: r.name.trim(), side: r.side, normal: trimmed(r.value) === '3' && !trimmed(r.note) }), 'normal (grade 3)')
+    : { rest: mobility, line: '' };
   if (mobility.length)
     rows.push({
       label: 'Joint mobility',
       lines: one(
-        ...joinLines(
-          mobility.map((r) =>
+        ...withFolded(
+          mobilityFold.rest.map((r) =>
             trimmed(r.value)
               ? [
                   t(`${r.name.trim()}${namedSide(r)} `),
@@ -968,14 +1104,15 @@ function objectiveSection(p: AssessmentPayloadV14, ctx: PrintContext): PrintSect
                   ...(trimmed(r.note) ? [t(` (${trimmed(r.note)})`)] : []),
                 ]
               : namedLine(r)
-          )
+          ),
+          mobilityFold.line
         )
       ),
     });
   if (isBeightonScore(obj.beighton))
     rows.push({ label: 'Generalised hypermobility', lines: one(t(`Beighton ${obj.beighton}/9`)) });
-  named('Muscle length', obj.muscleLength);
-  named('Neurodynamics', obj.neurodynamics, true);
+  named('Muscle length', obj.muscleLength, false, { is: isNormalLength, word: 'within normal limits' });
+  named('Neurodynamics', obj.neurodynamics, true, { is: isNegative, word: 'negative' });
   named('Functional tests', obj.functionalScreen);
 
   // Movement faults under their task: "Step-down: R dynamic knee valgus, trunk lean · Squat: weight shift to L".
@@ -997,9 +1134,9 @@ function objectiveSection(p: AssessmentPayloadV14, ctx: PrintContext): PrintSect
 
   const battery = batteryPrintLines(p);
   if (battery.length)
-    rows.push({ label: 'Test battery', lines: battery.map((line) => [t(line)]), ...(battery.length > 1 ? { list: 'bullet' as const } : {}) });
+    rows.push({ label: 'Test battery', lines: battery.map((line) => [t(line)]), tests: batteryPrintRows(p) });
 
-  rows.push(...neuroScreenRows(obj.neuroScreen));
+  rows.push(...neuroScreenRows(obj.neuroScreen, condense));
 
   // Swelling / girth & incision (C8)
   const sw = obj.swellingIncision;
@@ -1059,11 +1196,13 @@ function objectiveSection(p: AssessmentPayloadV14, ctx: PrintContext): PrintSect
   if (notes) rows.push({ label: 'Exam notes', lines: one(t(notes)) });
 
   const rawExam = examTableOf(p);
-  const examTable = ctx.condenseNormal === false ? rawExam : condenseNormalExam(rawExam);
+  const examTable = condense ? condenseNormalExam(rawExam) : rawExam;
   if (!rows.length && !examTable.length && !closing) return null;
+  const nothingFound = condense ? nothingFoundLine(p, examTable, rows) : '';
   return {
     id: 'objective',
     title: 'Objective',
+    ...(nothingFound ? { lead: one(t(nothingFound, { strong: true }))[0]! } : {}),
     rows,
     ...(examTable.length ? { examTable } : {}),
     ...(closing ? { closing } : {}),
@@ -1346,7 +1485,7 @@ export function printablePayload(p: AssessmentPayloadV14): AssessmentPayloadV14 
 }
 
 /** "Knee (R), pain 3/10, affects training". */
-function niggleLine(n: NonNullable<AssessmentPayloadV14['niggles']>[number]): string {
+export function niggleLine(n: NonNullable<AssessmentPayloadV14['niggles']>[number]): string {
   const side = n.side === 'Both' ? ' (both sides)' : n.side ? ` (${n.side.charAt(0)})` : '';
   return [
     `${regionLabel(n.region as RegionKey)}${side}`,

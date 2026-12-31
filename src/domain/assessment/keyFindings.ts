@@ -35,7 +35,7 @@ const REGION_KEYWORD_RULES: readonly [RegionKey, RegExp][] = [
   ['Thoracic Spine', /\b(thoracic|adam'?s|rib|costovertebral|low(er)?\s*trap\w*|mid(dle)?\s*trap\w*|rhomboid\w*|scapular stab\w*|latissimus|lats)\b/i],
   ['Lumbar Spine', /\b(lumbar|kemp|slump|straight leg|slr|s-ndt|pkb|core|trunk|sacroiliac|sij|quadratus lumborum|\bql\b)\b/i],
   ['Shoulder', /\b(shoulder|rotator cuff|supraspinatus|infraspinatus|subscapularis|teres|deltoid|serratus|neer|hawkins|jobe|empty can|apprehension|relocation|drop arm|belly press|lift-off|er lag|scapular\s+(assist|retract|wing)\w*|glenohumeral|acromioclavicular|sternoclavicular|scapulothoracic|horizontal adduction|pec(toralis)?\s*(minor|major)|sat|srt)\b/i],
-  ['Elbow', /\b(elbow|pronation|supination|cozen|mill'?s|epicondyl\w*|biceps|triceps|radiohumeral|radioulnar)\b/i],
+  ['Elbow', /\b(elbow|pronation|supination|cozen|mill'?s|epicondyl\w*|resisted wrist extension|biceps|triceps|radiohumeral|radioulnar)\b/i],
   ['Wrist / Hand', /\b(wrist|hand|finger|thumb|grip|radial deviation|ulnar deviation|phalen|tinel|finkelstein|carpal|1st cmc)\b/i],
   ['Hip', /\b(hip|glut(e|es|eus|eal)?\w*|piriformis|faber|fadir|scour|trendelenburg|ober|it band|tfl|thomas test|groin|femoroacetabular|psoas|iliopsoas|adductor\w*|abductor\w*)\b/i],
   ['Cervical Spine', /\b([mru]-ndt)\b/i],
@@ -116,20 +116,20 @@ export function collectKeyFindings(p: AssessmentPayloadV14): KeyFindingWithPhras
       const wnl = Boolean(row.full);
       const v = !wnl && typeof row.active === 'number' && Number.isFinite(row.active) ? row.active : null;
       const tag = row.side && row.side !== 'Value' ? row.side : '';
-      return { tag, v, pain: Boolean(row.painful), wnl };
+      return { tag, v, pain: Boolean(row.painful), wnl, level: row.level ?? '' };
     });
     const nums = info.filter((i): i is typeof i & { v: number } => i.v !== null);
     const gap = nums.length === 2 ? Math.abs(nums[0].v - nums[1].v) : 0;
     const painful = info.some((i) => i.pain);
     if (!painful && !(gap > ROM_GAP_FLAG)) continue;
 
-    const active = info.filter((i) => i.v !== null || i.wnl || i.pain);
+    const active = info.filter((i) => i.v !== null || i.wnl || i.level || i.pain);
     const body = active
-      .map((i) => [i.tag, i.v !== null ? `${i.v}°` : i.wnl ? 'WNL' : '', i.pain ? '⚡' : ''].filter(Boolean).join(' '))
+      .map((i) => [i.tag, i.v !== null ? `${i.v}°` : i.wnl ? 'WNL' : i.level, i.pain ? '⚡' : ''].filter(Boolean).join(' '))
       .join(' · ');
     const phraseBody = active
       .map((i) =>
-        [i.tag, i.v !== null ? `${i.v}°` : i.wnl ? 'WNL' : '', i.pain ? 'painful' : ''].filter(Boolean).join(' '),
+        [i.tag, i.v !== null ? `${i.v}°` : i.wnl ? 'WNL' : i.level, i.pain ? 'painful' : ''].filter(Boolean).join(' '),
       )
       .join(', ');
 

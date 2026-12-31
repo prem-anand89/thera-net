@@ -131,6 +131,7 @@ export function romRowHasValue(row: RomRowV14): boolean {
     (typeof row.active === 'number' && Number.isFinite(row.active)) ||
     (typeof row.passive === 'number' && Number.isFinite(row.passive)) ||
     (row.endFeel && row.endFeel.trim()) ||
+    row.level ||
     row.painful
   );
 }

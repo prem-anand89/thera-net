@@ -37,7 +37,9 @@ function romValue(row: RomRowV14): string {
   const tag = row.side === 'R' || row.side === 'L' ? `${row.side} ` : '';
   const v = row.full
     ? 'Full'
-    : typeof row.active === 'number' && Number.isFinite(row.active)
+    : row.level
+      ? row.level
+      : typeof row.active === 'number' && Number.isFinite(row.active)
       ? isKneeExtension(row) ? extensionText(row.active) : `${row.active}${row.unit === 'cm' ? ' cm' : '°'}`
       : '';
   return v ? `${tag}${v}${row.painful ? '*' : ''}` : '';

@@ -7,6 +7,7 @@
  *
  * Pure functions over payload inputs; derived values are never stored (spec section 6).
  */
+import { levelDifference } from './handBehindBack';
 import type { RomRowV14, Side, StrengthRowV14 } from './payload';
 
 export const HHD_LSI_FLAG = 90;
@@ -95,10 +96,12 @@ export function strengthLsi(
  *   values are > 0 (not for negative extension deficits). Flagged when `gap > ROM_GAP_FLAG` (10°).
  */
 export function romDifference(
-  rows: readonly Pick<RomRowV14, 'side' | 'active' | 'full'>[],
+  rows: readonly Pick<RomRowV14, 'side' | 'active' | 'full' | 'level'>[],
 ): RomDifferenceResult | null {
   const rRow = rows.find((row) => row.side === 'R');
   const lRow = rows.find((row) => row.side === 'L');
+  const levels = levelDifference(rRow?.level, lRow?.level);
+  if (levels) return { text: levels, flagged: false };
   const rFull = Boolean(rRow?.full);
   const lFull = Boolean(lRow?.full);
   const rVal = !rFull && typeof rRow?.active === 'number' && Number.isFinite(rRow.active) ? rRow.active : null;

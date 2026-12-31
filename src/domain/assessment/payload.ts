@@ -288,6 +288,8 @@ export interface RomRowV14 {
   painNote?: string;
   /** What the therapist thinks limits the movement. FM doesn't read it. */
   limitedBy?: string[];
+  /** Hand behind back only: the level reached ("T7"), in place of degrees. */
+  level?: string;
   unit: 'deg' | 'cm';
 }
 export type MmtGrade = '0' | '1' | '2' | '2-' | '2+' | '3' | '3-' | '3+' | '4' | '4-' | '4+' | '5';

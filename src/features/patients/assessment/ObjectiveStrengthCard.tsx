@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { isRegionKey } from '@/domain/assessment/upcast';
 import { Button } from '@/components/Button';
 import type { RetestItem } from '@/domain/assessment/retest';
@@ -20,6 +20,8 @@ import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
 import { perKgFigures } from '@/domain/sports/derive';
 import { formatDateDM } from '@/domain/fiscalYear';
 import { ShankLengthField } from './ShankLengthField';
+import { QuickViewContext } from './QuickView';
+import { NormalLine, RestNormal } from './RestNormal';
 import { ExamAreaSelect } from './ExamAreaSelect';
 import {
   isImplausibleForce,
@@ -75,6 +77,10 @@ function strengthRowHasValue(row: StrengthRowV14): boolean {
   );
   return Boolean(hasGrade || hasPeak || hasTrials || row.painful);
 }
+
+/** A row that says "5/5" and nothing else. */
+const onlyFive = (row: StrengthRowV14): boolean =>
+  row.grade === '5' && !row.gradeHidden && !row.painful && row.peak === undefined && !row.trials?.length && !row.method && !row.position && !row.tool;
 
 function isAffectedSide(complaintSide: Side | undefined, side: 'R' | 'L' | 'Value'): boolean {
   if (side === 'Value') return false;
@@ -385,6 +391,11 @@ export function ObjectiveStrengthCard({
     );
   }
 
+  const quick = useContext(QuickViewContext);
+  // A row touched by hand stays open, so it never folds away while it is being filled.
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const keepOpen = (names: readonly string[]) => setOpened((cur) => new Set([...cur, ...names]));
+
   function upsertSideRow(
     entry: StrengthEntry,
     side: 'R' | 'L' | 'Value',
@@ -392,6 +403,7 @@ export function ObjectiveStrengthCard({
   ) {
     const muscle = storedMuscleName(entry.name);
     if (!muscle) return;
+    if (!opened.has(muscle)) keepOpen([muscle]);
     const cfg = getRowConfig(entry);
     const siblings = rowsForEntry(entry.name);
     const meta = rowMeta[entry.id];
@@ -682,6 +694,42 @@ export function ObjectiveStrengthCard({
   const moreItems = MMT_MORE_BY_REGION[suggestionRegion] ?? [];
   const suggestions = [...(MMT_BY_REGION[suggestionRegion] ?? []), ...(showMore ? moreItems : [])];
   const activeEntryNames = new Set(entries.map((e) => e.name));
+  // "Rest normal": the region's usual muscles that hold nothing yet, offered once one of them has a result.
+  const usual = (MMT_BY_REGION[suggestionRegion] ?? []).map((name) => ({ name, muscle: storedRowName(name, resolvedActive, resolvedPrimary) }));
+  const held = (muscle: string) => rows.some((r) => r.muscle === muscle && strengthRowHasValue(r));
+  const rest = readOnly || !stripMmt || !usual.some((u) => held(u.muscle)) ? [] : usual.filter((u) => !held(u.muscle) && !/grip/i.test(u.name));
+
+  function markRest(names: string[]) {
+    const entryRegion = resolvedActive || (isRegionKey(region) ? region : undefined);
+    const added = rest.filter((u) => names.includes(u.name)).flatMap((u) =>
+      (entries.find((e) => e.name === u.muscle)?.sides ?? sidesForRegion(suggestionRegion)).map(
+        (side): StrengthRowV14 => ({ muscle: u.muscle, side, ...(entryRegion ? { region: entryRegion } : {}), grade: '5' })
+      )
+    );
+    onChangeRows([...rows, ...added]);
+  }
+
+  const foldable = quick && !readOnly
+    ? entries.filter((e) => {
+        const own = rows.filter((r) => r.muscle === e.name);
+        return own.length === e.sides.length && own.every(onlyFive) && !opened.has(e.name) &&
+          !pinnedIds?.includes(makePinId('mmt', splitRegionPrefix(e.name).region ?? e.entryRegion ?? region, splitRegionPrefix(e.name).display));
+      })
+    : [];
+  const folded = foldable.length > 1 ? foldable : [];
+  const shortName = (e: StrengthEntry) => {
+    const { display, region: reg } = splitRegionPrefix(e.name);
+    return reg ? `${regionLabel(reg)} ${display.toLowerCase()}` : display;
+  };
+
+  function clearFolded() {
+    const names = new Set(folded.map((e) => e.name));
+    const gone = rows.filter((r) => names.has(r.muscle));
+    setEntries((prev) => prev.filter((e) => !names.has(e.name)));
+    onChangeRows(rows.filter((r) => !names.has(r.muscle)));
+    notifyRemove(`${names.size} muscles at 5/5`, () => onChangeRows([...rowsRef.current, ...gone.filter((g) => !rowsRef.current.some((r) => r.muscle === g.muscle))]));
+  }
+
   const hasSidedRows = entries.some((e) => e.sides.length === 2);
 
   return (
@@ -719,6 +767,7 @@ export function ObjectiveStrengthCard({
             >
               + Other
             </Button>
+            <RestNormal names={rest.map((u) => u.name)} normal="5/5" onMark={markRest} />
           </div>
         </FieldRow>
 
@@ -819,7 +868,10 @@ export function ObjectiveStrengthCard({
         </FieldRow>
 
         {/* Strength measurement rows */}
-        {entries.map((entry) => {
+        {folded.length > 0 && (
+          <NormalLine label="5/5" names={folded.map(shortName)} onEdit={() => keepOpen(folded.map((e) => e.name))} onClear={clearFolded} />
+        )}
+        {entries.filter((e) => !folded.includes(e)).map((entry) => {
           const cfg = getRowConfig(entry);
           const entryRows = rowsForEntry(entry.name);
           const entrySideRegion = splitRegionPrefix(entry.name).region ?? entry.entryRegion ?? (resolvedPrimary || undefined);

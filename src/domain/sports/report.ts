@@ -9,6 +9,8 @@ import { getOutcomeScale, outcomeLine } from '../assessment/outcomes';
 import { clearanceLevelLabel, clearanceOutcomeLabel } from './clearance';
 import { baselineFrom, compareValue, lsiOf, lsiVsBaseline } from './derive';
 import { readingsOf, type EpisodeNote } from './episode';
+import { fatigueLabel, landingText, qualityLabel } from './labels';
+import { phaseBattery } from './batteryPlan';
 import { phasesSeen } from './join';
 import { heldElsewhere } from './overrides';
 import { buildPathwayStatus } from './pathwayStatus';
@@ -59,6 +61,10 @@ export interface ReportTestRow {
   trend: number[];
   /** Involved as a percent of the healthy baseline. */
   vsBaseline: number | null;
+  /** A rating with no number (single-leg squat): the words, injured side then other. */
+  ratings?: [string, string];
+  /** "operated fair (knee collapse), other good"; left out when nothing was recorded. */
+  landing?: string;
   fatigued: boolean;
   date: string;
 }
@@ -81,13 +87,16 @@ export interface PhaseReport {
     /** No surgery on this pathway: the side is "injured", never "operated". */
     nonOperative?: boolean;
     /** R or L: the operated (or injured) side, for the column headings. */
-    sideCode: 'R' | 'L'; surgeryDate?: string; surgeryApproximate: boolean; weeks: number | null; graft?: string; kindLabel: string;
+    sideCode: 'R' | 'L'; surgeryDate?: string; surgeryApproximate: boolean; weeks: number | null; months: number | null; graft?: string; kindLabel: string;
     noteDate: string; surgeon?: string; injuryDate?: string; mechanism?: string; lsiTarget: number;
     /** The rehab phases 1 to 5 with where the athlete is. */
     steps: { phase: PhaseNumber; name: string; /** `unseen`: before the phase the athlete started at here. */ state: 'done' | 'unseen' | 'current' | 'upcoming' }[];
   };
   gates: ReportGate[];
+  /** The tests behind this phase's criteria, and anything else tested around this visit. */
   tests: ReportTestRow[];
+  /** Older tests, one short line each: "Knee flexion range: 148 / 150 deg, 20 Jul 2026". */
+  earlier: string[];
   questionnaires: ReportQuestionnaire[];
   limits: string | null;
   /** "Re-injury on 3 Dec 2026, previously cleared 1 Oct 2026", until the athlete is cleared again. */
@@ -110,7 +119,7 @@ export function episodeUpTo(episode: readonly EpisodeNote[], noteId: string): Ep
   return i < 0 ? [...episode] : episode.slice(0, i + 1);
 }
 
-function questionnaireRows(episode: readonly EpisodeNote[], monthsSince: number | null): ReportQuestionnaire[] {
+export function questionnaireRows(episode: readonly EpisodeNote[], monthsSince: number | null): ReportQuestionnaire[] {
   const out: ReportQuestionnaire[] = [];
   for (const q of SCORES) {
     const all = readingsOf(episode, q.id).filter((r) => typeof r.value === 'number');
@@ -150,12 +159,19 @@ function testRows(episode: readonly EpisodeNote[], involved: 'R' | 'L', p: Pathw
         trend: all.filter((x) => x.right && x.left).map((x) => lsiOf(x, involved).lsi).filter((n): n is number => typeof n === 'number').slice(-4),
         fatigued, date: r.date,
         ...(method ? { method } : {}),
-        ...(fatigued && r.fatigueProtocol ? { protocol: r.fatigueProtocol } : {}),
+        ...(fatigued && r.fatigueProtocol ? { protocol: fatigueLabel(r.fatigueProtocol) } : {}),
       };
       if (row.sides === 'bilateral') {
         row.basis = lsiBasisOf(def.id);
         if (inv) row.involved = compareValue(inv, def.id);
         if (oth) row.uninvolved = compareValue(oth, def.id);
+        const rated = [inv, oth].map((s) => (s && !s.trials.length && s.landing?.quality ? qualityLabel(s.landing.quality) : null));
+        if (rated.some(Boolean)) row.ratings = [rated[0] ?? '—', rated[1] ?? '—'];
+        const [a, b] = [landingText(inv?.landing), landingText(oth?.landing)];
+        const word = p.kind === 'nonop' ? 'injured' : 'operated';
+        if ((a || b) && !(row.ratings && !inv?.landing?.faults?.length && !oth?.landing?.faults?.length)) {
+          row.landing = a === b ? `${a} on both` : [a ? `${word} ${a}` : null, b ? `other ${b}` : null].filter(Boolean).join(', ');
+        }
         if (r.grades) row.grade = [r.grades.right, r.grades.left].filter(Boolean).join(' / ');
       } else {
         if (typeof r.value === 'number') row.value = r.value;
@@ -166,6 +182,33 @@ function testRows(episode: readonly EpisodeNote[], involved: 'R' | 'L', p: Pathw
     }
   }
   return rows;
+}
+
+/** Testing is often spread over two visits: tests from the last four weeks belong to this one. */
+const SAME_ROUND_DAYS = 28;
+const n1 = (n: number) => String(Math.round(n * 10) / 10);
+
+/** A row in a few words, for the line of older tests. */
+export function testInWords(r: ReportTestRow): string {
+  const v = r.ratings ? r.ratings.join(' / ')
+    : r.sides === 'bilateral' ? (r.involved === undefined && r.uninvolved === undefined ? r.grade ?? '' : `${[r.involved, r.uninvolved].map((n) => (n === undefined ? '—' : n1(n))).join(' / ')} ${r.unit}`)
+    : [r.value !== undefined && r.unit !== 'grade' ? `${n1(r.value)} ${r.unit}` : null, r.grade ?? null].filter(Boolean).join(', ');
+  return `${r.name}${r.fatigued ? ' (fatigued)' : ''}: ${v}, ${reportDate(r.date)}`;
+}
+
+/** The tests this report rests on, and the older ones it only mentions. */
+export function splitTests(rows: ReportTestRow[], asked: ReadonlySet<string>, noteDate: string): { tests: ReportTestRow[]; earlier: string[] } {
+  const from = new Date(Date.parse(`${noteDate}T00:00:00Z`) - SAME_ROUND_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const now = rows.filter((r) => r.date >= from || asked.has(r.measureId));
+  return now.length ? { tests: now, earlier: rows.filter((r) => !now.includes(r)).map(testInWords) } : { tests: rows, earlier: [] };
+}
+
+/** "9 of 11 criteria met, 2 not tested", for the note's own print. */
+export function criteriaLine(r: Pick<PhaseReport, 'gates' | 'phase' | 'phaseName'>): string | undefined {
+  if (!r.gates.length) return undefined;
+  const met = r.gates.filter((g) => g.status === 'met').length;
+  const untested = r.gates.filter((g) => g.status === 'not_tested').length;
+  return `Criteria for phase ${r.phase}, ${r.phaseName.toLowerCase()}: ${met} of ${r.gates.length} met${untested ? `, ${untested} not tested` : ''}.`;
 }
 
 /**
@@ -247,6 +290,7 @@ export function buildPhaseReport(i: {
       ...(p.surgeryDate ? { surgeryDate: p.surgeryDate } : {}),
       surgeryApproximate: Boolean(weeks?.approximate),
       weeks: weeks ? weeks.weeks : null,
+      months: weeks ? weeks.months : null,
       ...(p.graft ? { graft: GRAFT_LABEL[p.graft] ?? p.graft } : {}),
       kindLabel: KIND_LABEL[p.kind],
       noteDate: i.noteDate,
@@ -257,7 +301,7 @@ export function buildPhaseReport(i: {
       steps: BASE_PHASES.filter((b) => b.phase >= 1).map((b) => ({ phase: b.phase, name: b.name, state: (b.phase < p.phase ? (seen.has(b.phase) ? 'done' : 'unseen') : b.phase === p.phase ? 'current' : 'upcoming') as 'done' | 'unseen' | 'current' | 'upcoming' })),
     },
     gates,
-    tests: testRows(i.episode, involved, p),
+    ...splitTests(testRows(i.episode, involved, p), new Set(phaseBattery(p.kind, phase).filter((b) => b.required).map((b) => b.measureId)), i.noteDate),
     questionnaires: questionnaireRows(i.episode, months),
     limits,
     ...(again ? { reinjury: again } : {}),

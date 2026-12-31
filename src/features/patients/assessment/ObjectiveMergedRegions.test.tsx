@@ -37,12 +37,9 @@ function kneePayload(): AssessmentPayloadV14 {
 }
 
 function addSecondaryRegionViaSelect(region: RegionKey) {
-  const moreBlock = screen.getByTestId('objective-block-more');
-  const openBtn = within(moreBlock).queryByRole('button', { name: /Another region/i });
-  if (openBtn && openBtn.getAttribute('aria-pressed') !== 'true') {
-    fireEvent.click(openBtn);
-  }
-  const regionBlock = screen.getByTestId('objective-block-another-region');
+  const regionBlock = screen.getByTestId('objective-entering-region');
+  const openBtn = within(regionBlock).queryByRole('button', { name: /Another region/i });
+  if (openBtn) fireEvent.click(openBtn);
   const select = within(regionBlock).getByLabelText('Add another area');
   // The picker lists individual areas; each opens its exam region.
   const area = { Hip: 'hip', Knee: 'knee', 'Lumbar Spine': 'lowBack', 'Cervical Spine': 'neck', Shoulder: 'shoulder', Elbow: 'elbow' }[region as string] ?? 'hip';
@@ -63,9 +60,7 @@ describe('ObjectiveSection — merged secondary regions (Batch 3)', () => {
       expect(h.textContent).not.toContain(' — ');
     }
     expect(screen.queryByText(/secondary check/i)).toBeNull();
-    expect(screen.getByTestId('objective-block-another-region').textContent).toContain(
-      'Examined regions'
-    );
+    expect(screen.getByTestId('objective-entering-region').textContent).toContain('Hip');
   });
 
   it('2. with Hip active, adding a ROM row saves "Hip — …" with region "Hip" and shows a muted Hip pill; with primary active it saves a bare name', () => {
@@ -217,7 +212,7 @@ describe('ObjectiveSection — merged secondary regions (Batch 3)', () => {
     expect(within(switcher).getByRole('button', { name: 'Hip / Pelvis' }).getAttribute('aria-pressed')).toBe('true');
 
     // Remove Hip secondary region
-    const regionBlock = screen.getByTestId('objective-block-another-region');
+    const regionBlock = screen.getByTestId('objective-entering-region');
     fireEvent.click(within(regionBlock).getByRole('button', { name: 'Remove Hip / Pelvis' }));
 
     const saved = readPayload();
@@ -226,7 +221,7 @@ describe('ObjectiveSection — merged secondary regions (Batch 3)', () => {
     expect(saved.objective.specialTests?.map((r) => r.test)).toEqual(["McMurray's"]);
 
     // Switcher is hidden once no secondary regions remain, and suggestions are back to Knee
-    expect(screen.queryByTestId('objective-entering-region')).toBeNull();
+    expect(within(screen.getByTestId('objective-entering-region')).queryByRole('button', { name: /^Remove / })).toBeNull();
     const romCard = screen.getByTestId('objective-block-rom');
     expect(within(romCard).getByRole('button', { name: '+ Extensor lag' })).toBeTruthy();
   });
@@ -285,7 +280,7 @@ describe('ObjectiveSection — complaint areas (plan rev 2, step 4)', () => {
     p.chiefComplaint.primaryComplaint = ['Radiating pain'];
     p.chiefComplaint.radiatesTo = ['foot'];
     render(<Harness initial={p} />);
-    expect(screen.queryByTestId('objective-entering-region')).toBeNull();
+    expect(within(screen.getByTestId('objective-entering-region')).queryByRole('button', { name: /^Remove / })).toBeNull();
   });
 });
 
@@ -317,9 +312,9 @@ describe('ObjectiveSection — area-only main (review fix)', () => {
 describe('ObjectiveSection — individual-area pickers (owner, 2026-12-03)', () => {
   it('"Add an area" lists areas, not combined regions; picking Heel opens the Ankle / Foot exam with the foot items first', () => {
     render(<Harness initial={kneePayload()} />);
-    const moreBlock = screen.getByTestId('objective-block-more');
-    fireEvent.click(within(moreBlock).getByRole('button', { name: /Another region/i }));
-    const select = within(screen.getByTestId('objective-block-another-region')).getByLabelText('Add another area') as HTMLSelectElement;
+    const regions = screen.getByTestId('objective-entering-region');
+    fireEvent.click(within(regions).getByRole('button', { name: /Another region/i }));
+    const select = within(screen.getByTestId('objective-entering-region')).getByLabelText('Add another area') as HTMLSelectElement;
     const labels = [...select.options].map((o) => o.textContent);
     expect(labels).toEqual(expect.arrayContaining(['Ankle', 'Foot', 'Heel', 'Scapula', 'Low back']));
     expect(labels).not.toContain('Ankle / Foot');
@@ -356,7 +351,7 @@ describe('removing an extra region (fix 6)', () => {
     return p;
   }
   const remove = () =>
-    fireEvent.click(within(screen.getByTestId('objective-block-another-region')).getByRole('button', { name: 'Remove Hip / Pelvis' }));
+    fireEvent.click(within(screen.getByTestId('objective-entering-region')).getByRole('button', { name: 'Remove Hip / Pelvis' }));
 
   it('takes its stars, mobility, muscle length and observation with it, and leaves the main region alone', () => {
     render(<Harness initial={withHip()} />);
@@ -377,7 +372,7 @@ describe('removing an extra region (fix 6)', () => {
   it('Undo brings back the tab and every list as it was', () => {
     render(<Harness initial={withHip()} />);
     remove();
-    expect(screen.queryByTestId('objective-entering-region')).toBeNull();
+    expect(within(screen.getByTestId('objective-entering-region')).queryByRole('button', { name: /^Remove / })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(readPayload()).toEqual(JSON.parse(JSON.stringify(withHip())));
     expect(within(screen.getByTestId('objective-entering-region')).getByRole('button', { name: 'Hip / Pelvis' })).toBeTruthy();

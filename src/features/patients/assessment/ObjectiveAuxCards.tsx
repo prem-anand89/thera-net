@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { isRegionKey } from '@/domain/assessment/upcast';
 import { Button } from '@/components/Button';
 import { splitExamItems } from '@/domain/assessment/areaExamItems';
+import { glideJoint, withGlide } from '@/domain/assessment/glides';
 import { inferRegionFromFindingName } from '@/domain/assessment/keyFindings';
 import {
   neuroTone,
@@ -799,7 +800,10 @@ export function ObjectiveSideScaleCard({
   legacyGradeCheck,
   gradeTone,
   notePlaceholder,
+  glides,
 }: {
+  /** Joint mobility: the glide directions offered per joint. */
+  glides?: Readonly<Record<string, readonly string[]>>;
   /** Shows a small box per side for a measure or a note. */
   notePlaceholder?: string;
   heading: string;
@@ -957,7 +961,22 @@ export function ObjectiveSideScaleCard({
     }
   }
 
-  const activeNames = new Set(entries.map((e) => e.name));
+  /** A direction names the row that is still empty, else adds a row under the joint: each direction has its own grade. */
+  function pickGlide(entry: NamedScaleEntry, direction: string) {
+    const name = withGlide(glideJoint(entry.name), direction);
+    if (entry.name === glideJoint(entry.name) && !rows.some((r) => r.name === entry.name)) {
+      setEntries((prev) => prev.map((e) => (e.id === entry.id ? { ...e, name } : e)));
+      return;
+    }
+    setEntries((prev) => {
+      const at = prev.findIndex((e) => e.id === entry.id);
+      const next = [...prev];
+      next.splice(at + 1, 0, { id: `ns-${nextIdRef.current++}`, name, sides: entry.sides });
+      return next;
+    });
+  }
+
+  const activeNames = new Set(entries.flatMap((e) => (glides ? [e.name, glideJoint(e.name)] : [e.name])));
 
   const blockTestId = `objective-block-${heading.toLowerCase().replace(/\s+/g, '-')}`;
 
@@ -995,7 +1014,12 @@ export function ObjectiveSideScaleCard({
           </div>
         </FieldRow>
 
-        {entries.map((entry) => {
+        {entries.map((entry, entryAt) => {
+          const joint = glideJoint(entry.name);
+          // Offered once per joint, under its last row.
+          const directions = glides?.[joint] && !readOnly && !entries.slice(entryAt + 1).some((e) => glideJoint(e.name) === joint)
+            ? glides[joint].filter((d) => !activeNames.has(withGlide(joint, d)))
+            : [];
           const removeBtn = (
             <Button
               type="button"
@@ -1130,6 +1154,16 @@ export function ObjectiveSideScaleCard({
                     label={entry.name || heading}
                     onChange={(sided) => setEntrySided(entry.id, sided)}
                   />
+                )}
+                {directions.length > 0 && (
+                  <div role="group" aria-label={`${joint} glide direction`} className="flex w-full flex-wrap items-center gap-1">
+                    <span className="text-hint font-medium text-[var(--muted)]">{entries.some((e) => e.name !== joint && glideJoint(e.name) === joint) ? 'Another direction' : 'Direction, if you want it'}</span>
+                    {directions.map((d) => (
+                      <ChipButton key={d} selected={false} ariaLabel={withGlide(joint, d)} onClick={() => pickGlide(entry, d)}>
+                        {d.replace(/ glide$/, '')}
+                      </ChipButton>
+                    ))}
+                  </div>
                 )}
               </div>
             </FieldRow>

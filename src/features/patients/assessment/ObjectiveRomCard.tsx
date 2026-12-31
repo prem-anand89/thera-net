@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { extensionAngle, extensionDirection, extensionText, isKneeExtension, type ExtensionDirection } from '@/domain/assessment/kneeExtension';
+import { BACK_LEVELS, isLevelMovement } from '@/domain/assessment/handBehindBack';
 import { isRegionKey } from '@/domain/assessment/upcast';
 import { Button } from '@/components/Button';
 import type { RetestItem } from '@/domain/assessment/retest';
@@ -18,6 +19,8 @@ import {
   noSpinnerCls,
 } from './AssessmentControls';
 import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
+import { QuickViewContext } from './QuickView';
+import { NormalLine, RestNormal } from './RestNormal';
 import { ExamAreaSelect } from './ExamAreaSelect';
 import {
   END_FEEL_OPTIONS,
@@ -46,6 +49,7 @@ function romRowHasValue(row: RomRowV14): boolean {
     (typeof row.active === 'number' && Number.isFinite(row.active)) ||
     (typeof row.passive === 'number' && Number.isFinite(row.passive)) ||
     (row.endFeel && row.endFeel.trim()) ||
+    row.level ||
     row.painful
   );
 }
@@ -54,6 +58,13 @@ function romRowHasValue(row: RomRowV14): boolean {
 function isCmMovement(movement: string): boolean {
   return /prone hang|knee to wall|fingertip to floor/i.test(splitRegionPrefix(movement).display);
 }
+
+/** Not part of "rest normal": a lag and a distance have no "full". */
+const HAS_NO_FULL = /extensor lag/i;
+
+/** A row that says "full" and nothing else. */
+const onlyFull = (row: RomRowV14): boolean =>
+  Boolean(row.full) && !row.painful && !row.endFeel?.trim() && row.active === undefined && row.passive === undefined;
 
 function isAffectedSide(complaintSide: Side | undefined, side: 'R' | 'L' | 'Value'): boolean {
   if (side === 'Value') return false;
@@ -68,6 +79,7 @@ function formatPreviousRom(row: RomRowV14 | undefined, extension: boolean): stri
   if (!row) return null;
   const deg = (n: number) => (extension ? extensionText(n) : `${n}°`);
   if (row.full) return 'last: WNL';
+  if (row.level) return `last: ${row.level}`;
   if (typeof row.active === 'number' && Number.isFinite(row.active)) {
     return `last: ${row.unit === 'cm' ? `${row.active} cm` : deg(row.active)}`;
   }
@@ -379,6 +391,11 @@ export function ObjectiveRomCard({
     );
   }
 
+  const quick = useContext(QuickViewContext);
+  // A row touched by hand stays open, so it never folds away while it is being filled.
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const keepOpen = (names: readonly string[]) => setOpened((cur) => new Set([...cur, ...names]));
+
   function upsertSideRow(
     entry: RomEntry,
     side: 'R' | 'L' | 'Value',
@@ -386,6 +403,7 @@ export function ObjectiveRomCard({
   ) {
     const movement = storedMovementName(entry.name);
     if (!movement) return;
+    if (!opened.has(movement)) keepOpen([movement]);
     const rowRegion =
       splitRegionPrefix(movement).region ?? entry.entryRegion ?? (resolvedPrimary || undefined);
     const base: RomRowV14 = findSideRow(entry.name, side) ?? {
@@ -400,6 +418,7 @@ export function ObjectiveRomCard({
     if (updated.active === undefined || !Number.isFinite(updated.active)) delete updated.active;
     if (updated.passive === undefined || !Number.isFinite(updated.passive)) delete updated.passive;
     if (!updated.endFeel) delete updated.endFeel;
+    if (!updated.level) delete updated.level;
     if (!updated.limitedBy?.length || updated.full || !romRowHasValue(updated)) delete updated.limitedBy;
     if (!updated.painful) {
       delete updated.painful;
@@ -550,6 +569,45 @@ export function ObjectiveRomCard({
     }
   }
 
+  // "Rest normal": the region's usual movements that hold nothing yet, offered once one of them has a result.
+  const usual = (ROM_BY_REGION[suggestionRegion] ?? []).map((name) => ({ name, movement: storedRowName(name, resolvedActive, resolvedPrimary) }));
+  const held = (movement: string) => rows.some((r) => r.movement === movement && romRowHasValue(r));
+  const pastItsLimit = (name: string) => suggestionRegion === 'Knee' && name === 'Flexion' && (['R', 'L'] as const).some((s) => pastFlexionLimit?.(s, 130));
+  const rest = readOnly || !usual.some((u) => held(u.movement))
+    ? []
+    : usual.filter((u) => !held(u.movement) && !isCmMovement(u.movement) && !HAS_NO_FULL.test(u.name) && !pastItsLimit(u.name));
+
+  function markRest(names: string[]) {
+    const entryRegion = resolvedActive || (isRegionKey(region) ? region : undefined);
+    const added = rest.filter((u) => names.includes(u.name)).flatMap((u) =>
+      (entries.find((e) => e.name === u.movement)?.sides ?? sidesForRegion(suggestionRegion)).map(
+        (side): RomRowV14 => ({ movement: u.movement, side, unit: 'deg', ...(entryRegion ? { region: entryRegion } : {}), full: true })
+      )
+    );
+    onChangeRows([...rows, ...added]);
+  }
+
+  const foldable = quick && !readOnly
+    ? entries.filter((e) => {
+        const own = rows.filter((r) => r.movement === e.name);
+        return own.length === e.sides.length && own.every(onlyFull) && !opened.has(e.name) &&
+          !pinnedIds?.includes(makePinId('rom', splitRegionPrefix(e.name).region ?? e.entryRegion ?? region, splitRegionPrefix(e.name).display));
+      })
+    : [];
+  const folded = foldable.length > 1 ? foldable : [];
+  const shortName = (e: RomEntry) => {
+    const { display, region: reg } = splitRegionPrefix(e.name);
+    return reg ? `${regionLabel(reg)} ${display.toLowerCase()}` : display;
+  };
+
+  function clearFolded() {
+    const names = new Set(folded.map((e) => e.name));
+    const gone = rows.filter((r) => names.has(r.movement));
+    setEntries((prev) => prev.filter((e) => !names.has(e.name)));
+    onChangeRows(rows.filter((r) => !names.has(r.movement)));
+    notifyRemove(`${names.size} full movements`, () => onChangeRows([...rowsRef.current, ...gone.filter((g) => !rowsRef.current.some((r) => r.movement === g.movement))]));
+  }
+
   const hintText = suggestionRegion
     ? `suggested for ${regionLabel(suggestionRegion)}${sidesForRegion(suggestionRegion)[0] !== 'Value' ? ' · R/L for comparison' : ''}`
     : 'select a region in Chief complaint to suggest movements';
@@ -589,11 +647,15 @@ export function ObjectiveRomCard({
             >
               + Other
             </Button>
+            <RestNormal names={rest.map((u) => u.name)} normal="full" onMark={markRest} />
           </div>
         </FieldRow>
 
         {/* Movement measurement rows */}
-        {entries.map((entry) => {
+        {folded.length > 0 && (
+          <NormalLine label="Full" names={folded.map(shortName)} onEdit={() => keepOpen(folded.map((e) => e.name))} onClear={clearFolded} />
+        )}
+        {entries.filter((e) => !folded.includes(e)).map((entry) => {
           const movement = storedMovementName(entry.name);
           const { display, region: prefixRegion } = splitRegionPrefix(entry.name);
           const effectiveEntryRegion =
@@ -603,6 +665,7 @@ export function ObjectiveRomCard({
           );
           const movementRows = movement ? rows.filter((r) => r.movement === movement) : [];
           const cmRow = isCmMovement(movement);
+          const levelRow = isLevelMovement(movement);
           const extRow = isKneeExtension({ movement, region: effectiveEntryRegion });
           const flexRange = effectiveEntryRegion === 'Knee' && /^flexion$/i.test(display.trim()) ? plausibleRange('knee.flex.rom') : undefined;
           const diff = entry.sides.length === 2 && !cmRow ? romDifference(movementRows) : null;
@@ -700,7 +763,7 @@ export function ObjectiveRomCard({
                         sideRow?.passive !== undefined || sideRow?.endFeel
                       );
                       const isPassiveOpen =
-                        !cmRow && Boolean(passiveOpen[sideKey] || hasPassiveData);
+                        !cmRow && !levelRow && Boolean(passiveOpen[sideKey] || hasPassiveData);
                       const affected = isAffectedSide(sideFor ? sideFor(effectiveEntryRegion) : complaintSide, side);
                       const bend = flexRange ? Math.max(sideRow?.active ?? -1, sideRow?.passive ?? -1) : -1;
                       const pastLimit = bend >= 0 ? pastFlexionLimit?.(side, bend) : null;
@@ -733,7 +796,18 @@ export function ObjectiveRomCard({
                                 </span>
                               )}
 
-                              {extRow ? (
+                              {levelRow ? (
+                                <select
+                                  disabled={readOnly}
+                                  aria-label={`${sideLabel} level`}
+                                  value={sideRow?.level ?? ''}
+                                  onChange={(e) => upsertSideRow(entry, side, (cur) => ({ ...cur, level: e.target.value || undefined }))}
+                                  className={`${assessmentSelectCls} !w-auto !px-1.5 !py-1 !text-label`}
+                                >
+                                  <option value="">Thumb reaches…</option>
+                                  {[...BACK_LEVELS].reverse().map((l) => <option key={l} value={l}>{l}</option>)}
+                                </select>
+                              ) : extRow ? (
                                 <KneeExtensionBox
                                   value={sideRow?.active}
                                   disabled={readOnly || isFull}
@@ -758,7 +832,7 @@ export function ObjectiveRomCard({
                             </div>
 
                             <div className="flex flex-wrap items-center gap-1">
-                              {!cmRow && (
+                              {!cmRow && !levelRow && (
                                 <>
                                   <Button
                                     type="button"
