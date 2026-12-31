@@ -41,10 +41,11 @@ function TabAppointmentTable({ children }: { children: ReactNode }) {
   );
 }
 
+/** `pl-5` = the rows' 4px therapist edge + their padding, so each heading stands over its column. */
 function AppointmentListHeader({ showTherapist }: { showTherapist: boolean }) {
   return (
     <div
-      className={`hidden ${appointmentGridCols(showTherapist)} px-4 py-2 border-y border-[var(--border)] bg-[var(--paper)] text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]`}
+      className={`hidden ${appointmentGridCols(showTherapist)} py-2 pl-5 pr-4 border-y border-[var(--border)] bg-[var(--paper)] text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]`}
     >
       <div>Time</div>
       <div>Patient</div>
@@ -545,43 +546,49 @@ export function TodayAppointments({
           {logged.length > 0 && (
             <div className="mt-2">
               <h4 className="px-1 text-xs font-medium text-[var(--muted)]">Logged ({logged.length})</h4>
-              <ul className={`${listCls} mt-1`}>
-                {loggedMore.visible.map((a) => row(a, doneEnd(a), 'Visit logged', Boolean(dueByVisitId)))}
-              </ul>
+              <TabAppointmentTable>
+                <ul className={`${listCls} mt-1 tab:border-t`}>
+                  {loggedMore.visible.map((a) => row(a, doneEnd(a), 'Visit logged', Boolean(dueByVisitId)))}
+                </ul>
+              </TabAppointmentTable>
               <ShowMoreFooter list={loggedMore} noun="logged appointments" />
             </div>
           )}
           {noShows.length > 0 && (
             <div className="mt-3">
               <h4 className="px-1 text-xs font-medium text-[var(--rust)]">No-show ({noShows.length})</h4>
-              <ul className={`${listCls} mt-1`}>
-                {noShows.map((a) => row(a, doneEnd(a), 'No-show', Boolean(onUndoNoShow)))}
-              </ul>
+              <TabAppointmentTable>
+                <ul className={`${listCls} mt-1 tab:border-t`}>
+                  {noShows.map((a) => row(a, doneEnd(a), 'No-show', Boolean(onUndoNoShow)))}
+                </ul>
+              </TabAppointmentTable>
             </div>
           )}
           {cancelled.length > 0 && (
             <div className="mt-3">
               <h4 className="px-1 text-xs font-medium text-[var(--muted)]">Cancelled ({cancelled.length})</h4>
-              <ul className={`${listCls} mt-1`}>
-                {cancelled.map((a) =>
-                  row(
-                    a,
-                    onRestoreCancelled && new Date(a.scheduledAt).getTime() > Date.now() ? (
-                      <button
-                        type="button"
-                        aria-label={`Restore ${a.patientName}'s appointment`}
-                        className={pillSmAccent}
-                        disabled={pendingIds.has(a.id)}
-                        onClick={() => guarded(a.id, () => onRestoreCancelled(a))}
-                      >
-                        Restore
-                      </button>
-                    ) : null,
-                    a.source === 'walk_in' ? 'Removed' : 'Cancelled',
-                    Boolean(onRestoreCancelled)
-                  )
-                )}
-              </ul>
+              <TabAppointmentTable>
+                <ul className={`${listCls} mt-1 tab:border-t`}>
+                  {cancelled.map((a) =>
+                    row(
+                      a,
+                      onRestoreCancelled && new Date(a.scheduledAt).getTime() > Date.now() ? (
+                        <button
+                          type="button"
+                          aria-label={`Restore ${a.patientName}'s appointment`}
+                          className={pillSmAccent}
+                          disabled={pendingIds.has(a.id)}
+                          onClick={() => guarded(a.id, () => onRestoreCancelled(a))}
+                        >
+                          Restore
+                        </button>
+                      ) : null,
+                      a.source === 'walk_in' ? 'Removed' : 'Cancelled',
+                      Boolean(onRestoreCancelled)
+                    )
+                  )}
+                </ul>
+              </TabAppointmentTable>
             </div>
           )}
         </details>

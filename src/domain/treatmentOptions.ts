@@ -61,3 +61,9 @@ export function visitTreatmentLabels(
     .map((n) => standard.get(n.toLowerCase()) ?? n);
   return [...new Set(labels)];
 }
+
+/** The other way round: Intervention labels from a session note as the clinic's own treatments. Labels it has no active treatment for are left out. */
+export function treatmentIdsForLabels(labels: readonly string[], catalog: readonly { id: string; name: string; active?: boolean }[]): string[] {
+  const idByName = new Map(catalog.filter((t) => t.active !== false).map((t) => [t.name.trim().toLowerCase(), t.id]));
+  return [...new Set(labels.map((l) => idByName.get(l.trim().toLowerCase())).filter((id): id is string => Boolean(id)))];
+}

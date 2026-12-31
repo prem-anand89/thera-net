@@ -327,114 +327,45 @@ describe('RevenueShareSummary', () => {
 });
 
 describe('VisitSaveBar', () => {
-  it('save bar states the payment choice, shows Cancel from tablet up only, and handles busy and disabled states', () => {
-    const onSave = vi.fn();
-    const onSummary = vi.fn();
-    const onCancel = vi.fn();
-    const { rerender } = render(
-      <VisitSaveBar
-        totalPaise={130000}
-        serviceCount={2}
-        payment={{ kind: 'now', methodLabel: 'UPI' }}
-        busy={false}
-        onSave={onSave}
-        onCancel={onCancel}
-        onSummaryClick={onSummary}
-      />
-    );
-    const bar = screen.getByTestId('visit-save-bar');
-    expect(within(bar).getByText('₹1,300')).toBeInTheDocument();
-    expect(within(bar).getByText('2 services · UPI, collected now')).toBeInTheDocument();
+  afterEach(cleanup);
+  const bar = (over: Partial<Parameters<typeof VisitSaveBar>[0]> = {}) => {
+    const f = { onSave: vi.fn(), onCancel: vi.fn() };
+    render(<VisitSaveBar totalPaise={70000} serviceCount={1} payment={{ receivedPaise: 70000, duePaise: 0, methodLabel: 'UPI' }} busy={false} {...f} {...over} />);
+    return f;
+  };
 
-    fireEvent.click(within(bar).getByRole('button', { name: 'Save visit' }));
-    expect(onSave).toHaveBeenCalled();
+  it('says the total and how it will be recorded, beside Save', () => {
+    const f = bar();
+    expect(screen.getByTestId('visit-save-bar')).toHaveTextContent('₹700Paid · UPI');
+    fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(f.onSave).toHaveBeenCalledTimes(1);
+    expect(f.onCancel).toHaveBeenCalledTimes(1);
+  });
 
-    // Cancel is for tablet and up (hidden below sm:); on a phone the page header's back arrow is the way out.
-    const cancel = within(bar).getByRole('button', { name: 'Cancel' });
-    expect(cancel.className).toContain('hidden');
-    expect(cancel.className).toContain('sm:inline-flex');
-    fireEvent.click(cancel);
-    expect(onCancel).toHaveBeenCalled();
+  it.each([
+    ['₹400 due', { receivedPaise: 30000, duePaise: 40000, methodLabel: 'UPI' }],
+    ['Pay later', { receivedPaise: 0, duePaise: 70000, methodLabel: '' }],
+    ['Paid', { receivedPaise: 70000, duePaise: 0, methodLabel: '' }],
+  ])('reads "%s"', (text, payment) => {
+    bar({ payment });
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
 
-    fireEvent.click(within(bar).getByText('₹1,300'));
-    expect(onSummary).toHaveBeenCalled();
-    // One fixed bar at the bottom edge at every width, not a floating card.
-    expect(bar.className).toContain('fixed');
-    expect(bar.className).toContain('bottom-0');
-    expect(bar.className).not.toContain('sm:hidden');
+  it('says "No charge" for a package session, and nothing about payment when none is taken here', () => {
+    bar({ totalPaise: 0 });
+    expect(screen.getByText('No charge')).toBeInTheDocument();
+    cleanup();
+    bar({ payment: null });
+    expect(screen.getByTestId('visit-save-bar')).toHaveTextContent(/^₹700Cancel/);
+  });
 
-    // With no service: "No service yet" and Save is disabled
-    rerender(
-      <VisitSaveBar
-        totalPaise={0}
-        serviceCount={0}
-        payment={{ kind: 'none' }}
-        busy={false}
-        onSave={onSave}
-        onCancel={onCancel}
-        onSummaryClick={onSummary}
-      />
-    );
-    expect(within(bar).getByText('No service yet')).toBeInTheDocument();
-    expect(within(bar).getByRole('button', { name: 'Save visit' })).toBeDisabled();
-
-    // Later collection format
-    rerender(
-      <VisitSaveBar
-        totalPaise={50000}
-        serviceCount={1}
-        payment={{ kind: 'later' }}
-        busy={false}
-        onSave={onSave}
-        onCancel={onCancel}
-        onSummaryClick={onSummary}
-      />
-    );
-    expect(within(bar).getByText('₹500')).toBeInTheDocument();
-    expect(within(bar).getByText('1 service · to collect later')).toBeInTheDocument();
-    expect(within(bar).getByRole('button', { name: 'Save visit' })).not.toBeDisabled();
-
-    // A free package session says so instead of showing a payment
-    rerender(
-      <VisitSaveBar totalPaise={0} serviceCount={1} payment={{ kind: 'none' }} busy={false} onSave={onSave} onCancel={onCancel} onSummaryClick={onSummary} />
-    );
-    expect(within(bar).getByText('1 service · no charge')).toBeInTheDocument();
-
-    // Busy state: Save shows "Saving…" and is disabled
-    rerender(
-      <VisitSaveBar
-        totalPaise={50000}
-        serviceCount={1}
-        payment={{ kind: 'later' }}
-        busy={true}
-        onSave={onSave}
-        onCancel={onCancel}
-        onSummaryClick={onSummary}
-      />
-    );
-    // Quick-switch payment popover and itemized subtext
-    const onQuickChange = vi.fn();
-    rerender(
-      <VisitSaveBar
-        totalPaise={150000}
-        serviceCount={2}
-        payment={{ kind: 'now', methodLabel: 'UPI' }}
-        busy={false}
-        onSave={onSave}
-        onCancel={onCancel}
-        onSummaryClick={onSummary}
-        subtext="2 services (Manual ₹1,500 + Advanced ₹2,000) · Exercise Therapy"
-        onQuickChangePayment={onQuickChange}
-      />
-    );
-    expect(within(bar).getByText('2 services (Manual ₹1,500 + Advanced ₹2,000) · Exercise Therapy')).toBeInTheDocument();
-    const pill = within(bar).getByTestId('payment-quick-pill');
-    fireEvent.click(pill);
-    const popover = screen.getByTestId('payment-popover');
-    expect(popover).toBeInTheDocument();
-    fireEvent.click(within(popover).getByText('Cash (Collect now)'));
-    expect(onQuickChange).toHaveBeenCalledWith('cash');
-    expect(screen.queryByTestId('payment-popover')).toBeNull();
+  it('waits for a service, and counts the visits when there are several', () => {
+    bar({ serviceCount: 0, totalPaise: 0 });
+    expect(screen.getByRole('button', { name: 'Save visit' })).toBeDisabled();
+    cleanup();
+    bar({ visitCount: 3 });
+    expect(screen.getByRole('button', { name: 'Save 3 visits' })).toBeEnabled();
   });
 });
 

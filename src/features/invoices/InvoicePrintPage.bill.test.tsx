@@ -39,6 +39,7 @@ vi.mock('@/lib/supabase', () => ({ getSupabase: () => null, publicLogoUrl: (p: s
 vi.mock('@/lib/notify', () => ({ notify: { error: m.error, info: vi.fn() } }));
 vi.mock('@/lib/pdfShare', () => ({ openPatientWhatsAppChat: m.openChat, openWhatsAppWithText: vi.fn(), canShareFiles: () => false }));
 vi.mock('@/services/billLinkService', async (original) => ({ ...(await original<object>()), billLinkService: { create: m.create } }));
+vi.mock('@/features/patients/EditPatientModal', () => ({ EditPatientModal: () => <p>Edit patient</p> }));
 vi.mock('@/services', () => ({
   advanceService: { openAdvancesWithBalance: async () => [] },
   paymentService: { invoiceBalance: async () => ({ paidPaise: 0 }) },
@@ -53,6 +54,7 @@ vi.mock('@/services', () => ({
   },
 }));
 
+import { BillReadyActions } from './BillReadyActions';
 import { InvoicePrintPage } from './InvoicePrintPage';
 
 const line = { serviceName: 'Exercise Therapy', sessionCount: 2, sessionDates: ['2026-12-01', '2026-12-03'], catalogPricePaise: 160000, adjustmentPaise: -20000, adjustmentReason: 'Owner’s friend', adjustmentReasons: ['Owner’s friend'], totalPaise: 140000, lineItemVersion: 2 as const, billedSessionCount: 2, authorizedSessionCount: null, ratePerSessionPaise: 80000, therapistIds: ['t1'] };
@@ -105,14 +107,14 @@ describe('InvoicePrintPage, Send on WhatsApp', () => {
     for (const hidden of ['Owner’s friend', 't1', 'note-9', 'pay1', 'p1']) expect(sent).not.toContain(`"${hidden}"`);
   });
 
-  it('makes no link for a patient without a number', async () => {
+  it('asks for the number of a patient without one, and makes no link', async () => {
     m.phone = null;
     m.invoice.patientSnapshot = { ...m.invoice.patientSnapshot!, phone: null };
     render(<InvoicePrintPage />);
     const send = await button();
     await waitFor(() => expect(send).toBeEnabled());
     fireEvent.click(send);
-    expect(m.error).toHaveBeenCalledWith('Patient has no phone number on file');
+    expect(await screen.findByText('Edit patient')).toBeInTheDocument();
     expect(m.create).not.toHaveBeenCalled();
   });
 
@@ -136,5 +138,53 @@ describe('InvoicePrintPage, Send on WhatsApp', () => {
     await screen.findByText(/VOID$|SUPERSEDED$/, { selector: 'dd' });
     expect(screen.queryByRole('button', { name: 'Send on WhatsApp' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Share PDF' })).toBeInTheDocument();
+  });
+});
+
+describe('BillReadyActions, right after a bill is given', () => {
+  it('makes the link before the tap, so WhatsApp opens at once', async () => {
+    render(<BillReadyActions invoiceId="i1" returnTo="/workspace" onDone={() => {}} />);
+    await waitFor(() => expect(m.create).toHaveBeenCalledTimes(1));
+    const send = await button();
+    await waitFor(() => expect(send).toBeEnabled());
+    fireEvent.click(send);
+    // Nothing awaited between the tap and the window: the browser would refuse a late one.
+    expect(m.openChat).toHaveBeenCalledTimes(1);
+    expect(m.openChat.mock.calls[0][0]).toContain('/b/tok');
+    expect(m.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps quiet when the link could not be made early, and tries again on the tap', async () => {
+    m.create.mockRejectedValueOnce(new Error('offline'));
+    render(<BillReadyActions invoiceId="i1" returnTo="/workspace" onDone={() => {}} />);
+    await waitFor(() => expect(m.create).toHaveBeenCalledTimes(1));
+    expect(m.error).not.toHaveBeenCalled();
+    fireEvent.click(await button());
+    await waitFor(() => expect(m.openChat).toHaveBeenCalledTimes(1));
+  });
+
+  it('makes no link early for a patient without a number', async () => {
+    m.phone = null;
+    m.invoice.patientSnapshot = { ...m.invoice.patientSnapshot!, phone: null };
+    render(<BillReadyActions invoiceId="i1" returnTo="/workspace" onDone={() => {}} />);
+    expect(await screen.findByText(/No phone number on file/)).toBeInTheDocument();
+    expect(m.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('InvoicePrintPage, Change bill', () => {
+  it('holds the four ways to change a bill, each with what it does', async () => {
+    render(<InvoicePrintPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /Change bill/ }));
+    for (const name of [/Edit insurance details/, /Add a missed visit.*replaces this one/, /Fix a wrong visit/, /Cancel this bill.*VOID/]) {
+      expect(screen.getByRole('button', { name })).toBeInTheDocument();
+    }
+  });
+
+  it('is gone from a voided bill', async () => {
+    m.status = { status: 'void' };
+    render(<InvoicePrintPage />);
+    await screen.findByText(/VOID$/, { selector: 'dd' });
+    expect(screen.queryByRole('button', { name: /Change bill/ })).toBeNull();
   });
 });

@@ -47,6 +47,7 @@ import { countNeedsAttention, enquiryKind } from '@/domain/enquiry';
 import { phoneKey } from '@/domain/phoneDigits';
 import { requestWants } from '@/components/schedule/RequestsInbox';
 import { ChosenPlanNote } from '@/features/setup/ChosenPlanNote';
+import { useMediaQuery } from '@/components/useMediaQuery';
 import { PatientFinder } from '@/components/PatientFinder';
 import { InstallAppBanner } from '@/components/InstallAppBanner';
 import { appointmentSeries } from '@/domain/appointmentSeries';
@@ -62,7 +63,7 @@ import { canAskForFeedbackOnVisit } from '@/domain/patientComms';
 import type { OpenPackageRow, TodayVisitRow } from '@/services/dashboardService';
 import { EnquiriesList } from '@/components/schedule/EnquiriesList';
 import { useEnquiryActions, useReferralSources } from '@/components/schedule/EnquiryActions';
-import { btnPrimary, btnSecondary, LoadingRows, SectionCard, StatStrip, Pill, pillAccent, pillNeutral, pillSmAccent, pillSmPrimary, chipSelect, chipSelectChevron, PackageThread, th, thNum, td, tdNum, filterChip, ChipCount, segTrack, segOption } from '@/components/ui';
+import { btnPrimary, btnSecondary, KebabMenu, LoadingRows, SectionCard, StatStrip, Pill, pillAccent, pillNeutral, pillSmAccent, pillSmPrimary, chipSelect, chipSelectChevron, PackageThread, th, thNum, td, tdNum, filterChip, ChipCount, segTrack, segOption } from '@/components/ui';
 import {
   ResponsiveVisitList,
   VisitColumnPicker,
@@ -83,7 +84,7 @@ import { splitDisplay, useVisitDetails, type VisitDetails } from '@/features/vis
 import { useAssistedVisits } from '@/features/visits/assistedVisits';
 import type { AssistedVisitDisplay } from '@/features/visits/AssistedVisitList';
 import { resolveWorkspaceView, type WorkspaceViewChoice } from './workspaceView';
-import { WorkspaceViewToggle } from './WorkspaceViewToggle';
+import { WorkspaceFilter } from './WorkspaceFilter';
 import { TodayVisitsTotals } from './TodayVisitsExtras';
 import { todayVisitTotals } from './todayTotals';
 
@@ -491,6 +492,8 @@ export function WorkspacePage() {
   const referralSources = useReferralSources(clinic.id);
   const [addAwaitingOpen, setAddAwaitingOpen] = useState(false);
   const [enquiriesExpand, setEnquiriesExpand] = useState(0);
+  // From here up Enquiries has half the page or a side column (see the layout below), too narrow for its table.
+  const sideBySide = useMediaQuery('(min-width: 1000px)');
   const [checkInOpen, setCheckInOpen] = useState(false);
   /** Set when Check in was the next step of a new enquiry. */
   const [checkInEnquiry, setCheckInEnquiry] = useState<AppointmentRequest | null>(null);
@@ -1101,10 +1104,15 @@ export function WorkspacePage() {
     [appointmentsForList]
   );
 
+  /** Whose lists to show is a question only where there is more than one answer. */
+  const showFilter = workspaceView.canToggle || (scope.isClinicWideView && deptTherapists.length > 1);
+  const canBook = canManageBookings || Boolean(scope.myTherapistId);
+  const canCheckIn = canManageBookings && deskPresent;
+  const showEnquiries = canManageBookings && department === 'clinic';
+
   return (
     <div className="space-y-3.5 sm:space-y-5">
       {visitLogged && <InstallAppBanner />}
-      <PatientFinder look="bar" />
       <FinishSettingUpCard clinicId={clinic.id} isAdmin={canEditSettings} />
       <AppointmentDetailsPanel
         returnTo="/workspace"
@@ -1272,8 +1280,8 @@ export function WorkspacePage() {
       <NotificationNudge />
       <PartnerSignatureCard />
       <header className="space-y-2.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm sm:space-y-3 sm:p-4">
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+        <div className="flex items-center justify-between gap-x-3">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
             <h1 className="font-display text-lg font-semibold leading-snug text-[var(--ink)]">
               {greeting}
               {firstName ? `, ${firstName}` : ''}
@@ -1283,7 +1291,7 @@ export function WorkspacePage() {
             </span>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            {(canManageBookings || scope.myTherapistId) && department !== 'ward' && (
+            {canBook && department !== 'ward' && (
               <button type="button" className={`${btnSecondary} hidden gap-1.5 sm:inline-flex sm:items-center`} onClick={() => setBookingOpen(true)}>
                 <IconBook className="h-4 w-4" />
                 Book
@@ -1293,6 +1301,7 @@ export function WorkspacePage() {
               <IconPlus className="h-4 w-4" />
               Log visit
             </Link>
+            <PatientFinder look="phone" />
           </div>
         </div>
 
@@ -1356,78 +1365,31 @@ export function WorkspacePage() {
         {/* "Needs you": one line, only when something needs attention that
             the page doesn't already list (draft notes, new feedback,
             unsynced visits); each item jumps to where it's done. */}
-        {needsYou.length > 0 && (
-          <ul className="flex items-center gap-4 overflow-x-auto rounded-xl bg-[var(--paper)] px-3 py-2 text-sm" aria-label="Needs you">
-            {needsYou.map((item) => (
-              <li key={item.key}>{item.node}</li>
-            ))}
-          </ul>
+        {(needsYou.length > 0 || showFilter) && (
+          <div className={`flex min-h-9 items-center gap-3 rounded-xl bg-[var(--paper)] pl-3 text-sm ${showFilter ? 'py-1 pr-1' : 'py-2 pr-3'}`}>
+            {needsYou.length > 0 ? (
+              <ul className="flex min-w-0 flex-1 items-center gap-4 overflow-x-auto" aria-label="Needs you">
+                {needsYou.map((item) => (
+                  <li key={item.key} className="shrink-0">{item.node}</li>
+                ))}
+              </ul>
+            ) : (
+              <span className="flex-1 text-xs text-[var(--muted)]">Showing</span>
+            )}
+            {showFilter && (
+              <WorkspaceFilter
+                value={workspaceView.canToggle && workspaceMineOnly ? 'mine' : scopedTherapistSelectId || 'all'}
+                offerMine={workspaceView.canToggle}
+                therapists={scope.isClinicWideView && deptTherapists.length > 1 ? deptTherapists.filter((t) => !workspaceView.canToggle || t.id !== scope.myTherapistId) : []}
+                onChange={(next) => {
+                  setViewChoice(next === 'mine' ? 'mine' : 'all');
+                  setSelectedTherapistId(next === 'mine' || next === 'all' ? '' : next);
+                }}
+              />
+            )}
+          </div>
         )}
       </header>
-
-      {(workspaceView.canToggle || (scope.isClinicWideView && deptTherapists.length > 1)) && (
-        workspaceView.canToggle ? (
-          <WorkspaceViewToggle
-            mineOnly={workspaceMineOnly}
-            onChange={(next) => {
-              setViewChoice(next);
-              setSelectedTherapistId('');
-            }}
-            extra={
-              deptTherapists.length > 1 ? (
-                <select
-                  aria-label="Filter by therapist"
-                  className={`${chipSelect} max-sm:!min-h-8 max-sm:!rounded-lg max-sm:!py-0.5 max-sm:!pl-2.5`}
-                  style={chipSelectChevron}
-                  value={workspaceMineOnly ? '' : scopedTherapistSelectId}
-                  onChange={(e) => {
-                    setViewChoice('all');
-                    setSelectedTherapistId(e.target.value);
-                  }}
-                >
-                  <option value="">All therapists</option>
-                  {deptTherapists.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
-              ) : undefined
-            }
-          />
-        ) : (
-          <div className="flex flex-wrap items-center gap-2 px-1">
-            <span className="text-xs text-[var(--muted)]">Showing</span>
-            <select
-              aria-label="Filter by therapist"
-              className={`${chipSelect} max-sm:!min-h-8 max-sm:!rounded-lg max-sm:!py-0.5 max-sm:!pl-2.5`}
-              style={chipSelectChevron}
-              value={scopedTherapistSelectId}
-              onChange={(e) => setSelectedTherapistId(e.target.value)}
-            >
-              <option value="">All therapists</option>
-              {deptTherapists.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )
-      )}
-      {workspaceView.canToggle && !workspaceMineOnly && scopedTherapistSelectId && (
-        <div className="px-1">
-          <button
-            type="button"
-            onClick={() => setSelectedTherapistId('')}
-            aria-label={`Showing only ${deptTherapists.find((t) => t.id === scopedTherapistSelectId)?.name ?? 'one therapist'}. Clear filter`}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-[var(--teal)] bg-[var(--teal-light)] px-3 text-xs font-medium text-[var(--teal-strong)]"
-          >
-            <span>Showing: {deptTherapists.find((t) => t.id === scopedTherapistSelectId)?.name ?? 'one therapist'}</span>
-            <span aria-hidden>✕</span>
-          </button>
-        </div>
-      )}
 
       {scope.isUnlinkedTherapist && (
         <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
@@ -1447,6 +1409,10 @@ export function WorkspacePage() {
         <SplitChangeBanner clinicId={clinic.id} changedAt={clinic.lastSplitChangeAt} />
       )}
 
+      {/* Below 1850px Enquiries and Follow up sit side by side under the day; from there on they fill the empty margin
+          beside it, so Today's visits is never squeezed. iPads and phones keep one column. */}
+      <div className="grid grid-cols-1 items-start gap-3.5 sm:gap-5 desktop:grid-cols-2 xwide:grid-cols-[minmax(0,1fr)_24rem]">
+      <div className={`min-w-0 space-y-3.5 sm:space-y-5 desktop:col-span-2 ${department === 'ward' ? '' : 'xwide:col-span-1'}`}>
       {department === 'clinic' && (
         <SectionCard
           title={
@@ -1468,11 +1434,47 @@ export function WorkspacePage() {
           action={
             // The Schedule tab is in the main navigation, so there is no second link to it here.
             // With a desk present: a plain Check in (the patient is here now). Enquiries have their own + Enquiry on their card.
-            canManageBookings && deskPresent ? (
-              <button type="button" className={`${pillAccent} ml-auto shrink-0`} onClick={() => setCheckInOpen(true)}>
-                + Check in
-              </button>
-            ) : undefined
+            // Phones have no Book in the header, so it joins Check in under one button: two would take a second row.
+            <span className="ml-auto flex shrink-0">
+              {canCheckIn && (
+                <span className="hidden sm:block">
+                  <button type="button" className={pillAccent} onClick={() => setCheckInOpen(true)}>
+                    + Check in
+                  </button>
+                </span>
+              )}
+              <span className="sm:hidden">
+                {canBook && canCheckIn ? (
+                  <KebabMenu wide trigger={{ label: '+ Add ▾', className: pillAccent }}>
+                    {(close) =>
+                      (
+                        [
+                          ['Book', 'An appointment for later', () => setBookingOpen(true)],
+                          ['Check in', 'The patient is here now', () => setCheckInOpen(true)],
+                        ] as const
+                      ).map(([label, hint, act]) => (
+                        <button
+                          key={label}
+                          type="button"
+                          className="block w-full px-3 py-2 text-left hover:bg-[var(--paper)]"
+                          onClick={() => {
+                            close();
+                            act();
+                          }}
+                        >
+                          <span className="block text-sm font-medium text-[var(--ink)]">{label}</span>
+                          <span className="block text-xs text-[var(--muted)]">{hint}</span>
+                        </button>
+                      ))
+                    }
+                  </KebabMenu>
+                ) : canBook ? (
+                  <button type="button" className={pillAccent} onClick={() => setBookingOpen(true)}>
+                    + Book
+                  </button>
+                ) : null}
+              </span>
+            </span>
           }
         >
           <TodayAppointments
@@ -1644,7 +1646,10 @@ export function WorkspacePage() {
         )}
       </SectionCard>
 
-      {canManageBookings && department === 'clinic' && (
+      </div>
+      {department !== 'ward' && (
+      <div className={`grid min-w-0 grid-cols-1 items-start gap-3.5 sm:gap-5 desktop:col-span-2 xwide:col-span-1 xwide:grid-cols-1 ${showEnquiries ? 'desktop:grid-cols-2' : ''}`}>
+      {showEnquiries && (
         <SectionCard
           id="enquiries-card"
           title="Enquiries"
@@ -1652,10 +1657,7 @@ export function WorkspacePage() {
           storageKey="theranet:workspace:enquiries-collapsed"
           expandSignal={enquiriesExpand}
           badge={
-            <>
-              <Pill tone="slate">{pendingRequests.length} open</Pill>
-              {enquiriesNeedAttention > 0 && <Pill tone="amber">{enquiriesNeedAttention} need attention</Pill>}
-            </>
+            enquiriesNeedAttention > 0 ? <Pill tone="amber">{enquiriesNeedAttention} to call</Pill> : <Pill tone="slate">{pendingRequests.length} open</Pill>
           }
           action={
             <button type="button" className={`${pillAccent} ml-auto shrink-0`} onClick={() => setAddAwaitingOpen(true)}>
@@ -1669,7 +1671,7 @@ export function WorkspacePage() {
             zone={clinicTimezone(clinic)}
             countryCode={clinicCountryCode(clinic)}
             limit={5}
-            table
+            table={!sideBySide}
             therapistNameFor={(id) => (id ? therapistRoster.get(id)?.name ?? null : null)}
             sourceNameFor={referralSources.nameFor}
             onBook={enquiryActions.bookRequest}
@@ -1685,7 +1687,6 @@ export function WorkspacePage() {
         </SectionCard>
       )}
 
-      {department !== 'ward' && (
         <SectionCard
           title="Follow up"
           badge={followUpBadge}
@@ -1716,7 +1717,7 @@ export function WorkspacePage() {
             </p>
           )}
           {followOpen && (
-            <>
+            <div className="@container">
               <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
                 <div role="tablist" aria-label="Follow up" className={segTrack}>
                   {(
@@ -1800,8 +1801,8 @@ export function WorkspacePage() {
                     </p>
                   ) : (
                     <>
-                      {/* Below tab: pill cards on phone; table from iPad portrait up. */}
-                      <div className="tab:hidden space-y-2">
+                      {/* Cards where the card is narrow (phones, half the page, the side column); the table needs 640px of its own. */}
+                      <div className="@[40rem]:hidden space-y-2">
                         {packageList.visible.map((p) => (
                           <div
                             key={p.packageGroupId}
@@ -1872,7 +1873,7 @@ export function WorkspacePage() {
                         ))}
                       </div>
 
-                      <div className="hidden tab:block overflow-x-auto">
+                      <div className="hidden @[40rem]:block overflow-x-auto">
                         <table className="min-w-full divide-y divide-[var(--border)]">
                           <thead className="bg-[var(--paper)]">
                             <tr>
@@ -1961,10 +1962,12 @@ export function WorkspacePage() {
                   )}
                 </>
               )}
-            </>
+            </div>
           )}
         </SectionCard>
+      </div>
       )}
+      </div>
 
       {invoicing && (
         <IssueInvoiceDialog

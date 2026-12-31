@@ -22,7 +22,7 @@ describe('VoidInvoiceDialog', () => {
     voidInvoice.mockResolvedValue(undefined);
     const onClose = vi.fn();
     render(<VoidInvoiceDialog invoice={invoice} receivedPaise={0} onClose={onClose} />);
-    const confirm = screen.getByRole('button', { name: 'Void invoice' });
+    const confirm = screen.getByRole('button', { name: 'Cancel this bill' });
     expect(confirm).toBeDisabled();
     fireEvent.change(screen.getByPlaceholderText(/Wrong amount/), { target: { value: 'Wrong amount entered' } });
     expect(confirm).toBeEnabled();
@@ -37,7 +37,7 @@ describe('VoidInvoiceDialog', () => {
     render(<VoidInvoiceDialog invoice={invoice} receivedPaise={30000} onClose={onClose} />);
     expect(screen.getByText(/₹300 already received stays recorded/)).toBeInTheDocument();
     fireEvent.change(screen.getByPlaceholderText(/Wrong amount/), { target: { value: 'x' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Void invoice' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel this bill' }));
     await waitFor(() => expect(screen.getByText(/amended/)).toBeInTheDocument());
     expect(onClose).not.toHaveBeenCalled();
   });

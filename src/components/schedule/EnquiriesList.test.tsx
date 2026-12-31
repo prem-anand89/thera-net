@@ -26,7 +26,7 @@ const req = (id: string, over: Partial<AppointmentRequest> = {}): AppointmentReq
 
 function setup(requests: AppointmentRequest[], limit = 3, bookedNoteFor?: (r: AppointmentRequest) => string | null) {
   const fns = { onBook: vi.fn(), onMessage: vi.fn(), onUpdate: vi.fn(), onReopen: vi.fn(), onSeeAll: vi.fn() };
-  render(<EnquiriesList requests={requests} today="2026-11-05" limit={limit} therapistNameFor={(id) => (id ? 'Prem Anand' : null)} sourceNameFor={(id) => (id === 's1' ? 'Google' : null)} bookedNoteFor={bookedNoteFor} {...fns} />);
+  render(<EnquiriesList table requests={requests} today="2026-11-05" limit={limit} therapistNameFor={(id) => (id ? 'Prem Anand' : null)} sourceNameFor={(id) => (id === 's1' ? 'Google' : null)} bookedNoteFor={bookedNoteFor} {...fns} />);
   return fns;
 }
 
@@ -143,7 +143,7 @@ describe('EnquiriesList', () => {
     const now = new Date('2026-11-05T12:00:00Z').getTime();
     const ago = (hours: number) => new Date(now - hours * 3_600_000).toISOString();
     const renderAt = (requests: AppointmentRequest[]) =>
-      render(<EnquiriesList requests={requests} today="2026-11-05" limit={5} now={now} therapistNameFor={() => null} sourceNameFor={() => null} onBook={vi.fn()} onMessage={vi.fn()} onUpdate={vi.fn()} onReopen={vi.fn()} onSeeAll={vi.fn()} />);
+      render(<EnquiriesList table requests={requests} today="2026-11-05" limit={5} now={now} therapistNameFor={() => null} sourceNameFor={() => null} onBook={vi.fn()} onMessage={vi.fn()} onUpdate={vi.fn()} onReopen={vi.fn()} onSeeAll={vi.fn()} />);
 
     it('shows a plain chip when fresh, amber over 24 h and rust over 3 days, with a stripe on the overdue rows', () => {
       renderAt([req('fresh', { createdAt: ago(2) }), req('late', { createdAt: ago(27) }), req('old', { createdAt: ago(24 * 4) })]);
@@ -177,7 +177,7 @@ describe('EnquiriesList', () => {
     const now = new Date('2026-11-05T12:00:00Z').getTime();
     const renderAt = (requests: AppointmentRequest[]) => {
       const fns = { onBook: vi.fn(), onMessage: vi.fn(), onUpdate: vi.fn(), onReopen: vi.fn(), onSeeAll: vi.fn(), onHistory: vi.fn() };
-      render(<EnquiriesList requests={requests} today="2026-11-05" limit={5} now={now} appointmentLabelFor={(r) => (r.appointmentId === 'ap1' ? 'Appointment Fri, 6 Nov, 9:30 am' : null)} therapistNameFor={() => null} sourceNameFor={(id) => (id === 's1' ? 'Google' : null)} {...fns} />);
+      render(<EnquiriesList table requests={requests} today="2026-11-05" limit={5} now={now} appointmentLabelFor={(r) => (r.appointmentId === 'ap1' ? 'Appointment Fri, 6 Nov, 9:30 am' : null)} therapistNameFor={() => null} sourceNameFor={(id) => (id === 's1' ? 'Google' : null)} {...fns} />);
       return fns;
     };
 
@@ -253,5 +253,51 @@ describe('EnquiriesList', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Reopen gone' }));
       expect(f.onReopen).toHaveBeenCalledWith(expect.objectContaining({ id: 'gone' }));
     });
+  });
+});
+
+describe('EnquiriesList cards, where there is no room for columns', () => {
+  const now = new Date('2026-11-05T12:00:00Z').getTime();
+  const ago = (hours: number) => new Date(now - hours * 3_600_000).toISOString();
+  function cards(requests: AppointmentRequest[]) {
+    const f = { onBook: vi.fn(), onMessage: vi.fn(), onUpdate: vi.fn(), onReopen: vi.fn(), onSeeAll: vi.fn(), onHistory: vi.fn() };
+    render(<EnquiriesList requests={requests} today="2026-11-05" limit={5} now={now} therapistNameFor={(id) => (id ? 'Prem Anand' : null)} sourceNameFor={() => null} {...f} />);
+    return f;
+  }
+  const card = (name: string) => screen.getAllByRole('listitem').find((r) => r.textContent?.includes(name))!;
+
+  it('says who, what they want and the number to call, with one main button', () => {
+    const f = cards([req('Meera', { createdAt: ago(3), preferredTherapistId: 't1', notes: 'Knee pain' }), req('Ravi', { createdAt: ago(2), kind: 'general', topic: 'fees' })]);
+    expect(card('Meera')).toHaveTextContent('Appointment, any day, with Prem Anand');
+    expect(card('Meera')).toHaveTextContent('Knee pain');
+    expect(within(card('Meera')).getByRole('link', { name: 'Call Meera' })).toHaveTextContent('9820000002');
+    expect(within(card('Meera')).queryByRole('button', { name: 'Update Meera' })).toBeNull();
+    fireEvent.click(within(card('Meera')).getByRole('button', { name: 'Book Meera' }));
+    fireEvent.click(within(card('Ravi')).getByRole('button', { name: 'Update Ravi' }));
+    expect(f.onBook).toHaveBeenCalledWith(expect.objectContaining({ id: 'Meera' }));
+    expect(f.onUpdate).toHaveBeenCalledWith(expect.objectContaining({ id: 'Ravi' }));
+  });
+
+  it('keeps the other action under the menu', () => {
+    const f = cards([req('Meera', { createdAt: ago(3) })]);
+    fireEvent.click(screen.getByRole('button', { name: 'More for Meera' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    expect(f.onUpdate).toHaveBeenCalledWith(expect.objectContaining({ id: 'Meera' }));
+  });
+
+  it('says how long someone nobody has called has waited, then the follow-up instead', () => {
+    cards([req('late', { createdAt: ago(27) }), req('due', { createdAt: ago(60), lastContactResult: 'no_reply', lastContactAt: ago(26), followUpOn: '2026-11-05' })]);
+    expect(within(card('late')).getByText(/Waiting/)).toHaveAttribute('data-age', 'amber');
+    expect(card('due')).toHaveTextContent('Follow-up today');
+    expect(card('due')).toHaveTextContent('No answer, 26 h ago');
+    expect(card('due')).not.toHaveTextContent('Waiting');
+  });
+
+  it('shows why a closed one ended, and reopens it', () => {
+    const f = cards([req('gone', { status: 'declined', closedReason: 'cost', closedAt: '2026-11-04T10:00:00Z' })]);
+    fireEvent.click(screen.getByRole('tab', { name: 'Closed 1' }));
+    expect(card('gone')).toHaveTextContent('Cost · 4 Nov');
+    fireEvent.click(screen.getByRole('button', { name: 'Reopen gone' }));
+    expect(f.onReopen).toHaveBeenCalled();
   });
 });

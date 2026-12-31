@@ -4,12 +4,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-// An async query (the dialog reads every visit on the invoice) reads as empty array when resolved.
-vi.mock('dexie-react-hooks', () => ({
-  useLiveQuery: (q: () => unknown) => {
-    const result = q();
-    return result instanceof Promise ? [] : result;
-  },
+vi.mock('dexie-react-hooks', async () => {
+  const { useEffect, useState } = await import('react');
+  return {
+    useLiveQuery: (q: () => unknown, deps: unknown[] = []) => {
+      const [value, setValue] = useState<unknown>(undefined);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      useEffect(() => void Promise.resolve(q()).then(setValue), [...deps, clinicRow.current]);
+      return value;
+    },
+  };
+});
+vi.mock('@/features/invoices/BillReadyActions', () => ({
+  BillReadyActions: ({ doneLabel, onDone }: { doneLabel?: string; onDone: () => void }) => <button type="button" onClick={onDone}>{doneLabel}</button>,
 }));
 const perms = { isAdmin: true };
 vi.mock('@/app/usePermissions', () => ({ usePermissions: () => ({ canViewClinicalNotes: true, isAdmin: perms.isAdmin }) }));
@@ -49,8 +56,7 @@ const target = { visitId: 'v1', patientId: 'p1', patientLabel: 'Ananya', service
 
 async function issueIt() {
   render(<IssueInvoiceDialog clinicId="c1" target={target} onClose={() => {}} returnTo="/ledger" />);
-  await userEvent.click(await screen.findByRole('button', { name: 'Review invoice' }));
-  await userEvent.click(await screen.findByRole('button', { name: 'Confirm & issue' }));
+  await userEvent.click(await screen.findByRole('button', { name: /^Give bill ·/ }));
 }
 
 describe('IssueInvoiceDialog payment status', () => {
@@ -84,7 +90,7 @@ describe('IssueInvoiceDialog payment status', () => {
   it('shows no warning when the status saves', async () => {
     collectInvoiceNow.mockResolvedValue(undefined);
     await issueIt();
-    expect(await screen.findByText(/BM\/26-27\/0001 issued/)).toBeInTheDocument();
+    expect(await screen.findByText('Bill BM/26-27/0001 is ready')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
@@ -101,12 +107,43 @@ describe('IssueInvoiceDialog with several visits', () => {
   it('previews and issues one invoice for all the selected visits, then collects it', async () => {
     const multi = { ...target, visitIds: ['v1', 'v2', 'v3'], serviceLabel: '3 visits' };
     render(<IssueInvoiceDialog clinicId="c1" target={multi} onClose={() => {}} returnTo="/patients" />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Review invoice' }));
+    const give = await screen.findByRole('button', { name: 'Give bill · ₹500' });
     expect(previewLineItems).toHaveBeenCalledWith(['v1', 'v2', 'v3']);
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm & issue' }));
+    await userEvent.click(give);
     expect(issueForVisits).toHaveBeenCalledWith(['v1', 'v2', 'v3'], 'UPI', null);
     expect(issueForVisit).not.toHaveBeenCalled();
     expect(collectInvoiceNow).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('IssueInvoiceDialog, one window', () => {
+  afterEach(cleanup);
+  const line = (serviceName: string, totalPaise: number) => ({ serviceName, totalPaise, sessionCount: 1, sessionDates: ['2026-12-31'] });
+
+  it('shows the lines and total the bill will carry before the only tap that makes it', async () => {
+    previewLineItems.mockResolvedValue({ lineItems: [line('Manual Therapy', 70000)] as never[], totalPaise: 70000 });
+    issueForVisit.mockClear();
+    render(<IssueInvoiceDialog clinicId="c1" target={target} onClose={() => {}} returnTo="/ledger" />);
+    const give = await screen.findByRole('button', { name: 'Give bill · ₹700' });
+    expect(screen.getByTestId('bill-lines')).toHaveTextContent('Manual Therapy');
+    expect(issueForVisit).not.toHaveBeenCalled();
+    await userEvent.click(give);
+    expect(issueForVisit).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the insurance details folded until asked for', async () => {
+    render(<IssueInvoiceDialog clinicId="c1" target={target} onClose={() => {}} returnTo="/ledger" />);
+    const fold = await screen.findByRole('button', { name: /Insurance details/ });
+    expect(screen.queryByLabelText('Diagnosis')).toBeNull();
+    await userEvent.click(fold);
+    expect(screen.getByLabelText('Diagnosis')).toBeInTheDocument();
+  });
+
+  it('says why and holds the bill when its lines cannot be worked out', async () => {
+    previewLineItems.mockRejectedValueOnce(new Error('This visit is already billed.'));
+    render(<IssueInvoiceDialog clinicId="c1" target={target} onClose={() => {}} returnTo="/ledger" />);
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Give bill' })).toBeDisabled();
   });
 });
 
@@ -121,7 +158,7 @@ describe('IssueInvoiceDialog missing clinic address', () => {
 
   it('shows nothing when the clinic has an address', async () => {
     open();
-    expect(await screen.findByRole('button', { name: 'Review invoice' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: /^Give bill ·/ })).toBeEnabled();
     expect(screen.queryByTestId('address-missing')).toBeNull();
   });
 
@@ -129,7 +166,7 @@ describe('IssueInvoiceDialog missing clinic address', () => {
     clinicRow.current = { id: 'c1', address: null };
     open();
     expect(await screen.findByTestId('address-missing')).toHaveTextContent(/prints on every bill/);
-    expect(screen.getByRole('button', { name: 'Review invoice' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Give bill/ })).toBeDisabled();
     await userEvent.type(screen.getByLabelText('Clinic address'), '12 MG Road, Pune');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(putClinic).toHaveBeenCalledWith(expect.objectContaining({ id: 'c1', address: '12 MG Road, Pune' }));
@@ -140,6 +177,6 @@ describe('IssueInvoiceDialog missing clinic address', () => {
     perms.isAdmin = false;
     open();
     expect(await screen.findByTestId('address-missing')).toHaveTextContent(/Ask an admin/);
-    expect(screen.getByRole('button', { name: 'Review invoice' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: /^Give bill ·/ })).toBeEnabled();
   });
 });

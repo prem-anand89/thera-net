@@ -108,6 +108,7 @@ const mockCatalog: CatalogItem[] = [
   } as CatalogItem,
 ];
 
+let mockNotes: unknown[] = [];
 const mockTreatments: TreatmentItem[] = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'].map((letter, i) => ({
   id: `tr-${i + 1}`,
   clinicId: 'c1',
@@ -168,7 +169,7 @@ vi.mock('@/services', () => ({
       listByVisit: () => [],
     },
     invoicePayments: { list: () => [] },
-    consultationNotes: { listByPatient: () => [] },
+    consultationNotes: { listByPatient: () => mockNotes },
     patientModuleEnrollments: { listByPatient: () => mockEpisodes },
     invoices: { get: () => undefined },
     appointments: {
@@ -242,6 +243,7 @@ beforeEach(() => {
   mockEpisodes = [];
   delete (mockClinic as { clinicalDocsEnabled?: boolean }).clinicalDocsEnabled;
   searchParams = {};
+  mockNotes = [];
   createVisitMock.mockClear();
   logPaymentMock.mockClear();
   applyAdvanceMock.mockReset().mockResolvedValue(undefined);
@@ -441,7 +443,7 @@ describe('NewVisitPage — times done and repeat on other dates', () => {
     // One box only: the rest is never filled in as a second payment.
     expect(screen.queryByLabelText('Amount 2')).toBeNull();
     expect(screen.getByTestId('split-payment')).toHaveTextContent('stays due');
-    expect(screen.getByTestId('payment-footer')).toHaveTextContent(/^Received ₹300 · Due ₹[1-9]/);
+    expect(screen.getByTestId('visit-save-bar')).toHaveTextContent(/₹[1-9][\d,]* due/);
     fireEvent.change(screen.getByLabelText('Note about the rest'), { target: { value: ' will pay Monday ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
     await waitFor(() => expect(logPaymentMock).toHaveBeenCalledTimes(1));
@@ -475,13 +477,27 @@ describe('NewVisitPage — times done and repeat on other dates', () => {
     expect(createVisitMock).not.toHaveBeenCalled();
   });
 
+  it("starts the treatments from today's session note, and clears only those", async () => {
+    Object.assign(mockClinic, { clinicalDocsEnabled: true });
+    mockNotes = [{ id: 'n1', visitId: null, updatedAt: new Date().toISOString(), assessmentPayload: { kind: 'session', intervention: { treatments: [mockTreatments[1].name] } } }];
+    render(<NewVisitPage />);
+    await selectPatient();
+    expect(await screen.findByText(/Filled in from today's session note/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: mockTreatments[1].name })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: mockTreatments[2].name }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(screen.getByRole('button', { name: mockTreatments[1].name })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: mockTreatments[2].name })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText(/Filled in from/)).toBeNull();
+  });
+
   it('"Pay later" records nothing, shows the whole bill as due and keeps the note', async () => {
     render(<NewVisitPage />);
     await selectPatient();
     await pickExerciseTherapy();
-    expect(screen.getByTestId('payment-footer')).toHaveTextContent(/Due ₹0$/);
+    expect(screen.getByTestId('visit-save-bar')).toHaveTextContent(/Paid · /);
     fireEvent.click(await screen.findByRole('button', { name: 'Pay later' }));
-    expect(screen.getByTestId('payment-footer')).toHaveTextContent(/^Received ₹0 · Due ₹[1-9]/);
+    expect(screen.getByTestId('visit-save-bar')).toHaveTextContent('Pay later');
     fireEvent.change(screen.getByPlaceholderText(/will pay next Monday/), { target: { value: 'Friday' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
     await waitFor(() => expect(createVisitMock).toHaveBeenCalledTimes(1));

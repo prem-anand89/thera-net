@@ -22,10 +22,14 @@ describe('pageWidthFor', () => {
     expect(pageWidthFor('/schedule/week')).toBe('wide');
   });
 
+  it('lets only the Workspace grow on a wide screen', () => {
+    expect(pageWidthFor('/workspace')).toBe('workspace');
+    expect(PAGE_WIDTH_CLS.workspace).toContain('max-w-[1440px]');
+  });
+
   it('maps standard routes (including Settings, Assessment/notes, and unknown routes) to standard (max-w-[1440px])', () => {
     expect(PAGE_WIDTH_CLS.standard).toBe('max-w-[1440px]');
     for (const path of [
-      '/workspace',
       '/patients',
       '/patients/p1',
       '/patients/p1/notes/new',

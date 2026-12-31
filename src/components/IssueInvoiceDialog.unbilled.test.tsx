@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 // useLiveQuery stand-in: runs the query once per deps change and resolves promises.
@@ -20,7 +20,7 @@ vi.mock('dexie-react-hooks', () => ({
   },
 }));
 vi.mock('@/app/usePermissions', () => ({ usePermissions: () => ({ canViewClinicalNotes: true, isAdmin: true }) }));
-vi.mock('@tanstack/react-router', () => ({ Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a> }));
+vi.mock('@/features/invoices/BillReadyActions', () => ({ BillReadyActions: () => <p>ready</p> }));
 
 const day = (d: string) => d;
 const visit = (id: string, visitDate: string, extra: Record<string, unknown> = {}) => ({
@@ -57,6 +57,12 @@ vi.mock('@/services', () => ({
 
 import { IssueInvoiceDialog } from './IssueInvoiceDialog';
 
+const giveButton = () => screen.getByRole('button', { name: /^Give bill/ });
+async function give() {
+  await waitFor(() => expect(giveButton()).toBeEnabled());
+  await userEvent.click(giveButton());
+}
+
 const target = { visitId: 'v1', patientId: 'p1', patientLabel: 'Ananya', serviceLabel: 'Physio', isPackage: false };
 
 describe('Give bill after New Visit: other unbilled visits', () => {
@@ -83,9 +89,9 @@ describe('Give bill after New Visit: other unbilled visits', () => {
     expect(within(scope).getByRole('radio', { name: /All unbilled visits/ })).toBeChecked();
     expect(scope).toHaveTextContent('3 visits');
     expect(scope).toHaveTextContent(/1 older unbilled visit/);
-    await userEvent.click(screen.getByRole('button', { name: 'Review invoice' }));
-    expect(previewLineItems).toHaveBeenCalledWith(['v3', 'v2', 'v1']);
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm & issue' }));
+    await waitFor(() => expect(giveButton()).toBeEnabled());
+    expect(previewLineItems).toHaveBeenLastCalledWith(['v3', 'v2', 'v1']);
+    await give();
     expect(issueForVisits).toHaveBeenCalledWith(['v3', 'v2', 'v1'], 'UPI', null);
   });
 
@@ -95,16 +101,16 @@ describe('Give bill after New Visit: other unbilled visits', () => {
     await userEvent.click(within(list).getByRole('checkbox', { name: /^01\/12\// }));
     await userEvent.click(within(list).getByRole('button', { name: /older unbilled/ }));
     await userEvent.click(within(list).getByRole('checkbox', { name: /^01\/08\// }));
-    await userEvent.click(screen.getByRole('button', { name: 'Review invoice' }));
-    expect(previewLineItems).toHaveBeenCalledWith(['old', 'v3', 'v1']);
+    await waitFor(() => expect(giveButton()).toBeEnabled());
+    expect(previewLineItems).toHaveBeenLastCalledWith(['old', 'v3', 'v1']);
   });
 
   it('"This visit only" bills just the visit that was saved', async () => {
     open();
     await userEvent.click(within(await screen.findByTestId('bill-scope')).getByRole('radio', { name: /This visit only/ }));
-    await userEvent.click(screen.getByRole('button', { name: 'Review invoice' }));
-    expect(previewLineItems).toHaveBeenCalledWith(['v1']);
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm & issue' }));
+    await waitFor(() => expect(giveButton()).toBeEnabled());
+    expect(previewLineItems).toHaveBeenLastCalledWith(['v1']);
+    await give();
     expect(issueForVisit).toHaveBeenCalled();
     expect(issueForVisits).not.toHaveBeenCalled();
   });
@@ -113,9 +119,8 @@ describe('Give bill after New Visit: other unbilled visits', () => {
     paymentsByVisit = { v1: [{ method: 'upi', amountPaise: 100000 }] };
     render(<IssueInvoiceDialog clinicId="c1" target={{ ...target, alreadyCollected: true }} offerUnbilled onClose={() => {}} returnTo="/workspace" />);
     await screen.findByTestId('bill-scope');
-    expect(screen.getByRole('radio', { name: /Not collected/ })).toBeChecked();
-    await userEvent.click(screen.getByRole('button', { name: 'Review invoice' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm & issue' }));
+    expect(screen.getByRole('button', { name: 'Pay later' })).toHaveAttribute('aria-pressed', 'true');
+    await give();
     expect(collectInvoiceNow).not.toHaveBeenCalled();
   });
 
@@ -123,7 +128,7 @@ describe('Give bill after New Visit: other unbilled visits', () => {
     paymentsByVisit = { v1: [{ method: 'upi', amountPaise: 100000 }] };
     render(<IssueInvoiceDialog clinicId="c1" target={{ ...target, alreadyCollected: true }} offerUnbilled onClose={() => {}} returnTo="/workspace" />);
     await userEvent.click(within(await screen.findByTestId('bill-scope')).getByRole('radio', { name: /This visit only/ }));
-    expect(screen.getByRole('radio', { name: /Collected now/ })).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Received now' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('a part-paid visit shows what was paid and leaves the rest due unless told otherwise', async () => {
@@ -131,11 +136,9 @@ describe('Give bill after New Visit: other unbilled visits', () => {
     visits = [visit('v1', '2026-12-12')];
     paymentsByVisit = { v1: [{ method: 'cash', amountPaise: 40000, receivedDate: '2026-12-12' }] };
     render(<IssueInvoiceDialog clinicId="c1" target={{ ...target, alreadyCollected: false }} onClose={() => {}} returnTo="/ledger" />);
-    expect(await screen.findByTestId('part-paid')).toHaveTextContent('Already paid: ₹400 by Cash. Due: ₹600.');
-    expect(screen.getByRole('radio', { name: 'Leave ₹600 due' })).toBeChecked();
-    await userEvent.click(screen.getByRole('button', { name: 'Review invoice' }));
-    expect(await screen.findByText(/stays due\. The bill shows it as the balance/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Confirm & issue' }));
+    expect(await screen.findByTestId('part-paid')).toHaveTextContent('Already paid ₹400 by Cash. Due ₹600.');
+    expect(screen.getByRole('button', { name: 'Pay later' })).toHaveAttribute('aria-pressed', 'true');
+    await give();
     expect(issueForVisit).toHaveBeenCalled();
     expect(collectInvoiceNow).not.toHaveBeenCalled();
     settledTest = false;
@@ -148,11 +151,9 @@ describe('Give bill after New Visit: other unbilled visits', () => {
     // The old default for a visit of unknown state was "Collected now"; a part-paid one never starts there.
     render(<IssueInvoiceDialog clinicId="c1" target={target} onClose={() => {}} returnTo="/ledger" />);
     await screen.findByTestId('part-paid');
-    expect(screen.queryByText('Payment mode')).toBeNull();
-    await userEvent.click(screen.getByRole('radio', { name: '₹600 received now' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Review invoice' }));
-    expect(await screen.findByText('Will record the remaining ₹600 as received today by UPI.')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Confirm & issue' }));
+    expect(screen.queryByRole('group', { name: 'Payment mode' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: '₹600 received now' }));
+    await give();
     expect(collectInvoiceNow).toHaveBeenCalledTimes(1);
     settledTest = false;
   });
@@ -162,10 +163,9 @@ describe('Give bill after New Visit: other unbilled visits', () => {
     visits = [visit('v1', '2026-12-12')];
     paymentsByVisit = { v1: [{ method: 'cash', amountPaise: 40000, receivedDate: '2026-12-12' }, { method: 'card', amountPaise: 60000, receivedDate: '2026-12-12' }] };
     render(<IssueInvoiceDialog clinicId="c1" target={{ ...target, alreadyCollected: true }} onClose={() => {}} returnTo="/ledger" />);
-    expect(await screen.findByTestId('already-paid')).toHaveTextContent('Already paid: ₹1,000 by Cash + Card.');
-    expect(screen.queryByText('Payment mode')).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Review invoice' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm & issue' }));
+    expect(await screen.findByTestId('already-paid')).toHaveTextContent('Already paid ₹1,000 by Cash + Card.');
+    expect(screen.queryByRole('group', { name: 'Payment mode' })).toBeNull();
+    await give();
     expect((issueForVisit.mock.calls as unknown[][])[0].slice(0, 2)).toEqual(['v1', 'Cash']);
     settledTest = false;
   });
@@ -173,7 +173,7 @@ describe('Give bill after New Visit: other unbilled visits', () => {
   it('shows no choice when there is nothing else to bill', async () => {
     visits = [visit('v1', '2026-12-12'), visit('home', '2026-12-05', { location: 'home' })];
     open();
-    expect(await screen.findByRole('button', { name: 'Review invoice' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: /^Give bill ·/ })).toBeEnabled();
     expect(screen.queryByTestId('bill-scope')).toBeNull();
   });
 });

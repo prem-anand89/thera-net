@@ -116,7 +116,7 @@ export function AmendInvoiceDialog({
         ) : (
           <>
             <h2 id="amend-invoice-title" className="text-sm font-semibold text-[var(--ink)]">
-              Amend invoice {invoice.invoiceNo}
+              Add a missed visit to {invoice.invoiceNo}
             </h2>
             <p className="text-sm text-[var(--muted)]">
               Issues a new invoice that supersedes this one — {invoice.invoiceNo} stays on record

@@ -9,6 +9,10 @@
       "destination": "https://ajzcfbgjvnxgpebowwqc.supabase.co/functions/v1/plans"
     },
     {
+      "source": "/b/(.*)",
+      "destination": "/b.html"
+    },
+    {
       "source": "/((?!assets/).*)",
       "destination": "/index.html"
     }
