@@ -41,6 +41,20 @@ describe('SharedBillPage', () => {
     expect(m.pdf.mock.calls[0][1]).toBe('BM-26-27-0001.pdf');
   });
 
+  it('a phone shows the whole A4 page, shrunk to its width, not a rearranged bill', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(397);
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(1123);
+    answers({ state: 'open', bill, expiresAt: '2027-01-30T10:00:00Z' });
+    render(<SharedBillPage />);
+    const page = (await screen.findByText('Initial Consultation')).closest('.doc-fixed-page') as HTMLElement;
+    expect(page.parentElement).toHaveStyle({ transform: 'scale(0.5)' });
+    expect(page.parentElement?.parentElement).toHaveStyle({ height: '562px' });
+    // `sm:` follows the phone's width, not the page's.
+    expect(page.outerHTML).not.toMatch(/[\s"]sm:/);
+    width.mockRestore();
+    height.mockRestore();
+  });
+
   it('says so when the bill was voided or replaced, without showing it', async () => {
     answers({ state: 'withdrawn', clinicName: 'Physio Clinic', clinicPhone: '040 1' });
     render(<SharedBillPage />);

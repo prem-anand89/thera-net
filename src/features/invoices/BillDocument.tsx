@@ -203,10 +203,13 @@ export function BillDocument({
   view,
   paper,
   contentRef,
+  fullPage = false,
 }: {
   view: BillView;
   paper: 'A4' | 'A5';
   contentRef?: RefObject<HTMLDivElement>;
+  /** Laid out as one full A4 page whatever the screen's width, for `FitPage` to shrink: the same page as the PDF. */
+  fullPage?: boolean;
 }) {
   const { lines, ledger, status } = view;
   const a5 = paper === 'A5';
@@ -215,7 +218,9 @@ export function BillDocument({
   return (
     <div
       ref={contentRef}
-      className={`doc-paper relative mx-auto flex flex-col max-w-3xl min-h-[calc(100vh-80px)] bg-[var(--surface)] p-4 sm:p-8 print:p-0 ${a5 ? 'print:min-h-[184mm] print:max-w-[128mm]' : 'print:min-h-[262mm] print:max-w-[186mm]'}`}
+      className={`doc-paper relative mx-auto flex flex-col bg-[var(--surface)] print:p-0 ${
+        fullPage ? 'doc-fixed-page min-h-[1123px] w-[794px] px-[48px] py-[45px] print:w-auto' : 'max-w-3xl min-h-[calc(100vh-80px)] p-4 sm:p-8'
+      } ${a5 ? 'print:min-h-[184mm] print:max-w-[128mm]' : 'print:min-h-[262mm] print:max-w-[186mm]'}`}
     >
       {status === 'void' && (
         <div aria-hidden className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center overflow-hidden">

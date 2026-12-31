@@ -6,6 +6,7 @@ import { formatDateDMY } from '@/domain/fiscalYear';
 import { toLocalDateStr } from '@/domain/schedule';
 import { downloadFile, renderElementToPdf, telHref } from '@/lib/pdfShare';
 import { BillDocument } from '@/features/invoices/BillDocument';
+import { FitPage } from './FitPage';
 import { billLinkService, type SharedBill } from '@/services/billLinkService';
 
 export function SharedBillPage() {
@@ -55,7 +56,7 @@ export function SharedBillPage() {
     return (
       <div className="min-h-screen bg-[var(--paper)] print:bg-[var(--surface)]">
         <style>{'@page { size: A4; margin: 12mm; }'}</style>
-        <div className="no-print mx-auto flex max-w-3xl flex-wrap items-center gap-x-4 gap-y-2 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
+        <div className="no-print mx-auto flex max-w-[794px] flex-wrap items-center gap-x-4 gap-y-2 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
           <p className="min-w-0 flex-1 basis-48 text-sm text-[var(--muted)]">
             Your bill from {shared.bill.clinic.name}. This link works until {formatDateDMY(toLocalDateStr(new Date(shared.expiresAt)))}, so save the bill to keep it.
           </p>
@@ -68,7 +69,9 @@ export function SharedBillPage() {
             </div>
           )}
         </div>
-        <BillDocument view={shared.bill} paper="A4" contentRef={contentRef} />
+        <FitPage>
+          <BillDocument view={shared.bill} paper="A4" contentRef={contentRef} fullPage />
+        </FitPage>
       </div>
     );
   }

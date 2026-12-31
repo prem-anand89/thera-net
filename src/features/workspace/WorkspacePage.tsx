@@ -63,7 +63,7 @@ import { canAskForFeedbackOnVisit } from '@/domain/patientComms';
 import type { OpenPackageRow, TodayVisitRow } from '@/services/dashboardService';
 import { EnquiriesList } from '@/components/schedule/EnquiriesList';
 import { useEnquiryActions, useReferralSources } from '@/components/schedule/EnquiryActions';
-import { btnPrimary, btnSecondary, KebabMenu, LoadingRows, SectionCard, StatStrip, Pill, pillAccent, pillNeutral, pillSmAccent, pillSmPrimary, chipSelect, chipSelectChevron, PackageThread, th, thNum, td, tdNum, filterChip, ChipCount, segTrack, segOption } from '@/components/ui';
+import { btnPrimary, btnSecondary, KebabMenu, LoadingRows, SectionCard, StatStrip, Pill, TherapistPill, pillAccent, pillNeutral, pillSmAccent, pillSmPrimary, chipSelect, chipSelectChevron, PackageThread, th, thNum, td, tdNum, filterChip, ChipCount, segTrack, segOption } from '@/components/ui';
 import {
   ResponsiveVisitList,
   VisitColumnPicker,
@@ -1824,15 +1824,17 @@ export function WorkspacePage() {
                                 <PackageStatusPill pkg={p} />
                               </div>
                             </div>
-                            <p className="mt-0.5 text-sm text-[var(--ink)]">
-                              {p.serviceName} <span className="text-[var(--muted)]">· {p.startedByTherapistName}</span>
-                            </p>
+                            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--ink)]">
+                              <span>{p.serviceName}</span>
+                              <TherapistPill>{p.startedByTherapistName}</TherapistPill>
+                            </div>
                             <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
                               <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[var(--muted)]">
                                 <PackageThread sessionIndex={p.sessionsLogged} packageTotal={p.packageTotal} />
                                 <span className="font-num">
                                   {p.sessionsLogged}/{p.packageTotal}
                                 </span>
+                                <span>· Started {formatDateDM(p.startedOn)}</span>
                                 <span>
                                   · Last {formatDateDM(p.lastVisitOn)} ({agoText(p.daysSinceLastVisit)})
                                 </span>
@@ -1899,7 +1901,9 @@ export function WorkspacePage() {
                                   <span className="font-num text-xs text-[var(--muted)]">{p.mrno}</span>
                                 </td>
                                 <td className={td}>{p.serviceName}</td>
-                                <td className={td}>{p.startedByTherapistName}</td>
+                                <td className={td}>
+                                  <TherapistPill>{p.startedByTherapistName}</TherapistPill>
+                                </td>
                                 <td className={tdNum}>
                                   <span className="inline-flex items-center gap-1.5">
                                     <PackageThread

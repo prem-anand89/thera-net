@@ -205,7 +205,7 @@ TheraNet is an offline-first visit ledger, revenue-split tracker, and invoice bo
 - **Quick actions** — take payment / issue invoice / split revenue / delete directly from each visit row's kebab menu; "Log visit" from a Packages row resumes the right package
 
 #### Ledger & History
-- **Packages in Follow up:** a plain list (name and status, package and therapist, sessions, last visit, Log visit) wherever the card is narrower than 56rem: phones, iPads and laptops, where Enquiries and Follow up sit side by side, and the side column of a wide screen. The eight-column table shows only when the card has the full page. "Last visit" counts whole days (`daysSince`): today, 1d ago.
+- **Packages in Follow up:** a plain list (name and status, package, therapist pill, sessions, start date, last visit, Log visit) wherever the card is narrower than 56rem: phones, iPads and laptops, where Enquiries and Follow up sit side by side, and the side column of a wide screen. The eight-column table shows only when the card has the full page. "Last visit" counts whole days (`daysSince`): today, 1d ago.
 - **Arrived row on a phone** (`TodayAppointments`, owner 2026-12-31): two lines, the time (and Walk-in, condition, flags) above the name, and one line of buttons, "+ Note" (or "Draft") and "Complete". Undo is a button only on computers; on phones and iPads tap the name, the appointment panel has "Undo arrived".
 - **Find a patient** (`PatientFinder`): the patient page it opens goes back to the screen the search was opened on (Workspace, Schedule or Ledger), else to the patients list.
 - **Dense table view** with patient enrichment (last visit + count, treatment, condition, bill amount)
@@ -3101,7 +3101,7 @@ and `IssueInvoiceDialog` rather than duplicated.
 **Send on WhatsApp (a bill link).** A `wa.me` link opens the patient's own chat but carries only text, so the button sends a private link instead of a file:
 `billLinkService.create` → `create_bill_link()` (migration `20270217100000_bill_links.sql`), then `openPatientWhatsAppChat` with the bill's one-line summary, `/b/$token` and its last day, to the
 patient's present number. What the link shows is `BillView` (`features/invoices/billView.ts`: plain data, only what the bill prints), drawn by the same `BillDocument` as the clinic's own page and the PDF.
-`SharedBillPage` (`features/publicBill/`) needs no login, offers **Save PDF**, and says so when the link has ended or the bill was voided or replaced. The link lasts 30 days; sending the bill again
+`SharedBillPage` (`features/publicBill/`) needs no login, shows the full A4 page shrunk to the phone's width (`FitPage`, the same layout as the PDF; pinch to zoom), offers **Save PDF**, and says so when the link has ended or the bill was voided or replaced. The link lasts 30 days; sending the bill again
 keeps the link and refreshes both. It shows the bill as it was when last sent, so a payment taken later shows after sending again. Not offered for a voided or superseded bill. Needs a connection.
 With no number on file, the tap opens the patient's details to add one. WhatsApp previews a link from the page's own head and runs no scripts, so `/b/` is served `dist/b.html`: the app's page under "Your bill from the clinic"
 (`billPageHtml`, written by `vite.config.ts`, rewrite in `vercel.json`).
