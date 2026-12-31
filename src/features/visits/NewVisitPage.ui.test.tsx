@@ -478,7 +478,7 @@ describe('NewVisitPage — times done and repeat on other dates', () => {
   });
 
   it("starts the treatments from today's session note, and clears only those", async () => {
-    Object.assign(mockClinic, { clinicalDocsEnabled: true });
+    Object.assign(mockClinic, { clinicalDocsEnabled: true, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
     mockNotes = [{ id: 'n1', visitId: null, updatedAt: new Date().toISOString(), assessmentPayload: { kind: 'session', intervention: { treatments: [mockTreatments[1].name] } } }];
     render(<NewVisitPage />);
     await selectPatient();

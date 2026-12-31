@@ -63,7 +63,7 @@ import { canAskForFeedbackOnVisit } from '@/domain/patientComms';
 import type { OpenPackageRow, TodayVisitRow } from '@/services/dashboardService';
 import { EnquiriesList } from '@/components/schedule/EnquiriesList';
 import { useEnquiryActions, useReferralSources } from '@/components/schedule/EnquiryActions';
-import { btnPrimary, btnSecondary, KebabMenu, LoadingRows, SectionCard, StatStrip, Pill, pillAccent, pillNeutral, pillSmAccent, pillSmPrimary, chipSelect, chipSelectChevron, PackageThread, th, thNum, td, tdNum, filterChip, ChipCount, segTrack, segOption } from '@/components/ui';
+import { btnPrimary, btnSecondary, KebabMenu, LoadingRows, SectionCard, StatStrip, Pill, TherapistPill, pillAccent, pillNeutral, pillSmAccent, pillSmPrimary, chipSelect, chipSelectChevron, PackageThread, th, thNum, td, tdNum, filterChip, ChipCount, segTrack, segOption } from '@/components/ui';
 import {
   ResponsiveVisitList,
   VisitColumnPicker,
@@ -156,6 +156,8 @@ function SplitChangeBanner({ clinicId, changedAt }: { clinicId: string; changedA
     </div>
   );
 }
+
+const agoText = (days: number) => (days <= 0 ? 'today' : `${days}d ago`);
 
 export function todayRowToCardData(
   row: TodayVisitRow,
@@ -1273,6 +1275,7 @@ export function WorkspacePage() {
         <BookedStrip
           booked={booked}
           clinicName={clinic.name}
+          clinicAddress={clinic.address}
           therapist={workspaceTherapists?.find((t) => t.id === booked.therapistId)}
           onDismiss={() => setBooked(null)}
         />
@@ -1801,43 +1804,40 @@ export function WorkspacePage() {
                     </p>
                   ) : (
                     <>
-                      {/* Cards where the card is narrow (phones, half the page, the side column); the table needs 640px of its own. */}
-                      <div className="@[40rem]:hidden space-y-2">
+                      {/* A list, like the enquiries beside it, wherever this card is half the page or less (phones, iPads, laptops, the
+                          side column of a wide screen). The table has eight columns and needs 900px of its own. */}
+                      <ul className="divide-y divide-[var(--border)] border-t border-[var(--border)] @[56rem]:hidden">
                         {packageList.visible.map((p) => (
-                          <div
-                            key={p.packageGroupId}
-                            className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5 shadow-sm"
-                          >
+                          <li key={p.packageGroupId} className="py-3">
                             <div className="flex items-start justify-between gap-2">
-                              <Link
-                                to="/patients/$patientId"
-                                params={{ patientId: p.patientId }}
-                                search={{ from: '/workspace' }}
-                                className="min-w-0"
-                              >
-                                <div className="font-display text-sm font-medium text-[var(--ink)]">
+                              <div className="min-w-0">
+                                <Link
+                                  to="/patients/$patientId"
+                                  params={{ patientId: p.patientId }}
+                                  search={{ from: '/workspace' }}
+                                  className="break-words font-display text-sm font-medium text-[var(--ink)] hover:underline"
+                                >
                                   {p.patientName}
-                                </div>
-                                <div className="font-num text-xs text-[var(--muted)]">{p.mrno}</div>
-                              </Link>
-                              <PackageStatusPill pkg={p} />
+                                </Link>
+                                <span className="ml-1.5 font-num text-xs text-[var(--muted)]">{p.mrno}</span>
+                              </div>
+                              <div className="shrink-0">
+                                <PackageStatusPill pkg={p} />
+                              </div>
                             </div>
-                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                              <Pill tone="slate">{p.serviceName}</Pill>
-                              <Pill tone="slate">{p.startedByTherapistName}</Pill>
+                            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--ink)]">
+                              <span>{p.serviceName}</span>
+                              <TherapistPill>{p.startedByTherapistName}</TherapistPill>
                             </div>
-                            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5 text-xs text-[var(--muted)]">
-                                <PackageThread
-                                  sessionIndex={p.sessionsLogged}
-                                  packageTotal={p.packageTotal}
-                                />
+                            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[var(--muted)]">
+                                <PackageThread sessionIndex={p.sessionsLogged} packageTotal={p.packageTotal} />
                                 <span className="font-num">
                                   {p.sessionsLogged}/{p.packageTotal}
                                 </span>
-                                <span className="ml-1">
-                                  Started {formatDateDM(p.startedOn)} · Last {formatDateDM(p.lastVisitOn)} (
-                                  {p.daysSinceLastVisit}d ago)
+                                <span>· Started {formatDateDM(p.startedOn)}</span>
+                                <span>
+                                  · Last {formatDateDM(p.lastVisitOn)} ({agoText(p.daysSinceLastVisit)})
                                 </span>
                               </div>
                               <div className="flex items-center gap-2">
@@ -1869,11 +1869,11 @@ export function WorkspacePage() {
                                 </Link>
                               </div>
                             </div>
-                          </div>
+                          </li>
                         ))}
-                      </div>
+                      </ul>
 
-                      <div className="hidden @[40rem]:block overflow-x-auto">
+                      <div className="hidden overflow-x-auto @[56rem]:block">
                         <table className="min-w-full divide-y divide-[var(--border)]">
                           <thead className="bg-[var(--paper)]">
                             <tr>
@@ -1902,7 +1902,9 @@ export function WorkspacePage() {
                                   <span className="font-num text-xs text-[var(--muted)]">{p.mrno}</span>
                                 </td>
                                 <td className={td}>{p.serviceName}</td>
-                                <td className={td}>{p.startedByTherapistName}</td>
+                                <td className={td}>
+                                  <TherapistPill>{p.startedByTherapistName}</TherapistPill>
+                                </td>
                                 <td className={tdNum}>
                                   <span className="inline-flex items-center gap-1.5">
                                     <PackageThread
@@ -1917,7 +1919,7 @@ export function WorkspacePage() {
                                 <td className={td}>{formatDateDM(p.startedOn)}</td>
                                 <td className={td}>
                                   {formatDateDM(p.lastVisitOn)}{' '}
-                                  <span className="text-[var(--muted)]">({p.daysSinceLastVisit}d ago)</span>
+                                  <span className="text-[var(--muted)]">({agoText(p.daysSinceLastVisit)})</span>
                                 </td>
                                 <td className={td}>
                                   <PackageStatusPill pkg={p} />

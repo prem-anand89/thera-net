@@ -122,13 +122,18 @@ describe('EnquiriesList', () => {
     expect(f.onUpdate).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }));
   });
 
-  it('puts a past entry last, marked "Preferred date passed (3 Nov)", and still lets it be booked', () => {
+  it('puts a past entry nobody has called first, marked "Preferred date passed (3 Nov)", and still lets it be booked', () => {
     const f = setup([req('old', { createdAt: '2026-10-01T10:00:00Z', preferredDate: '2026-11-03' }), req('fresh', { createdAt: '2026-11-04T10:00:00Z' })]);
     const names = screen.getAllByRole('button', { name: /^Book / }).map((b) => b.getAttribute('aria-label'));
-    expect(names).toEqual(['Book fresh', 'Book old']);
+    expect(names).toEqual(['Book old', 'Book fresh']);
     expect(screen.getByText('Preferred date passed (3 Nov)')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Book old' }));
     expect(f.onBook).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks a request made on a full day as Waitlist', () => {
+    setup([req('w', { createdAt: '2026-11-04T10:00:00Z', isWaitlist: true }), req('n', { createdAt: '2026-11-04T10:00:00Z' })]);
+    expect(screen.getAllByText('Waitlist')).toHaveLength(1);
   });
 
   it('caps the list and counts the rest', () => {

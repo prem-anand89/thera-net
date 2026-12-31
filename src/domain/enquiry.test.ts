@@ -18,6 +18,7 @@ import {
   rowUrgency,
   linkableEnquiry,
   needsAttention,
+  wantedSoon,
   reopenFollowUp,
   workOrder,
 } from './enquiry';
@@ -153,7 +154,30 @@ describe('workOrder', () => {
     const old = { ...base, createdAt: '2026-12-10T09:00:00Z', id: 'old' };
     const contacted = { ...base, createdAt: '2026-12-05T09:00:00Z', lastContactResult: 'spoke' as const, id: 'contacted' };
     const past = { ...base, createdAt: '2026-12-01T09:00:00Z', preferredDate: '2026-12-10', id: 'past' };
-    expect(workOrder([past, fresh, contacted, old], '2026-12-20', now).map((r) => r.id)).toEqual(['old', 'contacted', 'fresh', 'past']);
+    const dealtWith = { ...past, lastContactResult: 'spoke' as const };
+    expect(workOrder([dealtWith, fresh, contacted, old], '2026-12-20', now).map((r) => r.id)).toEqual(['old', 'contacted', 'fresh', 'past']);
+  });
+  it('puts a new request for today, tomorrow or a day already gone before everything else, soonest day first', () => {
+    const old = { ...base, createdAt: '2026-12-10T09:00:00Z', id: 'old' };
+    const want = (id: string, day: string) => ({ ...base, createdAt: '2026-12-20T09:00:00Z', preferredDate: day, id });
+    const rows = [old, want('later', '2026-12-24'), want('tomorrow', '2026-12-21'), want('missed', '2026-12-18'), want('today', '2026-12-20')];
+    expect(workOrder(rows, '2026-12-20', now).map((r) => r.id)).toEqual(['missed', 'today', 'tomorrow', 'old', 'later']);
+  });
+});
+
+describe('wantedSoon', () => {
+  const base = { status: 'pending' as const, createdAt: '2026-12-20T09:00:00Z', followUpOn: null, firstContactAt: null, lastContactAt: null, lastContactResult: null };
+  const now = new Date('2026-12-20T12:00:00Z').getTime();
+  it('counts at once, without waiting 24 hours, and says so', () => {
+    expect(needsAttention({ ...base, preferredDate: '2026-12-20' }, '2026-12-20', now)).toBe(true);
+    expect(needsAttention({ ...base, preferredDate: '2026-12-22' }, '2026-12-20', now)).toBe(false);
+    expect(enquiryStatus({ ...base, preferredDate: '2026-12-20' }, '2026-12-20')).toEqual({ label: 'Wants today', tone: 'due' });
+    expect(enquiryStatus({ ...base, preferredDate: '2026-12-21' }, '2026-12-20')).toEqual({ label: 'Wants tomorrow', tone: 'due' });
+    expect(enquiryStatus({ ...base, preferredDate: '2026-12-18' }, '2026-12-20').tone).toBe('overdue');
+  });
+  it('is over once someone has contacted them or set a day to call', () => {
+    expect(wantedSoon({ ...base, preferredDate: '2026-12-20', lastContactResult: 'spoke' }, '2026-12-20')).toBe(false);
+    expect(wantedSoon({ ...base, preferredDate: '2026-12-20', followUpOn: '2026-12-22' }, '2026-12-20')).toBe(false);
   });
 });
 

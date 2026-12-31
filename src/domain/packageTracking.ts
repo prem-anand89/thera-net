@@ -58,7 +58,9 @@ export function groupOpenPackages(visits: Visit[]): OpenPackageGroup[] {
 /** Whole days between an ISO date string and a reference point (today by default). */
 export function daysSince(dateStr: string, asOf: Date | string = new Date()): number {
   const from = new Date(`${dateStr.slice(0, 10)}T00:00:00`);
-  const to = typeof asOf === 'string' ? new Date(`${asOf.slice(0, 10)}T00:00:00`) : asOf;
+  // Whole days between the two dates, whatever the time now: rounding from the present moment counted a day too many
+  // every afternoon.
+  const to = typeof asOf === 'string' ? new Date(`${asOf.slice(0, 10)}T00:00:00`) : new Date(asOf.getFullYear(), asOf.getMonth(), asOf.getDate());
   return Math.round((to.getTime() - from.getTime()) / (1000 * 60 * 60 * 24));
 }
 

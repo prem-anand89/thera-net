@@ -23,7 +23,7 @@ import { telHref } from '@/lib/pdfShare';
 import { IconPhone } from '@/components/StatIcons';
 import { useMediaQuery } from '@/components/useMediaQuery';
 import { EnquiryStatusChip } from './EnquiryStatusChip';
-import { OnlineTag } from './RequestsInbox';
+import { OnlineTag, WaitlistTag } from './RequestsInbox';
 
 /** The age chip: quiet text when fresh, amber over 24 h, rust over 3 days. */
 const AGE_CHIP: Record<AgeClass, string> = {
@@ -287,6 +287,7 @@ function EnquiryCard({ request, tab, today, now, zone, therapist, bookedNote, ap
       <div className="flex min-h-7 items-center gap-2">
         <span className="min-w-0 break-words font-display text-sm font-semibold text-[var(--ink)]">{request.name}</span>
         <OnlineTag request={request} />
+        <WaitlistTag request={request} />
         <span className="ml-auto shrink-0">
           {!open || status.tone === 'new' ? (
             <span data-age={age} className={age === 'normal' ? 'text-xs text-[var(--muted)]' : `text-xs font-medium ${age === 'rust' ? 'text-[var(--rust-text)]' : 'text-[var(--amber-strong)]'}`}>
@@ -388,7 +389,7 @@ function EnquiryRow({ request, tab, today, now, zone, therapist, source, bookedN
       <div className="min-w-0 text-sm text-[var(--ink)]">
         <div>
           <span className={open && !general && isPastDay(request, today) ? 'font-medium text-[var(--amber-strong)]' : undefined}>{wantsText(request, today)}</span>
-          {!general && therapist ? `, with ${therapist}` : ''}
+          {!general && therapist ? `, with ${therapist}` : ''} <WaitlistTag request={request} />
         </div>
         {request.notes && <div className={`break-words ${muted}`}>{request.notes}</div>}
         {open && bookedNote && <div className="text-xs font-medium text-[var(--teal-strong)]">{bookedNote}</div>}

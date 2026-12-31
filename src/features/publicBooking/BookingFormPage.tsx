@@ -5,17 +5,18 @@ import { hasSupabaseConfig } from '@/lib/env';
 import { bookingService } from '@/services';
 import type { UUID, WorkingHours } from '@/domain/types';
 import { publicLogoUrl } from '@/lib/supabase';
-import { addDays, clinicIntervals, generateScheduleSlots, isPublicSlotTaken, toLocalDateStr } from '@/domain/schedule';
+import { addDays, clinicIntervals, generateScheduleSlots, isPublicSlotTaken, minutesLabel, toLocalDateStr } from '@/domain/schedule';
 import {
   CLINIC_TIMEZONE,
   clinicNow,
   getDayStatus,
+  nextClinicOpening,
   normalizeAndValidatePhone,
-  validateEmail,
   type PublicDayStatus,
 } from '@/domain/publicBookingDays';
 import { PoweredBy } from '@/components/BrandMark';
 import { btnPrimary } from '@/components/ui';
+import { ClinicContact } from './ClinicContact';
 import { leaveLookup, type LeaveDayRow } from '@/domain/leave';
 
 type AvailabilityData = {
@@ -31,6 +32,10 @@ type AvailabilityData = {
 // ─── Mini Calendar ────────────────────────────────────────────────────────────
 
 const BOOKING_WINDOW_DAYS = 90;
+/** A time today is offered only this far ahead: the clinic has to see the request and answer it first. */
+const TODAY_NOTICE_MINUTES = 60;
+/** "Any time" on the chosen day, as a choice of its own. */
+const ANY_TIME = 'any';
 
 function MiniCalendar({
   selectedDate,
@@ -48,7 +53,7 @@ function MiniCalendar({
   const [viewYear, setViewYear] = useState(today.getFullYear());
   const [viewMonth, setViewMonth] = useState(today.getMonth());
 
-  const monthLabel = new Date(viewYear, viewMonth, 1).toLocaleDateString('en-US', {
+  const monthLabel = new Date(viewYear, viewMonth, 1).toLocaleDateString('en-IN', {
     month: 'long',
     year: 'numeric',
   });
@@ -150,8 +155,8 @@ function MiniCalendar({
             statusAria = 'Clinic holiday';
           } else if (status === 'therapistOff') {
             btnCls += 'bg-slate-50 text-slate-400 opacity-60 cursor-not-allowed';
-            title = 'Not available with this clinician';
-            statusAria = 'Not available with this clinician';
+            title = 'Not available with this therapist';
+            statusAria = 'Not available with this therapist';
           } else {
             btnCls += 'hover:bg-slate-100 text-[var(--ink)]';
             title = 'Available';
@@ -194,51 +199,35 @@ function TimeGroup({
   onSelect,
 }: {
   label: string;
-  slots: { label: string; open: boolean }[];
+  /** The free times only. */
+  slots: string[];
   selectedTime: string | null;
   onSelect: (t: string) => void;
 }) {
   if (slots.length === 0) return null;
-  const openCount = slots.filter((s) => s.open).length;
-
   return (
     <div className="mb-4 last:mb-0">
-      <div className="mb-2 flex items-center justify-between">
-        <p className="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
-          {label}
-        </p>
-        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
-          {openCount} {openCount === 1 ? 'slot' : 'slots'} open
-        </span>
-      </div>
+      <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">{label}</p>
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-        {slots.map(({ label: t, open }) => {
-          const sel = t === selectedTime;
-          return (
-            <button
-              key={t}
-              type="button"
-              aria-pressed={sel}
-              disabled={!open}
-              aria-label={open ? t : `${t}, unavailable`}
-              onClick={() => onSelect(t)}
-              className={`min-h-11 rounded-xl text-sm font-semibold transition-colors duration-75 ${
-                sel
-                  ? 'border border-[var(--teal)]/65 bg-[var(--teal-light)] text-[var(--teal-strong)] font-bold shadow-xs'
-                  : open
-                    ? 'border border-slate-200 bg-white text-[var(--ink)] hover:border-slate-300 hover:bg-slate-50'
-                    : 'cursor-not-allowed border border-slate-100 bg-slate-50 text-slate-400/60 line-through text-xs font-normal'
-              }`}
-            >
-              {t}
-            </button>
-          );
-        })}
+        {slots.map((t) => (
+          <button
+            key={t}
+            type="button"
+            aria-pressed={t === selectedTime}
+            onClick={() => onSelect(t)}
+            className={`min-h-11 rounded-xl border text-sm font-semibold transition-colors duration-75 ${
+              t === selectedTime
+                ? 'border-[var(--teal)]/65 bg-[var(--teal-light)] text-[var(--teal-strong)] font-bold shadow-xs'
+                : 'border-slate-200 bg-white text-[var(--ink)] hover:border-slate-300 hover:bg-slate-50'
+            }`}
+          >
+            {t}
+          </button>
+        ))}
       </div>
     </div>
   );
 }
-
 
 function useClinicNow(timeZone: string) {
   const [current, setCurrent] = useState(() => clinicNow(new Date(), timeZone));
@@ -260,6 +249,11 @@ export function BookingFormPage() {
   // Clinic meta
   const [clinicName, setClinicName] = useState<string | null>(null);
   const [clinicLogo, setClinicLogo] = useState<string | null>(null);
+  const [clinicPhone, setClinicPhone] = useState<string | null>(null);
+  /** The page is switched off: the clinic's name and number, if it has one on file. */
+  const [closedContact, setClosedContact] = useState<{ name: string; phone: string } | null>(null);
+  /** The number a sent request will be answered on. */
+  const [sentPhone, setSentPhone] = useState('');
   const [slotDuration, setSlotDuration] = useState(30);
   const [startHour, setStartHour] = useState(9);
   const [endHour, setEndHour] = useState(17);
@@ -280,7 +274,6 @@ export function BookingFormPage() {
   const [name, setName] = useState('');
   const [countryCode, setCountryCode] = useState('+91');
   const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState('');
   const [preferredTherapistId, setPreferredTherapistId] = useState('');
   const [notes, setNotes] = useState('');
   const [calendarOpen, setCalendarOpen] = useState(false);
@@ -288,7 +281,8 @@ export function BookingFormPage() {
   // Form fields – date & time selection mode: 'specific' | 'flexible'
   const [scheduleMode, setScheduleMode] = useState<'specific' | 'flexible'>('specific');
   const [flexibleTimeOfDay, setFlexibleTimeOfDay] = useState<'any' | 'morning' | 'afternoon' | 'evening'>('any');
-  const [preferredDate, setPreferredDate] = useState<string | null>(null);
+  /** The day the patient tapped; until then the first day with a free time is shown. */
+  const [pickedDate, setPreferredDate] = useState<string | null>(null);
   const [preferredTime, setPreferredTime] = useState<string | null>(null);
 
   // Submit & validation state
@@ -297,7 +291,7 @@ export function BookingFormPage() {
   const [fieldErrors, setFieldErrors] = useState<{
     name?: string;
     phone?: string;
-    email?: string;
+    time?: string;
   }>({});
   /** The page could not be loaded (no connection, server busy): offers Try again, unlike `invalid`. */
   const [loadFailed, setLoadFailed] = useState(false);
@@ -308,7 +302,7 @@ export function BookingFormPage() {
 
   const clinicCurrent = useClinicNow(timeZone);
   const todayIso = clinicCurrent.dateIso;
-  const currentMinuteOfDay = clinicCurrent.minutes + 15;
+  const currentMinuteOfDay = clinicCurrent.minutes + TODAY_NOTICE_MINUTES;
   const clinicHours = useMemo(() => ({ startHour, endHour, operating: operatingHours }), [startHour, endHour, operatingHours]);
 
   useEffect(() => {
@@ -329,6 +323,7 @@ export function BookingFormPage() {
         ]);
         setClinicName(info.name);
         setClinicLogo(publicLogoUrl(info.logoPath) ?? null);
+        setClinicPhone(info.phone ?? null);
         setSlotDuration(info.slotDurationMinutes);
         setStartHour(info.bookingStartHour);
         setEndHour(info.bookingEndHour);
@@ -342,7 +337,10 @@ export function BookingFormPage() {
         loadedOnce.current = true;
       } catch (e) {
         // Only the server saying so means the page is closed. A dropped connection must never tell a patient that.
-        if (e instanceof Error && e.name === 'BookingClosedError') setInvalid(true);
+        if (e instanceof Error && e.name === 'BookingClosedError') {
+          setInvalid(true);
+          setClosedContact(await bookingService.getBookingClinicContact(clinicSlug).catch(() => null));
+        }
         else if (!loadedOnce.current) setLoadFailed(true);
       }
       setChecking(false);
@@ -413,6 +411,22 @@ export function BookingFormPage() {
     [todayIso, currentMinuteOfDay, availability, leaveFor, therapists, preferredTherapistId, clinicHours, slotDuration]
   );
 
+  const firstOpenDay = useMemo(() => {
+    if (!availability) return null;
+    return (
+      Array.from({ length: 30 }, (_, index) => addDays(todayIso, index)).find(
+        (date) =>
+          dayStatusOf(date) === 'available' &&
+          allSlots.some(
+            (slot) =>
+              !(date === todayIso && slot.minutes <= currentMinuteOfDay) &&
+              !isPublicSlotTaken(date, slot.minutes, slotDuration, booked, therapistIds, preferredTherapistId || null, availability.therapistHours ?? {}, clinicHours, leaveFor)
+          )
+      ) ?? null
+    );
+  }, [availability, todayIso, dayStatusOf, allSlots, currentMinuteOfDay, slotDuration, booked, therapistIds, preferredTherapistId, clinicHours, leaveFor]);
+  const preferredDate = scheduleMode === 'flexible' ? null : (pickedDate ?? firstOpenDay);
+
   // Memoized slot calculation for preferredDate
   const openSlots = useMemo(() => {
     if (!preferredDate) return [];
@@ -434,21 +448,13 @@ export function BookingFormPage() {
 
   const dayFull = preferredDate !== null && openSlots.length === 0;
 
-  const daySlots = useMemo(() => {
-    if (!preferredDate) return [];
-    const openLabels = new Set(openSlots.map((slot) => slot.label));
-    return allSlots
-      .filter((slot) => !(preferredDate === todayIso && slot.minutes <= currentMinuteOfDay))
-      .map((slot) => ({ ...slot, open: openLabels.has(slot.label) }));
-  }, [preferredDate, allSlots, openSlots, todayIso, currentMinuteOfDay]);
-
   const groups = useMemo(
     () => [
-      { label: 'Morning', slots: daySlots.filter((slot) => slot.minutes < 12 * 60) },
-      { label: 'Afternoon', slots: daySlots.filter((slot) => slot.minutes >= 12 * 60 && slot.minutes < 17 * 60) },
-      { label: 'Evening', slots: daySlots.filter((slot) => slot.minutes >= 17 * 60) },
+      { label: 'Morning', slots: openSlots.filter((slot) => slot.minutes < 12 * 60) },
+      { label: 'Afternoon', slots: openSlots.filter((slot) => slot.minutes >= 12 * 60 && slot.minutes < 17 * 60) },
+      { label: 'Evening', slots: openSlots.filter((slot) => slot.minutes >= 17 * 60) },
     ],
-    [daySlots]
+    [openSlots]
   );
 
   const nextOpenDay = useMemo(() => {
@@ -475,16 +481,20 @@ export function BookingFormPage() {
     );
   }, [preferredDate, openSlots.length, dayStatusOf, allSlots, slotDuration, booked, therapistIds, preferredTherapistId, availability?.therapistHours, clinicHours, leaveFor]);
 
+  const chooseTime = (time: string) => {
+    setPreferredTime(time === preferredTime ? null : time);
+    setFieldErrors((prev) => ({ ...prev, time: undefined }));
+  };
+
   const pickDate = (date: string) => {
     setPreferredDate(date);
     setPreferredTime(null);
     setCalendarOpen(false);
   };
 
+  /** For another person or another day: the phone stays, it is usually the same family. */
   function resetForm() {
     setName('');
-    setPhone('');
-    setEmail('');
     setPreferredTherapistId('');
     setNotes('');
     setScheduleMode('specific');
@@ -503,7 +513,10 @@ export function BookingFormPage() {
     e.preventDefault();
     setSubmitError(null);
 
-    const errors: { name?: string; phone?: string; email?: string } = {};
+    const errors: { name?: string; phone?: string; time?: string } = {};
+    if (scheduleMode === 'specific' && !dayFull && (!preferredDate || !preferredTime)) {
+      errors.time = preferredDate ? 'Please choose a time, or Any time.' : 'Please choose a day.';
+    }
     if (!name.trim()) {
       errors.name = 'Please add your name.';
     }
@@ -511,16 +524,12 @@ export function BookingFormPage() {
     if (!phoneResult.valid) {
       errors.phone = phoneResult.error;
     }
-    const emailErr = validateEmail(email);
-    if (emailErr) {
-      errors.email = emailErr;
-    }
 
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
-      if (errors.name) document.getElementById('field-name')?.focus();
+      if (errors.time) document.getElementById('field-day')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      else if (errors.name) document.getElementById('field-name')?.focus();
       else if (errors.phone) document.getElementById('field-phone')?.focus();
-      else if (errors.email) document.getElementById('field-email')?.focus();
       return;
     }
     if (!phoneResult.valid) return;
@@ -540,15 +549,16 @@ export function BookingFormPage() {
         clinicSlug,
         name.trim(),
         phoneResult.stored,
-        email.trim() || null,
+        null,
         preferredTherapistId || null,
         notes.trim() || null,
         isFlexible ? null : (preferredDate || null),
-        isFlexible ? null : (preferredTime || null),
-        isFlexible ? flexibleTimeOfDay : (dayFull ? 'any' : null),
+        isFlexible || preferredTime === ANY_TIME ? null : (preferredTime || null),
+        isFlexible ? flexibleTimeOfDay : dayFull || preferredTime === ANY_TIME ? 'any' : null,
         isFlexible ? false : dayFull
       );
       setJoinedWaitlist(isFlexible ? false : dayFull);
+      setSentPhone(phoneResult.stored);
       setDone(true);
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'Something went wrong. Please try again.');
@@ -595,11 +605,13 @@ export function BookingFormPage() {
     return (
       <Centered>
         <div className="flex flex-col items-center gap-3 max-w-sm text-center">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-2xl">🔒</div>
-          <h2 className="font-display text-lg font-bold text-[var(--ink)]">Booking Page Unavailable</h2>
+          <h2 className="font-display text-lg font-bold text-[var(--ink)]">Online booking is not available</h2>
           <p className="text-sm text-[var(--muted)]">
-            This booking link is not active or has been disabled. Please contact the clinic directly.
+            {closedContact ? `${closedContact.name} is not taking bookings here at the moment. Please call or message to book.` : 'This booking link is not active. Please contact the clinic directly.'}
           </p>
+          {closedContact && (
+            <ClinicContact phone={closedContact.phone} clinicName={closedContact.name} message={`Hi ${closedContact.name}, I would like to book an appointment.`} />
+          )}
         </div>
       </Centered>
     );
@@ -609,7 +621,7 @@ export function BookingFormPage() {
 
   const summary =
     scheduleMode === 'flexible'
-      ? `Flexible date · ${
+      ? `Any day · ${
           flexibleTimeOfDay === 'morning'
             ? 'Mornings preferred'
             : flexibleTimeOfDay === 'afternoon'
@@ -623,44 +635,67 @@ export function BookingFormPage() {
             weekday: 'short',
             day: 'numeric',
             month: 'short',
-          })}${preferredTime ? ` · ${preferredTime}` : ' · any time'}`
-        : 'No date picked — clinic will suggest one';
+          })}${dayFull ? ' · waitlist' : preferredTime === ANY_TIME ? ' · any time' : preferredTime ? ` · ${preferredTime}` : ' · choose a time'}`
+        : 'Choose a day';
 
   if (done) {
+    const opening = nextClinicOpening({
+      todayIso,
+      nowMinutes: clinicCurrent.minutes,
+      closedWeekdays: availability?.closedWeekdays ?? [],
+      closedDates: availability?.closedDates ?? [],
+      clinicHours,
+    });
+    const openingDay =
+      opening?.dateIso === todayIso
+        ? 'today'
+        : opening?.dateIso === addDays(todayIso, 1)
+          ? 'tomorrow'
+          : opening && `on ${new Date(`${opening.dateIso}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' })}`;
+    // Without the closed days we can't say when it opens.
+    const reply = availabilityFailed ? null : opening ? `The clinic is closed now. It opens ${openingDay} at ${minutesLabel(opening.minutes)} and will reply after that.` : 'The clinic is open now and will reply as soon as it can.';
     return (
       <Centered>
-        <div className="flex flex-col items-center gap-4 max-w-md text-center">
+        <div className="flex w-full max-w-md flex-col items-center gap-4 text-center">
           <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[var(--teal-mist)] text-[var(--teal-strong)] border border-[var(--teal)]/30 text-3xl">
             ✓
           </div>
           <div>
             <h2 className="font-display text-xl font-bold text-[var(--ink)]">
-              {joinedWaitlist ? "You're on the waitlist!" : 'Appointment requested!'}
+              {joinedWaitlist ? 'You are on the waitlist' : 'Request sent'}
             </h2>
             <p className="mt-2 text-sm text-[var(--muted)] leading-relaxed">
               {joinedWaitlist
-                ? `Thanks! Your chosen day is currently full, but ${clinicName} has added you to the waitlist and will reach out if a slot opens up.`
-                : scheduleMode === 'flexible'
-                  ? `Thank you! Since you're flexible with dates and times, ${clinicName} will check the earliest openings and contact you on WhatsApp or phone to confirm.`
-                  : `Thank you! Your request has been sent to ${clinicName}. The front desk will verify the slot and confirm via WhatsApp or phone.`}
+                ? `That day is full. ${clinicName} will contact you if a time opens up.`
+                : `This is a request, not a booking yet. ${clinicName} will confirm the time with you.`}
             </p>
+            {reply && <p className="mt-2 text-sm font-medium text-[var(--ink)]">{reply}</p>}
           </div>
           <div className="mt-2 w-full rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xs">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)]">Requested Details</p>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)]">You asked for</p>
             <p className="mt-1 text-sm font-bold text-[var(--ink)]">{summary}</p>
             <p className="text-xs text-slate-500 mt-1">
-              Clinician:{' '}
+              Therapist:{' '}
               <span className="font-semibold text-[var(--ink)]">
                 {therapistName ?? 'First available'}
               </span>
             </p>
+            <p className="mt-1 text-xs text-slate-500">
+              We’ll contact you on <span className="font-num font-semibold tabular-nums text-[var(--ink)]">{sentPhone}</span>
+            </p>
           </div>
+          {clinicPhone && (
+            <div className="w-full">
+              <p className="mb-2 text-sm text-[var(--muted)]">Need to change something, or can’t wait?</p>
+              <ClinicContact phone={clinicPhone} clinicName={clinicName ?? 'the clinic'} message={`Hi ${clinicName}, I just sent an appointment request (${name.trim()}, ${summary}).`} />
+            </div>
+          )}
           <button
             type="button"
             onClick={resetForm}
             className="mt-2 flex min-h-12 w-full items-center justify-center rounded-2xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-[var(--ink)] shadow-xs hover:bg-slate-50 transition-colors"
           >
-            Book another appointment
+            Book for someone else
           </button>
         </div>
       </Centered>
@@ -708,32 +743,65 @@ export function BookingFormPage() {
                 {clinicName}
               </h1>
               <p className="mt-0.5 flex items-center gap-1.5 text-xs font-medium text-[var(--muted)]">
-                <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                <span>Online Booking Request</span>
+                <span>Request an appointment</span>
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
-                  ⏱ {slotDuration} min visits
+                  {slotDuration} min visits
                 </span>
                 <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
-                  🕘 {hoursLabel}
+                  {hoursLabel}
                 </span>
               </div>
             </div>
           </header>
 
-          {/* 1 — Clinician & When */}
+          {/* 1: when, and with whom */}
           <section className="space-y-5 px-5 py-5 sm:px-6" aria-labelledby="when-heading">
-            {therapists.length > 0 && (
-              <div>
-                <SectionTitle id="clinician-heading" step={1} title="Clinician" hint="optional" />
-                <p className="mb-2.5 mt-1 text-xs text-[var(--muted)]">
-                  Pick a specific clinician or select First available for the earliest visit.
-                </p>
+            <div id="field-day" className="scroll-mt-4">
+              <SectionTitle
+                id="when-heading"
+                step={1}
+                title="Day and time"
+              />
+
+              {/* Mode Toggle: Specific day vs I'm flexible */}
+              <div className="mt-3 flex items-center gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-200/70">
+                <button
+                  type="button"
+                  onClick={() => setScheduleMode('specific')}
+                  className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-colors duration-75 text-center ${
+                    scheduleMode === 'specific'
+                      ? 'bg-white text-[var(--ink)] shadow-xs'
+                      : 'text-slate-600 hover:text-[var(--ink)]'
+                  }`}
+                >
+                  Choose a day
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setScheduleMode('flexible');
+                    setPreferredDate(null);
+                    setPreferredTime(null);
+                  }}
+                  className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-colors duration-75 text-center ${
+                    scheduleMode === 'flexible'
+                      ? 'bg-white text-[var(--ink)] shadow-xs'
+                      : 'text-slate-600 hover:text-[var(--ink)]'
+                  }`}
+                >
+                  I’m flexible
+                </button>
+              </div>
+
+            {therapists.length > 1 && (
+              <div className="mt-4">
+                <p className="mb-2 text-sm font-semibold text-[var(--ink)]">Therapist</p>
                 <div
                   className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none] sm:-mx-6 sm:px-6"
                   role="radiogroup"
-                  aria-label="Clinician"
+                  aria-label="Therapist"
                 >
                   {[{ id: '', name: 'First available' }, ...therapists].map((t) => {
                     const on = preferredTherapistId === t.id;
@@ -761,44 +829,6 @@ export function BookingFormPage() {
               </div>
             )}
 
-            <div>
-              <SectionTitle
-                id="when-heading"
-                step={therapists.length > 0 ? 2 : 1}
-                title="Day & time"
-                hint="optional"
-              />
-
-              {/* Mode Toggle: Specific day vs I'm flexible */}
-              <div className="mt-3 flex items-center gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-200/70">
-                <button
-                  type="button"
-                  onClick={() => setScheduleMode('specific')}
-                  className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-colors duration-75 text-center ${
-                    scheduleMode === 'specific'
-                      ? 'bg-white text-[var(--ink)] shadow-xs'
-                      : 'text-slate-600 hover:text-[var(--ink)]'
-                  }`}
-                >
-                  Specific day & time
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setScheduleMode('flexible');
-                    setPreferredDate(null);
-                    setPreferredTime(null);
-                  }}
-                  className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-colors duration-75 text-center ${
-                    scheduleMode === 'flexible'
-                      ? 'bg-white text-[var(--ink)] shadow-xs'
-                      : 'text-slate-600 hover:text-[var(--ink)]'
-                  }`}
-                >
-                  I'm flexible (Any day)
-                </button>
-              </div>
-
               {/* Flexible Mode Card */}
               {scheduleMode === 'flexible' ? (
                 <div className="mt-3 rounded-2xl border border-[var(--teal)]/25 bg-[var(--teal-mist)]/80 p-4">
@@ -807,15 +837,15 @@ export function BookingFormPage() {
                       ✓
                     </span>
                     <div>
-                      <p className="text-sm font-semibold text-[var(--ink)]">Fine with any day of the week</p>
+                      <p className="text-sm font-semibold text-[var(--ink)]">Any day works</p>
                       <p className="mt-0.5 text-xs text-slate-600 leading-relaxed">
-                        The clinic will check upcoming openings and reach out to offer the soonest slot that fits your schedule.
+                        The clinic will offer you the earliest free time.
                       </p>
                     </div>
                   </div>
 
                   <div className="mt-3.5 pt-3 border-t border-[var(--teal)]/15">
-                    <p className="text-xs font-semibold text-slate-700 mb-2">Preferred time of day (optional):</p>
+                    <p className="text-xs font-semibold text-slate-700 mb-2">Best time of day</p>
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                       {[
                         { id: 'any', label: 'Any time' },
@@ -856,18 +886,6 @@ export function BookingFormPage() {
                   <div className="mb-2.5 flex items-baseline justify-between">
                     <p className="text-sm font-semibold text-[var(--ink)]">Day</p>
                     <div className="flex items-center gap-3 text-xs">
-                      {preferredDate && (
-                        <button
-                          type="button"
-                          className="inline-flex min-h-11 items-center px-2 font-medium text-[var(--muted)] hover:text-[var(--ink)] transition-colors"
-                          onClick={() => {
-                            setPreferredDate(null);
-                            setPreferredTime(null);
-                          }}
-                        >
-                          Clear date
-                        </button>
-                      )}
                       <button
                         type="button"
                         aria-expanded={calendarOpen}
@@ -910,7 +928,7 @@ export function BookingFormPage() {
                           status === 'past'
                             ? ', clinic hours ended for today'
                             : status === 'therapistOff'
-                              ? ', not available with this clinician'
+                              ? ', not available with this therapist'
                               : ', closed';
 
                         return (
@@ -921,7 +939,7 @@ export function BookingFormPage() {
                             aria-pressed={selected}
                             title={
                               status === 'therapistOff'
-                                ? 'Not available with this clinician — other clinicians may still have time'
+                                ? 'Not available with this therapist — other therapists may still have time'
                                 : status === 'past'
                                   ? 'Clinic hours ended for today'
                                   : undefined
@@ -1001,24 +1019,18 @@ export function BookingFormPage() {
                         <p className="text-sm font-semibold text-[var(--ink)]">
                           Available times{therapistName ? ` with ${therapistName}` : ''}
                         </p>
-                        {daySlots.some((slot) => !slot.open) && (
-                          <p className="flex items-center gap-1.5 text-[11px] text-[var(--muted)]">
-                            <span
-                              className="inline-block h-2.5 w-4 rounded border border-slate-200 bg-slate-100"
-                              aria-hidden
-                            />{' '}
-                            greyed = booked / off
-                          </p>
-                        )}
                       </div>
 
+                      {fieldErrors.time && (
+                        <p role="alert" className="mb-2 text-xs font-medium text-[var(--rust)]">{fieldErrors.time}</p>
+                      )}
                       {openSlots.length === 0 ? (
                         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 text-center shadow-xs">
                           <p className="font-semibold text-[var(--ink)] text-sm">
                             No times left {therapistName ? `with ${therapistName} ` : ''}on this day
                           </p>
                           <p className="mt-1 text-xs text-[var(--muted)] leading-relaxed">
-                            Fill in your details below to join the waitlist — we'll reach out if a slot opens up.
+                            Fill in your details below to join the waitlist. The clinic will contact you if a time opens up.
                           </p>
                           {nextOpenDay && (
                             <button
@@ -1039,15 +1051,25 @@ export function BookingFormPage() {
                           )}
                         </div>
                       ) : (
-                        groups.map((group) => (
+                        <>
+                        <button
+                          type="button"
+                          aria-pressed={preferredTime === ANY_TIME}
+                          onClick={() => chooseTime(ANY_TIME)}
+                          className={`mb-3 min-h-11 w-full rounded-xl border text-sm font-semibold transition-colors duration-75 ${preferredTime === ANY_TIME ? 'border-[var(--teal)]/65 bg-[var(--teal-light)] text-[var(--teal-strong)]' : 'border-slate-200 bg-white text-[var(--ink)] hover:border-slate-300 hover:bg-slate-50'}`}
+                        >
+                          Any time that day
+                        </button>
+                        {groups.map((group) => (
                           <TimeGroup
                             key={group.label}
                             label={group.label}
-                            slots={group.slots.map((slot) => ({ label: slot.label, open: slot.open }))}
+                            slots={group.slots.map((slot) => slot.label)}
                             selectedTime={preferredTime}
-                            onSelect={(time) => setPreferredTime(time === preferredTime ? null : time)}
+                            onSelect={chooseTime}
                           />
-                        ))
+                        ))}
+                        </>
                       )}
                     </div>
                   )}
@@ -1056,19 +1078,19 @@ export function BookingFormPage() {
             </div>
           </section>
 
-          {/* 2 — Details */}
+          {/* 2: details */}
           <section
             className="space-y-4 border-t border-slate-100 bg-slate-50/40 px-5 py-5 sm:px-6"
             aria-labelledby="details-heading"
           >
-            <SectionTitle id="details-heading" step={therapists.length > 0 ? 3 : 2} title="Your details" />
+            <SectionTitle id="details-heading" step={2} title="Patient details" />
 
-            <Field label="Full name" htmlFor="field-name" error={fieldErrors.name}>
+            <Field label="Patient’s name" htmlFor="field-name" error={fieldErrors.name}>
               <input
                 id="field-name"
                 type="text"
                 autoComplete="name"
-                placeholder="e.g. John Doe"
+                placeholder="Full name"
                 className={`${inputCls} ${fieldErrors.name ? 'border-red-300 focus:border-red-500 focus:ring-red-200' : ''}`}
                 aria-invalid={!!fieldErrors.name}
                 aria-describedby={fieldErrors.name ? 'field-name-error' : undefined}
@@ -1134,28 +1156,11 @@ export function BookingFormPage() {
               </p>
             </Field>
 
-            <Field label="Email" optional htmlFor="field-email" error={fieldErrors.email}>
-              <input
-                id="field-email"
-                type="email"
-                autoComplete="email"
-                placeholder="you@example.com"
-                className={`${inputCls} ${fieldErrors.email ? 'border-red-300 focus:border-red-500 focus:ring-red-200' : ''}`}
-                aria-invalid={!!fieldErrors.email}
-                aria-describedby={fieldErrors.email ? 'field-email-error' : undefined}
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  if (fieldErrors.email) setFieldErrors((prev) => ({ ...prev, email: undefined }));
-                }}
-              />
-            </Field>
-
             <Field label="Reason for visit" optional htmlFor="field-notes">
               <textarea
                 id="field-notes"
-                rows={3}
-                placeholder="Briefly describe what's bothering you or what care you're seeking"
+                rows={2}
+                placeholder="For example, knee pain for two weeks"
                 className={`${inputCls} h-auto py-3 resize-none`}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
@@ -1163,7 +1168,7 @@ export function BookingFormPage() {
             </Field>
           </section>
 
-          {/* Summary + submit — pinned on phones */}
+          {/* Summary and submit, pinned on phones */}
           <div className="sticky bottom-0 border-t border-slate-200 bg-white px-5 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-lg sm:static sm:px-6 sm:pb-6">
             {submitError && (
               <div className="mb-2.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-[var(--rust)]">
@@ -1198,7 +1203,7 @@ export function BookingFormPage() {
               )}
             </button>
             <p className="mt-2 text-center text-xs text-[var(--muted)]">
-              No upfront payment required · {clinicName} will confirm shortly.
+              This is a request. {clinicName} will confirm the time with you.
             </p>
           </div>
         </form>
@@ -1248,7 +1253,7 @@ function Field({
   );
 }
 
-function SectionTitle({ id, step, title, hint }: { id: string; step: number; title: string; hint?: string }) {
+function SectionTitle({ id, step, title }: { id: string; step: number; title: string }) {
   return (
     <h2
       id={id}
@@ -1261,11 +1266,6 @@ function SectionTitle({ id, step, title, hint }: { id: string; step: number; tit
         {step}
       </span>
       <span>{title}</span>
-      {hint && (
-        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]">
-          {hint}
-        </span>
-      )}
     </h2>
   );
 }

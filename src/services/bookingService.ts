@@ -79,12 +79,20 @@ export const bookingService = {
 
   /** Validates the slug and the module flag; throws the RPC's own generic
    *  "not available" message otherwise. */
-  async getBookingClinicInfo(slug: string): Promise<{ name: string; logoPath: string | null; slotDurationMinutes: number; bookingStartHour: number; bookingEndHour: number; timezone?: string; operatingHours?: WorkingHours | null }> {
+  async getBookingClinicInfo(slug: string): Promise<{ name: string; logoPath: string | null; slotDurationMinutes: number; bookingStartHour: number; bookingEndHour: number; timezone?: string; operatingHours?: WorkingHours | null; phone?: string | null }> {
     const supabase = getSupabase();
     if (!supabase) throw new Error('Supabase is not configured');
     const { data, error } = await supabase.rpc('get_booking_clinic_info', { p_slug: slug });
     if (error) throw isBookingClosed(error) ? new BookingClosedError(error.message) : new Error(error.message);
-    return data as { name: string; logoPath: string | null; slotDurationMinutes: number; bookingStartHour: number; bookingEndHour: number; timezone?: string; operatingHours?: WorkingHours | null };
+    return data as { name: string; logoPath: string | null; slotDurationMinutes: number; bookingStartHour: number; bookingEndHour: number; timezone?: string; operatingHours?: WorkingHours | null; phone?: string | null };
+  },
+
+  /** The clinic's name and phone when its page is switched off, so the patient still has a way in. Null when unknown. */
+  async getBookingClinicContact(slug: string): Promise<{ name: string; phone: string } | null> {
+    const supabase = getSupabase();
+    if (!supabase) return null;
+    const { data, error } = await supabase.rpc('get_booking_clinic_contact', { p_slug: slug });
+    return error ? null : ((data as { name: string; phone: string } | null) ?? null);
   },
 
   async listBookingTherapists(slug: string): Promise<{ id: UUID; name: string }[]> {
@@ -776,7 +784,7 @@ export const bookingService = {
    *  reminder). One tap per recipient — wa.me can't send in bulk. */
   messagePatient(
     kind: PatientMessageKind,
-    input: { patientName: string; patientPhone: string | null; clinicName: string; scheduledAt: string; therapistName?: string | null; sessions?: number }
+    input: { patientPhone: string | null } & Parameters<typeof patientMessage>[1]
   ): void {
     openPatientWhatsAppChat(patientMessage(kind, input), input.patientPhone);
   },

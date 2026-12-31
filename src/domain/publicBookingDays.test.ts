@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   clinicNow,
   getDayStatus,
+  nextClinicOpening,
   normalizeAndValidatePhone,
   validateEmail,
   validatePhone,
@@ -10,6 +11,24 @@ import { normalizePhoneForWaMe } from '@/lib/pdfShare';
 import type { WorkingHours } from './types';
 
 describe('publicBookingDays', () => {
+  describe('nextClinicOpening', () => {
+    // Tuesday 13 Oct 2026; open 9 to 1 and 4 to 8 on Tuesdays, Sunday closed.
+    const base = {
+      todayIso: '2026-10-13',
+      closedWeekdays: [0],
+      closedDates: [] as { date: string }[],
+      clinicHours: { startHour: 9, endHour: 20, operating: { '2': [[540, 780], [960, 1200]] } as WorkingHours },
+    };
+    it('is null while open, and the same day before opening or in the midday closure', () => {
+      expect(nextClinicOpening({ ...base, nowMinutes: 600 })).toBeNull();
+      expect(nextClinicOpening({ ...base, nowMinutes: 480 })).toEqual({ dateIso: '2026-10-13', minutes: 540 });
+      expect(nextClinicOpening({ ...base, nowMinutes: 800 })).toEqual({ dateIso: '2026-10-13', minutes: 960 });
+    });
+    it('skips closed weekdays and holidays after closing', () => {
+      expect(nextClinicOpening({ ...base, clinicHours: { startHour: 9, endHour: 20 }, nowMinutes: 1260, closedDates: [{ date: '2026-10-14' }] })).toEqual({ dateIso: '2026-10-15', minutes: 540 });
+      expect(nextClinicOpening({ ...base, clinicHours: { startHour: 9, endHour: 20 }, todayIso: '2026-10-17', nowMinutes: 1260 })).toEqual({ dateIso: '2026-10-19', minutes: 540 });
+    });
+  });
   describe('clinicNow', () => {
     it('formats date and minutes in Asia/Kolkata timezone regardless of host timezone', () => {
       // 2026-10-13T14:30:00Z is 20:00 (8:00 PM) in Asia/Kolkata (+05:30)

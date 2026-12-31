@@ -62,6 +62,8 @@ export type BookedSlot = {
   patientName: string;
   patientPhone: string;
   therapistId: UUID;
+  /** Where the visit is, for the message to the patient. */
+  location?: CareLocation;
 };
 
 type BookSlotSheetProps = {
@@ -142,6 +144,8 @@ export function BookSlotSheet({
   const [selectedTime, setSelectedTime] = useState<string | null>(null);
   const [lengthMinutes, setLengthMinutes] = useState(prefilledLengthMinutes ?? slotMinutes);
   const [therapistId, setTherapistId] = useState<UUID | ''>('');
+  /** "Any therapist": the times show when anyone is free, and picking one chooses who (still changeable). */
+  const [anyTherapist, setAnyTherapist] = useState(false);
   const [patientId, setPatientId] = useState<UUID | ''>('');
   const [admissionId, setAdmissionId] = useState<UUID | ''>(
     prefilledAdmissionId ?? (rescheduleAppointment?.admissionId ?? '')
@@ -281,6 +285,7 @@ export function BookSlotSheet({
       setSelectedTime(null);
       setLengthMinutes(appointmentMinutes(rescheduleAppointment, slotMinutes));
       setTherapistId(rescheduleAppointment.therapistId ?? '');
+      setAnyTherapist(false);
       setTherapistTouched(true);
       setShowLater(date < today || date > addDays(today, 6));
     } else {
@@ -289,6 +294,7 @@ export function BookSlotSheet({
       setSelectedTime(prefilledTime ? prefilledTime.slice(0, 5) : null);
       setLengthMinutes(prefilledLengthMinutes ?? slotMinutes);
       setTherapistId(prefilledTherapistId ?? '');
+      setAnyTherapist(!prefilledTherapistId);
       setTherapistTouched(Boolean(prefilledTherapistId));
       setShowLater(date < today || date > addDays(today, 6));
     }
@@ -329,7 +335,10 @@ export function BookSlotSheet({
     const fallback = myTherapistId && therapists.some((t) => t.id === myTherapistId)
       ? myTherapistId
       : therapists.length === 1 ? therapists[0].id : '';
-    if (fallback) setTherapistId(fallback);
+    if (fallback) {
+      setTherapistId(fallback);
+      setAnyTherapist(false);
+    }
   }, [isOpen, therapistTouched, therapistId, therapists, myTherapistId]);
 
   const lastPatientIdRef = useRef<string | null>(null);
@@ -352,10 +361,24 @@ export function BookSlotSheet({
     if (lastAppt && !selectedTime) {
       if (lastAppt.therapistId && !therapistTouched && !lockTherapist) {
         setTherapistId(lastAppt.therapistId);
+        setAnyTherapist(false);
       }
       setLengthMinutes(appointmentMinutes(lastAppt, slotMinutes));
     }
   }, [isOpen, patientId, rescheduleAppointment, appointments, therapistTouched, lockTherapist, slotMinutes, selectedTime]);
+
+  // A request for a clock time that named no therapist: offer that very time with someone free then, once per opening.
+  const askedFor = useRef<string | null>(null);
+  const [pickAsked, setPickAsked] = useState(false);
+  useEffect(() => {
+    if (!isOpen) {
+      askedFor.current = null;
+      return;
+    }
+    if (!requestId || prefilledTime || prefilledTherapistId || !prefilledDate || !therapists?.length || askedFor.current === requestId) return;
+    askedFor.current = requestId;
+    setPickAsked(true);
+  }, [isOpen, requestId, prefilledTime, prefilledTherapistId, prefilledDate, therapists]);
 
   if (!isOpen) return null;
 
@@ -368,7 +391,6 @@ export function BookSlotSheet({
     });
   // The time the patient asked for was taken in the meantime (nothing is locked at request time): say why it wasn't pre-selected.
   const askedMinutes = requestId ? clockTextMinutes(requestPreferredTimeText) : null;
-  const askedTimeTaken = askedMinutes !== null && occupied(minutesToTime(askedMinutes));
   const therapistRow = (deptTherapists ?? []).find((t) => t.id === therapistId);
   const therapistName = therapistRow?.name;
   const workingNow = workingIntervals(therapistRow?.workingHours, selectedDate, clinicHoursIn, leaveFor(therapistId, selectedDate));
@@ -390,8 +412,46 @@ export function BookSlotSheet({
     showOffHours ||
     workingSlots.length === 0 ||
     outsideSlots.some((slot) => slot.time === selectedTime);
+  // Any therapist: who is free at a start time that day, the least booked first.
+  const offered = (deptTherapists ?? []).filter((t) => t.active !== false && (!onlyTherapistIds || onlyTherapistIds.includes(t.id)));
+  const bookedThatDay = (id: string) => appointments.filter((a) => a.therapistId === id && a.status !== 'cancelled' && toLocalDateStr(new Date(a.scheduledAt)) === selectedDate).length;
+  const freeAt = (minutes: number) =>
+    offered
+      .filter(
+        (t) =>
+          slotHoursStatus({
+            minutes,
+            length: lengthMinutes,
+            working: workingIntervals(t.workingHours, selectedDate, clinicHoursIn, leaveFor(t.id, selectedDate)),
+            clinicHours: clinicHoursIn,
+            clinicWorking: clinicOpenNow,
+          }) === 'ok' && !isTherapistSlotOccupied(appointments, t.id, selectedDate, minutesToTime(minutes), lengthMinutes, { fallbackMinutes: slotMinutes })
+      )
+      .sort((a, b) => bookedThatDay(a.id) - bookedThatDay(b.id) || a.name.localeCompare(b.name));
+  const anySlots = anyTherapist
+    ? generateScheduleSlots(stepMinutes, 0, 24)
+        .map((slot) => ({ ...slot, free: isPast(slot.time) ? [] : freeAt(slot.minutes) }))
+        .filter((slot) => slot.free.length > 0)
+    : [];
+  const freeNow = anyTherapist && selectedTime ? freeAt(clockMinutes(selectedTime)) : [];
+  const askedTimeTaken = askedMinutes !== null && selectedTime !== minutesToTime(askedMinutes) && (anyTherapist ? freeAt(askedMinutes).length === 0 : occupied(minutesToTime(askedMinutes)));
+  const pickAnyTime = (time: string) => {
+    const free = freeAt(clockMinutes(time));
+    setSelectedTime(time);
+    // Whoever was chosen stays if free then too; else the least booked.
+    if (!free.some((t) => t.id === therapistId)) setTherapistId(free[0]?.id ?? '');
+  };
+  if (pickAsked) {
+    setPickAsked(false);
+    const free = askedMinutes !== null && !isPast(minutesToTime(askedMinutes)) ? freeAt(askedMinutes) : [];
+    const pick = free.find((t) => t.id === therapistId) ?? free[0];
+    if (pick) {
+      setSelectedTime(minutesToTime(askedMinutes!));
+      setTherapistId(pick.id);
+    }
+  }
   const renderSlot = (slot: (typeof slots)[number]) => {
-    const unavailable = occupied(slot.time) || isPast(slot.time);
+    const unavailable = !anyTherapist && (occupied(slot.time) || isPast(slot.time));
     const selected = selectedTime === slot.time;
     return (
       <button
@@ -399,7 +459,7 @@ export function BookSlotSheet({
         type="button"
         disabled={unavailable}
         aria-pressed={selected}
-        onClick={() => setSelectedTime(slot.time)}
+        onClick={() => (anyTherapist ? pickAnyTime(slot.time) : setSelectedTime(slot.time))}
         className={`min-h-11 rounded-lg border px-1 text-xs font-medium tabular-nums ${selected ? 'border-[var(--teal)] bg-[var(--teal)] text-white' : unavailable ? 'cursor-not-allowed border-transparent bg-[var(--paper)] text-[var(--muted)]/60' : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)] hover:bg-[var(--teal-light)]'}`}
       >
         {slot.label}
@@ -418,7 +478,7 @@ export function BookSlotSheet({
   const alreadyBooked = who && !rescheduleAppointment ? nextAppointmentFor(appointments, who, now, clinicCountryCode(clinic)) : null;
 
   function pickFirstAvailable() {
-    const candidates = therapistLocked || therapistId ? [therapistId].filter(Boolean) : (deptTherapists ?? []).map((t) => t.id);
+    const candidates = therapistLocked || (therapistId && !anyTherapist) ? [therapistId].filter(Boolean) : (deptTherapists ?? []).map((t) => t.id);
     const found = firstAvailableSlot({
       appointments,
       therapistIds: candidates as string[],
@@ -454,6 +514,8 @@ export function BookSlotSheet({
     const length = next.length ?? lengthMinutes;
     if (isClosedDay(date, closedWeekdays, deptClosedDates).closed) return false;
     if (localDateTime(date, time).getTime() < Date.now()) return false;
+    // Any therapist: a new day or length means looking again at who is free.
+    if (anyTherapist && !next.therapistId) return false;
     if (
       who &&
       isTherapistSlotOccupied(appointments, who, date, time, length, {
@@ -472,7 +534,9 @@ export function BookSlotSheet({
     return generateScheduleSlots(stepMinutes, window.startHour, window.endHour).some((slot) => slot.time === time);
   }
   const keepTimeIf = (next: { date?: string; therapistId?: string; length?: number }) => {
-    if (!timeStillWorks(selectedTime, next)) setSelectedTime(null);
+    if (timeStillWorks(selectedTime, next)) return;
+    setSelectedTime(null);
+    if (anyTherapist && !next.therapistId) setTherapistId('');
   };
 
   const isClosedDate = (date: string) => isClosedDay(date, closedWeekdays, deptClosedDates).closed;
@@ -511,8 +575,8 @@ export function BookSlotSheet({
 
   /** `zoneChecked`: the person has confirmed the time although this device is in another time zone than the clinic. */
   async function submit(zoneChecked = false) {
-    if (!therapistId) return setError('Choose a therapist first.');
     if (!selectedTime) return setError('Choose a time.');
+    if (!therapistId) return setError('Choose a therapist first.');
 
     if (!rescheduleAppointment) {
       if (department === 'ward') {
@@ -590,6 +654,7 @@ export function BookSlotSheet({
           patientName: rescheduleAppointment.patientName,
           patientPhone: rescheduleAppointment.patientPhone,
           therapistId,
+          location,
         });
         onClose();
       } catch (submitError) {
@@ -624,6 +689,7 @@ export function BookSlotSheet({
           patientName: finalName,
           patientPhone: finalPhone,
           therapistId,
+          location,
           ...(repeat ? { sessions: starts.length } : {}),
         });
         onClose();
@@ -658,6 +724,7 @@ export function BookSlotSheet({
           patientName: finalName,
           patientPhone: finalPhone,
           therapistId,
+          location,
           sessions: starts.length,
         });
         onClose();
@@ -691,6 +758,7 @@ export function BookSlotSheet({
         patientName: finalName,
         patientPhone: finalPhone,
         therapistId,
+        location,
       });
       onClose();
     } catch (submitError) {
@@ -711,10 +779,11 @@ export function BookSlotSheet({
     const t = roster.find((t) => t.id === id);
     return t ? therapistColor(t.id, t.color) : 'var(--slate)';
   };
+  const mainSlots = anyTherapist ? anySlots : workingSlots;
   const dayParts = [
-    { label: 'Morning', slots: workingSlots.filter((slot) => slot.minutes < 12 * 60) },
-    { label: 'Afternoon', slots: workingSlots.filter((slot) => slot.minutes >= 12 * 60 && slot.minutes < 17 * 60) },
-    { label: 'Evening', slots: workingSlots.filter((slot) => slot.minutes >= 17 * 60) },
+    { label: 'Morning', slots: mainSlots.filter((slot) => slot.minutes < 12 * 60) },
+    { label: 'Afternoon', slots: mainSlots.filter((slot) => slot.minutes >= 12 * 60 && slot.minutes < 17 * 60) },
+    { label: 'Evening', slots: mainSlots.filter((slot) => slot.minutes >= 17 * 60) },
   ].filter((part) => part.slots.length > 0);
   const outsideDayParts = [
     { label: 'Morning', slots: outsideSlots.filter((slot) => slot.minutes < 12 * 60) },
@@ -836,7 +905,27 @@ export function BookSlotSheet({
               </div>
               {patientMode === 'find' ? (
                 <div className="space-y-3">
-                  <SearchableSelect label="" value={patientId} onChange={(value) => setPatientId(value as UUID)} options={patientOptions} placeholder="Search name or phone" />
+                  <SearchableSelect label="" value={patientId} onChange={(value) => setPatientId(value as UUID)} options={patientOptions}
+                    placeholder="Search name or phone"
+                    emptyText="No patient found"
+                    emptyAction={(query, close) => (
+                      <button
+                        type="button"
+                        className={pillSmAccent}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => {
+                          close();
+                          setPatientId('');
+                          setPatientMode('new');
+                          // What was typed is a phone number or a name.
+                          if (query.replace(/\D/g, '').length >= 5 && !/[a-z]/i.test(query)) setPatientPhone(query);
+                          else setPatientName(query);
+                        }}
+                      >
+                        Add {query} as a new patient
+                      </button>
+                    )}
+                  />
                   {patientId && !patients?.find((p) => p.id === patientId)?.phone && (
                     <Field label="Phone (none on file)" htmlFor="book-phone"><PhoneField id="book-phone" value={patientPhone} onChange={setPatientPhone} /></Field>
                   )}
@@ -882,14 +971,32 @@ export function BookSlotSheet({
               </p>
             ) : (
               <div className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0" role="radiogroup" aria-label="Therapist">
+                {offered.length > 1 && (
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={anyTherapist}
+                    onClick={() => {
+                      setAnyTherapist(true);
+                      setTherapistTouched(true);
+                      if (!selectedTime || !freeAt(clockMinutes(selectedTime)).some((t) => t.id === therapistId)) {
+                        setSelectedTime(null);
+                        setTherapistId('');
+                      }
+                    }}
+                    className={chip(anyTherapist)}
+                  >
+                    Any therapist
+                  </button>
+                )}
                 {roster.filter((t) => !onlyTherapistIds || onlyTherapistIds.includes(t.id) || t.id === therapistId).map((therapist) => (
                   <button
                     key={therapist.id}
                     type="button"
                     role="radio"
-                    aria-checked={therapistId === therapist.id}
-                    onClick={() => { setTherapistId(therapist.id); setTherapistTouched(true); keepTimeIf({ therapistId: therapist.id }); }}
-                    className={chip(therapistId === therapist.id)}
+                    aria-checked={!anyTherapist && therapistId === therapist.id}
+                    onClick={() => { setTherapistId(therapist.id); setAnyTherapist(false); setTherapistTouched(true); keepTimeIf({ therapistId: therapist.id }); }}
+                    className={chip(!anyTherapist && therapistId === therapist.id)}
                   >
                     <span aria-hidden className="h-2.5 w-2.5 rounded-full ring-2 ring-white/70" style={{ background: colorOf(therapist.id) }} />
                     {therapist.name}
@@ -970,11 +1077,14 @@ export function BookSlotSheet({
                 You can still book, but check first.
               </p>
             )}
-            {!therapistId ? (
+            {!therapistId && !anyTherapist ? (
               <p className="rounded-lg bg-[var(--paper)] p-3 text-sm text-[var(--muted)]">Choose a therapist to see free times.</p>
             ) : (
               <>
-                {workingSlots.length === 0 && (
+                {anyTherapist && anySlots.length === 0 && (
+                  <p className="mb-2 rounded-lg bg-[var(--paper)] p-3 text-sm text-[var(--muted)]">Nobody is free this day. Try another day, or choose a therapist to book outside hours.</p>
+                )}
+                {!anyTherapist && workingSlots.length === 0 && (
                   <p className="mb-2 rounded-lg bg-[var(--paper)] p-3 text-sm text-[var(--muted)]">{therapistName ?? 'This therapist'} isn't working this day.</p>
                 )}
                 {dayParts.length > 0 && (
@@ -987,7 +1097,27 @@ export function BookSlotSheet({
                     ))}
                   </div>
                 )}
-                {outsideSlots.length > 0 && (
+                {freeNow.length > 0 && (
+                  <div className="mt-3 rounded-lg bg-[var(--paper)] px-3 py-2.5">
+                    <p className="mb-1.5 text-xs font-medium text-[var(--muted)]">Free at {minutesLabel(clockMinutes(selectedTime!))}</p>
+                    <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Free then">
+                      {freeNow.map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={therapistId === t.id}
+                          onClick={() => setTherapistId(t.id)}
+                          className={`flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-medium ${therapistId === t.id ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]' : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]'}`}
+                        >
+                          <span aria-hidden className="h-2.5 w-2.5 rounded-full" style={{ background: colorOf(t.id) }} />
+                          {t.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {!anyTherapist && outsideSlots.length > 0 && (
                   <div className="mt-3">
                     <button
                       type="button"
@@ -1156,5 +1286,8 @@ export function BookSlotSheet({
     </div>
   );
 }
+
+/** "17:30" as minutes after midnight. */
+const clockMinutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 
 const sectionTitle = 'text-sm font-semibold text-[var(--ink)]';

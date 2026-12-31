@@ -126,6 +126,31 @@ export function getDayStatus(options: GetDayStatusOptions): PublicDayStatus {
   return 'available';
 }
 
+/**
+ * When the front desk is next there to answer a request sent now: null while the clinic is open, else the next day and
+ * time it opens (within two weeks). Closed weekdays, holidays and a midday closure count.
+ */
+export function nextClinicOpening(options: {
+  todayIso: string;
+  nowMinutes: number;
+  closedWeekdays: number[];
+  closedDates: { date: string }[];
+  clinicHours: ClinicHoursInput;
+}): { dateIso: string; minutes: number } | null {
+  const { todayIso, nowMinutes, closedWeekdays, closedDates, clinicHours } = options;
+  for (let i = 0; i <= 14; i++) {
+    const dateIso = addDays(todayIso, i);
+    if (closedWeekdays.includes(new Date(`${dateIso}T00:00:00`).getDay()) || closedDates.some((d) => d.date === dateIso)) continue;
+    const intervals = clinicIntervals(clinicHours, dateIso);
+    if (i === 0) {
+      if (intervals.some((x) => nowMinutes >= x.start && nowMinutes < x.end)) return null;
+      const later = intervals.find((x) => x.start > nowMinutes);
+      if (later) return { dateIso, minutes: later.start };
+    } else if (intervals.length > 0) return { dateIso, minutes: intervals[0].start };
+  }
+  return null;
+}
+
 export type NormalizedPhoneResult =
   | { valid: true; normalized: string; stored: string }
   | { valid: false; error: string };

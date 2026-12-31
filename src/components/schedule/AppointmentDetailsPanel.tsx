@@ -161,6 +161,8 @@ export function AppointmentDetailsPanel({
     patientName: appointment.patientName,
     patientPhone: appointment.patientPhone,
     clinicName: clinic.name,
+    clinicAddress: clinic.address,
+    location: appointment.location,
     scheduledAt: appointment.scheduledAt,
     therapistName,
   };
