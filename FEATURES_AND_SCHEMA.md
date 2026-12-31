@@ -405,7 +405,8 @@ reminder and books nothing. Completing scrolls to the confirmation at the top; *
   Patient page's **Needs attention** (only for a patient seen in the last 90 days, in a clinic with clinical notes on) and
   on the **Session note completed** banner.
 - *Quick note*: wherever a first visit offers "+ Assessment" (visit rows, arrived appointments, the pending-notes sheet, the
-  Visit logged card) a quieter **Quick note** opens the light editor for the same visit.
+  Visit logged card) a quieter **Quick note** opens the light editor for the same visit. In the visit tables (Workspace,
+  Ledger, patient visits) both sit behind one **+ Note ▾** button, with + Feedback beside it, so rows stay short.
 - An assessment started from a session note is linked to the same visit (`linkedVisitId`), so it is dated by that visit.
 - *Opening a note is not an edit.* Both editors compare against `startPayloadRef` / `pickedTherapistRef`, because the starting
   payload and the picked therapist load in either order; without that an untouched note autosaved an empty draft.

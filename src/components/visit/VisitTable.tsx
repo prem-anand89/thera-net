@@ -280,7 +280,7 @@ export function VisitTable({
                   switch (key) {
                     case 'service':
                       return (
-                        <td key={key} className={`${td} ${VISIT_ROW_CELL_BG} min-w-[11rem]`}>
+                        <td key={key} className={`${td} ${VISIT_ROW_CELL_BG} min-w-[8rem]`}>
                           {hasServiceDetails(row.details) && row.details.services.length > 0 ? (
                             <VisitServicesList
                               services={row.details.services}

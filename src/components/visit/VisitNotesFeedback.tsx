@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
-import { pillSmAccent, pillSmAttention, pillSmNeutral } from '@/components/ui';
+import { KebabMenu, menuItem, pillSmAccent, pillSmAttention, pillSmNeutral } from '@/components/ui';
 import type { VisitCardData } from './types';
 
 export const NOTE_STATUS_CELL: Record<
@@ -30,10 +30,13 @@ export const NOTE_STATUS_TEXT_COLOR: Record<'green' | 'amber' | 'slate', string>
 export function VisitNoteLink({
   data,
   inline,
+  compact,
   backTo,
 }: {
   data: VisitCardData;
   inline?: boolean;
+  /** Table rows: one "+ Note" button that opens Assessment or Quick note, so the row stays one line of buttons (owner, 2026-12-31). */
+  compact?: boolean;
   backTo?: PatientProfileBackTarget;
 }) {
   if (!data.canViewNotes) return null;
@@ -70,6 +73,48 @@ export function VisitNoteLink({
   if (!data.needsNote) return null;
   const addCls = data.noteDue === false ? pillSmNeutral : pillSmAttention;
   const addTitle = data.noteDue === false ? 'Add a note for this visit (optional)' : 'Clinical note not started for this visit';
+  if (data.noteTarget === 'assessment' && compact) {
+    return (
+      <KebabMenu
+        trigger={{
+          label: (
+            <>
+              + Note{' '}
+              <span aria-hidden="true" className="text-[10px]">
+                ▾
+              </span>
+            </>
+          ),
+          className: addCls,
+          title: addTitle,
+        }}
+      >
+        {(close) => (
+          <>
+            <Link
+              to="/patients/$patientId/notes/new"
+              params={{ patientId: data.patientId }}
+              search={{ visitId: data.visitId, from: backTo }}
+              className={menuItem}
+              onClick={close}
+            >
+              Assessment
+            </Link>
+            <Link
+              to="/patients/$patientId/notes/new-session"
+              params={{ patientId: data.patientId }}
+              search={{ visitId: data.visitId, from: backTo }}
+              className={menuItem}
+              title="Short note for now; the assessment can be done later"
+              onClick={close}
+            >
+              Quick note
+            </Link>
+          </>
+        )}
+      </KebabMenu>
+    );
+  }
   if (data.noteTarget === 'assessment') {
     return (
       <span className="inline-flex flex-wrap items-center gap-1">
@@ -235,8 +280,9 @@ export function NoteCell({
   onAskForGoogleReview?: () => void;
 }) {
   return (
-    <div className="flex flex-col items-start gap-1">
-      <VisitNoteLink data={data} backTo={backTo} />
+    // Side by side, so a row is no taller than its text; a narrow screen may wrap to two lines.
+    <div className="flex flex-wrap items-start gap-1.5 desktop:flex-nowrap desktop:[&>*]:flex-nowrap">
+      <VisitNoteLink data={data} compact backTo={backTo} />
       <VisitFeedbackLink
         data={data}
         onAskForFeedback={onAskForFeedback}
