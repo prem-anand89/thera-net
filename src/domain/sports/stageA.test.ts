@@ -9,7 +9,7 @@ import { applyConfirmation, manualTicksOf } from './overrides';
 import type { PathwayRecord } from './pathway';
 import { goalSummary } from './goals';
 import { buildPathwayStatus } from './pathwayStatus';
-import { batteryPrintLines, pathwayPrintText } from './printRows';
+import { batteryPrintLines, pathwayPrintLines } from './printRows';
 import { canRecordReinjury, recordReinjury, reinjuryLine, restartPhases, type ReinjuryInput } from './reinjury';
 import { pathwayReminders } from './reminders';
 import { buildPhaseReport } from './report';
@@ -256,11 +256,11 @@ describe('report, timeline and print', () => {
       { measureId: 'speed.505', value: 2.6, grade: 'Pass', preInjury: 2.5 },
       { measureId: 'fitness.shuttle' },
     ]);
-    expect(pathwayPrintText(p)).toBe('Primary ACL reconstruction, right knee · surgery 12/01/26 · phase 3: Running and landing');
+    expect(pathwayPrintLines(p)).toEqual(['Primary ACL reconstruction, right knee · surgery 12/01/26 · phase 3: Running and landing']);
     expect(batteryPrintLines(p)).toEqual([
       'Single hop for distance: R 120 cm, L 150 cm; LSI 80%; landing R fair, L good; pain 2/10',
       '5-0-5 agility: 2.6 s; Pass; before injury 2.5 s',
     ]);
-    expect(pathwayPrintText(emptyPayloadV14())).toBeNull();
+    expect(pathwayPrintLines(emptyPayloadV14())).toEqual([]);
   });
 });

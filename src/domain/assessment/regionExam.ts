@@ -2,6 +2,7 @@
  * Everything one extra exam region holds, taken out together and put back together ("× Lumbar" and its Undo). Each item
  * keeps its place in its list, so Undo restores the lists as they were without undoing anything typed since. Pure.
  */
+import { glideJoint } from './glides';
 import { inferRegionFromFindingName } from './keyFindings';
 import type { AssessmentPayloadV14, ObjectiveV14, RegionKey } from './payload';
 import { pinSlug } from './pins';
@@ -33,7 +34,7 @@ function belongs(key: ListKey, item: unknown, region: RegionKey, mainNames: Read
       return Boolean(r.test?.startsWith(regionPrefix(region)));
     case 'jointMobility':
     case 'muscleLength':
-      return Boolean(r.name) && !mainNames.has(r.name!) && inferRegionFromFindingName(r.name!) === region;
+      return Boolean(r.name) && !mainNames.has(glideJoint(r.name!)) && inferRegionFromFindingName(r.name!) === region;
     default:
       return r.where?.region === region;
   }

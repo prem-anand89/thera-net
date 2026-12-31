@@ -3,6 +3,7 @@ import { useQuickFold } from './QuickView';
 import { Button } from '@/components/Button';
 import { linkChip } from '@/components/ui';
 import { hintItems, type SchoolKey } from '@/domain/assessment/hints';
+import { GLIDES_BY_JOINT } from '@/domain/assessment/glides';
 import { isLegacyMobilityGrade, mobilityTone } from '@/domain/assessment/jointMobilityScale';
 import { BEIGHTON_KEY, isBeightonScore } from '@/domain/assessment/neuroScreen';
 import type {
@@ -235,7 +236,7 @@ export function ObjectiveSection({
   const [openNeuroScreen, setOpenNeuroScreen] = useState(() => hasNeuroScreenData(obj.neuroScreen));
   const [openBeighton, setOpenBeighton] = useState(() => isBeightonScore(obj.beighton));
   const [openSwelling, setOpenSwelling] = useState(() => hasSwellingData(obj.swellingIncision));
-  const [openAnotherRegion, setOpenAnotherRegion] = useState(false);
+  const [addingRegion, setAddingRegion] = useState(false);
   // The Battery's "from the X card" lines: open the card if it is collapsible, then scroll to it.
   const jumpToCard = (cardTestId: string) => {
     if (cardTestId === 'objective-block-swelling') setOpenSwelling(true);
@@ -651,15 +652,15 @@ export function ObjectiveSection({
         />
       )}
 
-      {/* Which region new rows go to: sits right above the cards it controls (only when another region is examined). */}
-      {secondaryRegions.length > 0 && (
+      {/* Which region new rows go to, and another one to examine: right above the cards it controls. */}
+      {(secondaryRegions.length > 0 || (!readOnly && effectiveRegionKey)) && (
         <div
           role="group"
           aria-label="Entering findings for"
           data-testid="objective-entering-region"
-          className="flex flex-wrap items-center gap-1.5 pb-1"
+          className="flex flex-wrap items-center gap-1.5 border-t-2 border-[var(--teal)]/30 py-2.5"
         >
-          <span className="text-xs font-semibold text-[var(--muted)]">Entering findings for:</span>
+          <span className="text-xs font-semibold text-[var(--muted)]">Examining</span>
           {effectiveRegionKey && (
             <ChipButton
               selected={resolvedActiveRegion === effectiveRegionKey}
@@ -670,14 +671,42 @@ export function ObjectiveSection({
             </ChipButton>
           )}
           {secondaryRegions.map((secReg) => (
-            <ChipButton
-              key={secReg}
-              selected={resolvedActiveRegion === secReg}
-              disabled={readOnly}
-              onClick={() => setActiveRegion(secReg)}
-            >
-              {regionLabel(secReg)}
-            </ChipButton>
+            <span key={secReg} className="inline-flex items-center">
+              <ChipButton
+                selected={resolvedActiveRegion === secReg}
+                disabled={readOnly}
+                onClick={() => setActiveRegion(secReg)}
+              >
+                {regionLabel(secReg)}
+              </ChipButton>
+              {!readOnly && (
+                <Button
+                  type="button"
+                  aria-label={`Remove ${regionLabel(secReg)}`}
+                  onClick={() => removeSecondaryRegion(secReg)}
+                  className="inline-flex min-h-7 min-w-7 items-center justify-center text-sm text-[var(--muted)] hover:text-[var(--rust)]"
+                >
+                  ×
+                </Button>
+              )}
+            </span>
+          ))}
+          {!readOnly && (addingRegion ? (
+            <ExamAreaSelect
+              ariaLabel="Add another area"
+              placeholder="Add an area…"
+              className={`${assessmentSelectCls} !w-auto !py-1 !text-xs`}
+              onPick={(pick) => {
+                if (!pick) return;
+                // The area's exam region opens as a tab (once); the area decides which items come first.
+                addSecondaryRegion(pick.region);
+                setActiveRegion(pick.region);
+                setExtraAreas((cur) => (cur.includes(pick.area) ? cur : [...cur, pick.area]));
+                setAddingRegion(false);
+              }}
+            />
+          ) : (
+            <Button type="button" className={revealChipSmCls} onClick={() => setAddingRegion(true)}>+ Another region</Button>
           ))}
         </div>
       )}
@@ -794,20 +823,21 @@ export function ObjectiveSection({
           heading="Joint mobility"
           hint="Kaltenborn 0–6, local accessory motion"
           addLabel="Add a joint"
-          region={effectiveRegion}
+          region={mlRegion}
           complaintSide={complaintSide}
           sideFor={sideFor}
           suggestions={
-            effectiveRegion
+            mlRegion
               ? orderByArea(
-                  JOINT_MOBILITY_BY_REGION[effectiveRegion] ?? [],
-                  effectiveRegion,
+                  JOINT_MOBILITY_BY_REGION[mlRegion] ?? [],
+                  mlRegion,
                   complaintAreas,
                   headFaceProblems,
                   (obj.jointMobility ?? []).map((r) => r.name)
                 )
               : []
           }
+          glides={GLIDES_BY_JOINT}
           grades={JOINT_MOBILITY_GRADES}
           rows={obj.jointMobility ?? []}
           removedNames={removedScaleNames}
@@ -1116,60 +1146,6 @@ export function ObjectiveSection({
         );
       })()}
 
-      {(openAnotherRegion || secondaryRegions.length > 0) && (
-        <Block
-          title="Examined regions"
-          testId="objective-block-another-region"
-          highlighted={isHighlighted('objective-block-another-region')}
-        >
-          <p className="pb-1 text-hint text-[var(--muted)]">
-            ROM, Strength &amp; Special tests share one card each — pick the region above them
-          </p>
-          <div>
-            <FieldRow label="Regions">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {effectiveRegionKey && (
-                  <span className="inline-flex min-h-7 items-center rounded-full border border-[var(--border)] bg-[var(--paper)] px-2.5 py-0.5 text-xs font-medium text-[var(--ink)]">
-                    {regionLabel(effectiveRegionKey)} · main
-                  </span>
-                )}
-                {secondaryRegions.map((secReg) => (
-                  <span
-                    key={secReg}
-                    className="inline-flex min-h-7 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-xs font-medium text-[var(--ink)]"
-                  >
-                    <span>{regionLabel(secReg)}</span>
-                    <Button
-                      type="button"
-                      disabled={readOnly}
-                      aria-label={`Remove ${regionLabel(secReg)}`}
-                      onClick={() => removeSecondaryRegion(secReg)}
-                      className="rounded px-0.5 text-xs leading-none text-[var(--muted)] hover:text-[var(--rust)] disabled:opacity-40"
-                    >
-                      ×
-                    </Button>
-                  </span>
-                ))}
-                <ExamAreaSelect
-                  ariaLabel="Add another area"
-                  placeholder="Add an area…"
-                  disabled={readOnly}
-                  className={`${assessmentSelectCls} !py-1 !text-xs`}
-                  onPick={(pick) => {
-                    if (!pick) return;
-                    // The area's exam region opens as a tab (once); the area decides which items come first.
-                    addSecondaryRegion(pick.region);
-                    setActiveRegion(pick.region);
-                    setExtraAreas((cur) => (cur.includes(pick.area) ? cur : [...cur, pick.area]));
-                    reveal('objective-block-rom');
-                  }}
-                />
-              </div>
-            </FieldRow>
-          </div>
-        </Block>
-      )}
-
       {/* Last Block: More (exam additions strip, Screened toggle, Examination notes, clinical hint) */}
       <Block title="More" testId="objective-block-more">
         <FieldRow label="Add exam">
@@ -1250,24 +1226,10 @@ export function ObjectiveSection({
               disabled={readOnly}
             />
             )}
-            {(!moreExams.folded || openAnotherRegion || secondaryRegions.length > 0) && (
-            <InlinePlusToggle
-              open={openAnotherRegion || secondaryRegions.length > 0}
-              label="Another region"
-              count={secondaryRegions.length}
-              onToggle={() => {
-                if (!openAnotherRegion && secondaryRegions.length === 0) {
-                  reveal('objective-block-another-region');
-                }
-                setOpenAnotherRegion((v) => !v);
-              }}
-              disabled={readOnly}
-            />
-            )}
             {moreExams.folded && (
               <>
                 <Button type="button" onClick={moreExams.open} className={revealChipSmCls}>+ More exams</Button>
-                <span className="text-xs text-[var(--muted)]">joint mobility, functional, neuro, swelling, another region</span>
+                <span className="text-xs text-[var(--muted)]">joint mobility, functional, neuro, swelling</span>
               </>
             )}
           </div>

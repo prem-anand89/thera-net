@@ -14,7 +14,6 @@ import {
 import { NoSignatureHint } from '@/components/NoSignatureHint';
 import { printedRegistrationNo, printedSignature } from '@/domain/documentIdentity';
 import {
-  REFERRING_SOURCE_LABELS,
   type Clinic,
   type ConsultationNote,
   type Patient,
@@ -27,32 +26,9 @@ import { savedLine } from '@/domain/notePrintTitle';
 import { clinicalDateFor } from '@/domain/assessment/clinicalPicture';
 import { dmy } from '@/domain/assessment/sentences/secondary';
 import { hasPrintableBodyMarks, PrintBodyMap } from './PrintBodyMap';
-import { patientAge } from '@/domain/athleteProfile';
-
-function formatSexShort(sex: Patient['sex']): string | null {
-  if (!sex) return null;
-  const s = sex.trim().toLowerCase();
-  if (s === 'male' || s === 'm') return 'M';
-  if (s === 'female' || s === 'f') return 'F';
-  return sex.trim().charAt(0).toUpperCase() + sex.trim().slice(1);
-}
-
-function formatAgeSex(patient: Patient): string {
-  const parts = [
-    patientAge(patient) != null ? String(patientAge(patient)) : null,
-    formatSexShort(patient.sex),
-  ].filter(Boolean);
-  return parts.length > 0 ? parts.join(' · ') : '—';
-}
-
-function resolveReferredBy(patient: Patient, referredBy?: string | null): string {
-  if (referredBy && referredBy.trim()) return referredBy.trim();
-  const base = patient.referringSource ? REFERRING_SOURCE_LABELS[patient.referringSource] : null;
-  const detail = patient.referringSourceDetail?.trim() || null;
-  const parts = [base, detail].filter(Boolean);
-  // Nothing recorded prints a dash, never "Self" — that would state a referral nobody entered.
-  return parts.length > 0 ? parts.join(' — ') : '—';
-}
+import { SportsResultsTable } from './SportsResultsTable';
+import { formatAgeSex } from './patientLine';
+import { PatientStrip } from './PatientStrip';
 
 /** Escapes arbitrary user text for safe embedding inside CSS `content: "..."` strings. */
 function cssContent(value: string): string {
@@ -301,7 +277,7 @@ function ExamTable({
   );
 }
 
-function KeyValueTable({ rows, spaced }: { rows: readonly PrintRow[]; spaced?: boolean }) {
+function KeyValueTable({ rows, spaced, complaintSide }: { rows: readonly PrintRow[]; spaced?: boolean; complaintSide?: 'R' | 'L' }) {
   if (rows.length === 0) return null;
   return (
     // One grid per row (not one table) so each row narrows beside the floated body map and returns to full width
@@ -312,6 +288,15 @@ function KeyValueTable({ rows, spaced }: { rows: readonly PrintRow[]; spaced?: b
       {rows.map((row, idx) => {
         const isContinuation = row.label === '';
         const rowBorder = idx === 0 || isContinuation ? '' : 'border-t border-[var(--border)]/70';
+        // The sport tests take the full width, under the row's own label.
+        if (row.tests?.length) {
+          return (
+            <div key={`${row.label}-${idx}`} className={`${rowBorder} pb-2`}>
+              <div className="pt-1.5 text-[9.5px] font-semibold uppercase tracking-[0.06em] text-[var(--muted)]">{row.label}</div>
+              <SportsResultsTable rows={row.tests} complaintSide={complaintSide} />
+            </div>
+          );
+        }
         return (
           <div
             key={`${row.label}-${idx}`}
@@ -414,6 +399,7 @@ function SectionBlock({
       {section.rows.length > 0 && (
         <KeyValueTable
           rows={section.rows}
+          complaintSide={complaintSide}
           spaced={Boolean(section.examTable && section.examTable.length > 0)}
         />
       )}
@@ -447,6 +433,8 @@ export interface AssessmentPrintDocumentProps {
   includePsychosocial?: boolean;
   /** Print toolbar "Condense normal findings" (default on): normal ROM / 5-of-5 strength rows fold into one line. */
   condenseNormal?: boolean;
+  /** ACL: "9 of 11 criteria met, 2 not tested", counted by the page from every test day. */
+  criteriaLine?: string;
   /** `insurer` inside the insurer packet: leaves out psychosocial, lifestyle, family history, systemic notes. */
   audience?: 'clinical' | 'insurer';
   /** The linked visit's date (YYYY-MM-DD); without it the note prints its own stamped date, or the day it was last saved. */
@@ -472,12 +460,13 @@ export function AssessmentPrintDocument({
   condenseNormal = true,
   audience = 'clinical',
   visitDate,
+  criteriaLine,
 }: AssessmentPrintDocumentProps) {
   const [sigFailed, setSigFailed] = useState(false);
 
   const model = useMemo(
-    () => assessmentPrintModel(payload, { noteId: note.id, audience, includePsychosocial, condenseNormal }),
-    [payload, note.id, audience, includePsychosocial, condenseNormal]
+    () => assessmentPrintModel(payload, { noteId: note.id, audience, includePsychosocial, condenseNormal, criteriaLine }),
+    [payload, note.id, audience, includePsychosocial, condenseNormal, criteriaLine]
   );
   // The day of the assessment, in the clinic's own time zone. A later edit never moves it; it gets its own line.
   const referenceDate = visitDate || clinicalDateFor(note, undefined, clinicTimezone(clinic)) || undefined;
@@ -490,7 +479,6 @@ export function AssessmentPrintDocument({
 
   const dateStr = referenceDate ? dmy(referenceDate) : '';
   const ageSex = formatAgeSex(patient);
-  const referredByText = resolveReferredBy(patient, referredBy);
   const letterheadRegNo = printedRegistrationNo(clinic, null).letterhead;
   const signer = printedSignature(clinic, therapist, 'clinical');
   const sigUrl = signer.imagePath ? publicLogoUrl(signer.imagePath) : null;
@@ -533,7 +521,7 @@ export function AssessmentPrintDocument({
       break-before: avoid;
       page-break-before: avoid;
     }
-    .ap-summary, .ap-bodymap, .ap-rf, .ap-sign, .ap-mx tr, .ap-kv > div {
+    .ap-summary, .ap-bodymap, .ap-rf, .ap-sign, .ap-mx tr, .ap-kv > div:not(:has(table)) {
       break-inside: avoid;
       page-break-inside: avoid;
     }
@@ -651,38 +639,7 @@ export function AssessmentPrintDocument({
         )}
 
         {/* 5-column patient strip */}
-        <dl className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2 border-y border-[var(--border)] bg-[var(--paper)] px-3.5 py-2.5 text-[11px] sm:grid-cols-5 print:grid-cols-5">
-          <div>
-            <dt className="text-[8.5px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
-              Patient
-            </dt>
-            <dd className="mt-0.5 font-semibold text-[var(--ink)]">{patient.name}</dd>
-          </div>
-          <div>
-            <dt className="text-[8.5px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
-              Age / sex
-            </dt>
-            <dd className="mt-0.5 font-semibold text-[var(--ink)]">{ageSex}</dd>
-          </div>
-          <div>
-            <dt className="text-[8.5px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
-              Patient ID
-            </dt>
-            <dd className="mt-0.5 font-semibold tabular-nums text-[var(--ink)]">{patient.mrno}</dd>
-          </div>
-          <div>
-            <dt className="text-[8.5px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
-              Referred by
-            </dt>
-            <dd className="mt-0.5 font-semibold text-[var(--ink)]">{referredByText}</dd>
-          </div>
-          <div>
-            <dt className="text-[8.5px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
-              Therapist
-            </dt>
-            <dd className="mt-0.5 font-semibold text-[var(--ink)]">{therapist?.name ?? '—'}</dd>
-          </div>
-        </dl>
+        <PatientStrip patient={patient} referredBy={referredBy} therapistName={therapist?.name} />
 
         {/* Owner, 2026-11-27: the body map floats top right; the summary card beside it is only as tall as its content,
             and when it is short the Chief complaint section starts right under it, beside the map. A long card simply

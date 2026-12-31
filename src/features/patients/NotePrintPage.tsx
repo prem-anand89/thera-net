@@ -19,6 +19,7 @@ import { PAYLOAD_VERSION_V14 } from '@/domain/assessment/payload';
 import { notePrintTitle, savedLine } from '@/domain/notePrintTitle';
 import { clinicalDateFor } from '@/domain/assessment/clinicalPicture';
 import { printablePayload } from '@/domain/assessment/printModel';
+import { noteCriteriaLine } from '@/domain/sports/noteReport';
 import { upcastToV14 } from '@/domain/assessment/upcast';
 import { AssessmentPrintDocument } from './assessment/print/AssessmentPrintDocument';
 import { hasPrintableBodyMarks } from './assessment/print/PrintBodyMap';
@@ -89,6 +90,7 @@ export function NoteContent({
   condenseNormal = true,
   audience = 'clinical',
   visitDate,
+  criteriaLine,
 }: {
   note: ConsultationNote;
   patient: Patient;
@@ -109,6 +111,8 @@ export function NoteContent({
   audience?: 'clinical' | 'insurer';
   /** The linked visit's date (YYYY-MM-DD), when known: the date the note prints. */
   visitDate?: string;
+  /** ACL: how many criteria are met, counted from every test day. */
+  criteriaLine?: string;
 }) {
   // A clinical record is signed by the treating therapist: their own signature, or a blank line — never the clinic's
   // (documentIdentity.ts, owner 2026-11-26).
@@ -138,6 +142,7 @@ export function NoteContent({
         condenseNormal={condenseNormal}
         audience={audience}
         visitDate={visitDate}
+        criteriaLine={criteriaLine}
       />
     );
   }
@@ -487,6 +492,20 @@ export function NotePrintPage() {
   );
   const noteDate = note ? visit?.visitDate || clinicalDateFor(note, undefined, clinicTimezone(clinic)) : '';
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
+  // Only an ACL note needs the other visits: its criteria are counted from every test day.
+  const aclNote = Boolean(note?.assessmentPayload?.pathway);
+  const aclNotes = useLiveQuery(
+    () => (aclNote && note && repos.consultationNotes.listByPatient ? repos.consultationNotes.listByPatient(clinic.id, note.patientId) : Promise.resolve([])),
+    [aclNote, clinic.id, note?.patientId]
+  );
+  const aclVisits = useLiveQuery(
+    () => (aclNote && note ? repos.visits.list({ clinicId: clinic.id, patientId: note.patientId }) : Promise.resolve([])),
+    [aclNote, clinic.id, note?.patientId]
+  );
+  const criteriaLine = useMemo(
+    () => (aclNote ? noteCriteriaLine({ note: note ?? undefined, notes: aclNotes, visits: aclVisits, timezone: clinicTimezone(clinic) }) : undefined),
+    [aclNote, note, aclNotes, aclVisits, clinic]
+  );
   const referringSources = useLiveQuery(
     () => repos.referringSourceCatalog.list(clinic.id),
     [clinic.id]
@@ -676,6 +695,7 @@ export function NotePrintPage() {
         includePsychosocial={includePsychosocial}
         condenseNormal={condenseNormal}
         visitDate={visit?.visitDate}
+        criteriaLine={criteriaLine}
       />
     </div>
   );

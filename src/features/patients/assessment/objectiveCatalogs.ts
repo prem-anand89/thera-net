@@ -1,3 +1,4 @@
+import { HAND_BEHIND_BACK } from '@/domain/assessment/handBehindBack';
 import { KALTENBORN_GRADES } from '@/domain/assessment/jointMobilityScale';
 import type { RegionKey } from '@/domain/assessment/payload';
 
@@ -287,7 +288,7 @@ export const ROM_MORE_BY_REGION: Readonly<Record<string, readonly string[]>> = {
   'Cervical Spine': ['Upper cervical flexion (nod)', 'Protraction', 'Retraction'],
   'Thoracic Spine': ['Lateral flexion (L)', 'Lateral flexion (R)'],
   'Lumbar Spine': ['Fingertip to floor (cm)'],
-  Shoulder: ['External rotation at 90° abduction', 'Internal rotation at 90° abduction', 'Scaption'],
+  Shoulder: [HAND_BEHIND_BACK, 'External rotation at 90° abduction', 'Internal rotation at 90° abduction', 'Scaption'],
   'Wrist / Hand': ['MCP flexion', 'PIP flexion', 'DIP flexion', 'Thumb abduction', 'Thumb flexion (MCP)', 'Thumb flexion (IP)'],
   Knee: ['Tibial internal rotation', 'Tibial external rotation'],
   'Ankle / Foot': ['Knee to wall (cm)', 'Great toe extension', 'Great toe flexion'],

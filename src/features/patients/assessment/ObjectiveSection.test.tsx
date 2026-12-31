@@ -815,7 +815,7 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
       '+ Shoulder / Scapula · neighbour',
     ]);
     fireEvent.click(within(strip).getByRole('button', { name: '+ Hip / Pelvis · secondary' }));
-    expect(screen.getByTestId('objective-block-another-region')).toBeTruthy();
+    expect(screen.getByTestId('objective-entering-region')).toBeTruthy();
     expect(within(strip).queryByRole('button', { name: '+ Hip / Pelvis · secondary' })).toBeNull();
     unmountMulti();
 
