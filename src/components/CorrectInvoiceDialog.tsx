@@ -12,7 +12,7 @@ import { toFriendlyMessage } from '@/lib/errors';
 import { btnPrimary, btnSecondary, ErrorNote, Field, inputCls } from '@/components/ui';
 
 /**
- * "Correct this invoice": the whole fix for a wrong date, therapist, note or a missed day, in one place. It voids the
+ * "Fix a wrong visit": the whole fix for a wrong date, therapist, note or a missed day, in one place. It voids the
  * invoice (the number stays in the series, marked VOID; money already received stays recorded), then lists the same
  * visits so each can be edited, and finally bills those visits again together on a new invoice. It only strings together
  * what already exists (void, edit a visit, give a bill); nothing here skips the server's rules.
@@ -90,7 +90,7 @@ export function CorrectInvoiceDialog({
         {visitIds === null ? (
           <>
             <h2 id="correct-invoice-title" className="text-sm font-semibold text-[var(--ink)]">
-              Correct invoice {invoice.invoiceNo}
+              Fix a wrong visit on {invoice.invoiceNo}
             </h2>
             <p className="text-sm text-[var(--ink)]">Use this when a date, the therapist, a note or a day is wrong or missing. It takes three steps:</p>
             <ol className="list-decimal space-y-1 pl-5 text-sm text-[var(--ink)]">

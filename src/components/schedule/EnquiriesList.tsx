@@ -1,5 +1,5 @@
 import { Fragment, useState } from 'react';
-import { inputCls, linkChip, pillSmAccent, pillSmNeutral, pillSmPrimary, segOption, segTrack } from '@/components/ui';
+import { inputCls, KebabMenu, linkChip, menuItem, Pill, pillSmAccent, pillSmNeutral, pillSmPrimary, segOption, segTrack } from '@/components/ui';
 import type { AppointmentRequest } from '@/domain/types';
 import { ageLabel, awaitingWants, isPastDay, type AgeClass } from '@/domain/awaiting';
 import {
@@ -20,6 +20,8 @@ import {
   type EnquiryTab,
 } from '@/domain/enquiry';
 import { telHref } from '@/lib/pdfShare';
+import { IconPhone } from '@/components/StatIcons';
+import { useMediaQuery } from '@/components/useMediaQuery';
 import { EnquiryStatusChip } from './EnquiryStatusChip';
 import { OnlineTag } from './RequestsInbox';
 
@@ -69,8 +71,8 @@ function closedDay(closedAt: string, zone?: string): string {
  * Enquiries: everyone who asked for an appointment or asked a question. One list with Open / Booked / Closed tabs, shared
  * by the Workspace card, the full page and the Schedule panel. An open row has Call, WhatsApp, Update (what happened) and Book;
  * the filled one is Book for an appointment request and Update for a general enquiry. Closed rows show why and can be
- * reopened (unless they were booked). `table` spreads each row into columns from iPad up; phones and the narrow Schedule
- * panel stack the same parts.
+ * reopened (unless they were booked). `table` spreads each row into columns from iPad up; phones, the narrow Schedule
+ * panel and the Workspace card on a computer show `EnquiryCard`s.
  */
 export function EnquiriesList({
   requests,
@@ -116,7 +118,7 @@ export function EnquiriesList({
   countryCode?: string;
   /** The full page: filters, search, and "Show 20 more" paging (no cap on the open list). */
   full?: boolean;
-  /** Columns from iPad up. On for the full page; the Workspace card turns it on too. */
+  /** Columns from iPad up. On for the full page; the Workspace card turns it on where it has the page's full width. */
   table?: boolean;
   /** False when this number belongs to a patient who asked not to be messaged. */
   canMessage?: (request: AppointmentRequest) => boolean;
@@ -127,6 +129,8 @@ export function EnquiriesList({
   /** Clock for the age cues (epoch ms); tests inject it. */
   now?: number;
 }) {
+  const phone = useMediaQuery('(max-width: 743px)');
+  const Row = table && !phone ? EnquiryRow : EnquiryCard;
   const [tab, setTab] = useState<EnquiryTab>('open');
   const counts: Record<EnquiryTab, number> = {
     open: requests.filter((r) => r.status === 'pending').length,
@@ -192,7 +196,7 @@ export function EnquiriesList({
                 <span className="font-num font-medium tabular-nums text-[var(--muted)]">{shown.filter((r) => groupOf(r) === groupOf(request)).length}</span>
               </li>
             )}
-            <EnquiryRow
+            <Row
               request={request}
               tab={tab}
               today={today}
@@ -208,7 +212,6 @@ export function EnquiriesList({
               onUpdate={onUpdate}
               onReopen={onReopen}
               onHistory={onHistory}
-              table={table}
             />
             </Fragment>
           ))}
@@ -236,24 +239,7 @@ export function EnquiriesList({
   );
 }
 
-function EnquiryRow({
-  request,
-  tab,
-  today,
-  now,
-  zone,
-  therapist,
-  source,
-  bookedNote,
-  appointmentLabel,
-  canMessage,
-  onBook,
-  onMessage,
-  onUpdate,
-  onReopen,
-  onHistory,
-  table,
-}: {
+interface RowProps {
   request: AppointmentRequest;
   tab: EnquiryTab;
   today: string;
@@ -269,8 +255,119 @@ function EnquiryRow({
   onUpdate: (request: AppointmentRequest) => void;
   onReopen: (request: AppointmentRequest) => void;
   onHistory?: (request: AppointmentRequest) => void;
-  table: boolean;
-}) {
+}
+
+/** "Appointment, Fri, 6 Nov, with Asha", "Question about fees": the one line that says why they got in touch. */
+function wantsText(request: AppointmentRequest, today: string): string {
+  if (enquiryKind(request) === 'general') {
+    const topic = topicLabel(request.topic);
+    return topic ? `Question about ${topic.toLowerCase()}` : KIND_LABEL.general;
+  }
+  const wants = awaitingWants(request, today);
+  return request.preferredDate || request.preferredTimeText ? wants : `Appointment, ${wants.toLowerCase()}`;
+}
+
+/**
+ * One enquiry where there is no room for columns: who and since when, what they want, a quiet line of notes, then the
+ * number to call, WhatsApp and the one thing to do next. The other actions are under the ⋮.
+ */
+function EnquiryCard({ request, tab, today, now, zone, therapist, bookedNote, appointmentLabel, canMessage, onBook, onMessage, onUpdate, onReopen, onHistory }: RowProps) {
+  const open = tab === 'open';
+  const status = enquiryStatus(request, today);
+  const age: AgeClass = open && status.tone === 'new' ? rowUrgency(request, today, now) : 'normal';
+  const lead = primaryAction(request);
+  const quiet = [request.notes, open ? contactLine(request, now) : null, open ? request.lastContactNote : null].filter(Boolean).join(' · ');
+  const others = [
+    ...(open ? [lead === 'book' ? { label: 'Update', act: onUpdate } : { label: 'Book', act: onBook }] : []),
+    ...(!open && onHistory && enquiryStage(request) === 'contacted' ? [{ label: 'Contact history', act: onHistory }] : []),
+  ];
+  const ended = [request.closedAt && shortDay(closedDay(request.closedAt, zone)), request.closedNote].filter(Boolean).join(' · ');
+  return (
+    <li className="px-4 py-3 sm:px-5">
+      <div className="flex min-h-7 items-center gap-2">
+        <span className="min-w-0 break-words font-display text-sm font-semibold text-[var(--ink)]">{request.name}</span>
+        <OnlineTag request={request} />
+        <span className="ml-auto shrink-0">
+          {!open || status.tone === 'new' ? (
+            <span data-age={age} className={age === 'normal' ? 'text-xs text-[var(--muted)]' : `text-xs font-medium ${age === 'rust' ? 'text-[var(--rust-text)]' : 'text-[var(--amber-strong)]'}`}>
+              {age === 'normal' ? '' : 'Waiting '}
+              {age === 'normal' ? ageLabel(request.createdAt, now) : ageLabel(request.createdAt, now).replace(/ ago$/, '')}
+            </span>
+          ) : (
+            <Pill tone={status.tone === 'overdue' ? 'rust' : status.tone === 'due' ? 'amber' : 'slate'}>{status.label}</Pill>
+          )}
+        </span>
+        {others.length > 0 && (
+          <span className="-my-1.5 -mr-3 shrink-0">
+            <KebabMenu ariaLabel={`More for ${request.name}`}>
+              {(close) =>
+                others.map(({ label, act }) => (
+                  <button
+                    key={label}
+                    type="button"
+                    className={menuItem}
+                    onClick={() => {
+                      close();
+                      act(request);
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))
+              }
+            </KebabMenu>
+          </span>
+        )}
+      </div>
+      <p className={`mt-0.5 break-words text-sm ${open && isPastDay(request, today) ? 'font-medium text-[var(--amber-strong)]' : 'text-[var(--ink)]'}`}>
+        {wantsText(request, today)}
+        {therapist && enquiryKind(request) !== 'general' ? `, with ${therapist}` : ''}
+      </p>
+      {quiet && <p className="mt-0.5 break-words text-xs text-[var(--muted)]">{quiet}</p>}
+      {open && bookedNote && <p className="mt-0.5 text-xs font-medium text-[var(--teal-strong)]">{bookedNote}</p>}
+      {tab === 'booked' && <p className="mt-0.5 text-sm text-[var(--ink)]">{appointmentLabel ?? 'Booked'}</p>}
+      {tab === 'closed' && (
+        <p className="mt-0.5 text-xs text-[var(--muted)]">
+          <span className={request.closedReason === 'lapsed' ? 'text-[var(--amber-strong)]' : 'text-[var(--ink)]'}>{closeReasonLabel(request.closedReason)}</span>
+          {ended && ` · ${ended}`}
+        </p>
+      )}
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <a
+          href={telHref(request.phone)}
+          onClick={open ? () => onUpdate(request) : undefined}
+          aria-label={`Call ${request.name}`}
+          className={`${contactPill} inline-flex items-center gap-1 text-[var(--teal)] hover:border-[var(--teal)]`}
+        >
+          <IconPhone className="h-3.5 w-3.5" />
+          <span className="font-num tabular-nums">{request.phone}</span>
+        </a>
+        {open && canMessage && (
+          <button type="button" aria-label={`WhatsApp ${request.name}`} className={`${contactPill} text-[var(--moss)] hover:border-[var(--moss)]`} onClick={() => onMessage(request)}>
+            WhatsApp
+          </button>
+        )}
+        {open && (
+          <button
+            type="button"
+            className={`${pillSmPrimary} ml-auto`}
+            aria-label={`${lead === 'book' ? 'Book' : 'Update'} ${request.name}`}
+            onClick={() => (lead === 'book' ? onBook : onUpdate)(request)}
+          >
+            {lead === 'book' ? 'Book' : 'Update'}
+          </button>
+        )}
+        {tab === 'closed' && !request.appointmentId && (
+          <button type="button" className={`${pillSmAccent} ml-auto`} aria-label={`Reopen ${request.name}`} onClick={() => onReopen(request)}>
+            Reopen
+          </button>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function EnquiryRow({ request, tab, today, now, zone, therapist, source, bookedNote, appointmentLabel, canMessage, onBook, onMessage, onUpdate, onReopen, onHistory }: RowProps) {
   const general = enquiryKind(request) === 'general';
   const open = tab === 'open';
   const contacted = enquiryStage(request) === 'contacted';
@@ -278,35 +375,26 @@ function EnquiryRow({
   // Once there is a reminder or a contact, the status chip carries the colour and the age goes quiet.
   const age: AgeClass = enquiryStatus(request, today).tone === 'new' ? urgency : 'normal';
   const last = contactLine(request, now);
-  const topic = topicLabel(request.topic);
   const lead = primaryAction(request);
-  /** Placement: `phone` is the order (and width) when stacked; in the table each part is simply the next column. */
-  const at = (phone: string) => `min-w-0 ${phone} ${table ? 'tab:order-none tab:col-span-1' : ''}`;
   const muted = 'text-xs text-[var(--muted)]';
 
   return (
-    <li className={`grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 px-4 py-2.5 sm:px-5 ${table ? TABLE_COLS : ''} ${AGE_STRIPE[urgency]}`}>
-      <div className={at('order-1')}>
+    <li className={`grid px-4 py-2.5 sm:px-5 ${TABLE_COLS} ${AGE_STRIPE[urgency]}`}>
+      <div className="min-w-0">
         <div className="break-words font-display text-sm font-medium text-[var(--ink)]">{request.name}</div>
         <div className={`font-num tabular-nums ${muted}`}>{request.phone}</div>
       </div>
 
-      <div className={`${at('order-3 col-span-2')} text-sm text-[var(--ink)]`}>
+      <div className="min-w-0 text-sm text-[var(--ink)]">
         <div>
-          {general ? (
-            topic ? `Question about ${topic.toLowerCase()}` : KIND_LABEL.general
-          ) : (
-            <>
-              <span className={open && isPastDay(request, today) ? 'font-medium text-[var(--amber-strong)]' : undefined}>{request.preferredDate || request.preferredTimeText ? awaitingWants(request, today) : `Appointment, ${awaitingWants(request, today).toLowerCase()}`}</span>
-              {therapist ? `, with ${therapist}` : ''}
-            </>
-          )}
+          <span className={open && !general && isPastDay(request, today) ? 'font-medium text-[var(--amber-strong)]' : undefined}>{wantsText(request, today)}</span>
+          {!general && therapist ? `, with ${therapist}` : ''}
         </div>
         {request.notes && <div className={`break-words ${muted}`}>{request.notes}</div>}
         {open && bookedNote && <div className="text-xs font-medium text-[var(--teal-strong)]">{bookedNote}</div>}
       </div>
 
-      <div className={`${at('order-2')} text-right text-xs ${table ? 'tab:text-left' : ''}`}>
+      <div className="min-w-0 text-xs">
         <span data-age={age} className={`whitespace-nowrap ${AGE_CHIP[age]}`}>
           {ageLabel(request.createdAt, now)}
         </span>
@@ -315,7 +403,7 @@ function EnquiryRow({
         </div>
       </div>
 
-      <div className={`${at('order-4 col-span-2')} flex flex-wrap items-center gap-x-2 gap-y-0.5 ${table ? 'tab:flex-col tab:items-start' : ''}`}>
+      <div className="flex min-w-0 flex-col items-start gap-y-0.5">
         {open && (
           <>
             <EnquiryStatusChip request={request} today={today} />
@@ -333,7 +421,7 @@ function EnquiryRow({
         )}
       </div>
 
-      <div className={`${at('order-5')} flex flex-wrap items-center gap-1.5 self-center`}>
+      <div className="min-w-0 flex flex-wrap items-center gap-1.5 self-center">
         <a href={telHref(request.phone)} onClick={open ? () => onUpdate(request) : undefined} aria-label={`Call ${request.name}`} className={`${contactPill} text-[var(--teal)] hover:border-[var(--teal)]`}>
           Call
         </a>
@@ -344,7 +432,7 @@ function EnquiryRow({
         )}
       </div>
 
-      <div className={`${at('order-6')} flex flex-wrap items-center justify-end gap-1.5 self-center`}>
+      <div className="min-w-0 flex flex-wrap items-center justify-end gap-1.5 self-center">
         {open && (
           <>
             <button type="button" className={lead === 'update' ? pillSmPrimary : pillSmAccent} aria-label={`Update ${request.name}`} onClick={() => onUpdate(request)}>

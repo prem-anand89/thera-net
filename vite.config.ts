@@ -1,9 +1,11 @@
 import { defineConfig } from 'vitest/config';
+import type { Plugin } from 'vite';
+import { billPageHtml } from './src/lib/billPageHtml';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import path from 'node:path';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 
 const appVersion = (JSON.parse(readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')) as { version: string }).version;
@@ -18,12 +20,30 @@ function buildId(): string {
   }
 }
 
+/**
+ * dist/b.html: the app under the words a patient should see. WhatsApp previews a bill link (/b/…) from the page's own head
+ * and runs no scripts, so without this it would describe the app. vercel.json serves it for /b/.
+ */
+function billPageHead(): Plugin {
+  return {
+    name: 'bill-page-head',
+    apply: 'build',
+    enforce: 'post',
+    closeBundle() {
+      const index = path.resolve(__dirname, 'dist/index.html');
+      if (!existsSync(index)) return;
+      writeFileSync(path.resolve(__dirname, 'dist/b.html'), billPageHtml(readFileSync(index, 'utf8')));
+    },
+  };
+}
+
 export default defineConfig({
   // Shown in the account menu footer ("TheraNet v2.1.0 · abc1234") and the update banner.
   define: { __APP_VERSION__: JSON.stringify(appVersion), __APP_BUILD__: JSON.stringify(buildId()) },
   plugins: [
     react(),
     tailwindcss(),
+    billPageHead(),
     VitePWA({
       // The app registers /sw.js itself (src/app/registerServiceWorker.ts):
       // new versions wait for the user instead of reloading tabs.

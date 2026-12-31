@@ -14,12 +14,12 @@ const LAST_ERROR_TIME_KEY = 'thera_last_error_time';
 
 /**
  * The page path with anything identifying removed: no query string or hash, patient and other ids replaced, and the
- * single-use tokens in /f/ (feedback), /p/ (patient page) and /book/ links hidden.
+ * single-use tokens in /f/ (feedback), /p/ (patient page), /b/ (bill) and /book/ links hidden.
  */
 export function sanitizeUrl(path: string): string {
   const noQuery = path.split(/[?#]/)[0];
   return noQuery
-    .replace(/^\/(f|p)\/[^/]+/, '/$1/[token]')
+    .replace(/^\/(f|p|b)\/[^/]+/, '/$1/[token]')
     .replace(/^\/book\/[^/]+/, '/book/[clinic]')
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '[id]');
 }
@@ -41,7 +41,7 @@ export function scrubText(text: string): string {
   return (clean + (frames < 0 ? '' : text.slice(frames)))
     .replace(/\beyJ[\w-]+\.[\w-]+(?:\.[\w-]*)?/g, '[token]')
     .replace(/(https?:\/\/[^\s?#)"']+)[?#][^\s)"']*/g, '$1')
-    .replace(/\/(f|p)\/[^/?#\s)"']+/g, '/$1/[token]')
+    .replace(/\/(f|p|b)\/[^/?#\s)"']+/g, '/$1/[token]')
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '[id]')
     .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '[email]')
     .replace(/[+(]?\d[\d ()-]{7,}\d/g, (m) => (m.replace(/\D/g, '').length >= 10 && !/^\d{4}-\d{2}-\d{2}\b/.test(m) ? '[number]' : m));

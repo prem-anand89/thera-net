@@ -2,22 +2,21 @@ import { INSURANCE_PAYMENT_NOTE, invoiceModeLabel } from '@/domain/invoicePaymen
 import { useDialogBehavior } from '@/components/dialogBehavior';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { syncStatus } from '@/sync/status';
-import { Link } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type {
   ConsultationNote,
   Invoice,
   InvoiceClinicalSnapshot,
-  InvoiceLineItem,
   PaymentMethod,
   PaymentMode,
 } from '@/domain/types';
 import type { CoreAssessmentPayload } from '@/domain/coreAssessment';
-import { btnPrimary, btnSecondary, inputCls, ErrorNote, Field } from '@/components/ui';
+import { btnPrimary, btnSecondary, ErrorNote, filterChip, segOption, segTrack } from '@/components/ui';
 import { notify } from '@/lib/notify';
 import { invoiceService, paymentService, repos } from '@/services';
 import { toFriendlyMessage } from '@/lib/errors';
 import { INVOICE_PAYMENT_MODES } from '@/domain/paymentMethods';
+import { BillReadyActions } from '@/features/invoices/BillReadyActions';
 import { usePermissions } from '@/app/usePermissions';
 import { ClinicAddressPrompt } from '@/components/ClinicAddressPrompt';
 import { admissionBlockFor, admissionRows, pickReferralNote, placeOfServiceFor, placeOfServiceLabel, treatmentsFor } from '@/domain/invoiceClinical';
@@ -101,17 +100,6 @@ export function IssueInvoiceDialog({
   const [issuedInvoice, setIssuedInvoice] = useState<Invoice | null>(null);
   const [statusProblem, setStatusProblem] = useState(false);
 
-  // 'form' -> fill in payment mode/clinical details; 'review' -> a preview
-  // of exactly what will be issued, computed via the same line-item build
-  // issueForVisits itself uses (invoiceService.previewLineItems), so this
-  // never drifts from what actually gets issued. No server write happens
-  // until "Confirm & issue" from the review step.
-  const [step, setStep] = useState<'form' | 'review'>('form');
-  const [preview, setPreview] = useState<{
-    lineItems: InvoiceLineItem[];
-    totalPaise: number;
-  } | null>(null);
-
   // Clinical pre-fill (1.4) — degrades silently to empty fields whenever
   // the source data isn't cached locally (e.g. an offline device that
   // never synced this patient's notes); it never blocks issuance either
@@ -177,10 +165,22 @@ export function IssueInvoiceDialog({
   // paid must not default to "Collected now": that would record the whole rest as received today.
   const pickedOutstandingPaise = picked ? picked.reduce((n, r) => n + Math.max(0, r.billPaise - r.paidPaise), 0) : 0;
   const liveVisitIds = combining ? picked.map((r) => r.id) : (target.visitIds ?? [target.visitId]);
-  // The list is live (a sync can add or bill a visit meanwhile): once reviewed, the bill is exactly what was reviewed.
-  const [reviewedIds, setReviewedIds] = useState<string[] | null>(null);
-  const visitIds = reviewedIds ?? liveVisitIds;
+  // While the bill is being made the list no longer moves (a sync can add or bill a visit meanwhile).
+  const [givingIds, setGivingIds] = useState<string[] | null>(null);
+  const visitIds = givingIds ?? liveVisitIds;
   const visitIdsKey = visitIds.join(',');
+  // The lines the bill will carry, from the same build the issuing uses, so what is shown never drifts from what is
+  // issued. Kept with the visits it is for: until it matches the ticked ones the bill can't be given.
+  const previewed = useLiveQuery(
+    () =>
+      invoiceService.previewLineItems(visitIds).then(
+        (lines) => ({ key: visitIdsKey, lines, problem: null }),
+        (e: unknown) => ({ key: visitIdsKey, lines: null, problem: toFriendlyMessage(e) })
+      ),
+    [visitIdsKey]
+  );
+  const preview = previewed?.key === visitIdsKey ? previewed.lines : null;
+  const previewProblem = previewed?.key === visitIdsKey ? previewed.problem : null;
   const visits = useLiveQuery(
     // A visit taken by another bill meanwhile: nothing to pre-fill from, and the review step reports it.
     () => invoiceService.visitsOnInvoice(visitIds).catch(() => []),
@@ -314,21 +314,6 @@ export function IssueInvoiceDialog({
     };
   }
 
-  async function goToReview() {
-    setBusy(true);
-    setError(null);
-    try {
-      const { lineItems, totalPaise } = await invoiceService.previewLineItems(liveVisitIds);
-      setPreview({ lineItems, totalPaise });
-      setReviewedIds(liveVisitIds);
-      setStep('review');
-    } catch (e) {
-      setError(toFriendlyMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function recordPaymentStatus(invoice: Invoice) {
     // Safe direction first: an invoice with no status row reads as PAID, so mark
     // it outstanding before anything that can fail. If recording the cash then
@@ -362,6 +347,7 @@ export function IssueInvoiceDialog({
   async function issue() {
     setBusy(true);
     setError(null);
+    setGivingIds(visitIds);
     try {
       const invoice =
         visitIds.length > 1
@@ -377,10 +363,25 @@ export function IssueInvoiceDialog({
       setIssued({ invoiceId: invoice.id, invoiceNo: invoice.invoiceNo });
     } catch (e) {
       setError(toFriendlyMessage(e));
+      setGivingIds(null);
     } finally {
       setBusy(false);
     }
   }
+
+  const [showDetails, setShowDetails] = useState(false);
+  const waiting = !preview || clinicalLoading || recordedPayments === undefined || (offer && suggestions === undefined);
+  // What will print in the bill's details, said while they are folded: an issued bill can't take back its number.
+  const detailsLine = hasClinicalContent(fields)
+    ? [
+        placeOfServiceLabel({ placeOfService: fields.placeOfService, locations: fields.locations }),
+        fields.treatmentPerformed.trim(),
+        fields.diagnosis.trim(),
+        fields.referringPhysician.trim(),
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : 'Optional';
 
   return (
     <div className="fixed inset-0 z-[60] flex items-end justify-center bg-[var(--ink)]/40 sm:items-center sm:p-4">
@@ -392,16 +393,16 @@ export function IssueInvoiceDialog({
       >
         {issued ? (
           <>
-            <h2 id="issue-invoice-title" className="text-sm font-semibold text-[var(--ink)]">
-              Invoice issued
-            </h2>
-            <p className="text-sm text-[var(--ink)]">
-              Invoice {issued.invoiceNo} issued for {target.patientLabel}.
-            </p>
+            <div>
+              <h2 id="issue-invoice-title" className="text-sm font-semibold text-[var(--ink)]">
+                Bill {issued.invoiceNo} is ready
+              </h2>
+              <p className="text-sm text-[var(--muted)]">{target.patientLabel}</p>
+            </div>
             {statusProblem && (
               <div role="alert" className="space-y-2 rounded-lg border border-[var(--amber)]/50 bg-[var(--amber-light,var(--paper))] p-3 text-sm text-[var(--ink)]">
                 <p>
-                  The invoice was issued, but the payment could not be recorded, so it may still show as
+                  The bill was made, but the payment could not be recorded, so it may still show as
                   unpaid. Tap Retry to record it.
                 </p>
                 <button type="button" className={btnSecondary} disabled={busy} onClick={() => void retryPaymentStatus()}>
@@ -409,162 +410,27 @@ export function IssueInvoiceDialog({
                 </button>
               </div>
             )}
-            <div className="flex justify-end gap-2">
-              <Link
-                to="/invoices/$invoiceId/print"
-                params={{ invoiceId: issued.invoiceId }}
-                search={{ from: returnTo }}
-                className={btnSecondary}
-              >
-                Print
-              </Link>
-              <button type="button" className={btnPrimary} onClick={onClose}>
-                {statusProblem ? 'Close anyway' : 'Done'}
-              </button>
-            </div>
+            <BillReadyActions invoiceId={issued.invoiceId} returnTo={returnTo} doneLabel={statusProblem ? 'Close anyway' : 'Done'} onDone={onClose} />
           </>
-        ) : step === 'review' ? (
+        ) : (
           <>
-            <h2 id="issue-invoice-title" className="text-sm font-semibold text-[var(--ink)]">
-              Review before issuing
-            </h2>
+            <div>
+              <h2 id="issue-invoice-title" className="text-sm font-semibold text-[var(--ink)]">
+                Give bill
+              </h2>
+              <p className="text-sm text-[var(--muted)]">
+                {target.patientLabel} · {combining ? `${picked.length} visits` : target.serviceLabel}
+                {!combining && target.isPackage && ', all sessions of this package'}
+              </p>
+            </div>
             {notSynced && (
               <p
                 data-testid="invoice-wait-synced-tip"
                 className="rounded-lg border border-[var(--amber)]/40 bg-[var(--amber-light,var(--paper))] px-3 py-2 text-xs text-[var(--amber-strong)]"
               >
-                Visits save offline, but invoice numbers need a connection — wait for Synced before issuing.
+                Visits save offline, but bill numbers need a connection. Wait for Synced before giving the bill.
               </p>
             )}
-            <p className="text-sm text-[var(--muted)]">{target.patientLabel}</p>
-
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-[var(--border)] text-left text-xs uppercase tracking-wide text-[var(--muted)]">
-                  <th className="py-1.5">Service</th>
-                  <th className="py-1.5">Sessions</th>
-                  <th className="py-1.5 text-right">Amount</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(preview?.lineItems ?? []).map((li, i) => (
-                  <tr key={i} className="border-b border-[var(--border)] align-top">
-                    <td className="py-1.5 font-medium text-[var(--ink)]">
-                      {li.serviceName}
-                      {linePlaceLabel(li, billMixesPlaces(preview?.lineItems ?? [])) && (
-                        <div className="text-xs font-normal text-[var(--muted)]">{linePlaceLabel(li, billMixesPlaces(preview?.lineItems ?? []))}</div>
-                      )}
-                    </td>
-                    <td className="py-1.5 text-[var(--muted)]">{sessionCountLabel(li)}</td>
-                    <td className="font-num py-1.5 text-right">{formatAmount(li.totalPaise)}</td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td colSpan={2} className="py-2 text-right font-semibold text-[var(--ink)]">
-                    Total
-                  </td>
-                  <td className="font-num py-2 text-right text-base font-bold text-[var(--ink)]">
-                    {formatAmount(preview?.totalPaise ?? 0)}
-                  </td>
-                </tr>
-              </tfoot>
-            </table>
-
-            <div className="space-y-1 rounded-md border border-[var(--border)] bg-[var(--paper)] p-3 text-sm text-[var(--ink)]">
-              {settled ? (
-                <p>
-                  Already paid by <span className="font-medium">{settledBy}</span>. No new payment will be recorded.
-                </p>
-              ) : (
-                <>
-              {partPaid && (
-                <p>
-                  Already paid {formatAmount(paidBeforePaise)} by <span className="font-medium">{paidBeforeBy}</span>.
-                </p>
-              )}
-              {partPaid && !collectedNow ? (
-                <p>
-                  <span className="font-medium">{formatAmount(dueNowPaise)}</span> stays due. The bill shows it as the balance.
-                </p>
-              ) : (
-              <p>
-                Payment mode: <span className="font-medium">{paymentMode}</span> —{' '}
-                {collectedNow ? 'collected now' : 'not collected, pay later'}
-              </p>
-              )}
-              <p className="text-xs text-[var(--muted)]">
-                {collectedNow
-                  ? partPaid
-                    ? `Will record the remaining ${formatAmount(dueNowPaise)} as received today by ${paymentMode}.`
-                    : `Will record ${formatAmount(preview?.totalPaise ?? 0)} as received today by ${paymentMode}, less anything already collected on these visits.`
-                  : partPaid
-                    ? 'No new payment will be recorded.'
-                    : 'No payment will be recorded; the bill is issued as unpaid.'}
-              </p>
-                </>
-              )}
-              <div className="mt-1.5 space-y-0.5 border-t border-[var(--border)] pt-1.5 text-xs text-[var(--muted)]">
-                {hasClinicalContent(fields) && (
-                  <p>
-                    Place of service: {placeOfServiceLabel({ placeOfService: fields.placeOfService, locations: fields.locations })}
-                  </p>
-                )}
-                {admissionRows(admissionBlock).map((r) => (
-                  <p key={r.label}>
-                    {r.label}: {r.value}
-                  </p>
-                ))}
-                {fields.treatmentPerformed && <p>Treatment: {fields.treatmentPerformed}</p>}
-                {period && (
-                  <p>
-                    Treatment period: {formatDateDMY(period.from)} – {formatDateDMY(period.to)}
-                  </p>
-                )}
-                {fields.diagnosis && <p>Diagnosis: {fields.diagnosis}</p>}
-                {fields.referringPhysician && (
-                  <p>
-                    Ref. Physician: {fields.referringPhysician}
-                    {fields.physicianRegistrationNo && ` (Reg. No. ${fields.physicianRegistrationNo})`}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            <ErrorNote message={error} />
-            <p className="text-xs text-[var(--muted)]">
-              The invoice number is issued by the server and the bill becomes immutable — this needs
-              a connection and cannot be undone.
-            </p>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                className={btnSecondary}
-                disabled={busy}
-                onClick={() => { setReviewedIds(null); setStep('form'); }}
-              >
-                ← Back to edit
-              </button>
-              <button
-                type="button"
-                className={btnPrimary}
-                disabled={busy || clinicalLoading}
-                onClick={() => void issue()}
-              >
-                {busy ? 'Issuing…' : 'Confirm & issue'}
-              </button>
-            </div>
-          </>
-        ) : (
-          <>
-            <h2 id="issue-invoice-title" className="text-sm font-semibold text-[var(--ink)]">
-              Issue invoice
-            </h2>
-            <p className="text-sm text-[var(--muted)]">
-              {target.patientLabel} — {combining ? `${picked.length} visits` : target.serviceLabel}
-              {!combining && target.isPackage && ', all sessions of this package'}
-            </p>
             {offering && (
               <fieldset className="min-w-0 space-y-2 rounded-lg border border-[var(--border)] p-3" data-testid="bill-scope">
                 <legend className="px-1 text-xs font-medium uppercase tracking-wide text-[var(--muted)]">What to bill</legend>
@@ -637,79 +503,127 @@ export function IssueInvoiceDialog({
               </fieldset>
             )}
             {addressMissing && <ClinicAddressPrompt clinicId={clinicId} canEdit={isAdmin} />}
+            {preview && (
+              <div>
+                <table className="w-full text-sm" data-testid="bill-lines">
+                  <thead>
+                    <tr className="border-b border-[var(--border)] text-left text-xs uppercase tracking-wide text-[var(--muted)]">
+                      <th className="py-1.5">Service</th>
+                      <th className="py-1.5">Sessions</th>
+                      <th className="py-1.5 text-right">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {preview.lineItems.map((li, i) => {
+                      const place = linePlaceLabel(li, billMixesPlaces(preview.lineItems));
+                      return (
+                        <tr key={i} className="border-b border-[var(--border)] align-top">
+                          <td className="py-1.5 font-medium text-[var(--ink)]">
+                            {li.serviceName}
+                            {place && <div className="text-xs font-normal text-[var(--muted)]">{place}</div>}
+                          </td>
+                          <td className="py-1.5 text-[var(--muted)]">{sessionCountLabel(li)}</td>
+                          <td className="font-num py-1.5 text-right">{formatAmount(li.totalPaise)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <td colSpan={2} className="py-2 text-right font-semibold text-[var(--ink)]">
+                        Total
+                      </td>
+                      <td className="font-num py-2 text-right text-base font-bold text-[var(--ink)]">{formatAmount(preview.totalPaise)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+                <div className="space-y-0.5 text-xs text-[var(--muted)]">
+                  {admissionRows(admissionBlock).map((r) => (
+                    <p key={r.label}>
+                      {r.label}: {r.value}
+                    </p>
+                  ))}
+                  {period && (
+                    <p>
+                      Treatment period: {formatDateDMY(period.from)} – {formatDateDMY(period.to)}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+
             {settled ? (
-              <p className="text-sm text-[var(--ink)]" data-testid="already-paid">
-                Already paid: {formatAmount(billedPaise)} by {settledBy}.
+              <p className="rounded-lg bg-[var(--moss-light)] px-3 py-2 text-sm text-[var(--moss-strong)]" data-testid="already-paid">
+                Already paid {formatAmount(billedPaise)} by {settledBy}.
               </p>
             ) : (
-              <>
-            {partPaid && (
-              <p className="text-sm text-[var(--ink)]" data-testid="part-paid">
-                Already paid: {formatAmount(paidBeforePaise)} by {paidBeforeBy}. Due: <span className="font-semibold">{formatAmount(dueNowPaise)}</span>.
-              </p>
+              <div className="space-y-2.5">
+                {partPaid && (
+                  <p className="text-sm text-[var(--ink)]" data-testid="part-paid">
+                    Already paid {formatAmount(paidBeforePaise)} by {paidBeforeBy}. Due <span className="font-semibold">{formatAmount(dueNowPaise)}</span>.
+                  </p>
+                )}
+                <div className={`${segTrack} w-full`} role="group" aria-label="Payment">
+                  <button type="button" aria-pressed={collectedNow} className={`${segOption(collectedNow)} min-h-9 flex-1 justify-center`} onClick={() => setCollectedNow(true)}>
+                    {dueNowPaise > 0 ? `${formatAmount(dueNowPaise)} received now` : 'Received now'}
+                  </button>
+                  <button type="button" aria-pressed={!collectedNow} className={`${segOption(!collectedNow)} min-h-9 flex-1 justify-center`} onClick={() => setCollectedNow(false)}>
+                    Pay later
+                  </button>
+                </div>
+                {collectedNow && (
+                  <div className="flex flex-wrap gap-1.5" role="group" aria-label="Payment mode">
+                    {INVOICE_PAYMENT_MODES.map((m) => (
+                      <button key={m} type="button" aria-pressed={paymentMode === m} className={filterChip(paymentMode === m)} onClick={() => setPaymentMode(m)}>
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
-            {(!partPaid || collectedNow) && (
-            <Field label="Payment mode">
-              <select
-                className={inputCls}
-                value={paymentMode}
-                onChange={(e) => setPaymentMode(e.target.value as PaymentMode)}
+
+            <div className="rounded-lg border border-[var(--border)]">
+              <button
+                type="button"
+                aria-expanded={showDetails}
+                className="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left"
+                onClick={() => setShowDetails((v) => !v)}
               >
-                {INVOICE_PAYMENT_MODES.map((m) => (
-                  <option key={m}>{m}</option>
-                ))}
-              </select>
-            </Field>
-            )}
-            {target.alreadyCollected && !combining && (
-              <p className="text-xs text-[var(--muted)]">
-                Already collected for this visit — defaulting to "Collected now" below.
-              </p>
-            )}
-            <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
-              <label className="flex items-center gap-2">
-                <input type="radio" checked={collectedNow} onChange={() => setCollectedNow(true)} />
-                {partPaid ? `${formatAmount(dueNowPaise)} received now` : 'Collected now'}
-              </label>
-              <label className="flex items-center gap-2">
-                <input
-                  type="radio"
-                  checked={!collectedNow}
-                  onChange={() => setCollectedNow(false)}
-                />
-                {partPaid ? `Leave ${formatAmount(dueNowPaise)} due` : 'Not collected — pay later'}
-              </label>
-            </div>
-              </>
-            )}
-
-            <div className="space-y-3 border-t border-[var(--border)] pt-3">
-              <p className="text-xs font-medium uppercase tracking-wide text-[var(--muted)]">
-                Clinical details (for TPA/insurance bills)
-              </p>
-              <InvoiceClinicalFieldsForm
-                fields={fields}
-                onChange={updateField}
-                placeOptions={clinicCareLocations(clinicRow)}
-                hints={{
-                  diagnosis: referral?.diagnosis
-                    ? "From patient's note — edit if needed"
-                    : undefined,
-                  referringPhysician: referral?.referringPhysician
-                    ? "From patient's note — edit if needed"
-                    : undefined,
-                  treatmentPerformed: prefill.treatmentPerformed
-                    ? visitIds.length > 1
-                      ? "From these visits' records — edit if needed"
-                      : "From this visit's record — edit if needed"
-                    : undefined,
-                }}
-              />
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium text-[var(--ink)]">Insurance details</span>
+                  {!showDetails && <span className="line-clamp-2 text-xs text-[var(--muted)]">{detailsLine}</span>}
+                </span>
+                <span aria-hidden="true" className="shrink-0 text-xs text-[var(--muted)]">{showDetails ? '▴' : '▾'}</span>
+              </button>
+              {showDetails && (
+                <div className="border-t border-[var(--border)] p-3">
+                  <InvoiceClinicalFieldsForm
+                    fields={fields}
+                    onChange={updateField}
+                    placeOptions={clinicCareLocations(clinicRow)}
+                    hints={{
+                      diagnosis: referral?.diagnosis
+                        ? "From patient's note — edit if needed"
+                        : undefined,
+                      referringPhysician: referral?.referringPhysician
+                        ? "From patient's note — edit if needed"
+                        : undefined,
+                      treatmentPerformed: prefill.treatmentPerformed
+                        ? visitIds.length > 1
+                          ? "From these visits' records — edit if needed"
+                          : "From this visit's record — edit if needed"
+                        : undefined,
+                    }}
+                  />
+                </div>
+              )}
             </div>
 
-            <ErrorNote message={error} />
+            <ErrorNote message={error ?? previewProblem} />
+            <p className="text-xs text-[var(--muted)]">The bill number can&apos;t be changed afterwards.</p>
             <div className="flex justify-end gap-2">
-              <button type="button" className={btnSecondary} onClick={onClose}>
+              <button type="button" className={btnSecondary} disabled={busy} onClick={onClose}>
                 Cancel
               </button>
               <button
@@ -717,10 +631,10 @@ export function IssueInvoiceDialog({
                 className={btnPrimary}
                 // An admin can fix a missing address on the spot, so it holds up the bill; anyone else cannot, so it
                 // does not (they see who to ask).
-                disabled={busy || clinicalLoading || recordedPayments === undefined || (offer && suggestions === undefined) || (addressMissing && isAdmin)}
-                onClick={() => void goToReview()}
+                disabled={busy || waiting || (addressMissing && isAdmin)}
+                onClick={() => void issue()}
               >
-                {busy ? 'Loading…' : 'Review invoice'}
+                {busy ? 'Making the bill…' : preview ? `Give bill · ${formatAmount(preview.totalPaise)}` : 'Give bill'}
               </button>
             </div>
           </>

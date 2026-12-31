@@ -363,15 +363,15 @@ describe('WorkspacePage department scoping (G3)', () => {
     expect(screen.queryByText(/Running charges/)).toBeNull();
   });
 
-  it('shows a "Showing: <therapist>" chip while a therapist is picked, and clears it', () => {
+  it('narrows the lists to one therapist from the list in the header card', () => {
     currentDept = 'clinic';
     render(<WorkspacePage />);
-    expect(screen.queryByText(/^Showing:/)).toBeNull();
-    fireEvent.change(screen.getByLabelText('Filter by therapist'), { target: { value: 'th-2' } });
-    const chip = screen.getByRole('button', { name: /Showing only Asha Rao/ });
-    expect(chip).toHaveTextContent('Showing: Asha Rao');
-    fireEvent.click(chip);
-    expect(screen.queryByText(/^Showing:/)).toBeNull();
+    const filter = screen.getByLabelText('Show appointments and visits of');
+    expect(filter).toHaveValue('all');
+    fireEvent.change(filter, { target: { value: 'th-2' } });
+    expect(filter).toHaveValue('th-2');
+    fireEvent.change(filter, { target: { value: 'all' } });
+    expect(filter).toHaveValue('all');
   });
 
   it('Home care department: shows Home visits today card and Home visits, hides Appointments and IP cards', () => {
@@ -487,7 +487,8 @@ describe('WorkspacePage "notes pending" (Needs you)', () => {
     fireEvent.click(within(needsYou()!).getByText('2 notes pending'));
     const dialog = screen.getByRole('dialog', { name: 'Notes pending' });
     expect(within(dialog).getAllByRole('link', { name: /Session note/ })).toHaveLength(1);
-    expect(within(dialog).getAllByRole('link', { name: /Assessment/ })).toHaveLength(1);
+    // The patient without an assessment gets the one + Note button (Assessment or Quick note).
+    expect(within(dialog).getAllByRole('button', { name: /^\+ Note/ })).toHaveLength(1);
   });
 
   it('is hidden when nothing is pending', () => {

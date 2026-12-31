@@ -174,7 +174,7 @@ export function InvoicesPage({ canIssue = true }: { canIssue?: boolean } = {}) {
           </button>
         )}
         {open && !sampleVisitIdByInvoiceId.has(inv.id) && (
-          <span className="text-xs text-[var(--muted)]" title="Open the invoice and use Void invoice to clear it">
+          <span className="text-xs text-[var(--muted)]" title="Open the bill and use Change bill, Cancel this bill to clear it">
             Visit removed — void to clear
           </span>
         )}

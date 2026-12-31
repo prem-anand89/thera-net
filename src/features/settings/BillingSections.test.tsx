@@ -31,6 +31,18 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+describe('BillingSection - refund line on bills', () => {
+  it('starts on No refunds and saves the choice at once', async () => {
+    render(<BillingSection onDirtyChange={vi.fn()} />);
+    const select = screen.getByDisplayValue('No refunds');
+    expect(screen.getByText('Prints: All payments are final and non-refundable.')).toBeInTheDocument();
+    fireEvent.change(select, { target: { value: 'allowed' } });
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0][0]).toMatchObject({ refundPolicy: 'allowed', invoicingAccess: 'everyone' });
+    expect(screen.getByText("Prints: Refunds are given at the clinic's discretion.")).toBeInTheDocument();
+  });
+});
+
 describe('IpInvoicePrefixSection - IP invoice prefix (Payments & billing → Advanced)', () => {
   it('does NOT render IP invoice prefix when clinic does not have ward (IP)', () => {
     clinicRef.current = {
@@ -102,7 +114,7 @@ describe('BillingSection - GSTIN validation and banner', () => {
     render(<BillingSection onDirtyChange={vi.fn()} />);
 
     // Changing Who can issue invoices saves immediately (T3) and does NOT show the GST banner
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'billing_staff' } });
+    fireEvent.change(screen.getByDisplayValue('Everyone who logs visits'), { target: { value: 'billing_staff' } });
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
     expect(put.mock.calls[0][0]).toMatchObject({ invoicingAccess: 'billing_staff' });
     expect(screen.queryByText(/The GST number applies to invoices issued from now on/i)).toBeNull();

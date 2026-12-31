@@ -11,6 +11,7 @@ export function isPathAllowedDuringProfileConfirm(pathname: string): boolean {
   if (pathname === '/reset-password') return true;
   if (pathname === '/setup') return true;
   if (pathname.startsWith('/f/')) return true;
+  if (pathname.startsWith('/b/')) return true;
   if (pathname.startsWith('/book/')) return true;
   // HEP: the patient's exercise page (no login) and the HEP area.
   if (pathname.startsWith('/p/')) return true;

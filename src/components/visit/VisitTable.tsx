@@ -6,7 +6,8 @@ import {
 } from '@/domain/types';
 import { formatAmount } from '@/domain/money';
 import { formatDateDMOrYear } from '@/domain/fiscalYear';
-import { PackageThread, th, thNum, td, tdNum, TherapistPill } from '@/components/ui';
+import { PackageThread, pillSmAccent, th, thNum, td, tdNum, TherapistPill } from '@/components/ui';
+import { missingVisitDetails } from '@/domain/visitDetails';
 import type { PatientProfileBackTarget } from '@/app/router';
 
 import type { VisitCardData, VisitSelectionProps } from './types';
@@ -95,6 +96,7 @@ export function VisitTable({
   showColumnPicker = true,
   assistedRows = [],
   assistedPlacement = 'chronological',
+  onAddDetails,
 }: {
   rows: VisitCardData[];
   showDate: boolean;
@@ -117,6 +119,8 @@ export function VisitTable({
   showColumnPicker?: boolean;
   assistedRows?: AssistedVisitDisplay[];
   assistedPlacement?: 'chronological' | 'after';
+  /** Opens the small sheet for a missing condition or treatment. */
+  onAddDetails?: (row: VisitCardData) => void;
 }) {
   // The Actions column holds the note link and the feedback links. When nobody on screen may use either (front desk with
   // patient messages off), an empty column would only take width, so it is left out.
@@ -224,6 +228,17 @@ export function VisitTable({
                 );
               }
               const row = entry.row;
+              const missing = onAddDetails && row.canEdit && row.canViewNotes ? missingVisitDetails(row) : null;
+              const addDetails = (label: string, className = '') => (
+                <button
+                  type="button"
+                  className={`${pillSmAccent} ${className}`}
+                  aria-label={`${label} for ${row.patientName}`}
+                  onClick={() => onAddDetails!(row)}
+                >
+                  {label}
+                </button>
+              );
               return (
               <tr
                 key={row.visitId}
@@ -338,20 +353,28 @@ export function VisitTable({
                     case 'condition':
                       return (
                         <td key={key} className={`${td} ${VISIT_ROW_CELL_BG} hidden desktop:table-cell`}>
-                          <div className="line-clamp-2 max-w-[11rem]" title={row.condition ?? undefined}>
-                            {row.condition ?? '—'}
-                          </div>
+                          {missing === 'both' || missing === 'condition' ? (
+                            addDetails('+ Condition')
+                          ) : (
+                            <div className="line-clamp-2 max-w-[11rem]" title={row.condition ?? undefined}>
+                              {row.condition ?? '—'}
+                            </div>
+                          )}
                         </td>
                       );
                     case 'treatments':
                       return (
                         <td key={key} className={`${td} ${VISIT_ROW_CELL_BG} hidden desktop:table-cell`}>
-                          <div
-                            className="line-clamp-2 max-w-[200px]"
-                            title={treatmentsDisplayText(row.treatmentNames, row.treatmentNotes) || undefined}
-                          >
-                            {treatmentsDisplayText(row.treatmentNames, row.treatmentNotes)}
-                          </div>
+                          {missing === 'both' || missing === 'treatment' ? (
+                            addDetails('+ Treatment')
+                          ) : (
+                            <div
+                              className="line-clamp-2 max-w-[200px]"
+                              title={treatmentsDisplayText(row.treatmentNames, row.treatmentNotes) || undefined}
+                            >
+                              {treatmentsDisplayText(row.treatmentNames, row.treatmentNotes)}
+                            </div>
+                          )}
                         </td>
                       );
                   }
@@ -378,6 +401,8 @@ export function VisitTable({
                         onAskForGoogleReview ? () => onAskForGoogleReview(row) : undefined
                       }
                     />
+                    {/* An upright iPad has no Condition or Treatments column to hold the button. */}
+                    {missing && <div className="mt-1 desktop:hidden">{addDetails('+ Details')}</div>}
                   </td>
                 )}
                 <td className={`${td} ${VISIT_ROW_CELL_BG}`}>

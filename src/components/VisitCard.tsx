@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { Pill, PackageThread, TherapistPill, pillSmDue, pillSmOverdue } from '@/components/ui';
+import { useState, type ReactNode } from 'react';
+import { Pill, PackageThread, TherapistPill, pillSmAccent, pillSmDue, pillSmOverdue } from '@/components/ui';
 import { formatAmount, type Paise } from '@/domain/money';
 import { formatDateDM } from '@/domain/fiscalYear';
 import { toLocalDateStr } from '@/domain/schedule';
@@ -15,6 +15,8 @@ import { VisitServicesList, VisitSharesLine, VisitPlacePill, hasServiceDetails }
 import { PAYMENT_CHIP, PartnerCollectedPill, PaymentNote, VisitBillLink } from './visit/VisitPaymentDisplay';
 import { isFullyPartnerCollected } from '@/domain/paymentMethods';
 import { VisitNoteLink, VisitFeedbackLink } from './visit/VisitNotesFeedback';
+import { VisitDetailsSheet } from './visit/VisitDetailsSheet';
+import { missingVisitDetails } from '@/domain/visitDetails';
 import { RowActionsMenu } from './visit/VisitRowActions';
 import { VisitTable, VisitColumnPicker } from './visit/VisitTable';
 import {
@@ -53,7 +55,8 @@ export function CardDetailRow({
   );
 }
 
-function VisitCardDetails({ data, onSplit }: { data: VisitCardData; onSplit?: () => void }) {
+function VisitCardDetails({ data, onSplit, onAddDetails }: { data: VisitCardData; onSplit?: () => void; onAddDetails?: () => void }) {
+  const missing = onAddDetails && data.canEdit && data.canViewNotes ? missingVisitDetails(data) : null;
   const hasSession = Boolean(data.sessionIndex && data.packageTotal);
   const hasDetails =
     data.serviceName ||
@@ -63,6 +66,7 @@ function VisitCardDetails({ data, onSplit }: { data: VisitCardData; onSplit?: ()
     data.treatmentNames.length > 0 ||
     data.notePreview ||
     data.placeLabel ||
+    missing ||
     hasSession;
   if (!hasDetails) return null;
 
@@ -95,6 +99,13 @@ function VisitCardDetails({ data, onSplit }: { data: VisitCardData; onSplit?: ()
       {(data.treatmentNames.length > 0 || data.treatmentNotes) && (
         <CardDetailRow label="Treatments" clamp>
           {treatmentsDisplayText(data.treatmentNames, data.treatmentNotes)}
+        </CardDetailRow>
+      )}
+      {missing && (
+        <CardDetailRow label={missing === 'treatment' ? 'Treatments' : 'Condition'}>
+          <button type="button" className={pillSmAccent} onClick={onAddDetails}>
+            {missing === 'both' ? '+ Condition and treatment' : missing === 'condition' ? '+ Condition' : '+ Treatment'}
+          </button>
         </CardDetailRow>
       )}
       {hasServiceDetails(data.details) && data.details.services.length > 0 ? (
@@ -159,6 +170,7 @@ export function SharedVisitCard({
   canInvoice = true,
   canCollect = canInvoice,
   backTo,
+  onAddDetails,
 }: {
   data: VisitCardData;
   showDate: boolean;
@@ -180,6 +192,8 @@ export function SharedVisitCard({
   /** Recording a payment; defaults to `canInvoice`. A plan without invoicing still collects. */
   canCollect?: boolean;
   backTo?: PatientProfileBackTarget;
+  /** Opens the small sheet for a missing condition or treatment. */
+  onAddDetails?: () => void;
 }) {
   const initials = showPatient
     ? data.patientName
@@ -206,6 +220,8 @@ export function SharedVisitCard({
   // added here for parity: this hand-rolled card block never carried it,
   // which was a pre-existing gap between the two, not a deliberate choice.
   const billingLocked = Boolean(data.invoiceId) && data.paymentState !== 'paid';
+
+  const askBilling = !isInpatient && !canCollect && paymentActions(data.paymentState).length > 0;
 
   const content = (
     <>
@@ -238,11 +254,26 @@ export function SharedVisitCard({
           </div>
         </div>
         <div className="flex shrink-0 items-start gap-1 pl-2">
-          {data.paymentState !== 'zero_session' && (
-            <span className="font-num text-sm font-semibold tabular-nums text-[var(--ink)]">
-              {bill}
-            </span>
-          )}
+          {/* The bill's own facts sit under the amount, so the row of buttons below stays one line. */}
+          <div className="flex flex-col items-end gap-0.5">
+            {data.paymentState !== 'zero_session' && (
+              <span className="font-num text-sm font-semibold tabular-nums text-[var(--ink)]">
+                {bill}
+              </span>
+            )}
+            <VisitBillLink data={data} />
+            {data.packageInvoicePending && (
+              <span
+                className="whitespace-nowrap text-[10px] font-medium text-[var(--amber-strong)]"
+                title="This session isn't on the package's invoice yet — amend the invoice to include it."
+              >
+                Not invoiced
+              </span>
+            )}
+            {askBilling && (
+              <span className="whitespace-nowrap text-[10px] font-medium text-[var(--muted)]">Ask billing</span>
+            )}
+          </div>
           <RowActionsMenu
             data={data}
             onEdit={onEdit}
@@ -255,10 +286,11 @@ export function SharedVisitCard({
         </div>
       </div>
 
-      <VisitCardDetails data={data} onSplit={onSplit} />
+      <VisitCardDetails data={data} onSplit={onSplit} onAddDetails={onAddDetails} />
       <PaymentNote data={data} />
 
-      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-2.5">
+      {/* One line on a phone (owner, 2026-12-31); it wraps only where a very narrow screen can't hold it. */}
+      <div data-testid="visit-card-actions" className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 border-t border-[var(--border)] pt-2.5">
         {showCollect ? (
           <button
             type="button"
@@ -297,20 +329,10 @@ export function SharedVisitCard({
           </div>
         )}
         <div className="flex flex-wrap items-center justify-end gap-1.5">
-          {!isInpatient && !canCollect && paymentActions(data.paymentState).length > 0 && (
-            <Pill tone="slate">Ask billing</Pill>
-          )}
-          <VisitBillLink data={data} />
-          {data.packageInvoicePending && (
-            <Pill tone="amber">
-              <span title="This session isn't on the package's invoice yet — amend the invoice to include it.">
-                Not invoiced
-              </span>
-            </Pill>
-          )}
           <VisitNoteLink data={data} inline backTo={backTo} />
           <VisitFeedbackLink
             data={data}
+            inline
             onAskForFeedback={onAskForFeedback}
             onResendFeedback={onResendFeedback}
             onAskForGoogleReview={onAskForGoogleReview}
@@ -447,6 +469,7 @@ export function ResponsiveVisitList({
   columnRole?: 'front_desk' | 'clinical';
 }) {
   const { prefs, setPref } = useVisitColumnPrefs(columnRole);
+  const [detailsFor, setDetailsFor] = useState<string | null>(null);
 
   type FlatEntry =
     | { kind: 'visit'; row: VisitCardData; date: string; order: number }
@@ -554,6 +577,7 @@ export function ResponsiveVisitList({
                     canInvoice={canInvoice}
                     canCollect={canCollect}
                     backTo={backTo}
+                    onAddDetails={() => setDetailsFor(row.visitId)}
                   />
                 ))}
                 {group.assisted.map((item) => (
@@ -622,6 +646,7 @@ export function ResponsiveVisitList({
                     canInvoice={canInvoice}
                     canCollect={canCollect}
                     backTo={backTo}
+                    onAddDetails={() => setDetailsFor(row.visitId)}
                   />
                 </div>
               </div>
@@ -657,8 +682,10 @@ export function ResponsiveVisitList({
           showColumnPicker={showColumnPicker}
           assistedRows={assistedRows}
           assistedPlacement={assistedPlacement}
+          onAddDetails={(row) => setDetailsFor(row.visitId)}
         />
       </div>
+      {detailsFor && <VisitDetailsSheet visitId={detailsFor} onClose={() => setDetailsFor(null)} />}
     </>
   );
 }

@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
-import { KebabMenu, menuItem, pillSmAccent, pillSmAttention, pillSmNeutral } from '@/components/ui';
+import { pillSmAccent, pillSmAttention, pillSmNeutral } from '@/components/ui';
+import { NoteMenu } from './NoteMenu';
 import type { VisitCardData } from './types';
 
 export const NOTE_STATUS_CELL: Record<
@@ -30,13 +31,11 @@ export const NOTE_STATUS_TEXT_COLOR: Record<'green' | 'amber' | 'slate', string>
 export function VisitNoteLink({
   data,
   inline,
-  compact,
   backTo,
 }: {
   data: VisitCardData;
+  /** The phone card: one short button, so its status row stays one line. */
   inline?: boolean;
-  /** Table rows: one "+ Note" button that opens Assessment or Quick note, so the row stays one line of buttons (owner, 2026-12-31). */
-  compact?: boolean;
   backTo?: PatientProfileBackTarget;
 }) {
   if (!data.canViewNotes) return null;
@@ -73,70 +72,14 @@ export function VisitNoteLink({
   if (!data.needsNote) return null;
   const addCls = data.noteDue === false ? pillSmNeutral : pillSmAttention;
   const addTitle = data.noteDue === false ? 'Add a note for this visit (optional)' : 'Clinical note not started for this visit';
-  if (data.noteTarget === 'assessment' && compact) {
-    return (
-      <KebabMenu
-        trigger={{
-          label: (
-            <>
-              + Note{' '}
-              <span aria-hidden="true" className="text-[10px]">
-                ▾
-              </span>
-            </>
-          ),
-          className: addCls,
-          title: addTitle,
-        }}
-      >
-        {(close) => (
-          <>
-            <Link
-              to="/patients/$patientId/notes/new"
-              params={{ patientId: data.patientId }}
-              search={{ visitId: data.visitId, from: backTo }}
-              className={menuItem}
-              onClick={close}
-            >
-              Assessment
-            </Link>
-            <Link
-              to="/patients/$patientId/notes/new-session"
-              params={{ patientId: data.patientId }}
-              search={{ visitId: data.visitId, from: backTo }}
-              className={menuItem}
-              title="Short note for now; the assessment can be done later"
-              onClick={close}
-            >
-              Quick note
-            </Link>
-          </>
-        )}
-      </KebabMenu>
-    );
-  }
   if (data.noteTarget === 'assessment') {
     return (
-      <span className="inline-flex flex-wrap items-center gap-1">
-        <Link
-          to="/patients/$patientId/notes/new"
-          params={{ patientId: data.patientId }}
-          search={{ visitId: data.visitId, from: backTo }}
-          className={addCls}
-          title={addTitle}
-        >
-          + Assessment
-        </Link>
-        <Link
-          to="/patients/$patientId/notes/new-session"
-          params={{ patientId: data.patientId }}
-          search={{ visitId: data.visitId, from: backTo }}
-          className={pillSmNeutral}
-          title="Short note for now; the assessment can be done later"
-        >
-          Quick note
-        </Link>
-      </span>
+      <NoteMenu
+        patientId={data.patientId}
+        search={{ visitId: data.visitId, from: backTo }}
+        className={addCls}
+        title={addTitle}
+      />
     );
   }
   return (
@@ -147,7 +90,7 @@ export function VisitNoteLink({
       className={addCls}
       title={addTitle}
     >
-      {data.noteTarget === 'session' ? '+ Session note' : '+ Note'}
+      {data.noteTarget === 'session' && !inline ? '+ Session note' : '+ Note'}
     </Link>
   );
 }
@@ -167,11 +110,14 @@ export const RESEND_COOLDOWN_MS = 3 * 24 * 60 * 60 * 1000;
  *  `RowActionsMenu`'s doc comment) rather than buried in the kebab menu. */
 export function VisitFeedbackLink({
   data,
+  inline,
   onAskForFeedback,
   onResendFeedback,
   onAskForGoogleReview,
 }: {
   data: VisitCardData;
+  /** The phone card: the Google review button alone stands for "responded", so the status row stays one line. */
+  inline?: boolean;
   onAskForFeedback?: () => void;
   onResendFeedback?: () => void;
   onAskForGoogleReview?: () => void;
@@ -189,20 +135,22 @@ export function VisitFeedbackLink({
       !!request.googleReviewEligible && !!data.googleReviewUrl && !!onAskForGoogleReview;
     return (
       <div className="flex flex-col items-start gap-0.5">
-        <span
-          className="whitespace-nowrap text-xs text-[var(--moss)]"
-          title="Patient responded to the feedback request"
-        >
-          ★ Responded
-        </span>
+        {!(inline && eligibleForGoogleReview) && (
+          <span
+            className="whitespace-nowrap text-xs text-[var(--moss)]"
+            title="Patient responded to the feedback request"
+          >
+            ★ Responded
+          </span>
+        )}
         {eligibleForGoogleReview && (
           <button
             type="button"
             className={pillSmAccent}
             onClick={onAskForGoogleReview}
-            title="Ask this patient to leave a Google review"
+            title="Patient responded. Ask them to leave a Google review"
           >
-            ⭐ Google review
+            {inline ? '⭐ Review' : '⭐ Google review'}
           </button>
         )}
       </div>
@@ -282,7 +230,7 @@ export function NoteCell({
   return (
     // Side by side, so a row is no taller than its text; a narrow screen may wrap to two lines.
     <div className="flex flex-wrap items-start gap-1.5 desktop:flex-nowrap desktop:[&>*]:flex-nowrap">
-      <VisitNoteLink data={data} compact backTo={backTo} />
+      <VisitNoteLink data={data} backTo={backTo} />
       <VisitFeedbackLink
         data={data}
         onAskForFeedback={onAskForFeedback}

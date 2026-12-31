@@ -118,6 +118,9 @@ const PlatformAdminPage = lazy(() =>
   import('@/features/platformAdmin/PlatformAdminPage').then((m) => ({ default: m.PlatformAdminPage }))
 );
 const UnsubscribePage = lazy(() => import('@/features/publicNews/UnsubscribePage').then((m) => ({ default: m.UnsubscribePage })));
+const SharedBillPage = lazy(() =>
+  import('@/features/publicBill/SharedBillPage').then((m) => ({ default: m.SharedBillPage }))
+);
 const PlanPaymentPage = lazy(() =>
   import('@/features/publicPayment/PlanPaymentPage').then((m) => ({ default: m.PlanPaymentPage }))
 );
@@ -779,6 +782,13 @@ const publicHepRoute = createRoute({
   component: PublicHepPage,
 });
 
+// Public, unauthenticated: a patient's bill, from the link sent on WhatsApp. See Shell.tsx's early bypass.
+const sharedBillRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/b/$token',
+  component: SharedBillPage,
+});
+
 // Public, unauthenticated: how a clinic pays TheraNet for its plan. See Shell.tsx's early bypass.
 const planPaymentRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -852,6 +862,7 @@ const routeTree = rootRoute.addChildren([
   bookingFormRoute,
   publicHepRoute,
   planPaymentRoute,
+  sharedBillRoute,
   unsubscribeRoute,
   platformAdminRoute,
 ]);

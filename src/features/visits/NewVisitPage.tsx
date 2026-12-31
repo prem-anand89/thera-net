@@ -1,3 +1,7 @@
+import { knownConditions } from '@/domain/visitDetails';
+import { noteAwaitingVisit, noteTreatments } from '@/domain/noteForVisit';
+import { treatmentIdsForLabels } from '@/domain/treatmentOptions';
+import { VisitSaveBar } from './VisitSaveBar';
 import { IconChevronLeft, IconPen } from '@/components/StatIcons';
 import { StartVisitSheet } from '@/components/StartVisitSheet';
 import { patientsBackLink, type NewVisitBackTarget } from '@/app/router';
@@ -55,7 +59,7 @@ import type { VisitLineInput } from '@/services/visitService';
 import type { ServiceUsageCountRow, TreatmentUsageRow } from '@/services/dashboardService';
 import { toFriendlyMessage } from '@/lib/errors';
 import { useToday } from '@/lib/useToday';
-import { inputCls, btnPrimary, btnSecondary, ErrorNote, SectionCard, Pill, ConfirmDialog, linkChip, pillSmAccent } from '@/components/ui';
+import { inputCls, btnSecondary, ErrorNote, SectionCard, Pill, ConfirmDialog, linkChip, pillSmAccent } from '@/components/ui';
 import { EditPatientModal } from '@/features/patients/EditPatientModal';
 import { IssueInvoiceDialog, type IssueInvoiceTarget } from '@/components/IssueInvoiceDialog';
 import { TakePaymentDialog } from '@/components/TakePaymentDialog';
@@ -866,6 +870,26 @@ export function NewVisitPage() {
   useEffect(() => {
     setShowAllTreatments(false);
   }, [patient?.id]);
+  // A session note written before the visit was logged already says what was done: start the treatments from it, once, and
+  // only while none are ticked. Front desk holds no notes, so nothing changes for them.
+  const noteToVisit = useLiveQuery(
+    async () =>
+      patient && clinic.clinicalDocsEnabled && visitDate === today
+        ? noteAwaitingVisit(await repos.consultationNotes.listByPatient(clinic.id, patient.id), { day: today, zone: clinicTimezone(clinic), appointmentId: search.appointmentId })
+        : null,
+    [clinic.id, clinic.clinicalDocsEnabled, patient?.id, visitDate, today, search.appointmentId]
+  );
+  const filledFromNoteRef = useRef<string | null>(null);
+  const [fromNoteIds, setFromNoteIds] = useState<string[] | null>(null);
+  useEffect(() => {
+    if (!noteToVisit || !allTreatments || filledFromNoteRef.current === noteToVisit.id) return;
+    filledFromNoteRef.current = noteToVisit.id;
+    const ids = treatmentIdsForLabels(noteTreatments(noteToVisit), allTreatments);
+    if (ids.length === 0 || treatmentIds.length > 0) return;
+    setTreatmentIds(ids);
+    setFromNoteIds(ids);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per note; later ticks are the therapist's own
+  }, [noteToVisit?.id, allTreatments]);
   const lastVisitTreatments = useMemo(() => {
     if (!lastVisit) return '';
     const nameById = new Map((allTreatments ?? []).map((t) => [t.id, t.name]));
@@ -1045,26 +1069,10 @@ export function NewVisitPage() {
     return `${shortDate} '${String(y).slice(-2)}`;
   }, [visitDate, today, dateHint]);
 
-  const knownConditions = useMemo(() => {
-    const map = new Map<string, string>();
-    const add = (raw: string | undefined | null) => {
-      const trimmed = raw?.trim();
-      if (!trimmed) return;
-      const key = trimmed.toLowerCase();
-      if (!map.has(key)) {
-        map.set(key, trimmed);
-      } else {
-        const existing = map.get(key)!;
-        // Prefer Title Case over ALL-CAPS or weird "ANkle" caps
-        if (/[A-Z]{2,}/.test(existing) && !/[A-Z]{2,}/.test(trimmed)) {
-          map.set(key, trimmed);
-        }
-      }
-    };
-    add(patient?.primaryCondition);
-    (patientVisits ?? []).forEach((v) => add(v.condition));
-    return Array.from(map.values());
-  }, [patient?.primaryCondition, patientVisits]);
+  const conditionsOnFile = useMemo(
+    () => knownConditions([patient?.primaryCondition, ...(patientVisits ?? []).map((v) => v.condition)]),
+    [patient?.primaryCondition, patientVisits]
+  );
 
   const treatmentNameById = useMemo(
     () => new Map((allTreatments ?? treatments).map((t) => [t.id, t.name])),
@@ -1216,6 +1224,7 @@ export function NewVisitPage() {
     setNotes('');
     setPendingNote('');
     setTreatmentIds([]);
+    setFromNoteIds(null);
     setRepeatEntries([]);
     setRepeatResult(null);
     setPaymentChoice(activeAdmission ? 'pending' : 'paid');
@@ -1248,6 +1257,8 @@ export function NewVisitPage() {
     setCustomConditionOpen(false);
     setNotes('');
     setTreatmentIds([]);
+    setFromNoteIds(null);
+    filledFromNoteRef.current = null;
     setPaymentChoice('paid');
     setPendingNote('');
     setPaymentRef('');
@@ -1267,7 +1278,7 @@ export function NewVisitPage() {
       adjustmentMode !== 'none' ||
       repeatWouldOverwrite({
         servicesChosen: 0,
-        treatmentCount: treatmentIds.length,
+        treatmentCount: fromNoteIds && fromNoteIds.join() === treatmentIds.join() ? 0 : treatmentIds.length,
         notes,
         condition,
         defaultCondition: patient?.primaryCondition,
@@ -2264,106 +2275,96 @@ export function NewVisitPage() {
           </div>
         </div>
 
-        {clinicalHidden && !condition ? (
-          <button
-            type="button"
-            className="text-left text-xs font-medium text-[var(--teal)] hover:underline"
-            onClick={() => setClinicalDetailsExpanded(true)}
-          >
-            + Add condition / treatments (optional)
-          </button>
-        ) : (
-          <div>
-            <span className="mb-1 block text-xs font-medium text-[var(--muted)]">Condition (this visit)</span>
-            {customConditionOpen || (condition && !knownConditions.some((c) => c.toLowerCase() === condition.toLowerCase())) ? (
-              <div className="flex items-center gap-2">
-                <input
-                  className={inputCls}
-                  autoFocus
-                  placeholder="Condition for this visit…"
-                  value={condition}
-                  onChange={(e) => setCondition(e.target.value)}
-                />
-                <button
-                  type="button"
-                  className="text-xs text-[var(--muted)] hover:text-[var(--ink)] shrink-0"
-                  onClick={() => {
-                    setCustomConditionOpen(false);
-                    if (!knownConditions.some((c) => c.toLowerCase() === condition.toLowerCase())) setCondition('');
-                  }}
-                >
-                  Cancel
-                </button>
-              </div>
-            ) : knownConditions.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {knownConditions.map((cond) => {
-                  const isSelected = condition === cond;
-                  return (
-                    <button
-                      type="button"
-                      key={cond}
-                      onClick={() => setCondition(isSelected ? '' : cond)}
-                      aria-pressed={isSelected}
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${isSelected
-                        ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
-                        : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
-                        }`}
-                    >
-                      {isSelected && <span aria-hidden="true">✓</span>}
-                      <span>{cond}</span>
-                    </button>
-                  );
-                })}
-                <button
-                  type="button"
-                  className="inline-flex items-center gap-1 rounded-full border border-dashed border-[var(--border)] px-2.5 py-1 text-xs font-medium text-[var(--teal)] hover:border-[var(--teal)]"
-                  onClick={() => setCustomConditionOpen(true)}
-                >
-                  + Other
-                </button>
-              </div>
-            ) : (
+        <div>
+          <span className="mb-1 block text-xs font-medium text-[var(--muted)]">Condition (this visit)</span>
+          {customConditionOpen || (condition && !conditionsOnFile.some((c) => c.toLowerCase() === condition.toLowerCase())) ? (
+            <div className="flex items-center gap-2">
               <input
                 className={inputCls}
-                placeholder="e.g. Knee Pain"
+                autoFocus
+                placeholder="Condition for this visit…"
                 value={condition}
                 onChange={(e) => setCondition(e.target.value)}
               />
-            )}
-            {conditionJustUpdated ? (
-              <p className="mt-1.5 text-xs text-[var(--muted)]" data-testid="patient-condition-updated">
-                Patient&apos;s condition updated
-              </p>
-            ) : conditionDiffers ? (
-              <p
-                className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--muted)]"
-                data-testid="update-patient-condition-prompt"
-              >
-                <span>
-                  Update {patientFirstName}&apos;s condition to &ldquo;{trimmedCondition}&rdquo;?
-                </span>
-                <button
-                  type="button"
-                  disabled={conditionUpdateBusy}
-                  className="font-medium text-[var(--teal)] hover:underline disabled:opacity-50"
-                  onClick={() => void handleUpdatePatientCondition()}
-                >
-                  {conditionUpdateBusy ? 'Updating…' : 'Yes, update'}
-                </button>
-              </p>
-            ) : null}
-            {clinicalHidden && (
               <button
                 type="button"
-                className="mt-2 text-left text-xs font-medium text-[var(--teal)] hover:underline"
-                onClick={() => setClinicalDetailsExpanded(true)}
+                className="text-xs text-[var(--muted)] hover:text-[var(--ink)] shrink-0"
+                onClick={() => {
+                  setCustomConditionOpen(false);
+                  if (!conditionsOnFile.some((c) => c.toLowerCase() === condition.toLowerCase())) setCondition('');
+                }}
               >
-                + Add treatments (optional)
+                Cancel
               </button>
-            )}
-          </div>
-        )}
+            </div>
+          ) : conditionsOnFile.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {conditionsOnFile.map((cond) => {
+                const isSelected = condition === cond;
+                return (
+                  <button
+                    type="button"
+                    key={cond}
+                    onClick={() => setCondition(isSelected ? '' : cond)}
+                    aria-pressed={isSelected}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${isSelected
+                      ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
+                      }`}
+                  >
+                    {isSelected && <span aria-hidden="true">✓</span>}
+                    <span>{cond}</span>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 rounded-full border border-dashed border-[var(--border)] px-2.5 py-1 text-xs font-medium text-[var(--teal)] hover:border-[var(--teal)]"
+                onClick={() => setCustomConditionOpen(true)}
+              >
+                + Other
+              </button>
+            </div>
+          ) : (
+            <input
+              className={inputCls}
+              placeholder="e.g. Knee Pain"
+              value={condition}
+              onChange={(e) => setCondition(e.target.value)}
+            />
+          )}
+          {conditionJustUpdated ? (
+            <p className="mt-1.5 text-xs text-[var(--muted)]" data-testid="patient-condition-updated">
+              Patient&apos;s condition updated
+            </p>
+          ) : conditionDiffers ? (
+            <p
+              className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--muted)]"
+              data-testid="update-patient-condition-prompt"
+            >
+              <span>
+                Update {patientFirstName}&apos;s condition to &ldquo;{trimmedCondition}&rdquo;?
+              </span>
+              <button
+                type="button"
+                disabled={conditionUpdateBusy}
+                className="font-medium text-[var(--teal)] hover:underline disabled:opacity-50"
+                onClick={() => void handleUpdatePatientCondition()}
+              >
+                {conditionUpdateBusy ? 'Updating…' : 'Yes, update'}
+              </button>
+            </p>
+          ) : null}
+          {clinicalHidden && (
+            <button
+              type="button"
+              className="mt-2 text-left text-xs font-medium text-[var(--teal)] hover:underline"
+              onClick={() => setClinicalDetailsExpanded(true)}
+            >
+              + Add treatments (optional)
+            </button>
+          )}
+        </div>
       </div>
 
       {/* 4. Start note button (quiet clinical bridge at bottom, only when patient selected) */}
@@ -2412,6 +2413,21 @@ export function NewVisitPage() {
   const treatmentsCard = clinicalHidden ? null : (
     <SectionCard title="Treatments">
       <div className="space-y-2">
+        {fromNoteIds && (
+          <p className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
+            <span>Filled in from today&apos;s session note.</span>
+            <button
+              type="button"
+              className="min-h-8 font-medium text-[var(--teal)]"
+              onClick={() => {
+                setTreatmentIds((ids) => ids.filter((id) => !fromNoteIds.includes(id)));
+                setFromNoteIds(null);
+              }}
+            >
+              Clear
+            </button>
+          </p>
+        )}
         <div className="chip-row">
           {hasLastVisitTreatments && (
             <button
@@ -2464,8 +2480,6 @@ export function NewVisitPage() {
 
   const visitPanel = (
     <div className="space-y-4">
-      {treatmentsCard}
-
       {addService && (
         <ServiceFormSheet
           mode={{ kind: 'add', name: addService.name }}
@@ -2527,6 +2541,8 @@ export function NewVisitPage() {
           )}
         </div>
       </SectionCard>
+
+      {treatmentsCard}
 
       <div id="visit-payment" className="scroll-mt-24">
         <SectionCard title="Payment">
@@ -2715,85 +2731,27 @@ export function NewVisitPage() {
               </p>
             )}
 
-            {/* Total & Save: Flush recessed footer inside Payment card */}
-            <div className="-mx-5 -mb-5 mt-4 rounded-b-2xl border-t border-[var(--border)] bg-[var(--paper)] px-5 py-3.5 space-y-1.5">
-              {/* Single clean line directly above the total */}
-              {servicesChosen === 0 ? (
-                <p className="text-xs text-[var(--muted)]">
-                  Choose patient, therapist &amp; service to save
-                </p>
-              ) : footerSummaryLine && !footerSummaryLine.hasAdjustment ? (
-                <p className="text-xs text-[var(--muted)] truncate" title={footerSummaryLine.text}>
-                  {footerSummaryLine.text}
-                </p>
-              ) : footerSummaryLine && footerSummaryLine.hasAdjustment ? (
-                <p className="flex flex-wrap items-center gap-x-1.5 font-num text-xs text-[var(--muted)]">
-                  <span className="font-semibold text-[var(--ink)]">
-                    {footerSummaryLine.subtotalFormatted}
-                  </span>
-                  <span className="font-sans text-[var(--muted)]">
-                    ({footerSummaryLine.servicesTitle})
-                  </span>
-                  <span className="mx-1 font-sans font-bold text-[var(--ink)]">
-                    {footerSummaryLine.sign}
-                  </span>
-                  <span className="font-semibold text-[var(--teal-strong)]">
-                    {footerSummaryLine.diffFormatted}
-                  </span>
-                  <span className="text-[var(--teal-strong)] font-sans">
-                    {footerSummaryLine.modeLabel}
-                    {footerSummaryLine.reasonPart}
-                  </span>
-                </p>
-              ) : null}
-
-              {servicesChosen > 0 && billPaise > 0 && canCollectPayment && !activeAdmission && (
-                <p className="font-num text-xs text-[var(--muted)]" data-testid="payment-footer">
-                  Received <span className="font-semibold text-[var(--ink)]">{formatAmount(receivingPaise)}</span>
-                  {' · '}Due{' '}
-                  <span className={`font-semibold ${leavingDuePaise > 0 ? 'text-[var(--amber-strong)]' : 'text-[var(--ink)]'}`}>
-                    {formatAmount(leavingDuePaise)}
-                  </span>
-                </p>
-              )}
-
-              {/* Execution row: Big price BEFORE label so numbers left-align cleanly, and actions on right */}
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pt-0.5">
-                <div className="flex items-baseline gap-2">
-                  <span
-                    className={`font-num text-2xl font-extrabold tracking-tight tabular-nums ${servicesChosen === 0 ? 'text-[var(--muted)]' : 'text-[var(--ink)]'
-                      }`}
-                  >
-                    {servicesChosen === 0 ? `${currencySymbol()}0` : formatAmount(billPaise * visitsToSave)}
-                  </span>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--muted)]">
-                    {visitsToSave > 1 ? `Total · ${visitsToSave} visits` : 'Total'}
-                  </span>
-                </div>
-
-                {/* Actions: Cancel & Save Visit (touch-friendly and responsive) */}
-                <div className="flex w-full sm:w-auto items-center gap-2.5 shrink-0">
-                  <button
-                    type="button"
-                    className={`${btnSecondary} inline-flex flex-1 items-center justify-center sm:min-w-24 sm:flex-initial h-11 rounded-xl px-5 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface)]`}
-                    disabled={busy}
-                    onClick={requestExit}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={busy ? 'Saving…' : visitsToSave > 1 ? `Save ${visitsToSave} visits` : 'Save visit'}
-                    title="Save visit (⌘ + Enter)"
-                    className={`${btnPrimary} inline-flex flex-1 items-center justify-center sm:min-w-24 sm:flex-initial h-11 shrink-0 rounded-xl border border-transparent whitespace-nowrap px-5 text-xs font-semibold shadow-xs hover:shadow-md transition-all`}
-                    disabled={busy || servicesChosen === 0}
-                    onClick={() => void save()}
-                  >
-                    <span>{busy ? 'Saving…' : visitsToSave > 1 ? `Save ${visitsToSave} visits` : 'Save visit'}</span>
-                  </button>
-                </div>
-              </div>
-            </div>
+            {/* The bar at the foot has the total; how a discount gets there is said here. */}
+            {footerSummaryLine?.hasAdjustment && (
+              <p className="flex flex-wrap items-center gap-x-1.5 font-num text-xs text-[var(--muted)]">
+                <span className="font-semibold text-[var(--ink)]">
+                  {footerSummaryLine.subtotalFormatted}
+                </span>
+                <span className="font-sans text-[var(--muted)]">
+                  ({footerSummaryLine.servicesTitle})
+                </span>
+                <span className="mx-1 font-sans font-bold text-[var(--ink)]">
+                  {footerSummaryLine.sign}
+                </span>
+                <span className="font-semibold text-[var(--teal-strong)]">
+                  {footerSummaryLine.diffFormatted}
+                </span>
+                <span className="text-[var(--teal-strong)] font-sans">
+                  {footerSummaryLine.modeLabel}
+                  {footerSummaryLine.reasonPart}
+                </span>
+              </p>
+            )}
           </div>
         </SectionCard>
       </div>
@@ -2819,7 +2777,7 @@ export function NewVisitPage() {
 
   return (
     <div
-      className="nv-form mx-auto max-w-5xl space-y-4 pb-12"
+      className="nv-form mx-auto max-w-5xl space-y-4 pb-20"
       onPointerDownCapture={() => {
         touchedRef.current = true;
       }}
@@ -2885,6 +2843,20 @@ export function NewVisitPage() {
         </div>
         <div className="min-w-0">{visitPanel}</div>
       </div>
+
+      <VisitSaveBar
+        totalPaise={billPaise * visitsToSave}
+        serviceCount={servicesChosen}
+        visitCount={visitsToSave}
+        payment={
+          canCollectPayment && !activeAdmission
+            ? { receivedPaise: receivingPaise, duePaise: leavingDuePaise, methodLabel: partsNow.length > 1 ? '' : (paymentMethods.find((m) => m.value === (partsNow[0]?.method ?? paymentMethod))?.label ?? '') }
+            : null
+        }
+        busy={busy}
+        onSave={() => void save()}
+        onCancel={requestExit}
+      />
 
       <AddPatientSheet
         open={addingPatient}

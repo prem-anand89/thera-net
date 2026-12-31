@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@tanstack/react-router', () => ({
@@ -42,6 +42,43 @@ const data = (over: Partial<VisitCardData>) =>
 function renderCard(d: VisitCardData) {
   render(<SharedVisitCard data={d} showDate showPatient={false} onInvoice={() => {}} onDelete={() => {}} />);
 }
+
+describe('SharedVisitCard status row', () => {
+  it('holds only the payment and the note and feedback buttons; bill facts sit under the amount', () => {
+    render(
+      <SharedVisitCard
+        data={data({ canViewNotes: true, needsNote: true, noteTarget: 'assessment', canAskForFeedback: true, invoiceId: 'i1', invoiceNo: 'INV-7', packageInvoicePending: true })}
+        showDate
+        showPatient={false}
+        onInvoice={() => {}}
+        onDelete={() => {}}
+        onAskForFeedback={() => {}}
+        canCollect={false}
+      />
+    );
+    const row = screen.getByTestId('visit-card-actions');
+    expect(within(row).getAllByRole('button').map((b) => b.textContent)).toEqual(['+ Note ▾', '+ Feedback']);
+    for (const text of ['INV-7', 'Not invoiced', 'Ask billing']) {
+      expect(screen.getByText(text)).toBeInTheDocument();
+      expect(within(row).queryByText(text)).not.toBeInTheDocument();
+    }
+  });
+  it('shows the Google review button in place of "Responded"', () => {
+    const responded = { status: 'responded', googleReviewEligible: true } as unknown as VisitCardData['feedbackRequest'];
+    render(
+      <SharedVisitCard
+        data={data({ canAskForFeedback: true, feedbackRequest: responded, googleReviewUrl: 'https://g.page/x' })}
+        showDate
+        showPatient={false}
+        onInvoice={() => {}}
+        onDelete={() => {}}
+        onAskForGoogleReview={() => {}}
+      />
+    );
+    expect(screen.getByRole('button', { name: '⭐ Review' })).toBeInTheDocument();
+    expect(screen.queryByText('★ Responded')).not.toBeInTheDocument();
+  });
+});
 
 describe('SharedVisitCard place', () => {
   it('shows the place inline with Service (without creating a separate Place row)', () => {

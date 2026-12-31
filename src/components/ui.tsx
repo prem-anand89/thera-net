@@ -557,10 +557,13 @@ export function KebabMenu({
   children,
   ariaLabel = 'Row actions',
   trigger,
+  wide = false,
 }: {
   children: (close: () => void) => ReactNode;
   ariaLabel?: string;
-  /** A named button in place of the ⋮; its menu opens from the button's left edge. */
+  /** Room for a line of explanation under each choice. */
+  wide?: boolean;
+  /** A named button in place of the ⋮; its menu opens from the button's left edge, kept inside the screen. */
   trigger?: { label: ReactNode; className: string; title?: string };
 }) {
   const [open, setOpen] = useState(false);
@@ -570,9 +573,10 @@ export function KebabMenu({
   function toggle() {
     if (!open && buttonRef.current) {
       const rect = buttonRef.current.getBoundingClientRect();
-      const estimatedMenuHeight = 170;
+      const estimatedMenuHeight = wide ? 260 : 170;
       const openUpward = window.innerHeight - rect.bottom < estimatedMenuHeight;
-      const side = trigger ? { left: rect.left } : { right: window.innerWidth - rect.right };
+      const menuWidth = (wide ? 288 : 128) + 8; // w-72 or min-w-32, and a small margin
+      const side = trigger ? { left: Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth)) } : { right: window.innerWidth - rect.right };
       setPos(
         openUpward
           ? { bottom: window.innerHeight - rect.top + 4, ...side }
@@ -613,7 +617,7 @@ export function KebabMenu({
           <>
             <div className="fixed inset-0 z-[70]" onClick={close} />
             <div
-              className="fixed z-[71] min-w-32 rounded-md border border-[var(--border)] bg-[var(--surface)] py-1 shadow-lg"
+              className={`fixed z-[71] ${wide ? 'w-72 max-w-[calc(100vw-1rem)]' : 'min-w-32'} rounded-md border border-[var(--border)] bg-[var(--surface)] py-1 shadow-lg`}
               style={{ top: pos.top, bottom: pos.bottom, left: pos.left, right: pos.right }}
             >
               {children(close)}

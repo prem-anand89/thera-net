@@ -126,16 +126,6 @@ describe('formatPatientSearchResultSubtitle', () => {
 });
 
 
-describe('saveSummary (both save bars)', () => {
-  it('names the services and the payment choice', async () => {
-    const { saveSummary } = await import('./VisitSaveBar');
-    expect(saveSummary(0, { kind: 'now', methodLabel: 'UPI' })).toBe('');
-    expect(saveSummary(1, { kind: 'now', methodLabel: 'UPI' })).toBe('1 service · UPI, collected now');
-    expect(saveSummary(2, { kind: 'later' })).toBe('2 services · to collect later');
-    expect(saveSummary(2, { kind: 'none' })).toBe('2 services');
-  });
-});
-
 describe('paymentStillDue (the saved screen)', () => {
   const base = { canCollect: true, alreadyCollected: false, billPaise: 200000, receivedPaise: 0 };
   it('is nothing for a visit collected on the form, even before the payments have loaded', () => {

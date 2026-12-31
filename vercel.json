@@ -9,6 +9,10 @@
       "destination": "https://ajzcfbgjvnxgpebowwqc.supabase.co/functions/v1/plans"
     },
     {
+      "source": "/b/(.*)",
+      "destination": "/b.html"
+    },
+    {
       "source": "/((?!assets/).*)",
       "destination": "/index.html"
     }
@@ -67,6 +71,19 @@
         {
           "key": "X-Robots-Tag",
           "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
+      "source": "/b/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
         }
       ]
     },

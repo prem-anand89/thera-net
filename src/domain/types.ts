@@ -171,6 +171,8 @@ export interface Clinic {
    * clinic's). Separate from `invoicingAccess`, which decides who may issue a bill.
    */
   invoiceSignatory?: 'clinic' | 'partners';
+  /** The refund line bills print (`refundLine()` in `refundPolicy.ts`). Absent = 'none', the original line. */
+  refundPolicy?: 'none' | 'allowed' | 'no_line';
   /** True (default) = patients verify a 4-digit PIN to open HEP links; false = link opens directly without PIN. */
   hepRequirePin?: boolean;
   /** Platform-managed flag allowing staff at this clinic to curate shared Starter Library exercises. */

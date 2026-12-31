@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { HomeBadge } from './LocationBadge';
 import { Link } from '@tanstack/react-router';
+import { NoteMenu } from '@/components/visit/NoteMenu';
 import type { Appointment } from '@/domain/types';
 import { appointmentMinutes, lengthLabel, minutesLabel, minutesOfDay, toLocalDateStr } from '@/domain/schedule';
 import { formatDateDM } from '@/domain/fiscalYear';
@@ -25,7 +26,7 @@ const sectionHeading = 'mb-1.5 text-xs font-medium text-[var(--muted)]';
  *  code (`appointmentFill`): therapist-colour edge, status fill. */
 const listCls = 'divide-y divide-[var(--border)] border-y tab:border-t-0 border-[var(--border)]';
 
-/** Tighter columns on iPad portrait (`tab:` only, keeping `6.75rem` wrapped proportions); roomier from `desktop:` so `Complete visit` and `+ Assessment` / `Quick note` sit cleanly right-aligned. */
+/** Tighter columns on iPad portrait (`tab:` only, keeping `6.75rem` wrapped proportions); roomier from `desktop:` so `Complete visit` and `+ Note` sit cleanly right-aligned. */
 function appointmentGridCols(showTherapist: boolean) {
   return showTherapist
     ? 'tab:grid tab:grid-cols-[4.25rem_minmax(5.75rem,7rem)_minmax(7.25rem,1fr)_5.5rem_minmax(0,8.5rem)_6.75rem] tab:items-center tab:gap-x-2 tab:gap-y-1 desktop:grid-cols-[4.5rem_9.5rem_minmax(0,1fr)_9.5rem_9.5rem_13.5rem] desktop:gap-x-2.5 desktop:gap-y-0'
@@ -40,10 +41,11 @@ function TabAppointmentTable({ children }: { children: ReactNode }) {
   );
 }
 
+/** `pl-5` = the rows' 4px therapist edge + their padding, so each heading stands over its column. */
 function AppointmentListHeader({ showTherapist }: { showTherapist: boolean }) {
   return (
     <div
-      className={`hidden ${appointmentGridCols(showTherapist)} px-4 py-2 border-y border-[var(--border)] bg-[var(--paper)] text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]`}
+      className={`hidden ${appointmentGridCols(showTherapist)} py-2 pl-5 pr-4 border-y border-[var(--border)] bg-[var(--paper)] text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]`}
     >
       <div>Time</div>
       <div>Patient</div>
@@ -58,17 +60,17 @@ function AppointmentListHeader({ showTherapist }: { showTherapist: boolean }) {
 /**
  * The note button on an arrived appointment (here and in the appointment panel): straight to the editor, carrying the
  * appointment so the note is linked to the visit that is completed from it. Continue draft when the viewer has an open
- * assessment draft, else + Assessment / + Session note by what the patient already has and whether they came before. Nothing without a patient file.
+ * assessment draft, else + Note (Assessment or Quick note) / + Session note by what the patient already has and whether they came before. Nothing without a patient file.
  */
 export function ArrivedNotePill({
   appointment,
   context,
-  align = 'start',
+  shortOnPhone = false,
 }: {
   appointment: Appointment;
   context?: ArrivedNoteContext;
-  /** Aligns wrapped pills in the row (`end` for right-aligned table action cells). */
-  align?: 'start' | 'end';
+  /** In a phone's row the button shares one line with Complete, so its label is "Draft" or "+ Note" there. */
+  shortOnPhone?: boolean;
 }) {
   if (!context || !appointment.patientId) return null;
   const patientId = appointment.patientId;
@@ -79,31 +81,27 @@ export function ArrivedNotePill({
     followUp: context.isFollowUp?.(patientId),
   });
   const search = { appointmentId: appointment.id, from: '/workspace' as const };
+  const label = (full: string, short: string) =>
+    shortOnPhone ? (
+      <>
+        <span className="tab:hidden">{short}</span>
+        <span className="hidden tab:inline">{full}</span>
+      </>
+    ) : (
+      full
+    );
   if (action.kind === 'continue') {
     return (
-      <Link to="/patients/$patientId/notes/$noteId" params={{ patientId, noteId: action.noteId }} search={search} className={pillSmAccent}>
-        Continue draft
+      <Link to="/patients/$patientId/notes/$noteId" params={{ patientId, noteId: action.noteId }} search={search} className={pillSmAccent} aria-label="Continue draft">
+        {label('Continue draft', 'Draft')}
       </Link>
     );
   }
   return action.kind === 'assessment' ? (
-    <span className={`inline-flex flex-wrap items-center gap-1 ${align === 'end' ? 'justify-end' : ''}`}>
-      <Link to="/patients/$patientId/notes/new" params={{ patientId }} search={search} className={pillSmAccent}>
-        + Assessment
-      </Link>
-      <Link
-        to="/patients/$patientId/notes/new-session"
-        params={{ patientId }}
-        search={search}
-        className={pillSmNeutral}
-        title="Short note for now; the assessment can be done later"
-      >
-        Quick note
-      </Link>
-    </span>
+    <NoteMenu patientId={patientId} search={search} className={pillSmAccent} />
   ) : (
-    <Link to="/patients/$patientId/notes/new-session" params={{ patientId }} search={search} className={pillSmAccent}>
-      + Session note
+    <Link to="/patients/$patientId/notes/new-session" params={{ patientId }} search={search} className={pillSmAccent} aria-label="+ Session note">
+      {label('+ Session note', '+ Note')}
     </Link>
   );
 }
@@ -190,7 +188,7 @@ export function TodayAppointments({
   const shownUpcoming = showAll ? upcoming : upcoming.slice(0, UPCOMING_LIMIT);
   const sectionCount = [inProgress.length > 0, upcoming.length > 0].filter(Boolean).length;
 
-  const row = (a: Appointment, end: ReactNode, note?: string, showEndOnMobile = false) => {
+  const row = (a: Appointment, end: ReactNode, note?: string, showEndOnMobile = false, twoButtons = false) => {
     const length = lengthLabel(appointmentMinutes(a, slotMinutes));
     const color = colorFor(a);
     // Same colour code as the Schedule grid: therapist edge + status fill.
@@ -200,7 +198,14 @@ export function TodayAppointments({
     const isOtherDay = toLocalDateStr(new Date(a.scheduledAt)) !== toLocalDateStr(new Date());
     const wideDetail = [note, reason?.text].filter(Boolean).join(', ');
     // Only states worth a word on a phone; "Visit logged" / "Done" are said by the Paid / Due marker.
-    const mobileNote = note && note !== 'Visit logged' && note !== 'Done' ? note : undefined;
+    const mobileNote = note && note !== 'Visit logged' && note !== 'Done' && !(twoButtons && note === 'Arrived') ? note : undefined;
+    // A row with two buttons gives the name a line of its own; the time stays first, on the line above it.
+    const phoneTime = (
+      <span className="shrink-0 whitespace-nowrap font-semibold tabular-nums text-[var(--ink)] tab:hidden font-num">
+        {minutesLabel(minutesOfDay(a.scheduledAt))}
+        {isOtherDay && <span className="font-normal text-[var(--muted)]"> · {formatDateDM(a.scheduledAt)}</span>}
+      </span>
+    );
     const noteClass =
       note === 'Rescheduled'
         ? 'font-medium text-[var(--amber-strong,#b45309)]'
@@ -212,8 +217,8 @@ export function TodayAppointments({
     return (
       <li
         key={a.id}
-        // Phone: patient on the left, the action pill on the same line (it wraps below only when it cannot fit, e.g.
-        // Undo + Complete on a 320px screen), so a row is two lines tall instead of three.
+        // Phone: patient on the left, the buttons on the same line (they wrap below only when they cannot fit, e.g.
+        // + Note and Complete on a 320px screen), so a row is two lines tall.
         className={`flex flex-wrap items-center gap-x-2 gap-y-1 border-l-4 py-2 px-3 tab:min-w-0 tab:px-4 ${appointmentGridCols(showTherapist)} hover:bg-[var(--teal-light)] transition-colors`}
         style={{ borderLeftColor: color, background: fill.background }}
       >
@@ -229,14 +234,11 @@ export function TodayAppointments({
         {/* Col 2: Patient */}
         <button
           type="button"
-          className="min-w-0 flex-1 basis-36 text-left cursor-pointer focus:outline-none tab:flex-none tab:basis-auto"
+          className={`min-w-0 flex-1 ${twoButtons ? 'flex basis-24 flex-col tab:block' : 'basis-36'} text-left cursor-pointer focus:outline-none tab:flex-none tab:basis-auto`}
           onClick={() => onSelect(a)}
         >
           <div className="flex items-center gap-1.5">
-            <span className="shrink-0 whitespace-nowrap text-[13px] font-semibold tabular-nums text-[var(--ink)] tab:hidden font-num">
-              {minutesLabel(minutesOfDay(a.scheduledAt))}
-              {isOtherDay && <span className="font-normal text-[var(--muted)]"> · {formatDateDM(a.scheduledAt)}</span>}
-            </span>
+            {!twoButtons && <span className="flex shrink-0 text-[13px] tab:hidden">{phoneTime}</span>}
             <span className={`truncate font-display text-sm font-medium ${fill.kind === 'done' ? 'text-[var(--muted)]' : fill.kind === 'no_show' ? 'text-[var(--rust)]' : fill.kind === 'cancelled' ? 'text-[var(--muted)] line-through' : 'text-[var(--ink)]'}`}>
               {a.patientName}
             </span>
@@ -250,9 +252,11 @@ export function TodayAppointments({
               {mrnoFor(a.patientId)}
             </div>
           )}
-          {/* Mobile line 2 */}
-          {(mobileNote || reason?.text || flags.length > 0) && (
-            <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[var(--muted)] tab:hidden">
+          {/* Phone: the line under the name, or above it when the row has two buttons (time first). */}
+          {(twoButtons || mobileNote || reason?.text || flags.length > 0) && (
+            <div className={`${twoButtons ? 'order-first mb-0.5' : 'mt-0.5'} flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[var(--muted)] tab:hidden`}>
+              {twoButtons && phoneTime}
+              {twoButtons && (mobileNote || reason?.text || flags.length > 0) && <span>·</span>}
               {mobileNote && <span className={noteClass}>{mobileNote}</span>}
               {mobileNote && (reason?.text || flags.length > 0) && <span>·</span>}
               {reason?.text && <span className="truncate">{reason.text}</span>}
@@ -452,9 +456,12 @@ export function TodayAppointments({
             {inProgress.map((a) =>
               row(
                 a,
-                <span className="flex flex-col items-end gap-1">
+                <span className="flex items-center gap-1.5 tab:flex-col tab:items-end tab:gap-1">
                   <span className="flex flex-wrap items-center justify-end gap-1.5">
                     {onUndoArrived && a.source !== 'walk_in' && (
+                      // Computers only: on a phone or an iPad a third button made another line. There, tapping the
+                      // name opens the appointment, which has "Undo arrived".
+                      <span className="hidden desktop:block">
                       <button
                         type="button"
                         className={pillSmNeutral}
@@ -464,6 +471,7 @@ export function TodayAppointments({
                       >
                         Undo
                       </button>
+                      </span>
                     )}
                     <Link
                       to="/visits/new"
@@ -476,15 +484,18 @@ export function TodayAppointments({
                       }}
                       className={pillSmPrimary}
                     >
-                      <span className="sm:hidden">Complete</span>
-                      <span className="hidden sm:inline">Complete visit</span>
+                      <span className="tab:hidden">Complete</span>
+                      <span className="hidden tab:inline">Complete visit</span>
                     </Link>
                   </span>
                   {arrivedNote && a.patientId && (
-                    <ArrivedNotePill appointment={a} context={arrivedNote} align="end" />
+                    <span className="order-first tab:order-none">
+                      <ArrivedNotePill appointment={a} context={arrivedNote} shortOnPhone />
+                    </span>
                   )}
                 </span>,
                 a.source === 'walk_in' ? 'Walk-in' : 'Arrived',
+                true,
                 true
               )
             )}
@@ -560,43 +571,49 @@ export function TodayAppointments({
           {logged.length > 0 && (
             <div className="mt-2">
               <h4 className="px-1 text-xs font-medium text-[var(--muted)]">Logged ({logged.length})</h4>
-              <ul className={`${listCls} mt-1`}>
-                {loggedMore.visible.map((a) => row(a, doneEnd(a), 'Visit logged', Boolean(dueByVisitId)))}
-              </ul>
+              <TabAppointmentTable>
+                <ul className={`${listCls} mt-1 tab:border-t`}>
+                  {loggedMore.visible.map((a) => row(a, doneEnd(a), 'Visit logged', Boolean(dueByVisitId)))}
+                </ul>
+              </TabAppointmentTable>
               <ShowMoreFooter list={loggedMore} noun="logged appointments" />
             </div>
           )}
           {noShows.length > 0 && (
             <div className="mt-3">
               <h4 className="px-1 text-xs font-medium text-[var(--rust)]">No-show ({noShows.length})</h4>
-              <ul className={`${listCls} mt-1`}>
-                {noShows.map((a) => row(a, doneEnd(a), 'No-show', Boolean(onUndoNoShow)))}
-              </ul>
+              <TabAppointmentTable>
+                <ul className={`${listCls} mt-1 tab:border-t`}>
+                  {noShows.map((a) => row(a, doneEnd(a), 'No-show', Boolean(onUndoNoShow)))}
+                </ul>
+              </TabAppointmentTable>
             </div>
           )}
           {cancelled.length > 0 && (
             <div className="mt-3">
               <h4 className="px-1 text-xs font-medium text-[var(--muted)]">Cancelled ({cancelled.length})</h4>
-              <ul className={`${listCls} mt-1`}>
-                {cancelled.map((a) =>
-                  row(
-                    a,
-                    onRestoreCancelled && new Date(a.scheduledAt).getTime() > Date.now() ? (
-                      <button
-                        type="button"
-                        aria-label={`Restore ${a.patientName}'s appointment`}
-                        className={pillSmAccent}
-                        disabled={pendingIds.has(a.id)}
-                        onClick={() => guarded(a.id, () => onRestoreCancelled(a))}
-                      >
-                        Restore
-                      </button>
-                    ) : null,
-                    a.source === 'walk_in' ? 'Removed' : 'Cancelled',
-                    Boolean(onRestoreCancelled)
-                  )
-                )}
-              </ul>
+              <TabAppointmentTable>
+                <ul className={`${listCls} mt-1 tab:border-t`}>
+                  {cancelled.map((a) =>
+                    row(
+                      a,
+                      onRestoreCancelled && new Date(a.scheduledAt).getTime() > Date.now() ? (
+                        <button
+                          type="button"
+                          aria-label={`Restore ${a.patientName}'s appointment`}
+                          className={pillSmAccent}
+                          disabled={pendingIds.has(a.id)}
+                          onClick={() => guarded(a.id, () => onRestoreCancelled(a))}
+                        >
+                          Restore
+                        </button>
+                      ) : null,
+                      a.source === 'walk_in' ? 'Removed' : 'Cancelled',
+                      Boolean(onRestoreCancelled)
+                    )
+                  )}
+                </ul>
+              </TabAppointmentTable>
             </div>
           )}
         </details>

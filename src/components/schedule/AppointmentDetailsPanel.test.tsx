@@ -374,7 +374,8 @@ describe('AppointmentDetailsPanel arrived note button', () => {
 
   it('names the note button by what the patient has, only on an arrived appointment with a patient', () => {
     show(appt({ status: 'arrived', patientId: 'pat' }), true, { arrivedNote: ctx([]) });
-    const link = screen.getByRole('link', { name: '+ Assessment' });
+    fireEvent.click(screen.getByRole('button', { name: /^\+ Note/ }));
+    const link = screen.getByRole('link', { name: 'Assessment' });
     expect(JSON.parse(link.getAttribute('data-search')!)).toEqual({ appointmentId: 'a1', from: '/workspace' });
     cleanup();
     show(appt({ status: 'arrived', patientId: 'pat' }), true, { arrivedNote: ctx([note('a1')]) });
@@ -385,14 +386,17 @@ describe('AppointmentDetailsPanel arrived note button', () => {
   });
 
   it('hidden for a confirmed appointment, without a patient, and without the clinical context', () => {
-    const none = /^\+ Assessment$|^\+ Session note$|^Continue draft$/;
+    const none = /^\+ Session note$|^Continue draft$/;
     show(appt({ status: 'confirmed', patientId: 'pat' }), true, { arrivedNote: ctx([]) });
     expect(screen.queryByRole('link', { name: none })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^\+ Note/ })).toBeNull();
     cleanup();
     show(appt({ status: 'arrived', patientId: null }), true, { arrivedNote: ctx([]) });
     expect(screen.queryByRole('link', { name: none })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^\+ Note/ })).toBeNull();
     cleanup();
     show(appt({ status: 'arrived', patientId: 'pat' }), true);
     expect(screen.queryByRole('link', { name: none })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^\+ Note/ })).toBeNull();
   });
 });

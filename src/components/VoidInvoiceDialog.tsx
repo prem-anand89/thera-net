@@ -49,7 +49,7 @@ export function VoidInvoiceDialog({
         className="max-h-[92dvh] w-full sm:max-w-md space-y-4 overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-[var(--surface)] p-4 sm:p-5 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))]"
       >
         <h2 id="void-invoice-title" className="text-sm font-semibold text-[var(--ink)]">
-          Void invoice {invoice.invoiceNo}?
+          Cancel bill {invoice.invoiceNo}?
         </h2>
         <ul className="list-disc space-y-1 pl-5 text-sm text-[var(--ink)]">
           <li>The invoice stays in the numbered series, marked VOID. It can't be undone.</li>
@@ -73,7 +73,7 @@ export function VoidInvoiceDialog({
         <ErrorNote message={error} />
         <div className="flex justify-end gap-2">
           <button type="button" className={btnSecondary} onClick={onClose} disabled={busy}>
-            Keep invoice
+            Keep bill
           </button>
           <button
             type="button"
@@ -81,7 +81,7 @@ export function VoidInvoiceDialog({
             disabled={busy || !reason.trim()}
             onClick={() => void confirm()}
           >
-            {busy ? 'Voiding…' : 'Void invoice'}
+            {busy ? 'Cancelling…' : 'Cancel this bill'}
           </button>
         </div>
       </div>
