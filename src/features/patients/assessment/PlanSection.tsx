@@ -1,3 +1,4 @@
+import { useQuickFold } from './QuickView';
 import { useContext, useMemo, useState } from 'react';
 import { ClinicContext } from '@/app/clinicContext';
 import { Button } from '@/components/Button';
@@ -360,6 +361,9 @@ export function PlanSection({
     pl.durationWeeks !== undefined ||
     Boolean(pl.nextReview);
 
+  const quickMore = useQuickFold(Boolean(pl.criteria?.trim() || pl.education?.length || pl.nextVisitMemo?.trim()));
+  const quickTimes = useQuickFold(Boolean(pl.phase || pl.durationWeeks));
+
   return (
     <div onKeyDown={handleNumberEnterNav}>
       {/* 1. Goals */}
@@ -698,6 +702,7 @@ export function PlanSection({
       {/* 2. Schedule — each question is a FieldRow */}
       <Block title="Schedule" testId="plan-block-schedule">
         <div>
+          {!quickTimes.folded && (
           <FieldRow
             label={
               <span className="flex flex-col">
@@ -734,6 +739,7 @@ export function PlanSection({
               ))}
             </div>
           </FieldRow>
+          )}
 
           {isDischarge && (
             <FieldRow label="Reason for discharge">
@@ -794,6 +800,7 @@ export function PlanSection({
                 </div>
               </FieldRow>
 
+              {!quickTimes.folded && (
               <FieldRow label="Duration in weeks" htmlFor="plan-duration">
                 <div className="flex flex-wrap items-center gap-1.5">
                   {DURATION_PRESETS.map((n) => (
@@ -829,6 +836,7 @@ export function PlanSection({
                   </p>
                 ) : null}
               </FieldRow>
+              )}
 
               <FieldRow label="Next review date" htmlFor="plan-next-review">
                 <div className="flex flex-wrap items-center gap-2">
@@ -873,10 +881,21 @@ export function PlanSection({
               </FieldRow>
             </>
           )}
+          {quickTimes.folded && (
+            <div className="py-2">
+              <Button type="button" onClick={quickTimes.open} className={revealChipCls}>+ Phase & duration</Button>
+            </div>
+          )}
         </div>
       </Block>
 
       {/* 3. More — Criteria & next steps, Education, Next-visit memo, each a FieldRow behind its "+" */}
+      {quickMore.folded ? (
+        <div className="flex flex-wrap items-center gap-2 py-2">
+          <Button type="button" onClick={quickMore.open} className={revealChipCls}>+ More</Button>
+          <span className="text-xs text-[var(--muted)]">criteria, education, next-visit memo</span>
+        </div>
+      ) : (
       <Block title="More" testId="plan-block-more">
         <div>
           {criteriaOpen ? (
@@ -1015,6 +1034,7 @@ export function PlanSection({
           )}
         </div>
       </Block>
+      )}
     </div>
   );
 }

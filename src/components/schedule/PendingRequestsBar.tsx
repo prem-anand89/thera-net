@@ -18,7 +18,7 @@ export function mostUrgentRequest(requests: AppointmentRequest[]): AppointmentRe
  * The bar above the calendar: always there while a booking request waits, whatever day is on screen, so whoever
  * is at the desk can answer it straight away instead of finding it in the side list. Shows the most urgent one with
  * Update / Book / Show on calendar; any others are one tap away. Someone with a reminder for a later day is left out
- * until then, so answering "No reply" moves the bar on; they stay in the side list.
+ * until then, so answering "No answer" moves the bar on; they stay in the side list.
  */
 export function PendingRequestsBar({
   requests,

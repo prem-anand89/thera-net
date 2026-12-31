@@ -23,7 +23,9 @@ import {
   END_FEEL_OPTIONS,
   isImplausibleDeg,
   makePinId,
+  LIMITED_BY_OPTIONS,
   ROM_BY_REGION,
+  ROM_MORE_BY_REGION,
   sidesForRegion,
 } from './objectiveCatalogs';
 
@@ -48,9 +50,9 @@ function romRowHasValue(row: RomRowV14): boolean {
   );
 }
 
-/** Prone hang is a heel-height difference in cm, not a joint angle: no degrees, Full or Passive. */
+/** Distances in cm, not joint angles: no degrees, Full or Passive. */
 function isCmMovement(movement: string): boolean {
-  return /prone hang/i.test(splitRegionPrefix(movement).display);
+  return /prone hang|knee to wall|fingertip to floor/i.test(splitRegionPrefix(movement).display);
 }
 
 function isAffectedSide(complaintSide: Side | undefined, side: 'R' | 'L' | 'Value'): boolean {
@@ -350,7 +352,10 @@ export function ObjectiveRomCard({
 
   const [passiveOpen, setPassiveOpen] = useState<Record<string, boolean>>({});
 
-  const suggestions = suggestionRegion ? (ROM_BY_REGION[suggestionRegion] ?? []) : [];
+  const [limitOpen, setLimitOpen] = useState<Record<string, boolean>>({});
+  const [showMore, setShowMore] = useState(false);
+  const moreItems = ROM_MORE_BY_REGION[suggestionRegion] ?? [];
+  const suggestions = [...(ROM_BY_REGION[suggestionRegion] ?? []), ...(showMore ? moreItems : [])];
   const activeEntryNames = new Set(entries.map((e) => e.name));
 
   function storedMovementName(storedName: string): string {
@@ -395,6 +400,7 @@ export function ObjectiveRomCard({
     if (updated.active === undefined || !Number.isFinite(updated.active)) delete updated.active;
     if (updated.passive === undefined || !Number.isFinite(updated.passive)) delete updated.passive;
     if (!updated.endFeel) delete updated.endFeel;
+    if (!updated.limitedBy?.length || updated.full || !romRowHasValue(updated)) delete updated.limitedBy;
     if (!updated.painful) {
       delete updated.painful;
       delete updated.painNote;
@@ -570,6 +576,11 @@ export function ObjectiveRomCard({
                 </ChipButton>
               );
             })}
+            {!readOnly && moreItems.length > 0 && (
+              <ChipButton selected={false} dashed onClick={() => setShowMore((v) => !v)}>
+                {showMore ? 'Less' : `+ ${moreItems.length} more`}
+              </ChipButton>
+            )}
             <Button
               type="button"
               disabled={readOnly}
@@ -736,7 +747,7 @@ export function ObjectiveRomCard({
                                     value={sideRow?.active}
                                     disabled={readOnly || isFull}
                                     placeholder={isFull ? 'WNL' : '—'}
-                                    ariaLabel={cmRow ? `${sideLabel} heel height cm` : `${sideLabel} active degrees`}
+                                    ariaLabel={cmRow ? `${sideLabel} ${/prone hang/i.test(display) ? 'heel height ' : ''}cm` : `${sideLabel} active degrees`}
                                     cm={cmRow}
                                     range={flexRange}
                                     onChange={(val) => upsertSideRow(entry, side, (cur) => ({ ...cur, active: val }))}
@@ -905,6 +916,26 @@ export function ObjectiveRomCard({
                                 className={`${assessmentInputCls} !px-2 !py-0.5 !text-hint`}
                               />
                             </div>
+                          )}
+                          {/* Why it is short: the therapist's own judgement, never filled in by the form */}
+                          {sideRow && romRowHasValue(sideRow) && !isFull && (!readOnly || sideRow.limitedBy?.length) && (
+                            sideRow.limitedBy?.length || limitOpen[sideKey] ? (
+                              <div role="group" aria-label={`${sideLabel} likely limited by`} className="flex flex-wrap items-center gap-1">
+                                <span className="text-hint font-medium text-[var(--muted)]">Likely limited by</span>
+                                {LIMITED_BY_OPTIONS.filter((o) => !readOnly || sideRow.limitedBy?.includes(o)).map((o) => {
+                                  const on = Boolean(sideRow.limitedBy?.includes(o));
+                                  return (
+                                    <ChipButton key={o} selected={on} disabled={readOnly} onClick={() => upsertSideRow(entry, side, (cur) => ({ ...cur, limitedBy: on ? cur.limitedBy?.filter((x) => x !== o) : [...(cur.limitedBy ?? []), o] }))}>
+                                      {o}
+                                    </ChipButton>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              <Button type="button" aria-label={`${sideLabel} limited by`} onClick={() => setLimitOpen((prev) => ({ ...prev, [sideKey]: true }))} className="w-fit text-hint font-medium text-[var(--teal-strong)] hover:underline">
+                                + Limited by
+                              </Button>
+                            )
                           )}
                         </div>
                       );

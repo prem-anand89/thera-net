@@ -1,4 +1,5 @@
-import { useId, useMemo, useState } from 'react';
+import { useContext, useId, useMemo, useState } from 'react';
+import { QuickViewContext } from './QuickView';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { clinicToday } from '@/domain/clinicRegion';
 import { unlockedPacks, type PacksPatient } from '@/domain/sports/packs';
@@ -39,7 +40,8 @@ export function VitalsBodyBlock({
     [payload, patient, previous],
   );
   const [openChoice, setOpenChoice] = useState<boolean | null>(null);
-  const open = openChoice ?? (packOpen || hasData);
+  const quick = useContext(QuickViewContext);
+  const open = openChoice ?? ((!quick && packOpen) || hasData);
   const [drafts, setDrafts] = useState<Partial<Record<VitalsFieldKey, string>>>({});
   const [errors, setErrors] = useState<Partial<Record<VitalsFieldKey, string>>>({});
 

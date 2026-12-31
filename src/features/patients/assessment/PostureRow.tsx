@@ -7,7 +7,8 @@ import { postureGroupsForRegion, POSTURE_GROUPS_FIRST, type PostureItemDef } fro
 import type { FindingSide, ObjectiveV14, PostureV14 } from '@/domain/assessment/payload';
 import { isPostureObservation } from '@/domain/assessment/objectiveFindings';
 import { posturePrintSentences } from '@/domain/assessment/sentences/located';
-import { assessmentInputCls, ChipButton, SegmentedChoice } from './AssessmentControls';
+import { assessmentInputCls, ChipButton, SegmentedChoice, revealChipSmCls } from './AssessmentControls';
+import { useQuickFold } from './QuickView';
 
 type Finding = NonNullable<PostureV14['findings']>[number];
 type Measures = NonNullable<PostureV14['measures']>;
@@ -116,6 +117,7 @@ export function PostureRow({
   region: string;
   defaultSide?: FindingSide;
 }) {
+  const quick = useQuickFold(Boolean(obj.posture?.seen || obj.posture?.relevant || obj.posture?.measures) || currentFindings(obj).length > 0);
   const [showMore, setShowMore] = useState(false);
   const [showMeasures, setShowMeasures] = useState(false);
   const [pending, setPending] = useState<PostureItemDef | null>(null);
@@ -190,6 +192,21 @@ export function PostureRow({
       else measures.cva = n;
       return { ...p, measures };
     });
+  }
+
+  if (quick.folded) {
+    return (
+      <div className="flex flex-wrap items-center gap-1.5" data-testid="posture-row">
+        <ChipButton
+          selected={Boolean(posture?.normal)}
+          ariaLabel="Posture normal"
+          onClick={() => set((p) => ({ ...p, normal: !p.normal }))}
+        >
+          Normal
+        </ChipButton>
+        <Button type="button" onClick={quick.open} className={revealChipSmCls}>+ Posture findings</Button>
+      </div>
+    );
   }
 
   return (

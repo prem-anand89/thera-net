@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
+import type { SessionNotePayload } from '@/domain/sessionNote';
 import { usualExercises, type ExerciseDay, type SessionExercise, type UsualExercise } from '@/domain/sessionExercises';
 import { lsiOf } from '@/domain/sports/derive';
 import { latestReading, readingsOf, type EpisodeNote } from '@/domain/sports/episode';
 import { goalRows } from '@/domain/sports/goals';
+import { reactionNote } from '@/domain/sports/pace';
 import { swellingUp, type MorningAfter } from '@/domain/sports/postOp';
 import { exerciseCues, limitsOn, runPlan } from '@/domain/sports/treatmentSets';
 import { repos } from '@/services';
@@ -29,7 +31,7 @@ function useUsual(open: boolean, clinicId: string, therapistId: string, phase: P
 }
 
 /** The exercise list of a patient on the ACL pathway: the day's rows with their cautions, and the picker for the phase. */
-export function PathwayExercises({ payload, episode, today, clinicId, therapistId, value, history, morningAfter, flare, pickAt, onPick, onChange }: {
+export function PathwayExercises({ payload, episode, today, clinicId, therapistId, value, history, morningAfter, session, flare, pickAt, onPick, onChange }: {
   /** The session as an assessment, holding the pathway (sessionAsAssessment). */
   payload: AssessmentPayloadV14;
   episode: readonly EpisodeNote[];
@@ -40,6 +42,8 @@ export function PathwayExercises({ payload, episode, today, clinicId, therapistI
   value: readonly SessionExercise[];
   history: readonly ExerciseDay[];
   morningAfter: MorningAfter | undefined;
+  /** The session itself: when the condition card already links the knee to a recent move, the line here is not said twice. */
+  session?: SessionNotePayload;
   /** A flare-up is ticked in today's safety question. */
   flare: boolean;
   /** Null when the picker is closed; a goal's id when opened from that goal, else ''. */
@@ -52,6 +56,11 @@ export function PathwayExercises({ payload, episode, today, clinicId, therapistI
   const usual = useUsual(pickAt !== null, clinicId, therapistId, pathway.phase);
   const goals = useMemo(() => (gates ? goalRows(gates) : []), [gates]);
   const swollen = useMemo(() => (gates ? swellingUp(readingsOf(gates.ctx.episode, 'knee.effusion', gates.ctx.sinceDate), today) : false), [gates, today]);
+
+  const said = useMemo(
+    () => Boolean(reactionNote({ pathway, episode, payload: payload as unknown as Record<string, unknown>, session, today })),
+    [pathway, episode, payload, session, today]
+  );
 
   const quad = gates && latestReading(gates.ctx.episode, 'strength.quad', gates.ctx.sinceDate);
   const run = runPlan({
@@ -72,6 +81,7 @@ export function PathwayExercises({ payload, episode, today, clinicId, therapistI
         injured={pathway.side}
         morningAfter={morningAfter}
         swollen={swollen}
+        holdSaid={said}
         cues={(name) => exerciseCues(name, pathway, today)}
         held={(name) => swollen || flare || limitsOn(name, pathway, today).length > 0}
         readOnly={false}

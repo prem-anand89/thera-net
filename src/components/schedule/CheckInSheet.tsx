@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Field, SheetDialog, btnPrimary, btnSecondary, inputCls } from '@/components/ui';
 import { usePatientDirectory } from '@/components/usePatientDirectory';
 import { AddPatientSheet } from '@/features/patients/AddPatientSheet';
 import { toFriendlyMessage } from '@/lib/errors';
 import { startWalkInSynced } from '@/services/walkInStart';
-import type { Patient, UUID } from '@/domain/types';
+import { bookingService } from '@/services';
+import { notify } from '@/lib/notify';
+import { certainPatientMatch } from '@/domain/similarPatients';
+import type { AppointmentRequest, Patient, UUID } from '@/domain/types';
 
 const MAX_MATCHES = 5;
 const ANY_THERAPIST = '';
@@ -19,12 +22,18 @@ export function CheckInSheet({
   open,
   clinicId,
   therapists,
+  enquiry = null,
+  countryCode,
   onClose,
   onCheckedIn,
 }: {
   open: boolean;
   clinicId: UUID;
   therapists: { id: UUID; name: string }[];
+  /** Checking in someone from an enquiry: their name and phone are filled in, and the enquiry is marked booked. */
+  enquiry?: Pick<AppointmentRequest, 'id' | 'name' | 'phone'> | null;
+  /** The clinic's phone country code, to match that phone against patients. */
+  countryCode?: string;
   onClose: () => void;
   onCheckedIn?: () => void;
 }) {
@@ -38,13 +47,24 @@ export function CheckInSheet({
 
   useEffect(() => {
     if (!open) return;
-    setQuery('');
+    setQuery(enquiry?.name ?? '');
     setPatient(null);
     setTherapistId(ANY_THERAPIST);
     setAdding(false);
     setBusy(false);
     setError(null);
-  }, [open]);
+  }, [open, enquiry]);
+
+  // The one patient who has this phone and name: chosen already, once, when an enquiry opens the sheet.
+  const known = useMemo(() => (open && enquiry ? certainPatientMatch(patients, enquiry.name, enquiry.phone, countryCode) : null), [open, enquiry, patients, countryCode]);
+  const chosenFor = useRef<UUID | null>(null);
+  useEffect(() => {
+    if (!open) chosenFor.current = null;
+    else if (known && enquiry && chosenFor.current !== enquiry.id) {
+      chosenFor.current = enquiry.id;
+      setPatient(known);
+    }
+  }, [open, known, enquiry]);
 
   const matches = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -65,13 +85,15 @@ export function CheckInSheet({
     setBusy(true);
     setError(null);
     try {
-      await startWalkInSynced({
+      const appointmentId = await startWalkInSynced({
         clinicId,
         therapistId: therapistId || null,
         patientName: patient.name,
         patientPhone: patient.phone ?? null,
         patientId: patient.id,
       });
+      // They are checked in either way; an enquiry that could not be marked stays under today's follow-ups.
+      if (enquiry) await bookingService.enquiryCheckedIn(enquiry.id, appointmentId).catch((e: unknown) => notify.error(`Checked in, but the enquiry is still open. ${toFriendlyMessage(e)}`));
       onCheckedIn?.();
       onClose();
     } catch (e) {
@@ -176,6 +198,7 @@ export function CheckInSheet({
         open={open && adding}
         onClose={() => setAdding(false)}
         initialName={query.trim()}
+        initialPhone={enquiry?.phone}
         onCreated={(created) => {
           setAdding(false);
           setPatient(created);

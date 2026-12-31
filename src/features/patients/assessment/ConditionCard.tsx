@@ -4,17 +4,19 @@ import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { formatDateDM, formatDateDMY } from '@/domain/fiscalYear';
 import { BASE_PHASES, CONFIGS, rtsTargetsTrack } from '@/domain/sports/aclTemplate';
 import { canRecordClearance, canUndoClearance, clearanceLevelLabel, clearanceOutcomeLabel, clearedEarly, clearedWithGoalsOpen, recordClearance, undoClearance } from '@/domain/sports/clearance';
+import type { SessionNotePayload } from '@/domain/sessionNote';
 import type { EpisodeNote } from '@/domain/sports/episode';
 import { noteReading, testRowOf, type EntryPlace } from '@/domain/sports/goalEntry';
 import { goalCount, goalRows, testsLeft, type TestRef } from '@/domain/sports/goals';
 import { goalExercises } from '@/domain/sports/treatmentSets';
 import { externalMeasureName, isExternalRow, joinedAtPhase, phasesSeen, joinedOn } from '@/domain/sports/join';
 import { applyConfirmation, canMoveOn, moveMadeHere, moveOn, OVERRIDE_REASONS, undoMove } from '@/domain/sports/overrides';
+import { earlyStageNote, reactionNote } from '@/domain/sports/pace';
 import { DISCHARGE_REASONS, MANUAL_STATUSES, setPathwayStatus, statusLabel, type PathwayRecord } from '@/domain/sports/pathway';
 import { clinicDayOf } from '@/domain/sports/readMeasure';
 import { canRecordReinjury, recordReinjury, reinjuryLine } from '@/domain/sports/reinjury';
 import { daysUntil, pathwayReminders, suggestedFollowUp, type PathwayReminder } from '@/domain/sports/reminders';
-import { flexionLimit, limitName, openLimits, pastFlexionLimit, untilText } from '@/domain/sports/limits';
+import { flexionLimit, isEnded, limitLine, limitName, openLimits, takesLimits, pastFlexionLimit, untilText } from '@/domain/sports/limits';
 import { runnerTests, testComplete, type RunnerTest } from '@/domain/sports/runner';
 import { libraryEntry } from '@/domain/sports/testLibrary';
 import { weeksSinceSurgery } from '@/domain/sports/time';
@@ -23,6 +25,7 @@ import { assessmentInputCls } from './AssessmentControls';
 import { ClearanceSheet, type ClearanceFields } from './ClearanceSheet';
 import { GoalsList } from './GoalsList';
 import { LimitsSection } from './LimitsSection';
+import { useQuickFold } from './QuickView';
 import { RtsTargets } from './RtsTargets';
 import { goalChoice, goalPill, goalPillAccent, goalPillPrimary } from './goalStyles';
 import { MoveOnBar } from './MoveOnBar';
@@ -44,7 +47,7 @@ const PROCEDURE: Record<OtherProcedure, string> = {
  * straight into them, and the way on to the next phase. The same card sits in an assessment and in a session note.
  */
 export function ConditionCard({
-  payload, onChange, readOnly, place = 'assessment', inherited, onAttachPathway, episode = [], today, by, followUpOn, onSuggestFollowUp, onOpenReport, onExercises, ageYears = null,
+  payload, onChange, readOnly, place = 'assessment', inherited, session, onAttachPathway, episode = [], today, by, followUpOn, onSuggestFollowUp, onOpenReport, onOpenLimits, onExercises, ageYears = null,
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
@@ -53,6 +56,8 @@ export function ConditionCard({
   place?: EntryPlace;
   /** Session note: the pathway as it stood before this visit, so a move made in it is not offered for undo here. */
   inherited?: PathwayRecord | null;
+  /** Session note: today's own answers (the morning after, flare-up, pain), which the stand-in payload does not hold. */
+  session?: SessionNotePayload;
   onAttachPathway?: () => void;
   episode?: readonly EpisodeNote[];
   /** The note's clinic date (YYYY-MM-DD). */
@@ -65,6 +70,8 @@ export function ConditionCard({
   onSuggestFollowUp?: (s: { on: string; note: string }) => void;
   /** Opens the phase report; offered only on a completed note (reports are built from completed notes). */
   onOpenReport?: () => void;
+  /** Assessment: the limits are typed in Safety; the card lists them and goes there. */
+  onOpenLimits?: () => void;
   /** Session note: opens the exercises for a goal. */
   onExercises?: (gateId: string) => void;
   /** Under 20 gets a stronger note about returning early. */
@@ -84,6 +91,8 @@ export function ConditionCard({
   const [showClearance, setShowClearance] = useState(false);
   const [showReinjury, setShowReinjury] = useState(false);
   const pathway = payload.pathway;
+  // On a first visit the goals wait behind one tap: History and Objective come first, and what is measured there counts here.
+  const goalsFold = useQuickFold(place !== 'assessment' || episode.length > 0);
   // The open note joins the episode (as for the gates), so a questionnaire filled or a hop test typed today
   // clears its reminder and shows on the timeline.
   const withLive = useMemo<EpisodeNote[]>(
@@ -94,6 +103,10 @@ export function ConditionCard({
   const due = useMemo(
     () => (pathway && !readOnly ? pathwayReminders({ pathway, episode: withLive, today }) : []),
     [pathway, readOnly, withLive, today]
+  );
+  const reaction = useMemo(
+    () => (pathway && !readOnly ? reactionNote({ pathway, episode, payload: payload as unknown as Record<string, unknown>, session, today }) : null),
+    [pathway, readOnly, episode, payload, session, today]
   );
   if (!pathway) return null;
 
@@ -208,6 +221,7 @@ export function ConditionCard({
   const limitTags = flexLimit ? { flexion: `${limitName(flexLimit)} ${untilText(flexLimit)}` } : undefined;
   const flexToday = flexLimit ? noteReading(payload, 'knee.flex.rom') : null;
   const pastLimit = flexToday && pastFlexionLimit(pathway, (pathway.side === 'R' ? flexToday.right : flexToday.left)?.value, today);
+  const limitsNow = openLimits(pathway);
   const showLimits = pathway.phase >= 1 || surgeryDone || openLimits(pathway).length > 0;
   // In the last phase these are the goals themselves.
   const targets = gates && !closed && pathway.phase >= 1 && pathway.phase <= 3 ? rtsTargetsTrack(gates.ctx, pathway.phase, pathway.limits) : [];
@@ -221,13 +235,14 @@ export function ConditionCard({
     if (!gates || (closed && pathway!.status !== 'cleared')) return null;
     const decide = !readOnly && canRecordClearance(pathway);
     const startTests = !inTestDay && todo.queue.length > 0;
-    if (!moved && !canMove && !decide && !startTests && count.total === 0) return null;
+    if (!moved && !canMove && !decide && !startTests && !reaction && count.total === 0) return null;
     return (
       <MoveOnBar
         count={pathway!.status === 'cleared' ? { met: 0, total: 0, all: false } : count}
         preOp={pathway!.phase === 0}
         nextName={nextName}
-        {...(canMove ? { onMove: move } : {})}
+        {...(canMove ? { onMove: move, early: earlyStageNote(pathway!, (pathway!.phase + 1) as PhaseNumber, today) } : {})}
+        reaction={reaction}
         {...(moved ? {
           moved: {
             text: `Moved on to ${BASE_PHASES[moved.toPhase ?? pathway!.phase]!.name}${movedDay === today ? ' today' : ' in this note'}.`,
@@ -374,11 +389,24 @@ export function ConditionCard({
       {due.length > 0 && (
         <DueLines due={due} today={today} followUpOn={followUpOn} onSuggestFollowUp={onSuggestFollowUp} />
       )}
-      {showLimits && <LimitsSection pathway={pathway} today={today} readOnly={readOnly} onChange={change} />}
+      {showLimits && !onOpenLimits && <LimitsSection pathway={pathway} today={today} readOnly={readOnly} onChange={change} />}
+      {showLimits && onOpenLimits && (limitsNow.length > 0 || (!readOnly && takesLimits(pathway))) && (
+        <p data-testid="limits-line" className={`mt-2 flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm ${limitsNow.some((l) => isEnded(l, today)) ? 'bg-[var(--amber-light)]' : 'bg-[var(--teal-mist)]'}`}>
+          <span className="text-[var(--ink)]"><b className="font-semibold">Limits now:</b> {limitsNow.map((l) => limitLine(l, today)).join(' · ') || 'none'}</span>
+          {!readOnly && <Button type="button" className={goalPill} onClick={onOpenLimits}>{limitsNow.length ? 'Change in Safety' : 'Add in Safety'}</Button>}
+        </p>
+      )}
       {rows.length > 0 && !(closed && pathway.phase === 5) && (
         <div className="mt-3">
           <h3 className="mb-1.5 text-base font-semibold text-[var(--ink)]">{pathway.phase === 0 ? 'Targets before surgery' : `Goals for ${phaseName}`}</h3>
-          <GoalsList rows={rows} payload={payload} onChange={onChange} place={place} involved={pathway.side} today={today} readOnly={readOnly || closed} onTest={openTestDay} limitTags={limitTags} limitPast={pastLimit ? { flexion: pastLimit } : undefined} onExercises={onExercises} exercisesFor={(id) => goalExercises(id, pathway.phase).length > 0} />
+          {goalsFold.folded && !readOnly ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--muted)]">
+              <span>{rows.map((r) => r.label).slice(0, 3).join(', ')}{rows.length > 3 ? ` and ${rows.length - 3} more` : ''}. Range, swelling and strength measured in Objective count here.</span>
+              <Button type="button" data-testid="show-goals" className={goalPill} onClick={goalsFold.open}>Show the goals</Button>
+            </div>
+          ) : (
+            <GoalsList rows={rows} payload={payload} onChange={onChange} place={place} involved={pathway.side} today={today} readOnly={readOnly || closed} onTest={openTestDay} limitTags={limitTags} limitPast={pastLimit ? { flexion: pastLimit } : undefined} onExercises={onExercises} exercisesFor={(id) => goalExercises(id, pathway.phase).length > 0} />
+          )}
         </div>
       )}
       {bar(false)}

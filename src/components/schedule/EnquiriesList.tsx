@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { filterChip, inputCls, linkChip, pillSmAccent, pillSmNeutral, pillSmPrimary, segOption, segTrack } from '@/components/ui';
-import type { AppointmentRequest, EnquiryKind } from '@/domain/types';
+import { Fragment, useState } from 'react';
+import { inputCls, linkChip, pillSmAccent, pillSmNeutral, pillSmPrimary, segOption, segTrack } from '@/components/ui';
+import type { AppointmentRequest } from '@/domain/types';
 import { ageLabel, awaitingWants, isPastDay, type AgeClass } from '@/domain/awaiting';
 import {
   KIND_LABEL,
@@ -11,7 +11,7 @@ import {
   enquiryStage,
   enquiryStatus,
   matchesEnquirySearch,
-  needsAttention,
+  modeLabel,
   primaryAction,
   rowUrgency,
   shortDay,
@@ -46,14 +46,12 @@ const TABS: { tab: EnquiryTab; label: string }[] = [
 /** Booked and Closed are history: only the latest rows are listed in the card. */
 const HISTORY_LIMIT = 20;
 
-type OpenFilter = 'all' | 'attention' | EnquiryKind;
-/** `rest` is dropped on phones, so the filters take two lines instead of three. */
-const OPEN_FILTERS: { value: OpenFilter; label: string; rest?: string }[] = [
-  { value: 'all', label: 'All open' },
-  { value: 'attention', label: 'Needs attention' },
-  { value: 'appointment', label: 'Appointment', rest: ' requests' },
-  { value: 'general', label: 'General', rest: ' enquiries' },
-];
+/** The full page's Open tab in the order it is worked: due follow-ups, then new ones, then those with a later date. */
+const GROUPS = ['Follow-up due', 'New enquiries', 'Scheduled follow-ups', 'No follow-up date'];
+function openGroup(r: AppointmentRequest, today: string): number {
+  if (r.followUpOn) return r.followUpOn <= today ? 0 : 2;
+  return enquiryStage(r) === 'new' ? 1 : 3;
+}
 
 /** The columns from iPad up, in the style of the Appointments table: fixed Contact and Action columns, Action at the right edge. */
 const TABLE_COLS =
@@ -135,19 +133,17 @@ export function EnquiriesList({
     booked: requests.filter((r) => r.status === 'confirmed').length,
     closed: requests.filter((r) => r.status === 'declined').length,
   };
-  const [filter, setFilter] = useState<OpenFilter>('all');
   const [query, setQuery] = useState('');
   const [extra, setExtra] = useState(0);
-  const inFilter = (r: AppointmentRequest, value: OpenFilter) =>
-    value === 'all' || (value === 'attention' ? needsAttention(r, today, now) : enquiryKind(r) === value);
-  const base = tab === 'open' ? workOrder(requests, today, now) : enquiriesForTab(requests, tab);
+  const groupOf = (r: AppointmentRequest) => openGroup(r, today);
+  const worked = workOrder(requests, today, now);
+  const base = tab !== 'open' ? enquiriesForTab(requests, tab) : full ? [...worked].sort((a, b) => groupOf(a) - groupOf(b)) : worked;
   const ordered = full
-    ? base.filter((r) => (tab !== 'open' || inFilter(r, filter)) && matchesEnquirySearch(r, query, sourceNameFor(r.referringSourceId), countryCode))
+    ? base.filter((r) => matchesEnquirySearch(r, query, sourceNameFor(r.referringSourceId), countryCode))
     : base;
   const cap = full ? (tab === 'open' ? ordered.length : HISTORY_LIMIT + extra) : tab === 'open' ? limit : Math.min(limit, HISTORY_LIMIT);
   const shown = ordered.slice(0, cap);
-  const openCount = (value: OpenFilter) => requests.filter((r) => r.status === 'pending' && inFilter(r, value)).length;
-  const narrowed = full && (query.trim() !== '' || (tab === 'open' && filter !== 'all'));
+  const narrowed = full && query.trim() !== '';
 
   return (
     <div>
@@ -160,16 +156,6 @@ export function EnquiriesList({
       </div>
       {full && (
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          {tab === 'open' &&
-            OPEN_FILTERS.map(({ value, label, rest }) => (
-              <button key={value} type="button" className={`${filterChip(filter === value)} pointer-coarse:min-h-9`} aria-pressed={filter === value} aria-label={`${label}${rest ?? ''} ${openCount(value)}`} onClick={() => setFilter(value)}>
-                <span>
-                  {label}
-                  {rest && <span className="max-sm:hidden">{rest}</span>}
-                </span>{' '}
-                <span className="font-num tabular-nums opacity-80">{openCount(value)}</span>
-              </button>
-            ))}
           <input
             type="search"
             aria-label="Search enquiries"
@@ -198,9 +184,15 @@ export function EnquiriesList({
           </div>
         )}
         <ul className="-mx-4 divide-y sm:-mx-5 divide-[var(--border)] border-y border-[var(--border)]" aria-label={`${TABS.find((t) => t.tab === tab)!.label} enquiries`}>
-          {shown.map((request) => (
+          {shown.map((request, i) => (
+            <Fragment key={request.id}>
+            {full && tab === 'open' && (i === 0 || groupOf(shown[i - 1]) !== groupOf(request)) && (
+              <li className="flex items-center justify-between bg-[var(--paper)] px-4 py-1.5 text-xs font-semibold text-[var(--ink)] sm:px-5">
+                <span>{GROUPS[groupOf(request)]}</span>
+                <span className="font-num font-medium tabular-nums text-[var(--muted)]">{shown.filter((r) => groupOf(r) === groupOf(request)).length}</span>
+              </li>
+            )}
             <EnquiryRow
-              key={request.id}
               request={request}
               tab={tab}
               today={today}
@@ -218,6 +210,7 @@ export function EnquiriesList({
               onHistory={onHistory}
               table={table}
             />
+            </Fragment>
           ))}
           {ordered.length > shown.length && (
             <li className="px-4 py-2 sm:px-5">
@@ -318,7 +311,7 @@ function EnquiryRow({
           {ageLabel(request.createdAt, now)}
         </span>
         <div className={`break-words ${muted}`}>
-          {source ?? <OnlineTag request={request} />}
+          {[source, modeLabel(request.contactMode)].filter(Boolean).join(', ') || <OnlineTag request={request} />}
         </div>
       </div>
 
@@ -341,7 +334,7 @@ function EnquiryRow({
       </div>
 
       <div className={`${at('order-5')} flex flex-wrap items-center gap-1.5 self-center`}>
-        <a href={telHref(request.phone)} aria-label={`Call ${request.name}`} className={`${contactPill} text-[var(--teal)] hover:border-[var(--teal)]`}>
+        <a href={telHref(request.phone)} onClick={open ? () => onUpdate(request) : undefined} aria-label={`Call ${request.name}`} className={`${contactPill} text-[var(--teal)] hover:border-[var(--teal)]`}>
           Call
         </a>
         {open && canMessage && (

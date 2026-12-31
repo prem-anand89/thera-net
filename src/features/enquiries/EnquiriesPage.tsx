@@ -7,6 +7,7 @@ import { useWorkspaceScope } from '@/app/useWorkspaceScope';
 import { BookSlotSheet, type BookedSlot } from '@/components/BookSlotSheet';
 import { BookedStrip } from '@/components/schedule/BookedStrip';
 import { AddToWaitlistSheet } from '@/components/schedule/AddToWaitlistSheet';
+import { CheckInSheet } from '@/components/schedule/CheckInSheet';
 import { EnquiriesList } from '@/components/schedule/EnquiriesList';
 import { useEnquiryActions, useReferralSources } from '@/components/schedule/EnquiryActions';
 import { usePatientDirectory } from '@/components/usePatientDirectory';
@@ -47,6 +48,7 @@ export function EnquiriesPage() {
   const [confirming, setConfirming] = useState<AppointmentRequest | null>(null);
   const [booked, setBooked] = useState<BookedSlot | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [checkingIn, setCheckingIn] = useState<AppointmentRequest | null>(null);
   const messageEnquiry = (r: AppointmentRequest) =>
     bookingService.sendText(awaitingMessage({ patientName: r.name, clinicName: clinic.name, kind: enquiryKind(r), missedCall: r.lastContactResult === 'no_reply' }), r.phone);
   const canMessageEnquiry = (r: AppointmentRequest) => !doNotMessagePhones.has(phoneKey(r.phone, cc));
@@ -71,7 +73,6 @@ export function EnquiriesPage() {
           + Enquiry
         </button>
       </header>
-      <p className="text-xs text-[var(--muted)]">Anything that needs attention comes first, then the oldest.</p>
 
       <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm sm:p-5">
         <EnquiriesList
@@ -130,7 +131,9 @@ export function EnquiriesPage() {
         appointments={appointments ?? []}
         sources={referralSources.active}
         onClose={() => setAddOpen(false)}
+        onNext={(enquiry, step) => (step === 'book' ? setConfirming(enquiry) : setCheckingIn(enquiry))}
       />
+      <CheckInSheet open={checkingIn !== null} clinicId={clinic.id} therapists={activeTherapists} enquiry={checkingIn} countryCode={cc} onClose={() => setCheckingIn(null)} />
     </div>
   );
 }

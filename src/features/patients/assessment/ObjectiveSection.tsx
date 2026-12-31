@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useQuickFold } from './QuickView';
 import { Button } from '@/components/Button';
 import { linkChip } from '@/components/ui';
 import { hintItems, type SchoolKey } from '@/domain/assessment/hints';
@@ -188,6 +189,7 @@ export function ObjectiveSection({
   const complaintSide = payload.chiefComplaint.side;
   const sideFor = (reg: string | undefined) => complaintSideFor(payload.chiefComplaint, reg);
   const obj = payload.objective;
+  const moreExams = useQuickFold(false);
   // Body weight for per-kg figures on the Strength card: typed in this note (Vitals & body), else the latest episode weight within
   // 30 days (same rule as the battery block); the shank length comes from the athlete profile.
   const noteWeightRaw =
@@ -438,6 +440,35 @@ export function ObjectiveSection({
 
   const screened = Boolean(payload.statements?.screenedNoOtherDeficits);
 
+  const notesRow = (
+        <FieldRow label="Examination notes" htmlFor="objective-notes">
+          <textarea
+            id="objective-notes"
+            rows={2}
+            disabled={readOnly}
+            placeholder="e.g. Patient guarded on right knee flexion."
+            value={payload.notes?.objective ?? ''}
+            onChange={(e) => {
+              const val = e.target.value;
+              onChange((prev) => {
+                const nextNotes = { ...(prev.notes ?? {}) };
+                if (val.trim()) nextNotes.objective = val;
+                else delete nextNotes.objective;
+                if (Object.keys(nextNotes).length === 0) {
+                  const copy = { ...prev };
+                  delete copy.notes;
+                  return copy;
+                }
+                return { ...prev, notes: nextNotes };
+              });
+            }}
+            className={`${assessmentInputCls} max-w-[75ch]`}
+          />
+        </FieldRow>
+  );
+
+  const mlRegion: string = resolvedActiveRegion || effectiveRegion;
+
   return (
     <div onKeyDown={handleNumberEnterNav}>
       <VitalsBodyBlock payload={payload} onChange={onChange} readOnly={readOnly} patient={patient} previous={previous} today={today} />
@@ -670,6 +701,54 @@ export function ObjectiveSection({
         pastFlexionLimit={(side, angle) => (pathway && takesLimits(pathway) && side === pathway.side ? pastFlexionLimit(pathway, angle, today ?? clinicToday({})) : null)}
       />
 
+      {/* Muscle length sits under range: same region, own list, own line in the note. */}
+      {(!readOnly || openMuscleLen) && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border)] py-3">
+          <InlinePlusToggle
+            open={openMuscleLen}
+            label="Muscle length"
+            count={obj.muscleLength?.length ?? 0}
+            onToggle={() => {
+              if (!openMuscleLen) reveal('objective-block-muscle-length');
+              setOpenMuscleLen((v) => !v);
+            }}
+            disabled={readOnly}
+          />
+          {!openMuscleLen && mlRegion && <span className="text-xs text-[var(--muted)]">for the {regionLabel(mlRegion as RegionKey).toLowerCase()}: {(MUSCLE_LENGTH_BY_REGION[mlRegion] ?? []).length} muscles, or type your own</span>}
+        </div>
+      )}
+      {openMuscleLen && (
+        <ObjectiveSideScaleCard
+          heading="Muscle length"
+          hint="Rating, measure, or both. Kept apart from joint range."
+          notePlaceholder="e.g. 35°, hip at 90°"
+          addLabel="Add a muscle"
+          region={mlRegion}
+          complaintSide={complaintSide}
+          sideFor={sideFor}
+          suggestions={
+            mlRegion
+              ? orderByArea(
+                  MUSCLE_LENGTH_BY_REGION[mlRegion] ?? [],
+                  mlRegion,
+                  complaintAreas,
+                  headFaceProblems,
+                  (obj.muscleLength ?? []).map((r) => r.name)
+                )
+              : []
+          }
+          grades={MUSCLE_LENGTH_GRADES}
+          rows={obj.muscleLength ?? []}
+          removedNames={removedScaleNames}
+          onChangeRows={(next: NamedFindingV14[]) =>
+            patchObjective((cur) => ({ ...cur, muscleLength: next }))
+          }
+          readOnly={readOnly}
+          placeholder="Muscle…"
+          highlighted={isHighlighted('objective-block-muscle-length')}
+        />
+      )}
+
       {/* Block 3: Strength / MMT */}
       <ObjectiveStrengthCard
         region={effectiveRegion}
@@ -741,37 +820,6 @@ export function ObjectiveSection({
           scaleKey={{ title: 'Kaltenborn joint mobility (0–6)', rows: KALTENBORN_SCALE_KEY }}
           legacyGradeCheck={isLegacyMobilityGrade}
           gradeTone={mobilityTone}
-        />
-      )}
-
-      {openMuscleLen && (
-        <ObjectiveSideScaleCard
-          heading="Muscle length"
-          hint="distinct from Strength / MMT — tests length not contraction"
-          addLabel="Add a muscle"
-          region={effectiveRegion}
-          complaintSide={complaintSide}
-          sideFor={sideFor}
-          suggestions={
-            effectiveRegion
-              ? orderByArea(
-                  MUSCLE_LENGTH_BY_REGION[effectiveRegion] ?? [],
-                  effectiveRegion,
-                  complaintAreas,
-                  headFaceProblems,
-                  (obj.muscleLength ?? []).map((r) => r.name)
-                )
-              : []
-          }
-          grades={MUSCLE_LENGTH_GRADES}
-          rows={obj.muscleLength ?? []}
-          removedNames={removedScaleNames}
-          onChangeRows={(next: NamedFindingV14[]) =>
-            patchObjective((cur) => ({ ...cur, muscleLength: next }))
-          }
-          readOnly={readOnly}
-          placeholder="Muscle…"
-          highlighted={isHighlighted('objective-block-muscle-length')}
         />
       )}
 
@@ -1126,6 +1174,7 @@ export function ObjectiveSection({
       <Block title="More" testId="objective-block-more">
         <FieldRow label="Add exam">
           <div className="flex flex-wrap items-center gap-1.5">
+            {(!moreExams.folded || openJointMob) && (
             <InlinePlusToggle
               open={openJointMob}
               label="Joint mobility"
@@ -1136,16 +1185,8 @@ export function ObjectiveSection({
               }}
               disabled={readOnly}
             />
-            <InlinePlusToggle
-              open={openMuscleLen}
-              label="Muscle length"
-              count={obj.muscleLength?.length ?? 0}
-              onToggle={() => {
-                if (!openMuscleLen) reveal('objective-block-muscle-length');
-                setOpenMuscleLen((v) => !v);
-              }}
-              disabled={readOnly}
-            />
+            )}
+            {(!moreExams.folded || openFuncScreen) && (
             <InlinePlusToggle
               open={openFuncScreen}
               label="Functional screening"
@@ -1156,6 +1197,8 @@ export function ObjectiveSection({
               }}
               disabled={readOnly}
             />
+            )}
+            {(!moreExams.folded || openNeurodyn) && (
             <InlinePlusToggle
               open={openNeurodyn}
               label="Neurodynamics"
@@ -1166,6 +1209,8 @@ export function ObjectiveSection({
               }}
               disabled={readOnly}
             />
+            )}
+            {(!moreExams.folded || openNeuroScreen) && (
             <InlinePlusToggle
               open={openNeuroScreen}
               label="Neuro screen"
@@ -1176,6 +1221,8 @@ export function ObjectiveSection({
               }}
               disabled={readOnly}
             />
+            )}
+            {(!moreExams.folded || openBeighton) && (
             <InlinePlusToggle
               open={openBeighton}
               label="Hypermobility (Beighton)"
@@ -1186,6 +1233,8 @@ export function ObjectiveSection({
               }}
               disabled={readOnly}
             />
+            )}
+            {(!moreExams.folded || openSwelling || Boolean(payload.pathway && takesLimits(payload.pathway))) && (
             <InlinePlusToggle
               open={openSwelling}
               label="Swelling / girth & incision"
@@ -1200,6 +1249,8 @@ export function ObjectiveSection({
               }}
               disabled={readOnly}
             />
+            )}
+            {(!moreExams.folded || openAnotherRegion || secondaryRegions.length > 0) && (
             <InlinePlusToggle
               open={openAnotherRegion || secondaryRegions.length > 0}
               label="Another region"
@@ -1212,6 +1263,13 @@ export function ObjectiveSection({
               }}
               disabled={readOnly}
             />
+            )}
+            {moreExams.folded && (
+              <>
+                <Button type="button" onClick={moreExams.open} className={revealChipSmCls}>+ More exams</Button>
+                <span className="text-xs text-[var(--muted)]">joint mobility, functional, neuro, swelling, another region</span>
+              </>
+            )}
           </div>
         </FieldRow>
 
@@ -1245,30 +1303,7 @@ export function ObjectiveSection({
           </div>
         </FieldRow>
 
-        <FieldRow label="Examination notes" htmlFor="objective-notes">
-          <textarea
-            id="objective-notes"
-            rows={2}
-            disabled={readOnly}
-            placeholder="e.g. Patient guarded on right knee flexion."
-            value={payload.notes?.objective ?? ''}
-            onChange={(e) => {
-              const val = e.target.value;
-              onChange((prev) => {
-                const nextNotes = { ...(prev.notes ?? {}) };
-                if (val.trim()) nextNotes.objective = val;
-                else delete nextNotes.objective;
-                if (Object.keys(nextNotes).length === 0) {
-                  const copy = { ...prev };
-                  delete copy.notes;
-                  return copy;
-                }
-                return { ...prev, notes: nextNotes };
-              });
-            }}
-            className={`${assessmentInputCls} max-w-[75ch]`}
-          />
-        </FieldRow>
+        {notesRow}
 
         {/* Clinical hints from hintItems(p, schools) — readable rows with dismiss (view-only) */}
         {visibleHints.length > 0 && (

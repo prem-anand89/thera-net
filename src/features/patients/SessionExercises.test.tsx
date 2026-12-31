@@ -132,4 +132,12 @@ describe('SessionExercises', () => {
     expect(screen.getByTestId('session-exercises')).toHaveTextContent('Single-leg press right · 3 × 10, 45 kg, effort 7');
     expect(screen.queryByRole('button')).toBeNull();
   });
+
+  it('"Hold the load" is not said twice when the condition card already says it', () => {
+    const props = { clinicId: 'c1', value: [{ name: 'Bike' }], history, injured: 'R' as const, morningAfter: 'sore' as const, readOnly: false, onChange: () => {} };
+    const { rerender } = render(<SessionExercises {...props} />);
+    expect(screen.getByText(/hold the load today/)).toBeInTheDocument();
+    rerender(<SessionExercises {...props} holdSaid />);
+    expect(screen.queryByText(/hold the load today/)).toBeNull();
+  });
 });

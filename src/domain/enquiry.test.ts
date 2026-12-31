@@ -50,7 +50,7 @@ describe('contactLine', () => {
   });
   it('shows the result and how long ago', () => {
     expect(contactLine({ lastContactResult: 'spoke', lastContactAt: '2026-12-19T10:00:00Z' }, NOW)).toBe('Spoke, 2 h ago');
-    expect(contactLine({ lastContactResult: 'no_reply', lastContactAt: '2026-12-19T11:50:00Z' }, NOW)).toBe('No reply, 10 min ago');
+    expect(contactLine({ lastContactResult: 'no_reply', lastContactAt: '2026-12-19T11:50:00Z' }, NOW)).toBe('No answer, 10 min ago');
   });
 });
 
@@ -179,11 +179,11 @@ describe('status words, row colour and alerts', () => {
   const spoke = { ...row, lastContactResult: 'spoke' as const };
   it('says what to do next', () => {
     expect(enquiryStatus(row, today).label).toBe('New');
-    expect(enquiryStatus({ ...row, followUpOn: '2026-12-23' }, today).label).toBe('Call 23 Dec');
-    expect(enquiryStatus({ ...spoke, followUpOn: '2026-12-29' }, today).label).toBe('Call again 29 Dec');
-    expect(enquiryStatus({ ...spoke, followUpOn: today }, today).label).toBe('Call today');
+    expect(enquiryStatus({ ...row, followUpOn: '2026-12-23' }, today).label).toBe('Follow-up 23 Dec');
+    expect(enquiryStatus({ ...spoke, followUpOn: '2026-12-29' }, today).label).toBe('Follow-up 29 Dec');
+    expect(enquiryStatus({ ...spoke, followUpOn: today }, today).label).toBe('Follow-up today');
     expect(enquiryStatus({ ...spoke, followUpOn: '2026-12-18' }, today).label).toBe('Overdue since 18 Dec');
-    expect(enquiryStatus(spoke, today).label).toBe('No reminder');
+    expect(enquiryStatus(spoke, today).label).toBe('No follow-up date');
   });
   it('colours by age only while nobody has dealt with it, then by the reminder', () => {
     expect(rowUrgency(row, today, now)).toBe('rust');

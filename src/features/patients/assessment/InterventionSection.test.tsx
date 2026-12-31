@@ -15,6 +15,7 @@ import {
 } from '@/domain/assessment/treatmentCatalog';
 import { AssessmentUndoProvider } from './AssessmentRefinements';
 import { InterventionSection } from './InterventionSection';
+import { LimitsBlock } from './LimitsBlock';
 
 afterEach(cleanup);
 
@@ -33,6 +34,7 @@ function Harness({
   return (
     <AssessmentUndoProvider>
       <div>
+        <LimitsBlock payload={payload} previous={previous} today="2026-12-01" onChange={(updater) => setPayload(updater)} readOnly={readOnly} />
         <InterventionSection
           payload={payload}
           previous={previous}
@@ -767,7 +769,8 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     fireEvent.click(screen.getByRole('button', { name: /^\+ Notes$/ }));
 
     const headings = Array.from(container.querySelectorAll('h3')).map((h) => h.textContent?.trim());
-    expect(headings).toEqual(['Treatment today', 'Response & load', 'Advice given', 'Notes']);
+    expect(headings).toEqual(['Limits & precautions',
+      'Treatment today', 'Response & load', 'Advice given', 'Notes']);
 
     // Only exercise cards, opened dose panels (and the dashed "+ Exercise" button) use rounded-xl border
     const nonExerciseCards = Array.from(container.querySelectorAll('[class*="rounded-xl border"]')).filter(
@@ -1345,8 +1348,8 @@ describe('InterventionSection — Fascial Manipulation (derived)', () => {
     expect(within(limitsBand).getByLabelText('Restrictions & precautions')).toBeTruthy();
     expect(within(limitsBand).getByLabelText('Brace')).toBeTruthy();
     expect(within(limitsBand).queryByRole('group', { name: 'Weight-bearing status' })).toBeNull();
-    // "+ All load fields" reveals the rarer fields
-    fireEvent.click(within(limitsBand).getByRole('button', { name: '+ All load fields' }));
+    // "+ All limits" reveals the rarer fields
+    fireEvent.click(within(limitsBand).getByRole('button', { name: '+ All limits' }));
     expect(within(limitsBand).getByRole('group', { name: 'Weight-bearing status' })).toBeTruthy();
     expect(within(limitsBand).getByLabelText('Load / volume cap')).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Visit response' })).toBeTruthy();

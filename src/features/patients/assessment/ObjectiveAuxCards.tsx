@@ -55,6 +55,7 @@ import {
   SPECIAL_TEST_RESULTS,
   gradesForSpecialTest,
   SPECIAL_TESTS_BY_REGION,
+  SPECIAL_TESTS_MORE_BY_REGION,
 } from './objectiveCatalogs';
 
 type SpecialTestRow = NonNullable<ObjectiveV14['specialTests']>[number];
@@ -452,17 +453,20 @@ export function ObjectiveSpecialTestsCard({
     });
   }
 
-  const regionTests = suggestionRegion ? (SPECIAL_TESTS_BY_REGION[suggestionRegion] ?? []) : [];
+  const extraTests = SPECIAL_TESTS_MORE_BY_REGION[suggestionRegion] ?? [];
+  const regionTests = [...(SPECIAL_TESTS_BY_REGION[suggestionRegion] ?? []), ...extraTests];
   const recordedNames = rows.map((r) => splitRegionPrefix(r.test).display);
   // One already on the list stays; the rest are only not suggested, and can be added with + Other.
   const held = suggestionRegion === 'Knee' ? (heldTests?.(regionTests) ?? []).filter((t) => !recordedNames.includes(t)) : [];
   const allSuggestions = held.length ? regionTests.filter((t) => !held.includes(t)) : regionTests;
-  const split = splitExamItems(allSuggestions, {
+  const byComplaint = splitExamItems(allSuggestions, {
     region: suggestionRegion,
     areas: complaintAreas,
     problems,
     recorded: recordedNames,
   });
+  const isExtra = (t: string) => extraTests.includes(t) && !recordedNames.includes(t);
+  const split = { first: byComplaint.first.filter((t) => !isExtra(t)), more: [...byComplaint.more, ...byComplaint.first.filter(isExtra)] };
   const suggestions = showMoreTests ? [...split.first, ...split.more] : split.first;
   const activeNames = new Set(entries.map((e) => e.test));
 
@@ -794,7 +798,10 @@ export function ObjectiveSideScaleCard({
   scaleKey,
   legacyGradeCheck,
   gradeTone,
+  notePlaceholder,
 }: {
+  /** Shows a small box per side for a measure or a note. */
+  notePlaceholder?: string;
   heading: string;
   hint: string;
   addLabel?: string;
@@ -880,15 +887,28 @@ export function ObjectiveSideScaleCard({
     const match = (r: NamedFindingV14) => r.name === trimmed && (r.side ?? 'Value') === side;
     const existing = rows.find(match);
     if (existing?.value === val) {
-      onChangeRows(rows.filter((r) => !match(r)));
+      const { value: _old, ...rest } = existing;
+      void _old;
+      onChangeRows(existing.note?.trim() ? rows.map((r) => (match(r) ? rest : r)) : rows.filter((r) => !match(r)));
       return;
     }
-    const nextItem: NamedFindingV14 = { name: trimmed, side, value: val };
+    const nextItem: NamedFindingV14 = { ...existing, name: trimmed, side, value: val };
     if (existing) {
       onChangeRows(rows.map((r) => (match(r) ? nextItem : r)));
     } else {
       onChangeRows([...rows, nextItem]);
     }
+  }
+
+  function setNote(name: string, side: 'R' | 'L' | 'Value', text: string) {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const match = (r: NamedFindingV14) => r.name === trimmed && (r.side ?? 'Value') === side;
+    const { note: _old, ...rest } = rows.find(match) ?? { name: trimmed, side };
+    void _old;
+    const next: NamedFindingV14 = text.trim() ? { ...rest, note: text } : rest;
+    if (!rows.some(match)) { if (next.note) onChangeRows([...rows, next]); return; }
+    onChangeRows(next.note || next.value ? rows.map((r) => (match(r) ? next : r)) : rows.filter((r) => !match(r)));
   }
 
   function removeEntry(entry: NamedScaleEntry) {
@@ -1088,6 +1108,18 @@ export function ObjectiveSideScaleCard({
                             );
                           })}
                         </div>
+                      )}
+                      {notePlaceholder && (!readOnly || cur?.note) && (
+                        <input
+                          type="text"
+                          disabled={readOnly}
+                          aria-label={`${ariaName} measure or note`}
+                          placeholder={notePlaceholder}
+                          maxLength={60}
+                          value={cur?.note ?? ''}
+                          onChange={(e) => setNote(entry.name, side, e.target.value)}
+                          className={`${assessmentInputCls} !w-36 !px-2 !py-1 !text-xs`}
+                        />
                       )}
                     </div>
                   );

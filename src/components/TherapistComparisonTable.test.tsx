@@ -19,160 +19,81 @@ const row = (over: Partial<TherapistComparisonRow> = {}): TherapistComparisonRow
   ...over,
 });
 
-describe('TherapistComparisonTable scorecard columns', () => {
-  it('omits redundant accounting columns (Bill amount, Post tax) and shows productivity & yield metrics', () => {
-    render(<TherapistComparisonTable rows={[row()]} showPostTax ownLabel="BM" />);
-    expect(screen.queryByText('Bill amount')).not.toBeInTheDocument();
-    expect(screen.queryByText(/Post tax/i)).not.toBeInTheDocument();
-    expect(screen.getByText('Visits / day')).toBeInTheDocument();
-    expect(screen.getByText('3.0 / day')).toBeInTheDocument();
-    expect(screen.getByText('12 sessions')).toBeInTheDocument();
-    expect(screen.getByText('Avg / visit')).toBeInTheDocument();
-    expect(screen.getByText('Net share')).toBeInTheDocument();
+const cells = (name: string) => [...(screen.getByText(name).closest('tr') as HTMLTableRowElement).cells].map((c) => c.textContent);
+
+describe('TherapistComparisonTable', () => {
+  it('shows one figure per cell, and the days worked under the name', () => {
+    render(<TherapistComparisonTable rows={[row({ newPatients: 5, utilisation: 0.724, workedMinutes: 180, availableMinutes: 240 })]} />);
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Therapist', 'Visits', 'Utilisation', 'New patients', 'Repeat visits', 'Packages', 'Avg / visit', 'Net share']);
+    expect(cells('Priya')).toEqual(['Priya4 days, 3.0 a day', '12', '72%', '5', '50%', '1', '₹67', '₹800']);
+    expect(screen.queryByText('Top')).toBeNull();
   });
 
-  it('hides Utilisation when no row carries utilisation', () => {
-    render(<TherapistComparisonTable rows={[row()]} showPostTax={false} ownLabel="BM" />);
-    expect(screen.queryByText('Utilisation')).not.toBeInTheDocument();
+  it('leaves out Utilisation and New patients when nothing carries them', () => {
+    render(<TherapistComparisonTable rows={[row()]} />);
+    expect(screen.queryByRole('button', { name: 'Sort by Utilisation' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sort by New patients' })).toBeNull();
   });
 
-  it('shows a rounded percentage ("Worked ÷ shift hrs") and a dash when nothing was available', () => {
-    render(
-      <TherapistComparisonTable
-        rows={[
-          row({ utilisation: 0.724, workedMinutes: 180, availableMinutes: 240 }),
-          row({ therapistName: 'Kiran', utilisation: null }),
-        ]}
-        showPostTax={false}
-        ownLabel="BM"
-      />
-    );
-    expect(screen.getByText('Utilisation')).toBeInTheDocument();
-    expect(screen.getByText('Worked ÷ shift hrs')).toBeInTheDocument();
-    expect(screen.getByText('72%')).toBeInTheDocument();
-    expect(screen.getByText('3h / 4h')).toBeInTheDocument();
-    expect(screen.getAllByText('—').length).toBeGreaterThan(0);
+  it('shows a minus amount as it is', () => {
+    render(<TherapistComparisonTable rows={[row({ therapistName: 'Kiran', netPostTaxPaise: -50000 })]} />);
+    expect(cells('Kiran').at(-1)).toMatch(/-.*500/);
   });
 
-  it('shows a "Set shift hours" prompt instead of a misleading clinic-hours percentage when personal hours are unset', () => {
-    render(
-      <TherapistComparisonTable
-        rows={[row({ utilisation: 0.25, utilisationClinicHours: true, workedMinutes: 120 })]}
-        showPostTax={false}
-        ownLabel="BM"
-      />
-    );
-    expect(screen.getByText('Set shift hours')).toBeInTheDocument();
-    expect(screen.getByText('2h worked')).toBeInTheDocument();
-    expect(screen.queryByText('25%')).not.toBeInTheDocument();
-    expect(screen.queryByText('25%*')).not.toBeInTheDocument();
-    expect(screen.getByText(/set their hours in Settings/i)).toBeInTheDocument();
+  it('has no percentage for people without shift hours, and names them once', () => {
+    render(<TherapistComparisonTable rows={[row({ utilisation: 0.25, utilisationClinicHours: true }), row({ therapistName: 'Kiran', utilisation: 0.3, utilisationClinicHours: true })]} />);
+    expect(screen.queryByText('25%')).toBeNull();
+    expect(screen.getByText('Utilisation needs shift hours. Set them in Team for Priya, Kiran.')).toBeInTheDocument();
   });
 
-  it('renders a progress bar for utilisation in row and in the total footer', () => {
-    render(
-      <TherapistComparisonTable
-        rows={[row({ utilisation: 0.724 })]}
-        total={row({ therapistName: 'Total', utilisation: 0.65 })}
-        showPostTax={false}
-        ownLabel="BM"
-      />
-    );
-    const progressBars = screen.getAllByRole('progressbar');
-    expect(progressBars.length).toBe(2);
-    expect(progressBars[0]).toHaveAttribute('aria-valuenow', '72');
-    expect(progressBars[1]).toHaveAttribute('aria-valuenow', '65');
+  it('adds up the clinic', () => {
+    render(<TherapistComparisonTable rows={[row()]} total={row({ therapistName: 'Total', patientsTreated: 30, activeDays: undefined })} />);
+    expect(cells('Clinic')[1]).toBe('30');
   });
 
-  it('calls onSelectTherapist when clicking a therapist name button', () => {
+  it('selects on a tap', () => {
     const onSelect = vi.fn();
-    render(
-      <TherapistComparisonTable
-        rows={[row({ therapistName: 'Priya' })]}
-        onSelectTherapist={onSelect}
-        selectedTherapistName={null}
-      />
-    );
+    render(<TherapistComparisonTable rows={[row()]} onSelectTherapist={onSelect} selectedTherapistName={null} />);
     fireEvent.click(screen.getByRole('button', { name: /Priya/ }));
     expect(onSelect).toHaveBeenCalledWith('Priya');
   });
-});
-
-describe('TherapistComparisonTable ranking', () => {
-  const two = [
-    row({ therapistName: 'Priya', visitCount: 25, patientsTreated: 25, activeDays: 10, netPostTaxPaise: 50000 }),
-    row({ therapistName: 'Kiran', visitCount: 40, patientsTreated: 40, activeDays: 8, netPostTaxPaise: 30000 }),
-  ];
-
-  it('marks the leader of each column to the left of the value and explains the minimum', () => {
-    render(<TherapistComparisonTable rows={two} showPostTax={false} ownLabel="BM" />);
-    const topBadges = screen.getAllByText('Top');
-    expect(topBadges.length).toBeGreaterThan(0);
-    for (const badge of topBadges) {
-      const cell = badge.closest('td') as HTMLElement;
-      expect(cell.firstElementChild).toBe(badge);
-    }
-    expect(screen.getByText(/at least 20 patients treated/)).toBeInTheDocument();
-  });
-
-  it('shows no marks when only one therapist is eligible', () => {
-    render(
-      <TherapistComparisonTable
-        rows={[two[0], row({ therapistName: 'New', visitCount: 3, patientsTreated: 3, activeDays: 1 })]}
-        showPostTax={false}
-        ownLabel="BM"
-      />
-    );
-    expect(screen.queryByText('Top')).not.toBeInTheDocument();
-  });
 
   it('re-orders rows when a column header is clicked and restores on a second click', () => {
-    render(<TherapistComparisonTable rows={two} showPostTax={false} ownLabel="BM" />);
-    const names = () => screen.getAllByRole('row').slice(1).map((r) => r.textContent?.slice(0, 5));
-    expect(names()[0]).toBe('Priya');
-    fireEvent.click(screen.getByRole('button', { name: 'Sort by Visits / day' }));
-    expect(names()[0]).toBe('Kiran');
-    fireEvent.click(screen.getByRole('button', { name: 'Sort by Visits / day' }));
-    expect(names()[0]).toBe('Priya');
+    render(<TherapistComparisonTable rows={[row({ patientsTreated: 25 }), row({ therapistName: 'Kiran', patientsTreated: 40 })]} />);
+    const first = () => screen.getAllByRole('row')[1].textContent?.slice(0, 5);
+    expect(first()).toBe('Priya');
+    fireEvent.click(screen.getByRole('button', { name: 'Sort by Visits' }));
+    expect(first()).toBe('Kiran');
+    fireEvent.click(screen.getByRole('button', { name: 'Sort by Visits' }));
+    expect(first()).toBe('Priya');
   });
-});
 
-describe('TherapistComparisonTable idle people and shift-hour prompts', () => {
   it('folds people with no activity into one line that can be expanded', () => {
-    render(
-      <TherapistComparisonTable
-        rows={[row({ therapistName: 'Priya' }), row({ therapistName: 'Kiran', patientsTreated: 0, visitCount: 0, netPostTaxPaise: 0, newPackages: 0, activeDays: 0 }), row({ therapistName: 'Meena', patientsTreated: 0, visitCount: 0, netPostTaxPaise: 0, newPackages: 0, activeDays: 0 })]}
-      />
-    );
+    const idle = { patientsTreated: 0, netPostTaxPaise: 0, newPackages: 0, activeDays: 0 };
+    render(<TherapistComparisonTable rows={[row(), row({ therapistName: 'Kiran', ...idle }), row({ therapistName: 'Meena', ...idle })]} />);
     expect(screen.getByText(/2 with no visits this period: Kiran, Meena/)).toBeInTheDocument();
-    expect(screen.queryByText('Kiran', { selector: 'span.block' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('cell', { name: /Kiran/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Show' }));
-    expect(screen.getByText('Kiran', { selector: 'span.block' })).toBeInTheDocument();
-  });
-
-  it('shows the "Set shift hours" prompt once, not on every row', () => {
-    render(
-      <TherapistComparisonTable
-        rows={[row({ therapistName: 'Priya', utilisation: 0.2, utilisationClinicHours: true }), row({ therapistName: 'Kiran', utilisation: 0.3, utilisationClinicHours: true })]}
-      />
-    );
-    expect(screen.getAllByText('Set shift hours')).toHaveLength(1);
-    expect(screen.getByText(/for Priya, Kiran/)).toBeInTheDocument();
+    expect(screen.getAllByText('Kiran').length).toBeGreaterThan(0);
   });
 });
 
 describe('TherapistComparisonTable on a phone', () => {
-  it('draws one card per therapist, with a sort picker, and selects on tap', async () => {
+  it('draws one short row per therapist, opens the chosen one, and sorts from a picker', async () => {
     vi.resetModules();
     vi.doMock('@/components/useMediaQuery', () => ({ useMediaQuery: () => true }));
     const { TherapistComparisonTable: Phone } = await import('./TherapistComparisonTable');
     const onSelect = vi.fn();
-    render(<Phone rows={[row({ therapistName: 'Priya', utilisation: 0.72, workedMinutes: 180, availableMinutes: 240 })]} onSelectTherapist={onSelect} />);
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    const rows = [row({ utilisation: 0.72 }), row({ therapistName: 'Kiran', utilisation: 0.6 })];
+    const { rerender } = render(<Phone rows={rows} onSelectTherapist={onSelect} selectedTherapistName="Kiran" />);
+    expect(screen.queryByRole('table')).toBeNull();
     expect(screen.getByLabelText('Sort by')).toBeInTheDocument();
-    expect(screen.getByText('72%')).toBeInTheDocument();
+    expect(screen.getByText('60%')).toBeInTheDocument();
+    expect(screen.queryByText('72%')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Priya/ }));
     expect(onSelect).toHaveBeenCalledWith('Priya');
+    rerender(<Phone rows={rows} onSelectTherapist={onSelect} selectedTherapistName="Priya" />);
+    expect(screen.getByText('72%')).toBeInTheDocument();
     vi.doUnmock('@/components/useMediaQuery');
   });
 });

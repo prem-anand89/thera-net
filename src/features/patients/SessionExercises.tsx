@@ -29,7 +29,7 @@ const lastText = (e: SessionExercise) =>
  * The exercises of this visit, each with its dose and what was done last time. Shown for a patient on the ACL pathway.
  * Nothing is filled in on its own: "Repeat these" is a tap, so a note never records work that was not done.
  */
-export function SessionExercises({ clinicId, value, history, injured, morningAfter, swollen = false, cues, held, readOnly, onPick, onChange }: {
+export function SessionExercises({ clinicId, value, history, injured, morningAfter, swollen = false, holdSaid = false, cues, held, readOnly, onPick, onChange }: {
   clinicId: string;
   value: readonly SessionExercise[];
   /** Earlier visits of the episode that recorded exercises, newest first. */
@@ -38,6 +38,8 @@ export function SessionExercises({ clinicId, value, history, injured, morningAft
   morningAfter: MorningAfter | undefined;
   /** Swelling recorded lately is 2+ or has gone up. */
   swollen?: boolean;
+  /** "Hold the load" is already said on the condition card, linked to a recent move. */
+  holdSaid?: boolean;
   /** What to mind with an exercise today: a limit, or the usual timing for the graft or repair. */
   cues?: (name: string) => string[];
   /** No "Room to progress" for this exercise today. */
@@ -108,7 +110,7 @@ export function SessionExercises({ clinicId, value, history, injured, morningAft
         Exercises today{value.length > 0 && <span className="ml-1.5 font-normal tabular-nums text-[var(--muted)]">{value.length}</span>}
       </h3>
 
-      {(morningAfter === 'sore' || swollen) && (value.length > 0 || last) && (
+      {!holdSaid && (morningAfter === 'sore' || swollen) && (value.length > 0 || last) && (
         <p className="text-label text-[var(--amber-strong)]">{morningAfter === 'sore' ? 'Knee was sore after the last visit' : 'Knee swelling is up'}: hold the load today.</p>
       )}
 

@@ -1096,6 +1096,8 @@ export interface FeedbackResponse {
 
 export type AppointmentRequestStatus = 'pending' | 'confirmed' | 'declined';
 
+export type EnquiryMode = 'walk_in' | 'phone' | 'whatsapp' | 'social';
+
 /**
  * A patient's raw public booking submission (Patient Communications,
  * Slice 5) — written only by `submit_appointment_request()`, an anonymous
@@ -1136,6 +1138,8 @@ export interface AppointmentRequest {
   /** Where it came from: the public booking page, or staff adding someone (`add_waitlist_entry`). Optional: older rows and
    *  databases without the column lack it. */
   source?: 'online' | 'staff';
+  /** How they got in touch, on entries staff add. Empty on online and older rows. */
+  contactMode?: EnquiryMode | null;
   status: AppointmentRequestStatus;
   appointmentId: UUID | null;
   createdAt: string;

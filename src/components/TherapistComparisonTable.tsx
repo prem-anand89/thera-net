@@ -1,60 +1,13 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { formatAmount, type Paise } from '@/domain/money';
-import { th, thNum, td, tdNum } from '@/components/ui';
 import { useMediaQuery } from '@/components/useMediaQuery';
 
-/** Below the `tab:` breakpoint (46.5rem): the phone card layout. */
+/** Below the `tab:` breakpoint (46.5rem): one short row per therapist. */
 const PHONE_QUERY = '(max-width: 46.49rem)';
-import {
-  columnLeaders,
-  metricValue,
-  MIN_VISITS_FOR_RANKING,
-  type RankMetric,
-} from '@/domain/therapistRanking';
-
-const tdT = `${td} max-tab:px-2`;
-const tdN = `${tdNum} max-tab:px-2`;
-const thT = `${th} max-tab:px-2`;
-const thN = `${thNum} max-tab:px-2`;
 
 function formatHrs(minutes: number): string {
   const hrs = Math.round((minutes / 60) * 10) / 10;
   return Number.isInteger(hrs) ? `${hrs}h` : `${hrs.toFixed(1)}h`;
-}
-
-export function TableColumnHead({
-  title,
-  detail,
-  onSort,
-  sorted,
-}: {
-  title: string;
-  detail: string;
-  onSort?: () => void;
-  sorted?: boolean;
-}) {
-  return (
-    <th className={`${thN} whitespace-nowrap`} title={detail} aria-sort={sorted ? 'descending' : undefined}>
-      <div>
-        {onSort ? (
-          <button
-            type="button"
-            onClick={onSort}
-            className="min-h-6 font-semibold uppercase tracking-wide hover:text-[var(--ink)]"
-            aria-label={`Sort by ${title}`}
-          >
-            {title}
-            {sorted ? ' ↓' : ''}
-          </button>
-        ) : (
-          title
-        )}
-      </div>
-      <div className="mt-0.5 hidden text-[10px] font-normal normal-case tracking-normal text-[var(--muted)] tab:block">
-        {detail}
-      </div>
-    </th>
-  );
 }
 
 export type TherapistComparisonRow = {
@@ -72,6 +25,8 @@ export type TherapistComparisonRow = {
   activeDays?: number;
   retentionPct: number | null;
   newPackages: number;
+  /** People whose first visit in the clinic's records was with this therapist, in the period. */
+  newPatients?: number;
   /** Work done / time available, 0-1. Undefined = not computed; null = nothing was available. */
   utilisation?: number | null;
   /** True when personal working hours are unset (never divided against full clinic hours). */
@@ -80,11 +35,54 @@ export type TherapistComparisonRow = {
   availableMinutes?: number;
 };
 
+type ColumnKey = 'visits' | 'utilisation' | 'newPatients' | 'repeat' | 'packages' | 'avg' | 'net';
+
+interface Column {
+  key: ColumnKey;
+  title: string;
+  /** One plain sentence, for "About these figures". */
+  about: string;
+  value: (row: TherapistComparisonRow) => number | null;
+  show: (value: number) => string;
+}
+
+/** Whole rupees: paise only add noise when figures are read down a column. */
+const rupees = (v: number) => formatAmount((Math.round(v / 100) * 100) as Paise);
+
+const COLUMNS: Column[] = [
+  { key: 'visits', title: 'Visits', about: 'Visits given in the month, assisted visits included.', value: (r) => r.patientsTreated, show: String },
+  { key: 'utilisation', title: 'Utilisation', about: 'Hours with patients as a share of shift hours.', value: (r) => (r.utilisationClinicHours || r.utilisation == null ? null : r.utilisation), show: (v) => `${Math.round(v * 100)}%` },
+  { key: 'newPatients', title: 'New patients', about: 'Patients seen by this therapist for the first time.', value: (r) => r.newPatients ?? null, show: String },
+  { key: 'repeat', title: 'Repeat visits', about: 'Share of visits within 30 days of the patient’s last one.', value: (r) => r.retentionPct, show: (v) => `${v}%` },
+  { key: 'packages', title: 'Packages', about: 'Packages started in the month.', value: (r) => r.newPackages, show: String },
+  { key: 'avg', title: 'Avg / visit', about: 'Net share divided by visits.', value: (r) => (r.patientsTreated > 0 ? Math.round(r.netPostTaxPaise / r.patientsTreated) : null), show: rupees },
+  { key: 'net', title: 'Net share', about: 'Income after package and colleague splits.', value: (r) => r.netPostTaxPaise, show: rupees },
+];
+
+const NET = COLUMNS[COLUMNS.length - 1];
+
+const cell = 'px-2 py-3 text-right font-num text-sm tabular-nums whitespace-nowrap first:pl-4 last:pr-4';
+const days = (r: TherapistComparisonRow) =>
+  r.activeDays ? `${r.activeDays} day${r.activeDays === 1 ? '' : 's'}, ${(r.patientsTreated / r.activeDays).toFixed(1)} a day` : null;
+
+/** A percentage with a small pie in front of it, so a column of them compares at a glance. */
+function PiePct({ ratio, children }: { ratio: number; children: ReactNode }) {
+  const filled = Math.min(1, Math.max(0, ratio)) * 100;
+  return (
+    <span className="inline-flex items-center justify-end gap-1.5">
+      <svg viewBox="0 0 20 20" className="h-[18px] w-[18px] shrink-0 -rotate-90" aria-hidden="true">
+        <circle cx="10" cy="10" r="9.25" fill="var(--teal-light)" stroke="var(--teal)" strokeWidth="1" />
+        <circle cx="10" cy="10" r="4.5" fill="none" stroke="var(--teal)" strokeWidth="9" pathLength={100} strokeDasharray={`${filled} 100`} />
+      </svg>
+      {children}
+    </span>
+  );
+}
+
 /**
- * Non-redundant Team performance scorecard (Numbers › Trends & printable Trends review).
- * Accounting breakdown columns (Bill Amount, Clinic Share, TDS, Partner Share, Shared) live in
- * Monthly statement; this table focuses on fair productivity, clinical quality & yield metrics
- * across full-time and visiting clinicians.
+ * Team performance table (Numbers › Trends and the printed review): one figure per cell, all on one line, so a column
+ * reads straight down. The explanations sit under "About these figures" instead of in every heading. Selecting a
+ * therapist drives the charts below. Accounting columns live in Monthly statement.
  */
 export function TherapistComparisonTable({
   rows,
@@ -95,453 +93,201 @@ export function TherapistComparisonTable({
 }: {
   rows: TherapistComparisonRow[];
   total?: TherapistComparisonRow;
-  /** Kept optional for call-site compatibility (no longer repeats Post-Tax accounting column). */
+  /** Kept optional for call-site compatibility. */
   showPostTax?: boolean;
   ownLabel?: string;
   selectedTherapistName?: string | null;
   onSelectTherapist?: (therapistName: string) => void;
-  /** 'auto' shows one card per therapist on a phone; 'table' always draws the table (the printed review). */
+  /** 'auto' shows one short row per therapist on a phone; 'table' always draws the table (the printed review). */
   layout?: 'auto' | 'table';
 }) {
   const phone = useMediaQuery(PHONE_QUERY) && layout === 'auto';
   const [showIdle, setShowIdle] = useState(false);
-  const showUtilisation = rows.some((r) => r.utilisation !== undefined);
-  const hasAnyActiveDays = rows.some((r) => (r.activeDays ?? 0) > 0);
-  const [sortBy, setSortBy] = useState<RankMetric | null>(null);
-  const toggleSort = (metric: RankMetric) => setSortBy((c) => (c === metric ? null : metric));
-
-  const totalNet = useMemo(
-    () => total?.netPostTaxPaise ?? rows.reduce((s, r) => s + Math.max(0, r.netPostTaxPaise), 0),
-    [rows, total?.netPostTaxPaise]
+  const [sortBy, setSortBy] = useState<ColumnKey | null>(null);
+  const columns = COLUMNS.filter(
+    (c) =>
+      (c.key !== 'utilisation' || rows.some((r) => r.utilisation !== undefined)) &&
+      (c.key !== 'newPatients' || rows.some((r) => r.newPatients !== undefined))
   );
-
-  const leaders = useMemo(
-    () =>
-      columnLeaders(rows, [
-        'visitsPerDay',
-        'avgPerVisit',
-        'net',
-        'retention',
-        ...(showUtilisation ? (['utilisation'] as const) : []),
-      ]),
-    [rows, showUtilisation]
-  );
-
   const sortedRows = useMemo(() => {
-    if (!sortBy) return rows;
-    return [...rows].sort(
-      (a, b) => (metricValue(b, sortBy) ?? -Infinity) - (metricValue(a, sortBy) ?? -Infinity)
-    );
+    const column = COLUMNS.find((c) => c.key === sortBy);
+    return column ? [...rows].sort((a, b) => (column.value(b) ?? -Infinity) - (column.value(a) ?? -Infinity)) : rows;
   }, [rows, sortBy]);
 
-  // People with no visits, no net share and no packages in the period fold into one line (unless they are the one
-  // being inspected, or nobody has any activity at all).
+  // People with nothing in the period fold into one line (unless they are the one being inspected, or nobody has any).
   const isIdle = (r: TherapistComparisonRow) => r.patientsTreated === 0 && r.netPostTaxPaise === 0 && r.newPackages === 0;
   const idleRows = sortedRows.filter((r) => isIdle(r) && r.therapistName !== selectedTherapistName);
   const collapseIdle = idleRows.length > 0 && idleRows.length < sortedRows.length;
   const shownRows = collapseIdle && !showIdle ? sortedRows.filter((r) => !idleRows.includes(r)) : sortedRows;
-  const idleLine = collapseIdle && (
-    <div className="flex flex-wrap items-center gap-x-2 border-t border-[var(--border)] px-3 py-2 text-xs text-[var(--muted)]">
-      <span>
-        {idleRows.length} with no visits this period{showIdle ? '' : `: ${idleRows.map((r) => r.therapistName).join(', ')}`}
-      </span>
-      <button type="button" className="font-medium text-[var(--teal)] hover:underline" aria-expanded={showIdle} onClick={() => setShowIdle((v) => !v)}>
-        {showIdle ? 'Hide' : 'Show'}
-      </button>
+  const unsetHours = rows.filter((r) => r.utilisationClinicHours).map((r) => r.therapistName);
+
+  const view = (c: Column, r: TherapistComparisonRow): ReactNode => {
+    const value = c.value(r);
+    return c.key === 'utilisation' && value ? <PiePct ratio={value}>{c.show(value)}</PiePct> : text(c, r);
+  };
+  const text = (c: Column, r: TherapistComparisonRow) => {
+    const value = c.value(r);
+    return value == null || value === 0 ? '—' : c.show(value);
+  };
+
+  const foot = (
+    <div className="space-y-1.5 border-t border-[var(--border)] px-4 py-2.5 text-xs text-[var(--muted)]">
+      {collapseIdle && (
+        <p>
+          {idleRows.length} with no visits this period{showIdle ? '' : `: ${idleRows.map((r) => r.therapistName).join(', ')}`}{' '}
+          <button type="button" className="font-medium text-[var(--teal)] hover:underline" aria-expanded={showIdle} onClick={() => setShowIdle((v) => !v)}>
+            {showIdle ? 'Hide' : 'Show'}
+          </button>
+        </p>
+      )}
+      {unsetHours.length > 0 && <p>Utilisation needs shift hours. Set them in Team for {unsetHours.join(', ')}.</p>}
+      <details className="print:hidden">
+        <summary className="w-fit cursor-pointer py-1 font-medium text-[var(--teal)]">About these figures</summary>
+        <dl className="mt-1 grid gap-x-6 gap-y-1 tab:grid-cols-2">
+          {columns.map((c) => (
+            <div key={c.key}>
+              <dt className="inline font-medium text-[var(--ink)]">{c.title}: </dt>
+              <dd className="inline">{c.about}</dd>
+            </div>
+          ))}
+        </dl>
+      </details>
     </div>
   );
-  const unsetHoursNames = rows.filter((r) => r.utilisationClinicHours).map((r) => r.therapistName);
-
-  const anyLeader = Object.values(leaders).some((set) => set.size > 0);
-  const anyUnsetHours = showUtilisation && rows.some((r) => r.utilisationClinicHours);
-  const lead = (metric: RankMetric, name: string) =>
-    leaders[metric].has(name) ? (
-      <span className="mr-1.5 rounded bg-[var(--teal-light)] px-1 text-[9px] font-semibold uppercase text-[var(--teal-strong)]">
-        Top
-      </span>
-    ) : null;
-
-  const avgPerVisit = (r: TherapistComparisonRow): number | null =>
-    r.patientsTreated > 0 ? Math.round(r.netPostTaxPaise / r.patientsTreated) : null;
-
-  const visitsPerDay = (r: TherapistComparisonRow): string | null =>
-    r.activeDays && r.activeDays > 0 ? (r.patientsTreated / r.activeDays).toFixed(1) : null;
-
-  const barTone = (ratio: number) =>
-    ratio >= 0.7 ? 'bg-[var(--teal)]' : ratio >= 0.5 ? 'bg-[var(--amber)]' : 'bg-[var(--rust)]';
 
   if (phone) {
-    const metric = (label: string, value: ReactNode) => (
-      <div>
-        <dt className="text-xs text-[var(--muted)]">{label}</dt>
-        <dd className="font-num text-sm font-semibold text-[var(--ink)]">{value}</dd>
-      </div>
-    );
-    const sortOptions: { key: RankMetric; label: string }[] = [
-      { key: 'visitsPerDay', label: hasAnyActiveDays ? 'Visits / day' : 'Visits' },
-      ...(showUtilisation ? [{ key: 'utilisation' as RankMetric, label: 'Utilisation' }] : []),
-      { key: 'retention', label: '30d Retention' },
-      { key: 'avgPerVisit', label: 'Avg / visit' },
-      { key: 'net', label: 'Net share' },
-    ];
+    const rest = columns.filter((c) => c.key !== 'visits' && c.key !== 'net');
     return (
-      <div className="isolate overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-xs">
-        <div className="flex items-center gap-2 border-b border-[var(--border)] bg-[var(--paper)] px-3 py-2 text-xs text-[var(--muted)]">
+      <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-2 text-xs text-[var(--muted)]">
           <label htmlFor="team-sort">Sort by</label>
           <select
             id="team-sort"
             className="min-h-9 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-sm text-[var(--ink)]"
             value={sortBy ?? ''}
-            onChange={(e) => setSortBy((e.target.value || null) as RankMetric | null)}
+            onChange={(e) => setSortBy((e.target.value || null) as ColumnKey | null)}
           >
-            <option value="">Default order</option>
-            {sortOptions.map((o) => (
-              <option key={o.key} value={o.key}>{o.label}</option>
+            <option value="">Name</option>
+            {columns.map((c) => (
+              <option key={c.key} value={c.key}>{c.title}</option>
             ))}
           </select>
         </div>
         <ul className="divide-y divide-[var(--border)]">
           {shownRows.map((row) => {
-            const vpd = visitsPerDay(row);
-            const avg = avgPerVisit(row);
-            const isSelected = selectedTherapistName === row.therapistName;
-            const tops = (['visitsPerDay', 'utilisation', 'retention', 'avgPerVisit', 'net'] as RankMetric[]).filter((m) => leaders[m]?.has(row.therapistName));
+            const selected = selectedTherapistName === row.therapistName;
             return (
-              <li key={row.therapistName} className={isSelected ? 'bg-[var(--teal-mist)]' : undefined}>
+              <li key={row.therapistName} className={selected ? 'bg-[var(--teal-mist)] shadow-[inset_3px_0_0_var(--teal)]' : undefined}>
                 <button
                   type="button"
                   disabled={!onSelectTherapist}
                   onClick={() => onSelectTherapist?.(row.therapistName)}
-                  aria-expanded={onSelectTherapist ? isSelected : undefined}
-                  className="block w-full px-3 py-3 text-left"
+                  aria-expanded={onSelectTherapist ? selected : undefined}
+                  className="block w-full px-4 py-3 text-left"
                 >
-                  <span className="flex items-baseline justify-between gap-3">
-                    <span className="min-w-0 truncate text-base font-semibold text-[var(--ink)]">
-                      {onSelectTherapist && <span aria-hidden="true" className="mr-1 text-xs text-[var(--muted)]">{isSelected ? '▾' : '▸'}</span>}
-                      {row.therapistName}
-                    </span>
-                    <span className="font-num shrink-0 text-base font-bold text-[var(--ink)]">
-                      {row.netPostTaxPaise > 0 ? formatAmount(row.netPostTaxPaise as Paise) : '—'}
-                    </span>
+                  <span className="flex items-baseline justify-between gap-3 text-sm font-semibold text-[var(--ink)]">
+                    <span className="min-w-0 truncate">{row.therapistName}</span>
+                    <span className="font-num shrink-0 tabular-nums">{text(NET, row)}</span>
                   </span>
-                  <span className="flex items-baseline justify-between gap-3 text-xs text-[var(--muted)]">
-                    <span>
-                      {row.activeDays != null && row.activeDays > 0 ? `${row.activeDays} active day${row.activeDays === 1 ? '' : 's'}` : `${row.patientsTreated} session${row.patientsTreated === 1 ? '' : 's'}`}
-                      {tops.length > 0 && <span className="ml-2 rounded bg-[var(--teal-light)] px-1 text-[10px] font-semibold uppercase text-[var(--teal-strong)]">Top</span>}
-                    </span>
-                    <span>Net share{totalNet > 0 && row.netPostTaxPaise > 0 ? ` · ${Math.round((row.netPostTaxPaise / totalNet) * 100)}%` : ''}</span>
+                  <span className="mt-0.5 flex items-baseline justify-between gap-3 text-xs text-[var(--muted)]">
+                    <span>{[`${row.patientsTreated} visits`, days(row)].filter(Boolean).join(' in ')}</span>
+                    <span>Net share</span>
                   </span>
-                  <dl className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2">
-                    {metric(hasAnyActiveDays ? 'Visits / day' : 'Visits', vpd ? `${vpd} / day · ${row.patientsTreated}` : row.patientsTreated || '—')}
-                    {metric('30d Retention', row.retentionPct != null ? `${row.retentionPct}%` : '—')}
-                    {metric('Avg / visit', avg != null ? formatAmount(avg as Paise) : '—')}
-                    {metric('Packages', row.newPackages > 0 ? row.newPackages : '—')}
-                    {showUtilisation && (
-                      <div className="col-span-2">
-                        <dt className="text-xs text-[var(--muted)]">Utilisation</dt>
-                        <dd>
-                          {row.utilisationClinicHours ? (
-                            <span className="text-xs text-[var(--muted)]">
-                              Set shift hours{row.workedMinutes != null && row.workedMinutes > 0 ? ` · ${formatHrs(row.workedMinutes)} worked` : ''}
-                            </span>
-                          ) : row.utilisation != null ? (
-                            <span className="flex items-center gap-2">
-                              <span
-                                role="progressbar"
-                                aria-valuenow={Math.round(row.utilisation * 100)}
-                                aria-valuemin={0}
-                                aria-valuemax={100}
-                                className="h-2 w-full max-w-40 overflow-hidden rounded-full border border-[var(--border)]/50 bg-[var(--paper)]"
-                              >
-                                <span className={`block h-full rounded-full ${barTone(row.utilisation)}`} style={{ width: `${Math.min(100, Math.max(3, Math.round(row.utilisation * 100)))}%` }} />
-                              </span>
-                              <span className="font-num text-sm font-semibold text-[var(--ink)]">{Math.round(row.utilisation * 100)}%</span>
-                              {row.workedMinutes != null && row.availableMinutes != null && row.availableMinutes > 0 && (
-                                <span className="text-xs text-[var(--muted)]">{formatHrs(row.workedMinutes)} / {formatHrs(row.availableMinutes)}</span>
-                              )}
-                            </span>
-                          ) : (
-                            <span className="text-sm text-[var(--muted)]">—</span>
-                          )}
-                        </dd>
-                      </div>
-                    )}
-                  </dl>
                 </button>
+                {selected && (
+                  <dl className="grid grid-cols-3 gap-x-3 gap-y-2.5 px-4 pb-3.5">
+                    {rest.map((c) => (
+                      <div key={c.key}>
+                        <dt className="text-xs text-[var(--muted)]">{c.title}</dt>
+                        <dd className="font-num text-sm font-medium tabular-nums text-[var(--ink)]">{view(c, row)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
               </li>
             );
           })}
           {total && (
-            <li className="flex items-baseline justify-between gap-3 bg-[var(--paper)] px-3 py-3 text-sm font-semibold text-[var(--ink)]">
-              <span>Total · {total.patientsTreated} sessions{total.newPackages > 0 ? ` · ${total.newPackages} packages` : ''}</span>
-              <span className="font-num">{formatAmount(total.netPostTaxPaise as Paise)}</span>
+            <li className="flex items-baseline justify-between gap-3 bg-[var(--paper)] px-4 py-3 text-sm font-semibold text-[var(--ink)]">
+              <span>Clinic, {total.patientsTreated} visits</span>
+              <span className="font-num tabular-nums">{text(NET, total)}</span>
             </li>
           )}
         </ul>
-        {idleLine}
-        {anyUnsetHours && (
-          <p className="border-t border-[var(--border)] px-3 py-1.5 text-xs text-[var(--muted)]">
-            Set their hours in Settings › Team to show utilisation % for {unsetHoursNames.join(', ')}.
-          </p>
-        )}
+        {foot}
       </div>
     );
   }
 
   return (
-    <div className="isolate overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-xs">
+    <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
       <div className="overflow-x-auto overscroll-x-contain">
-        <table className="min-w-full divide-y divide-[var(--border)]">
-          <thead className="bg-[var(--paper)]">
-            <tr>
-              <th
-                className={`${thT} sticky left-0 z-[1] bg-[var(--paper)] shadow-[2px_0_4px_rgba(0,0,0,0.04)]`}
-              >
-                <div>Therapist</div>
-                <div className="mt-0.5 hidden text-[10px] font-normal normal-case tracking-normal text-[var(--muted)] tab:block">
-                  {onSelectTherapist ? 'Click for 6m trend' : 'Team member'}
-                </div>
-              </th>
-              <TableColumnHead
-                title={hasAnyActiveDays ? 'Visits / day' : 'Visits'}
-                detail={hasAnyActiveDays ? 'Sessions ÷ active days' : 'Sessions in period'}
-                onSort={() => toggleSort('visitsPerDay')}
-                sorted={sortBy === 'visitsPerDay'}
-              />
-              {showUtilisation && (
-                <TableColumnHead
-                  title="Utilisation"
-                  detail="Worked ÷ shift hrs"
-                  onSort={() => toggleSort('utilisation')}
-                  sorted={sortBy === 'utilisation'}
-                />
-              )}
-              <TableColumnHead
-                title="30d Retention"
-                detail="Repeat visit rate"
-                onSort={() => toggleSort('retention')}
-                sorted={sortBy === 'retention'}
-              />
-              <TableColumnHead title="Packages" detail="Started in period" />
-              <TableColumnHead
-                title="Avg / visit"
-                detail="Net yield / session"
-                onSort={() => toggleSort('avgPerVisit')}
-                sorted={sortBy === 'avgPerVisit'}
-              />
-              <TableColumnHead
-                title="Net share"
-                detail="After splits & packages"
-                onSort={() => toggleSort('net')}
-                sorted={sortBy === 'net'}
-              />
+        <table className="w-full border-collapse">
+          <thead>
+            <tr className="border-b border-[var(--border)] text-xs font-medium text-[var(--muted)]">
+              <th className="sticky left-0 z-[1] bg-[var(--surface)] py-2.5 pl-4 pr-2 text-left align-bottom font-medium">Therapist</th>
+              {columns.map((c) => (
+                <th key={c.key} className="px-2 py-2.5 text-right align-bottom font-medium last:pr-4" title={c.about} aria-sort={sortBy === c.key ? 'descending' : undefined}>
+                  <button
+                    type="button"
+                    aria-label={`Sort by ${c.title}`}
+                    onClick={() => setSortBy((k) => (k === c.key ? null : c.key))}
+                    className={`min-h-6 text-right leading-tight hover:text-[var(--ink)] ${sortBy === c.key ? 'font-semibold text-[var(--teal-strong)]' : ''}`}
+                  >
+                    {c.title}
+                    {sortBy === c.key ? ' ↓' : ''}
+                  </button>
+                </th>
+              ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-[var(--border)] bg-[var(--surface)]">
+          <tbody className="divide-y divide-[var(--border)]">
             {shownRows.map((row) => {
-              const vpd = visitsPerDay(row);
-              const avg = avgPerVisit(row);
-              const sharePct =
-                totalNet > 0 && row.netPostTaxPaise > 0
-                  ? Math.round((row.netPostTaxPaise / totalNet) * 100)
-                  : 0;
-              const isSelected = selectedTherapistName === row.therapistName;
-
+              const selected = selectedTherapistName === row.therapistName;
+              const ground = selected ? 'bg-[var(--teal-mist)]' : 'bg-[var(--surface)]';
+              const name = (
+                <>
+                  <span className="block truncate text-sm font-semibold text-[var(--ink)]">{row.therapistName}</span>
+                  {days(row) && <span className="block text-xs text-[var(--muted)]">{days(row)}</span>}
+                </>
+              );
               return (
-                <tr
-                  key={row.therapistName}
-                  className={`transition-colors ${
-                    isSelected ? 'bg-[var(--teal-mist)]' : 'hover:bg-[var(--paper)]/50'
-                  }`}
-                >
-                  <td
-                    className={`${tdT} sticky left-0 z-[1] ${
-                      isSelected ? 'bg-[var(--teal-mist)]' : 'bg-[var(--surface)]'
-                    } shadow-[2px_0_4px_rgba(0,0,0,0.04)] font-medium text-[var(--ink)]`}
-                  >
+                <tr key={row.therapistName} className={ground}>
+                  <td className={`sticky left-0 z-[1] max-w-44 py-1.5 pl-4 pr-2 ${ground} ${selected ? 'shadow-[inset_3px_0_0_var(--teal)]' : ''}`}>
                     {onSelectTherapist ? (
-                      <button
-                        type="button"
-                        onClick={() => onSelectTherapist(row.therapistName)}
-                        aria-expanded={isSelected}
-                        className="min-h-9 text-left font-medium text-[var(--ink)] hover:text-[var(--teal)]"
-                      >
-                        <span className="block">
-                          <span aria-hidden="true" className="mr-1 text-xs text-[var(--muted)]">
-                            {isSelected ? '▾' : '▸'}
-                          </span>
-                          {row.therapistName}
-                        </span>
-                        {row.activeDays != null && row.activeDays > 0 && (
-                          <span className="block text-xs font-normal text-[var(--muted)]">
-                            {row.activeDays} active day{row.activeDays === 1 ? '' : 's'}
-                          </span>
-                        )}
+                      <button type="button" onClick={() => onSelectTherapist(row.therapistName)} aria-pressed={selected} className="block min-h-10 w-full text-left">
+                        {name}
                       </button>
                     ) : (
-                      <>
-                        <span className="block">{row.therapistName}</span>
-                        {row.activeDays != null && row.activeDays > 0 && (
-                          <span className="block text-xs font-normal text-[var(--muted)]">
-                            {row.activeDays} active day{row.activeDays === 1 ? '' : 's'}
-                          </span>
-                        )}
-                      </>
+                      name
                     )}
                   </td>
-
-                  <td className={tdN}>
-                    {lead('visitsPerDay', row.therapistName)}
-                    <span className="whitespace-nowrap">{vpd ? `${vpd} / day` : row.patientsTreated}</span>
-                    {vpd && (
-                      <span className="block whitespace-nowrap text-xs font-normal text-[var(--muted)]">
-                        {row.patientsTreated} session{row.patientsTreated === 1 ? '' : 's'}
-                      </span>
-                    )}
-                  </td>
-
-                  {showUtilisation && (
-                    <td className={tdN}>
-                      {row.utilisationClinicHours ? (
-                        <div className="flex flex-col items-end gap-0.5">
-                          {row.therapistName === unsetHoursNames[0] ? (
-                            <span className="whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--muted)]">
-                              Set shift hours
-                            </span>
-                          ) : (
-                            <span className="font-num text-xs text-[var(--muted)]" title="Shift hours not set">—</span>
-                          )}
-                          {row.workedMinutes != null && row.workedMinutes > 0 && (
-                            <span className="whitespace-nowrap text-xs font-normal text-[var(--muted)]">
-                              {formatHrs(row.workedMinutes)} worked
-                            </span>
-                          )}
-                        </div>
-                      ) : row.utilisation != null ? (
-                        <div className="flex flex-col items-end gap-0.5">
-                          <div className="flex items-center justify-end gap-2">
-                            {lead('utilisation', row.therapistName)}
-                            <div
-                              role="progressbar"
-                              aria-valuenow={Math.round(row.utilisation * 100)}
-                              aria-valuemin={0}
-                              aria-valuemax={100}
-                              className="h-2 w-14 sm:w-20 shrink-0 overflow-hidden rounded-full border border-[var(--border)]/50 bg-[var(--paper)]"
-                            >
-                              <div
-                                className={`h-full rounded-full transition-all ${barTone(row.utilisation)}`}
-                                style={{ width: `${Math.min(100, Math.max(3, Math.round(row.utilisation * 100)))}%` }}
-                              />
-                            </div>
-                            <span className="min-w-[34px] text-right font-num text-xs font-semibold text-[var(--ink)]">
-                              {Math.round(row.utilisation * 100)}%
-                            </span>
-                          </div>
-                          {row.workedMinutes != null && row.availableMinutes != null && row.availableMinutes > 0 && (
-                            <span className="text-xs font-normal text-[var(--muted)]">
-                              {formatHrs(row.workedMinutes)} / {formatHrs(row.availableMinutes)}
-                            </span>
-                          )}
-                        </div>
-                      ) : (
-                        <span className="font-num text-xs text-[var(--muted)]">—</span>
-                      )}
+                  {columns.map((c) => (
+                    <td
+                      key={c.key}
+                      className={`${cell} ${c.key === 'net' ? 'font-semibold text-[var(--ink)]' : text(c, row) === '—' ? 'text-[var(--muted)]' : 'text-[var(--ink)]'}`}
+                      title={c.key === 'utilisation' && row.workedMinutes && row.availableMinutes && !row.utilisationClinicHours ? `${formatHrs(row.workedMinutes)} of ${formatHrs(row.availableMinutes)}` : undefined}
+                    >
+                      {view(c, row)}
                     </td>
-                  )}
-
-                  <td className={tdN}>
-                    {lead('retention', row.therapistName)}
-                    <span>{row.retentionPct != null ? `${row.retentionPct}%` : '—'}</span>
-                  </td>
-
-                  <td className={tdN}>{row.newPackages > 0 ? row.newPackages : <span className="text-[var(--muted)]">—</span>}</td>
-
-                  <td className={tdN}>
-                    {lead('avgPerVisit', row.therapistName)}
-                    <span>{avg != null ? formatAmount(avg as Paise) : '—'}</span>
-                  </td>
-
-                  <td className={tdN}>
-                    {lead('net', row.therapistName)}
-                    {row.netPostTaxPaise > 0 ? (
-                      <span className="font-semibold text-[var(--ink)]">{formatAmount(row.netPostTaxPaise as Paise)}</span>
-                    ) : (
-                      <span className="text-[var(--muted)]">—</span>
-                    )}
-                    {totalNet > 0 && (
-                      <div className="mt-1 flex items-center justify-end gap-1.5">
-                        <div className="h-1.5 w-14 overflow-hidden rounded-full bg-[var(--paper)]">
-                          <div
-                            className="h-full rounded-full bg-[var(--teal)]"
-                            style={{ width: `${Math.min(100, Math.max(sharePct > 0 ? 4 : 0, sharePct))}%` }}
-                          />
-                        </div>
-                        <span className="text-[10px] font-normal text-[var(--muted)]">{sharePct}%</span>
-                      </div>
-                    )}
-                  </td>
+                  ))}
                 </tr>
               );
             })}
           </tbody>
           {total && (
-            <tfoot className="border-t-2 border-[var(--border)] bg-[var(--paper)] text-sm font-semibold">
-              <tr>
-                <td
-                  className={`${tdT} sticky left-0 z-[1] bg-[var(--paper)] shadow-[2px_0_4px_rgba(0,0,0,0.04)] font-bold text-[var(--ink)]`}
-                >
-                  Total
-                </td>
-                <td className={`${tdN} font-bold text-[var(--ink)]`}>{total.patientsTreated}</td>
-                {showUtilisation && (
-                  <td className={tdN}>
-                    {total.utilisation != null ? (
-                      <div className="flex items-center justify-end gap-2">
-                        <div
-                          role="progressbar"
-                          aria-valuenow={Math.round(total.utilisation * 100)}
-                          aria-valuemin={0}
-                          aria-valuemax={100}
-                          className="h-2 w-14 sm:w-20 shrink-0 overflow-hidden rounded-full border border-[var(--border)]/60 bg-[var(--surface)]"
-                        >
-                          <div
-                            className={`h-full rounded-full ${barTone(total.utilisation)}`}
-                            style={{ width: `${Math.min(100, Math.max(3, Math.round(total.utilisation * 100)))}%` }}
-                          />
-                        </div>
-                        <span className="min-w-[34px] text-right font-num text-xs font-bold text-[var(--ink)]">
-                          {Math.round(total.utilisation * 100)}%
-                        </span>
-                      </div>
-                    ) : (
-                      '—'
-                    )}
-                  </td>
-                )}
-                <td className={tdN}>—</td>
-                <td className={`${tdN} font-bold text-[var(--ink)]`}>{total.newPackages}</td>
-                <td className={`${tdN} font-bold text-[var(--ink)]`}>
-                  {avgPerVisit(total) != null ? formatAmount(avgPerVisit(total)! as Paise) : '—'}
-                </td>
-                <td className={`${tdN} font-bold text-[var(--ink)]`}>
-                  {formatAmount(total.netPostTaxPaise as Paise)}
-                </td>
+            <tfoot>
+              <tr className="border-t border-[var(--border)] bg-[var(--paper)]">
+                <td className="sticky left-0 z-[1] bg-[var(--paper)] py-3 pl-4 pr-2 text-sm font-semibold text-[var(--ink)]">Clinic</td>
+                {columns.map((c) => (
+                  <td key={c.key} className={`${cell} font-semibold text-[var(--ink)]`}>{view(c, total)}</td>
+                ))}
               </tr>
             </tfoot>
           )}
         </table>
       </div>
-      {idleLine}
-      {anyLeader && (
-        <p className="border-t border-[var(--border)] px-3 py-1.5 text-xs text-[var(--muted)]">
-          Top marks the best in each column among therapists with at least {MIN_VISITS_FOR_RANKING} patients treated in the period.
-        </p>
-      )}
-      {anyUnsetHours && (
-        <p className="border-t border-[var(--border)] px-3 py-1.5 text-xs text-[var(--muted)]">
-          Set their hours in Settings › Team to show utilisation %{unsetHoursNames.length > 0 ? ` for ${unsetHoursNames.join(', ')}` : ''}.
-        </p>
-      )}
+      {foot}
     </div>
   );
 }

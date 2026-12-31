@@ -14,7 +14,7 @@ import { phaseBattery } from './batteryPlan';
 import { addDays, daysBetween, parseSurgeryDate } from './time';
 import type { PhaseNumber } from './types';
 
-export type ReminderKind = 'phase_check' | 'rts_session_2' | 'questionnaire';
+export type ReminderKind = 'phase_check' | 'clearance_review' | 'rts_session_2' | 'questionnaire';
 
 export interface PathwayReminder {
   kind: ReminderKind;
@@ -51,6 +51,30 @@ function testedMeasures(p: PathwayRecord): string[] {
   return big.length ? [...new Set(big)] : phaseBattery(p.kind, p.phase).filter((b) => b.required).map((b) => b.measureId);
 }
 
+/** Tests done up to this many days before the date picked count as the re-test it asked for. */
+const RETEST_EARLY_DAYS = 7;
+
+/**
+ * "Not yet, test again on": the date the therapist picked, while that decision is the last step taken and the phase has
+ * not been tested again around it.
+ */
+function pickedRetest(p: PathwayRecord, episode: readonly EpisodeNote[]): string | null {
+  const c = p.clearance;
+  if (p.phase !== 4 || c?.outcome !== 'not_yet' || !c.reviewOn) return null;
+  const last = p.confirmations?.at(-1);
+  if (last && last.kind !== 'clearance') return null;
+  const from = addDays(c.reviewOn, -RETEST_EARLY_DAYS);
+  const tested = testedMeasures(p).some((id) => readingsOf(episode, id).some((r) => r.source !== 'external' && r.date > c.date && r.date >= from));
+  return tested ? null : c.reviewOn;
+}
+
+/** After a clearance: the review the therapist planned. Editing the decision moves or removes it; it is dropped once long past. */
+function reviewReminder(p: PathwayRecord, today: string): PathwayReminder | null {
+  const c = p.clearance;
+  if (!c?.reviewOn || c.outcome === 'not_yet' || addDays(c.reviewOn, STALE_DAYS) < today) return null;
+  return { kind: 'clearance_review', dueOn: c.reviewOn, label: c.outcome === 'cleared_with_limits' ? 'Review of the return-to-sport limits due' : 'Return-to-sport review due' };
+}
+
 function testingReminder(p: PathwayRecord, episode: readonly EpisodeNote[]): PathwayReminder | null {
   const interval = PHASE_CHECK_INTERVAL_DAYS[p.phase];
   if (!interval) return null;
@@ -84,13 +108,13 @@ function sessionTwoReminder(p: PathwayRecord, episode: readonly EpisodeNote[]): 
   return { kind: 'rts_session_2', dueOn: addDays(session1, RTS_SESSION_GAP_DAYS), label: 'Return-to-sport session 2 due (fatigued hops, fitness tests)' };
 }
 
-function questionnaireReminders(p: PathwayRecord, episode: readonly EpisodeNote[], today: string): PathwayReminder[] {
+function questionnaireReminders(p: PathwayRecord, episode: readonly EpisodeNote[], today: string, only?: number): PathwayReminder[] {
   const surgery = parseSurgeryDate(p.surgeryDate)?.date;
   if (!surgery) return [];
   const out: PathwayReminder[] = [];
   for (const s of QUESTIONNAIRE_SCHEDULE) {
     // The "before surgery" slot is asked only while surgery is ahead (afterwards it can no longer be filled in).
-    const slots = s.weeks.map((w) => ({ w, on: addDays(surgery, w * 7) }));
+    const slots = s.weeks.filter((w) => only === undefined || w === only).map((w) => ({ w, on: addDays(surgery, w * 7) }));
     const passed = surgery > today ? slots.filter((x) => x.w === 0) : slots.filter((x) => x.w > 0 && x.on <= today);
     const slot = passed.at(-1);
     // A slot missed by more than a quarter is dropped (the next slot, or the end of the schedule, has taken over).
@@ -104,18 +128,26 @@ function questionnaireReminders(p: PathwayRecord, episode: readonly EpisodeNote[
 
 /**
  * What is due, soonest first: everything on an active pathway, only the before-surgery questionnaires while surgery is
- * planned, nothing on a finished or paused one.
+ * planned, the planned review and the 12-month questionnaires once cleared, nothing on a paused pathway or one that ended.
  */
 export function pathwayReminders(input: { pathway: PathwayRecord; episode: readonly EpisodeNote[]; today: string }): PathwayReminder[] {
   const { pathway, episode, today } = input;
   if (pathway.status === 'planned_surgery') return questionnaireReminders(pathway, episode, today).filter((r) => r.dueOn > today);
-  if (pathway.status !== 'active') return [];
+  if (pathway.status !== 'active' && pathway.status !== 'cleared') return [];
   const out: PathwayReminder[] = [];
-  const pc = testingReminder(pathway, episode);
-  if (pc) out.push(pc);
-  const s2 = sessionTwoReminder(pathway, episode);
-  if (s2) out.push(s2);
-  out.push(...questionnaireReminders(pathway, episode, today));
+  if (pathway.status === 'cleared') {
+    const review = reviewReminder(pathway, today);
+    if (review) out.push(review);
+    out.push(...questionnaireReminders(pathway, episode, today, 52));
+  } else {
+    const again = pickedRetest(pathway, episode);
+    const pc = again ? { kind: 'phase_check' as const, dueOn: again, label: 'Testing due' } : testingReminder(pathway, episode);
+    if (pc) out.push(pc);
+    // A second session of the tests that led to "not yet" waits for that date too.
+    const s2 = again ? null : sessionTwoReminder(pathway, episode);
+    if (s2) out.push(s2);
+    out.push(...questionnaireReminders(pathway, episode, today));
+  }
   return out.sort((a, b) => a.dueOn.localeCompare(b.dueOn));
 }
 

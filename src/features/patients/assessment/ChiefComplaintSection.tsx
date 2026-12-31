@@ -1,3 +1,4 @@
+import { useQuickFold } from './QuickView';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/Button';
 import { pillSmAccent, pillSmNeutral } from '@/components/ui';
@@ -140,6 +141,7 @@ export function ChiefComplaintSection({
   previous,
   intakeCondition,
   today,
+  athlete,
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
@@ -150,6 +152,8 @@ export function ChiefComplaintSection({
   intakeCondition?: string | null;
   /** Clinic date (YYYY-MM-DD) used to stamp `firstEpisodeAsOf` when First started is edited. */
   today?: string;
+  /** The athlete profile in one line; while it is there, sport and level are not asked again. */
+  athlete?: string;
 }) {
   const asOfDate = today ?? clinicToday({});
   const notifyRemove = useUndoRemove();
@@ -555,6 +559,10 @@ export function ChiefComplaintSection({
   }
 
   // ---- Pain visibility ----
+  const courseFold = useQuickFold(Boolean(cc.episodePattern || cc.trend));
+  const outcomesFold = useQuickFold(Boolean(payload.outcomes?.length));
+  const moreFold = useQuickFold(false);
+  const sportFold = useQuickFold(!athlete || activitiesOf(cc).length > 0 || Boolean(cc.sportLevel));
   const hasPain = primarySymptoms.includes('Pain') || radiating;
   const pain = cc.painProfile;
   const bestWorstOpen =
@@ -1305,10 +1313,20 @@ export function ChiefComplaintSection({
                     </Button>
                   )
                 )}
+                {courseFold.folded && (
+                  <Button
+                    type="button"
+                    onClick={courseFold.open}
+                    className="text-xs font-medium text-[var(--muted)] hover:text-[var(--teal)]"
+                  >
+                    + course
+                  </Button>
+                )}
               </div>
             </FieldRow>
 
             {/* Course (Episode + Trend) */}
+            {!courseFold.folded && (
             <FieldRow label="Course">
               <div className="flex flex-col gap-2.5 tab:flex-row tab:flex-wrap tab:items-center tab:gap-x-5 tab:gap-y-2">
                 {!postOpAtSite && (
@@ -1335,6 +1353,7 @@ export function ChiefComplaintSection({
                 </div>
               </div>
             </FieldRow>
+            )}
 
             {/* Systemic & associated symptoms (one line until needed or tapped) */}
             <div>
@@ -1896,11 +1915,12 @@ export function ChiefComplaintSection({
           )}
 
           {/* Function & outcomes (right after Pain block) */}
-          <OutcomeMeasuresBlock payload={payload} onChange={onChange} readOnly={readOnly} />
+          {!outcomesFold.folded && <OutcomeMeasuresBlock payload={payload} onChange={onChange} readOnly={readOnly} />}
 
           {/* 4. More: Track symptoms, Secondary complaint, Psychosocial, Work & sport, Subjective notes */}
           <Block title="More" testId="cc-block-more">
             <div className="flex flex-wrap gap-2">
+              {(!moreFold.folded || showTracked || (cc.trackedSymptoms?.length ?? 0) > 0) && (
               <InlinePlusToggle
                 open={showTracked || (cc.trackedSymptoms?.length ?? 0) > 0}
                 label="Track symptoms"
@@ -1908,6 +1928,7 @@ export function ChiefComplaintSection({
                 disabled={readOnly}
                 onToggle={() => setShowTracked((v) => !v)}
               />
+              )}
               <InlinePlusToggle
                 open={secondaryOpen}
                 label="Secondary complaint"
@@ -1921,24 +1942,39 @@ export function ChiefComplaintSection({
                   setShowSecondary((v) => !v);
                 }}
               />
+              {(!moreFold.folded || psychOpen) && (
               <InlinePlusToggle
                 open={psychOpen}
                 label="Psychosocial"
                 disabled={readOnly}
                 onToggle={() => setShowPsych((v) => !v)}
               />
+              )}
+              {(!moreFold.folded || workOpen) && (
               <InlinePlusToggle
                 open={workOpen}
                 label="Work & sport"
                 disabled={readOnly}
                 onToggle={() => setShowWork((v) => !v)}
               />
+              )}
+              {(!moreFold.folded || subjNotesOpen) && (
               <InlinePlusToggle
                 open={subjNotesOpen}
                 label="Subjective notes"
                 disabled={readOnly}
                 onToggle={() => setShowSubjNotes((v) => !v)}
               />
+              )}
+              {outcomesFold.folded && (
+                <Button type="button" onClick={outcomesFold.open} className={revealChipSmCls}>+ Questionnaire</Button>
+              )}
+              {moreFold.folded && (
+                <>
+                  <Button type="button" onClick={moreFold.open} className={revealChipSmCls}>+ More</Button>
+                  <span className="self-center text-xs text-[var(--muted)]">work and sport, psychosocial, tracked symptoms, notes</span>
+                </>
+              )}
             </div>
 
             {/* Tracked symptoms between visits (1–3) */}
@@ -2738,8 +2774,13 @@ export function ChiefComplaintSection({
                 </div>
                 <div className="grid grid-cols-1 gap-3 tab:grid-cols-2">
                   <div>
-                    <FieldLabel htmlFor="cc-activity">Activity / sport</FieldLabel>
-                    {(() => {
+                    <FieldLabel htmlFor={sportFold.folded ? undefined : 'cc-activity'}>Activity / sport</FieldLabel>
+                    {sportFold.folded && !readOnly ? (
+                      <p data-testid="cc-sport-from-profile" className="flex flex-wrap items-center gap-2 text-sm text-[var(--ink)]">
+                        {athlete}
+                        <Button type="button" onClick={sportFold.open} className={revealChipSmCls}>+ Other activity</Button>
+                      </p>
+                    ) : (() => {
                       const chosen = activitiesOf(cc);
                       const hasSport = chosen.some((a) => a !== 'None / not active');
                       return (

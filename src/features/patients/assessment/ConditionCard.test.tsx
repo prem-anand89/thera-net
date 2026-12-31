@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
+import { emptySessionPayload } from '@/domain/sessionNote';
 import { setClinicSports } from '@/domain/sports/aclSwitch';
 import type { EpisodeNote } from '@/domain/sports/episode';
 import type { PathwayRecord } from '@/domain/sports/pathway';
@@ -632,5 +633,51 @@ describe('Return-to-sport targets on the card', () => {
     cleanup();
     render(<Harness initial={payloadWith(record({ phase: 4 }))} />);
     expect(screen.queryByTestId('rts-targets')).toBeNull();
+  });
+});
+
+describe('Pace notes beside Move on', () => {
+  const step = { kind: 'phase_change', phase: 2, toPhase: 3, at: '2026-12-04T05:00:00Z', by: 'AK', gates: [], thresholdVersion: 'aclTemplate@1' } as unknown as NonNullable<PathwayRecord['confirmations']>[number];
+  const swollen = (id: string, date: string, sweepTest: string): EpisodeNote => ({ note: { id, updatedAt: `${date}T10:00:00Z`, assessmentPayload: { objective: { swellingIncision: { sweepTest } } } }, date });
+
+  it('an early stage is said once moving on is on the table, and Move on still works', () => {
+    // Week 8 after surgery, phase 2 goals open.
+    render(<Harness initial={payloadWith(record({ phase: 2, surgeryDate: '2026-10-15' }))} />);
+    expect(screen.queryByTestId('pace-note')).toBeNull();
+    fireEvent.click(screen.getByTestId('move-anyway'));
+    expect(screen.getByTestId('pace-note')).toHaveTextContent('Earlier than usual. Running and landing usually starts around week 13. This is week 8.');
+    fireEvent.click(screen.getByRole('button', { name: 'Surgeon agreed' }));
+    expect(saved().phase).toBe(3);
+    expect(screen.queryByTestId('pace-note')).toBeNull();
+  });
+
+  it('a session note brings its own answers: a knee still sore the next morning', () => {
+    const p = payloadWith(record({ surgeryDate: '2026-08-20', events: [{ type: 'phase_confirmed', date: '2026-12-04', phase: 3 }], confirmations: [step] }));
+    const session = { ...emptySessionPayload('e1'), morningAfter: 'sore' as const };
+    render(<ConditionCard place="session" payload={p} inherited={p.pathway} session={session} onChange={() => {}} readOnly={false} today="2026-12-10" by="AK" />);
+    expect(screen.getByTestId('pace-note')).toHaveTextContent('The knee has stayed sore the next morning since moving to Running and landing 6 days ago.');
+  });
+
+  it('says nothing from week 10 on', () => {
+    render(<Harness initial={payloadWith(record({ phase: 2, surgeryDate: '2026-10-01' }))} />);
+    fireEvent.click(screen.getByTestId('move-anyway'));
+    expect(screen.queryByTestId('pace-note')).toBeNull();
+  });
+
+  it('swelling up since the move is linked to it; never on a signed note', () => {
+    const p = payloadWith(record({ surgeryDate: '2026-08-20', events: [{ type: 'phase_confirmed', date: '2026-12-04', phase: 3 }], confirmations: [step] }));
+    p.objective.swellingIncision = { ...p.objective.swellingIncision, sweepTest: '2+' } as never;
+    const episode = [swollen('a', '2026-12-04', 'Trace')];
+    // The move was made in that note.
+    episode[0]!.note.assessmentPayload!.pathway = p.pathway;
+    render(<Harness initial={p} episode={episode} />);
+    expect(screen.getByTestId('pace-note')).toHaveTextContent(/^Knee swelling has gone up since moving to Running and landing 6 days ago\. Hold the load, step back, or carry on\.$/);
+    // Both reasons share one line.
+    fireEvent.click(screen.getByTestId('move-anyway'));
+    expect(screen.getAllByTestId('pace-note')).toHaveLength(1);
+    expect(screen.getByTestId('pace-note')).toHaveTextContent(/carry on\. Earlier than usual\. Return to sport usually starts around week 39\. This is week 16\.$/);
+    cleanup();
+    render(<Harness initial={p} episode={episode} readOnly />);
+    expect(screen.queryByTestId('pace-note')).toBeNull();
   });
 });
