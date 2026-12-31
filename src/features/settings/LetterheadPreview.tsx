@@ -1,6 +1,6 @@
 import { useDialogBehavior } from '@/components/dialogBehavior';
 import { useClinic } from '@/app/clinicContext';
-import { BillTotals, DocFieldList, DocSpacer, PrintLetterhead, PrintSignatureFooter } from '@/features/invoices/printChrome';
+import { BillTerms, BillTotals, DocFieldList, DocSpacer, PrintLetterhead, PrintSignatureFooter } from '@/features/invoices/printChrome';
 import { publicLogoUrl } from '@/lib/supabase';
 import type { Clinic } from '@/domain/types';
 import { createPortal } from 'react-dom';
@@ -106,10 +106,7 @@ function InvoiceMockContent({ clinic, logoUrl, partnerLogoUrl }: { clinic: Clini
       <div className="mt-10">
         <PrintSignatureFooter
           left={<>
-            <h4 className="mb-0.5 font-semibold text-[var(--ink)]">Terms & Conditions</h4>
-            <ul className="mb-1.5 list-disc space-y-0.5 pl-3.5">
-              <li>All payments are final and non-refundable.</li>
-            </ul>
+            <BillTerms clinic={clinic} />
             <p>INV-2026-001 · issued 15 Aug 2026</p>
           </>}
           signatureUrl={clinic.signaturePath ? publicLogoUrl(clinic.signaturePath) : null}

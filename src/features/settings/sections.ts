@@ -126,7 +126,7 @@ export const SETTINGS_CARDS: SettingsCard[] = [
   { id: 'settings-card-booking-online', title: 'Online booking page', tab: 'booking', keywords: ['whatsapp', 'booking page', 'booking link', 'slug', 'patient messages', 'online booking', 'public booking'] },
   { id: 'settings-card-department-hours', title: 'Department hours', tab: 'booking', keywords: ['department hours', 'home care hours', 'inpatient hours', 'ward hours'] },
   { id: 'settings-card-payments', title: 'Payments', tab: 'billing', keywords: ['payment', 'upi', 'qr', 'vpa', 'upi id', 'scan to pay', 'payee', 'collect'] },
-  { id: 'settings-card-billing-invoicing', title: 'Invoicing', tab: 'billing', keywords: ['gst', 'gstin', 'invoice', 'receipt', 'who can bill', 'who can issue', 'bill'] },
+  { id: 'settings-card-billing-invoicing', title: 'Invoicing', tab: 'billing', keywords: ['gst', 'gstin', 'invoice', 'receipt', 'who can bill', 'who can issue', 'bill', 'refund', 'terms', 'non-refundable'] },
   { id: 'settings-card-billing-partner', title: 'Partner revenue share', tab: 'billing', keywords: ['partner', 'split', 'revenue share', 'tds', 'tax', 'hospital', 'share', 'collects', 'collected by', 'partner logo', 'partner name'] },
   { id: 'settings-card-billing-ip-prefix', title: 'Inpatient invoice prefix', tab: 'billing', keywords: ['ip invoice prefix', 'inpatient invoice', 'inpatient prefix', 'ward invoice'] },
   { id: 'settings-card-account-plan', title: 'Your plan', tab: 'account', keywords: ['plan', 'tier', 'limit', 'seats', 'subscription'] },

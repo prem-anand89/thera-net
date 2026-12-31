@@ -9,6 +9,7 @@ import { btnSecondary, ConfirmDialog, ErrorNote, Field, inputCls, SectionCard, I
 import { PlanLock } from '@/components/PlanLock';
 import { planAndAbove } from '@/domain/plans';
 import { clinicDepartments, effectiveIpInvoicePrefix } from '@/domain/departments';
+import { REFUND_POLICY_OPTIONS, refundLine, type RefundPolicy } from '@/domain/refundPolicy';
 import { fiscalYearOf } from '@/domain/fiscalYear';
 import { toFriendlyMessage } from '@/lib/errors';
 import { useClinicSectionForm, SectionSaveBar, SavedIndicator, SwitchRow } from './settingsShared';
@@ -17,6 +18,7 @@ type BillingFields = Pick<
   Clinic,
   | 'gstNo'
   | 'invoicingAccess'
+  | 'refundPolicy'
 >;
 
 export function BillingSection({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) {
@@ -25,6 +27,7 @@ export function BillingSection({ onDirtyChange }: { onDirtyChange: (dirty: boole
       (c) => ({
         gstNo: c.gstNo,
         invoicingAccess: c.invoicingAccess ?? 'everyone',
+        refundPolicy: c.refundPolicy ?? 'none',
       }),
       onDirtyChange
     );
@@ -76,6 +79,30 @@ export function BillingSection({ onDirtyChange }: { onDirtyChange: (dirty: boole
             >
               <option value="everyone">Everyone who logs visits</option>
               <option value="billing_staff">Only front desk, admins and managers</option>
+            </select>
+          </Field>
+          <Field
+            label={
+              <span className="inline-flex items-center gap-2">
+                <span>
+                  Refund line on bills
+                  <InfoTip text="What your bills print about refunds, on new bills and when an older bill is printed again. It doesn't change who can record a refund." />
+                </span>
+                <SavedIndicator show={savedKey === 'refundPolicy'} />
+              </span>
+            }
+            hint={refundLine(form) ? `Prints: ${refundLine(form)}` : 'Bills print nothing about refunds.'}
+          >
+            <select
+              className={inputCls}
+              value={form.refundPolicy}
+              onChange={(e) => void saveFieldNow({ refundPolicy: e.target.value as RefundPolicy }, 'refundPolicy')}
+            >
+              {REFUND_POLICY_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
             </select>
           </Field>
         </div>

@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { BillTotals, DocFieldList, PrintLetterhead, PrintSignatureFooter } from './printChrome';
+import { BillTerms, BillTotals, DocFieldList, PrintLetterhead, PrintSignatureFooter } from './printChrome';
 
 afterEach(cleanup);
 
@@ -16,6 +16,17 @@ const clinic = {
   hasPartner: false,
   partnerHospitalName: null,
 };
+
+describe('BillTerms', () => {
+  it("prints the clinic's refund line, and no heading when there is none", () => {
+    const { rerender, container } = render(<BillTerms clinic={{}} />);
+    expect(screen.getByText('All payments are final and non-refundable.')).toBeInTheDocument();
+    rerender(<BillTerms clinic={{ refundPolicy: 'allowed' }} />);
+    expect(screen.getByText("Refunds are given at the clinic's discretion.")).toBeInTheDocument();
+    rerender(<BillTerms clinic={{ refundPolicy: 'no_line' }} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+});
 
 describe('PrintLetterhead', () => {
   it('shows the partner and the tagline only when the clinic has them', () => {

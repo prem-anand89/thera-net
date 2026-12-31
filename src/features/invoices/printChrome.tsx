@@ -3,6 +3,7 @@ import { condensePaymentRows, type InvoiceLedger } from '@/domain/invoicePayment
 import { useState } from 'react';
 import { formatAmount } from '@/domain/money';
 import type { Clinic } from '@/domain/types';
+import { refundLine } from '@/domain/refundPolicy';
 
 /**
  * Letterhead + signature footer shared between `InvoicePrintPage.tsx` and
@@ -262,6 +263,20 @@ export function DocFieldList({
 
 /** Left side is caller-supplied (invoice number/therapist vs. receipt
  *  number/advance note) — only the signature block itself is identical. */
+/** A bill's terms: the clinic's refund line, with its heading. Nothing when the clinic prints no refund line. */
+export function BillTerms({ clinic }: { clinic: Pick<Clinic, 'refundPolicy'> }) {
+  const line = refundLine(clinic);
+  if (!line) return null;
+  return (
+    <>
+      <h4 className="mb-0.5 font-semibold text-[var(--ink)]">Terms & Conditions</h4>
+      <ul className="mb-1.5 list-disc space-y-0.5 pl-3.5">
+        <li>{line}</li>
+      </ul>
+    </>
+  );
+}
+
 export function PrintSignatureFooter({
   left,
   signatureUrl,

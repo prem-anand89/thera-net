@@ -39,7 +39,7 @@ import { VoidInvoiceDialog } from '@/components/VoidInvoiceDialog';
 import { CorrectInvoiceDialog } from '@/components/CorrectInvoiceDialog';
 import { EditInvoiceDetailsDialog } from '@/components/EditInvoiceDetailsDialog';
 import { openWhatsAppWithText } from '@/lib/pdfShare';
-import { BillTotals, DocFieldList, DocSpacer, PrintLetterhead, PrintSignatureFooter } from './printChrome';
+import { BillTerms, BillTotals, DocFieldList, DocSpacer, PrintLetterhead, PrintSignatureFooter } from './printChrome';
 import { ShareBillDialog } from './ShareBillDialog';
 import { useBillShare } from './useBillShare';
 
@@ -719,10 +719,7 @@ export function InvoicePrintPage() {
             signerDetail={signer.signer === 'therapist' ? signer.detail : null}
             left={
               <>
-                <h4 className="mb-0.5 font-semibold text-[var(--ink)]">Terms & Conditions</h4>
-                <ul className="mb-1.5 list-disc space-y-0.5 pl-3.5">
-                  <li>All payments are final and non-refundable.</li>
-                </ul>
+                <BillTerms clinic={clinic} />
                 <p>
                   {invoice.invoiceNo} · issued {formatDateDMY(clinicDateOf(invoice.issuedAt, clinic))}
                 </p>
