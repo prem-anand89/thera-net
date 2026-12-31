@@ -25,8 +25,8 @@ export function ShareBillDialog({
   const dialogRef = useDialogBehavior<HTMLDivElement>(true, onClose);
   const recipient = patientPhone ? `${patientName} · ${patientPhone}` : patientName;
   return (
-    <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="share-bill-title" className="modal-shell w-full max-w-sm">
+    <div className="no-print fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="share-bill-title" className="modal-shell w-full max-sm:rounded-b-none max-sm:pb-[env(safe-area-inset-bottom)] sm:max-w-sm">
         <div className="modal-header">
           <h2 id="share-bill-title">Share bill</h2>
           <button type="button" className="modal-close" aria-label="Close" onClick={onClose}>

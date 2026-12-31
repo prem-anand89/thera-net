@@ -1,8 +1,9 @@
+import { PasswordInput } from '@/components/PasswordInput';
 import { useDialogBehavior } from '@/components/dialogBehavior';
 import { useState } from 'react';
 import { getSupabase } from '@/lib/supabase';
 import { authErrorMessage } from '@/lib/errors';
-import { btnPrimary, btnSecondary, inputCls, ErrorNote, Field } from '@/components/ui';
+import { btnPrimary, btnSecondary, ErrorNote, Field } from '@/components/ui';
 
 /**
  * Lets an already-signed-in member set a new password from the account
@@ -84,20 +85,18 @@ export function ChangePasswordDialog({
               </p>
             )}
             <Field label="New password">
-              <input
-                type="password"
+              <PasswordInput
+                autoComplete="new-password"
                 autoFocus
                 minLength={8}
-                className={inputCls}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
             </Field>
             <Field label="Confirm new password">
-              <input
-                type="password"
+              <PasswordInput
+                autoComplete="new-password"
                 minLength={8}
-                className={inputCls}
                 value={confirm}
                 onChange={(e) => setConfirm(e.target.value)}
               />

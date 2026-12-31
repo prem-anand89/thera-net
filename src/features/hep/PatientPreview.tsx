@@ -25,7 +25,7 @@ export function PhoneFrame({ children, label }: { children: ReactNode; label: st
   return (
     <div
       aria-label={label}
-      className="mx-auto flex aspect-[360/680] max-h-[75vh] w-full max-w-[360px] flex-col overflow-hidden rounded-[2rem] border-[6px] border-slate-800 bg-slate-50 shadow-lg"
+      className="mx-auto flex aspect-[360/680] max-h-[75dvh] w-full max-w-[360px] flex-col overflow-hidden rounded-[2rem] border-[6px] border-slate-800 bg-slate-50 shadow-lg"
     >
       <p className="shrink-0 bg-amber-100 px-3 py-1.5 text-center text-xs font-semibold text-amber-900">Preview · what the patient sees · nothing is saved</p>
       <div className="relative min-h-0 flex-1 overflow-hidden text-slate-900 [transform:translateZ(0)]">{children}</div>

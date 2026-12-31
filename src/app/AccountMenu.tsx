@@ -214,7 +214,7 @@ export function AccountMenu({
           <div className="fixed inset-0 z-10 bg-[var(--ink)]/30 sm:bg-transparent" onClick={closeMenu} />
           <div
             role="menu"
-            className="fixed inset-x-0 bottom-0 z-20 max-h-[85vh] overflow-y-auto rounded-t-[20px] border border-[var(--border)] bg-[var(--surface)] pb-[env(safe-area-inset-bottom)] shadow-lg sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-0 sm:top-full sm:mt-2 sm:max-h-none sm:w-72 sm:overflow-hidden sm:rounded-xl sm:pb-0"
+            className="fixed inset-x-0 bottom-0 z-20 max-h-[85dvh] overflow-y-auto rounded-t-[20px] border border-[var(--border)] bg-[var(--surface)] pb-[env(safe-area-inset-bottom)] shadow-lg sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-0 sm:top-full sm:mt-2 sm:max-h-none sm:w-72 sm:overflow-hidden sm:rounded-xl sm:pb-0"
           >
             <div className="bg-[var(--paper)] px-3 py-3">
               <div className="flex items-center gap-2.5">

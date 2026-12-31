@@ -224,13 +224,13 @@ export function RevenueShareEditor({
   const rowGrid = 'grid grid-cols-[minmax(0,1fr)_6.5rem_5rem] items-center gap-2';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--ink)]/40 p-4">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[var(--ink)]/40 sm:items-center sm:p-4">
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Revenue share"
-        className="dialog-panel flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-[10px] bg-[var(--surface)]"
+        className="dialog-panel flex max-h-[92dvh] w-full sm:max-w-md flex-col overflow-hidden rounded-t-2xl sm:rounded-[10px] bg-[var(--surface)]"
       >
         <header className="flex items-start justify-between gap-3 border-b border-[var(--border)] px-5 py-4">
           <div>

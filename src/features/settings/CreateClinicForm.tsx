@@ -45,6 +45,16 @@ interface CreateClinicFormProps {
  * rather than the local-first outbox. The RPC also marks onboarding complete. The owner's therapist row and the
  * priced services are then written through the normal local-first repos, so they are on this device at once.
  */
+/**
+ * The clinic an earlier try made without its answer arriving (a dropped connection): this person's own, with that name,
+ * and not one they already had. Looking it up is what keeps "Start" pressed twice from making two clinics.
+ */
+async function findCreated(supabase: NonNullable<ReturnType<typeof getSupabase>>, userId: string, asked: { name: string; known: string[] }) {
+  const { data, error } = await supabase.from('clinics').select('*').eq('created_by', userId).eq('name', asked.name).order('updated_at', { ascending: false });
+  if (error) throw error;
+  return ((data ?? []) as Record<string, unknown>[]).find((r) => !asked.known.includes(String(r.id))) ?? null;
+}
+
 export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFormProps) {
   const navigate = useNavigate();
   const [step, setStep] = useState<'practice' | 'services' | 'address'>('practice');
@@ -59,7 +69,9 @@ export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFo
   const detectedCountryCode = useMemo(() => countryCodeForTimezone(browserTimezone()), []);
   const hasSuggestedDefaults = detectedCountryCode === '+91';
   const [drafts, setDrafts] = useState<CatalogTemplateDraft[]>(() => createDefaultStarterCatalogDrafts(detectedCountryCode));
-  const [otherClinics, setOtherClinics] = useState<{ name: string; invoicePrefix?: string | null; walkInMrnoPrefix?: string | null }[]>([]);
+  /** What was asked for on a try that may have got no answer (see `findCreated`). */
+  const askedFor = useRef<{ name: string; known: string[] } | null>(null);
+  const [otherClinics, setOtherClinics] = useState<{ id: string; name: string; invoicePrefix?: string | null; walkInMrnoPrefix?: string | null }[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   /** Set once the clinic exists on the server but a later local write failed: Start becomes Continue. */
@@ -229,7 +241,10 @@ export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFo
           : Promise.resolve();
 
       const zone = browserTimezone();
-      const { data, error: rpcError } = await supabase.rpc('create_clinic_with_admin', {
+      // The last try got no answer: the clinic may exist already. Use it instead of making a second one.
+      const already = askedFor.current ? await findCreated(supabase, userId, askedFor.current) : null;
+      askedFor.current = { name: name.trim(), known: otherClinics.map((c) => c.id) };
+      const { data, error: rpcError } = already ? { data: already, error: null } : await supabase.rpc('create_clinic_with_admin', {
         p_name: name.trim(),
         p_invoice_prefix: code || 'INV',
         p_walk_in_mrno_prefix: code || null,
@@ -240,6 +255,8 @@ export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFo
         p_charges_patients: chargesPatients,
       });
       if (rpcError) {
+        // A refusal from the server made nothing. Without an answer there is no code, so the next try looks first.
+        if (rpcError.code) askedFor.current = null;
         setError(toFriendlyMessage(rpcError));
         setBusy(false);
         return;

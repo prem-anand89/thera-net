@@ -28,7 +28,7 @@ insert into clinic_members (clinic_id, user_id, role) select pg_temp.i('c'), id,
 select platform_admin.set_clinic_tier(pg_temp.i('c'), 'clinic_plus');
 insert into clinic_members (clinic_id, user_id, role) select pg_temp.i('c'), id, (array['admin', 'therapist', 'front_desk', 'manager'])[n] from u where n < 5 on conflict do nothing;
 insert into clinic_members (clinic_id, user_id, role) select pg_temp.i('c2'), id, 'admin' from u where n = 5 on conflict do nothing;
-insert into referring_source_catalog (id, clinic_id, name) values (pg_temp.i('src'), pg_temp.i('c'), 'Google');
+insert into referring_source_catalog (id, clinic_id, name) values (pg_temp.i('src'), pg_temp.i('c'), 'Newspaper');
 set local role authenticated;
 
 select pg_temp.be(3);

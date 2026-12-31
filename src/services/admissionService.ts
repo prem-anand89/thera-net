@@ -1,6 +1,7 @@
 import type { Admission, UUID } from '@/domain/types';
 import type { Repos } from '@/repositories/types';
-import { admissionDateProblem, openAdmissionOf } from '@/domain/admissions';
+import { clinicToday } from '@/domain/clinicRegion';
+import { admissionDateProblem, futureStayDateProblem, openAdmissionOf } from '@/domain/admissions';
 
 export interface AdmissionDetails {
   admittedOn: string;
@@ -24,10 +25,12 @@ export function createAdmissionService(repos: Repos) {
     return a;
   }
 
+  const today = async (clinicId: UUID) => clinicToday((await repos.clinics.get(clinicId)) ?? {});
+
   return {
     /** Admits a patient. Refused when they already have an open stay. */
     async admit(clinicId: UUID, patientId: UUID, details: AdmissionDetails): Promise<Admission> {
-      const problem = admissionDateProblem(details.admittedOn, null);
+      const problem = admissionDateProblem(details.admittedOn, null) ?? futureStayDateProblem(details.admittedOn, await today(clinicId), 'admission');
       if (problem) throw new Error(problem);
       const existing = openAdmissionOf(await repos.admissions.listByPatient(clinicId, patientId));
       if (existing) throw new Error('This patient is already admitted. Discharge the current stay first.');
@@ -51,7 +54,10 @@ export function createAdmissionService(repos: Repos) {
     /** Changes the details of a stay (ward/bed, IPD no, doctor, notes, admission date). A bed move edits in place. */
     async update(id: UUID, details: AdmissionDetails): Promise<Admission> {
       const current = await getOrThrow(id);
-      const problem = admissionDateProblem(details.admittedOn, current.dischargedOn);
+      const problem =
+        admissionDateProblem(details.admittedOn, current.dischargedOn) ??
+        // A date saved before this rule is only refused when it is changed.
+        (details.admittedOn === current.admittedOn ? null : futureStayDateProblem(details.admittedOn, await today(current.clinicId), 'admission'));
       if (problem) throw new Error(problem);
       const first = (await this.visitsOf(current)).map((v) => v.visitDate).sort()[0];
       if (first && details.admittedOn > first) {
@@ -74,7 +80,7 @@ export function createAdmissionService(repos: Repos) {
     async discharge(id: UUID, dischargedOn: string): Promise<Admission> {
       const current = await getOrThrow(id);
       if (current.dischargedOn) throw new Error('This patient has already been discharged.');
-      const problem = admissionDateProblem(current.admittedOn, dischargedOn);
+      const problem = admissionDateProblem(current.admittedOn, dischargedOn) ?? futureStayDateProblem(dischargedOn, await today(current.clinicId), 'discharge');
       if (problem) throw new Error(problem);
       const visits = await this.visitsOf(current);
       const last = visits.map((v) => v.visitDate).sort().pop();

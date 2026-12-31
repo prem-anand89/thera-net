@@ -38,6 +38,7 @@ import { buildPeopleRows, peopleSummaryParts, findRow, parsePeopleFilter, person
 import type { ClinicStaff } from '@/domain/clinicStaff';
 import { upcomingBookings } from '@/domain/schedule';
 import { toFriendlyMessage } from '@/lib/errors';
+import { notify } from '@/lib/notify';
 import type { Department } from '@/domain/departments';
 import { deskLoginCount, isLastDeskLogin, LAST_DESK_WARNING } from './deskLogins';
 import {
@@ -724,6 +725,7 @@ export function Therapists({
       if (invokeError) throw new Error(await edgeFunctionErrorMessage(invokeError));
       const payload = result as { error?: string; message?: string } | null;
       if (payload?.error) throw new Error(payload.error);
+      notify.info(payload?.message ?? 'Invite sent again.');
     } catch (e) {
       setMembersError(toFriendlyMessage(e));
     } finally {
@@ -835,7 +837,7 @@ export function Therapists({
                 ✕
               </button>
             </div>
-            <div className="max-h-[80vh] overflow-y-auto p-5 sm:p-6">
+            <div className="max-h-[80dvh] overflow-y-auto p-5 sm:p-6">
               <AddTeamMemberForm
                 key={loginsFull ? 'roster-only' : 'full'}
                 adminCount={countAdmins(members)}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
+import { askConfirm } from '@/lib/notify';
 import { Link, useBlocker, useNavigate, useSearch } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { repos } from '@/services';
@@ -197,7 +198,7 @@ function SettingsSearch({
         <ul
           id={listId}
           role="listbox"
-          className="absolute left-0 right-0 top-full z-30 mt-1.5 max-h-[60vh] min-w-56 overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] py-1 shadow-lg"
+          className="absolute left-0 right-0 top-full z-30 mt-1.5 max-h-[60dvh] min-w-56 overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] py-1 shadow-lg"
         >
           {results.map((card) => (
             <li key={card.id} role="option" aria-selected={false}>
@@ -264,9 +265,15 @@ export function SettingsPage() {
   // Leaving Settings entirely (another page, reload, closing the tab) with
   // unsaved edits. Switching tabs inside Settings has its own dialog below.
   useBlocker({
-    shouldBlockFn: ({ next }) => {
+    shouldBlockFn: async ({ next }) => {
       if (!anyDirtyRef.current || next.pathname === '/settings') return false;
-      return !confirm('You have unsaved changes in Settings. Leave without saving?');
+      return !(await askConfirm({
+        title: 'Leave without saving?',
+        message: 'You have unsaved changes in Settings.',
+        confirmLabel: 'Leave without saving',
+        cancelLabel: 'Stay here',
+        destructive: true,
+      }));
     },
     enableBeforeUnload: () => anyDirtyRef.current,
   });

@@ -223,7 +223,7 @@ export function LetterheadPreview({ draft, logoUrl, partnerLogoUrl, expanded: ex
           <div 
             ref={dialogRef} role="dialog"
             aria-modal="true"
-            className="relative bg-[var(--surface)] shadow-2xl rounded-sm max-w-[794px] w-full max-h-[90vh] overflow-y-auto my-auto animate-in fade-in zoom-in-95 duration-200"
+            className="relative bg-[var(--surface)] shadow-2xl rounded-sm max-w-[794px] w-full max-h-[90dvh] overflow-y-auto my-auto animate-in fade-in zoom-in-95 duration-200"
             onClick={(e) => e.stopPropagation()}
           >
             <button 

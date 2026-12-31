@@ -5,7 +5,7 @@ import {
   type VisitColumnKey,
 } from '@/domain/types';
 import { formatAmount } from '@/domain/money';
-import { formatDateDM } from '@/domain/fiscalYear';
+import { formatDateDMOrYear } from '@/domain/fiscalYear';
 import { PackageThread, th, thNum, td, tdNum, TherapistPill } from '@/components/ui';
 import type { PatientProfileBackTarget } from '@/app/router';
 
@@ -240,14 +240,14 @@ export function VisitTable({
                         checked={selection.selectedIds.has(row.visitId)}
                         onChange={() => selection.onToggle(row.visitId)}
                         className="cursor-pointer"
-                        aria-label={`Select visit on ${formatDateDM(row.visitDate)}`}
+                        aria-label={`Select visit on ${formatDateDMOrYear(row.visitDate)}`}
                       />
                     )}
                   </td>
                 )}
                 {showDate && (
                   <td className={`${td} ${VISIT_ROW_CELL_BG}`}>
-                    {formatDateDM(row.visitDate)}
+                    {formatDateDMOrYear(row.visitDate)}
                     {row.editedBy && (
                       <span
                         className="ml-1 text-[var(--muted)]"

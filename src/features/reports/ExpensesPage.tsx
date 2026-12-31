@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useClinic } from '@/app/clinicContext';
@@ -104,6 +104,8 @@ export function ExpensesPage({
   const refresh = () => setRev((n) => n + 1);
 
   // Add / Edit form state
+  /** Ids kept for one new expense until it is saved, so trying again after a half-failed save never makes a second one. */
+  const newIds = useRef<{ expense: string; recurring: string } | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingRecurringMeta, setEditingRecurringMeta] = useState<{
     recurringId: string | null;
@@ -328,6 +330,7 @@ export function ExpensesPage({
   const dueSumPaise = unpostedRecurring.reduce((sum, t) => sum + t.amountPaise, 0) as Paise;
 
   function resetForm() {
+    newIds.current = null;
     setEditingId(null);
     setEditingRecurringMeta({ recurringId: null, recurringMonth: null });
     setExpenseDate(today);
@@ -380,10 +383,12 @@ export function ExpensesPage({
         let recurringId: string | null = editingId ? editingRecurringMeta.recurringId : null;
         let recurringMonth: string | null = editingId ? editingRecurringMeta.recurringMonth : null;
         const linkedStaffId = isAdmin && category === 'staff_salaries' && staffId ? staffId : null;
+        const ids = (newIds.current ??= { expense: crypto.randomUUID(), recurring: crypto.randomUUID() });
 
         if (!editingId && repeatMonthly && category !== 'equipment') {
           const ym = expenseDate.slice(0, 7);
           const createdTpl = await expenseService.saveRecurring(clinic.id, {
+            id: ids.recurring,
             category: category as RecurringExpenseCategory,
             amountPaise: (amountPaise ?? 0) as Paise,
             vendor,
@@ -399,7 +404,7 @@ export function ExpensesPage({
         }
 
         await expenseService.save(clinic.id, {
-          id: editingId ?? undefined,
+          id: editingId ?? ids.expense,
           expenseDate,
           category,
           amountPaise: (amountPaise ?? 0) as Paise,

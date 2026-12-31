@@ -249,6 +249,8 @@ export interface LeaveDetails {
   endDate: string;
   /** For a decision: how it ended. */
   outcome?: 'approved' | 'rejected' | 'cancelled';
+  /** For a request: approved leave its owner took back. */
+  withdrawn?: boolean;
   requestId: string;
 }
 
@@ -264,8 +266,8 @@ export function buildLeavePayload(d: LeaveDetails): PushPayload {
   const range = leaveRange(d.startDate, d.endDate);
   if (d.kind === 'leave_request') {
     return {
-      title: 'Leave requested',
-      body: `${sanitizePatientName(d.personName)} asked for leave, ${range}`,
+      title: d.withdrawn ? 'Leave withdrawn' : 'Leave requested',
+      body: d.withdrawn ? `${sanitizePatientName(d.personName)} will be in after all, ${range}` : `${sanitizePatientName(d.personName)} asked for leave, ${range}`,
       tag: `leave-${d.requestId}`,
       url: '/team-leave',
       renotify: true,

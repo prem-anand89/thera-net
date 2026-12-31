@@ -47,6 +47,7 @@ import { countNeedsAttention, enquiryKind } from '@/domain/enquiry';
 import { phoneKey } from '@/domain/phoneDigits';
 import { requestWants } from '@/components/schedule/RequestsInbox';
 import { ChosenPlanNote } from '@/features/setup/ChosenPlanNote';
+import { PatientFinder } from '@/components/PatientFinder';
 import { InstallAppBanner } from '@/components/InstallAppBanner';
 import { noteForVisit } from '@/domain/noteLinks';
 import { isFollowUpDate, noteTargetFor } from '@/domain/noteEntry';
@@ -1101,6 +1102,7 @@ export function WorkspacePage() {
   return (
     <div className="space-y-3.5 sm:space-y-5">
       {visitLogged && <InstallAppBanner />}
+      <PatientFinder look="bar" />
       <FinishSettingUpCard clinicId={clinic.id} isAdmin={canEditSettings} />
       <AppointmentDetailsPanel
         returnTo="/workspace"

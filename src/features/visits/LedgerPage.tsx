@@ -847,11 +847,15 @@ export function LedgerPage() {
     const patientText = filteredPatient
       ? `${filteredPatient.name} (${filteredPatient.mrno})`
       : 'All';
-    return `Ledger export — ${dateLabel} (${rangeText}) · Therapist: ${therapistText} · Patient: ${patientText} · generated ${new Date().toLocaleString()}`;
-  }, [datePreset, from, to, therapistId, therapistName, filteredPatient]);
+    const only = [onlyCollectedNoReceipt && 'Collected, no invoice', onlyNotCollected && 'Not collected', onlyNotDocumented && 'Needs a note'].filter(Boolean);
+    const onlyText = only.length > 0 ? ` · Only: ${only.join(', ')}` : '';
+    return `Ledger export — ${dateLabel} (${rangeText}) · Therapist: ${therapistText} · Patient: ${patientText}${onlyText} · generated ${new Date().toLocaleString()}`;
+  }, [datePreset, from, to, therapistId, therapistName, filteredPatient, onlyCollectedNoReceipt, onlyNotCollected, onlyNotDocumented]);
 
   function downloadCsv() {
-    const rows: VisitsCsvRow[] = (visits ?? []).map((v) => ({
+    // The same visits as the list on screen, filters included.
+    const shown = new Set(visibleRows.map((r) => r.visitId));
+    const rows: VisitsCsvRow[] = (visits ?? []).filter((v) => shown.has(v.id)).map((v) => ({
       visitId: v.id,
       visitDate: v.visitDate,
       patientName: patientById.get(v.patientId)?.name ?? '—',
@@ -1045,7 +1049,7 @@ export function LedgerPage() {
                 <KebabMenu ariaLabel="More ledger options">
                   {(close) => (
                     <>
-                      <button type="button" className={menuItem} disabled={!visits?.length} onClick={() => { downloadCsv(); close(); }}>
+                      <button type="button" className={menuItem} disabled={visibleRows.length === 0} onClick={() => { downloadCsv(); close(); }}>
                         Export CSV
                       </button>
                       {canViewPayouts && (

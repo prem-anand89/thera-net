@@ -202,6 +202,7 @@ export function TrendsReviewPrintPage() {
         utilisation: util?.ratio,
         utilisationClinicHours: util?.usesClinicHours,
         workedMinutes: util?.workedMinutes,
+        offHoursMinutes: util?.offHoursMinutes,
         availableMinutes: util?.availableMinutes,
       };
     });

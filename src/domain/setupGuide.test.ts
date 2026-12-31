@@ -154,13 +154,13 @@ describe('buildSetupSteps & summarizeSetup (F1)', () => {
     });
     const p0 = summarizeSetup(steps, none, new Set());
     expect(p0.done).toBe(0);
-    expect(p0.total).toBe(6);
+    expect(p0.total).toBe(5);
     expect(p0.next?.id).toBe('log-visit');
 
     const pDone = summarizeSetup(steps, established, new Set());
     expect(pDone.allDone).toBe(true);
-    expect(pDone.done).toBe(6);
-    expect(pDone.total).toBe(6);
+    expect(pDone.done).toBe(5);
+    expect(pDone.total).toBe(5);
     expect(pDone.next).toBeNull();
 
     // clinic-hours follows clinicHoursSet directly (not db.meta manual ticks)

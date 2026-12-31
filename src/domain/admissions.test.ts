@@ -100,7 +100,8 @@ describe('splitWardBed and joinWardBed', () => {
 describe('clinicWards', () => {
   it('falls back to DEFAULT_PRESET_WARDS when clinic has no wards configured', () => {
     expect(clinicWards(null)).toEqual(DEFAULT_PRESET_WARDS);
-    expect(clinicWards({ wards: [] })).toEqual(DEFAULT_PRESET_WARDS);
+    // Every ward taken off the list on purpose: the presets do not come back.
+    expect(clinicWards({ wards: [] })).toEqual([]);
     expect(clinicWards({ wards: null })).toEqual(DEFAULT_PRESET_WARDS);
   });
 

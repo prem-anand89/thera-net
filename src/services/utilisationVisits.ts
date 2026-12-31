@@ -4,10 +4,9 @@ import { appointmentMinutes } from '@/domain/schedule';
 import type { Repos } from '@/repositories/types';
 
 /**
- * Visits ready for the utilisation maths: each visit that has live service lines gets them (`items`)
- * plus its sitting length — the linked appointment's duration, falling back to the clinic slot. Visits
- * without lines are returned untouched so they keep the legacy "one slot" rule. One range query for the
- * lines and one for appointments, however many visits there are.
+ * Visits ready for the utilisation maths: each gets its sitting length (the linked appointment's duration, falling back to
+ * the clinic slot) and its live service lines (`items`), when it has any. One range query for the lines and one for
+ * appointments, however many visits there are.
  */
 export async function loadUtilisationVisits(
   clinicId: UUID,
@@ -34,7 +33,7 @@ export async function loadUtilisationVisits(
   }
   return visits.map((v) => {
     const lines = itemsByVisit.get(v.id);
-    if (!lines) return v;
-    return { ...v, items: lines, sittingMinutes: sittingByVisit.get(v.id) ?? slotMinutes };
+    const sittingMinutes = sittingByVisit.get(v.id) ?? slotMinutes;
+    return lines ? { ...v, items: lines, sittingMinutes } : { ...v, sittingMinutes };
   });
 }

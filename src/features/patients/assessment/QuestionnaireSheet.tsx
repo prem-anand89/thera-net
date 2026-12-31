@@ -226,7 +226,7 @@ export function QuestionnaireSheet({
         }}
       />
 
-      <div className="relative z-10 flex h-full w-full flex-col bg-[var(--surface)] tab:h-auto tab:max-h-[90vh] tab:max-w-2xl tab:rounded-2xl tab:border tab:border-[var(--border)] tab:shadow-xl">
+      <div className="relative z-10 flex h-full w-full flex-col bg-[var(--surface)] tab:h-auto tab:max-h-[90dvh] tab:max-w-2xl tab:rounded-2xl tab:border tab:border-[var(--border)] tab:shadow-xl">
         {/* Sticky header */}
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-3 tab:px-6">
           <div className="min-w-0">

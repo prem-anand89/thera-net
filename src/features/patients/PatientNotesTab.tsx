@@ -7,7 +7,7 @@ import { PlanLock } from '@/components/PlanLock';
 import { PLAN_TIER_LABELS, minimumTierFor } from '@/domain/plans';
 import { clinicalDateFor, compareNotesByClinicalDateDesc } from '@/domain/assessment/clinicalPicture';
 import { clinicTimezone } from '@/domain/clinicRegion';
-import { formatDateDM } from '@/domain/fiscalYear';
+import { formatDateDMOrYear } from '@/domain/fiscalYear';
 import { noteSummary, type HeaderNoteAction } from '@/domain/noteEntry';
 import type { ConsultationNote, ConsultationNoteStatus } from '@/domain/types';
 import { isNoteReopened } from '@/services/consultationNoteService';
@@ -77,7 +77,7 @@ export function PatientNotesTab({
   const paged = usePagination(shown, `${patientId}:${filter}`, 'patientNotes', 25);
   const due = canWriteNotes ? needsNoteVisitIds.length : 0;
   const olderDue = canWriteNotes ? olderNeedsNoteVisitIds.length : 0;
-  const noteDate = (n: ConsultationNote) => formatDateDM(clinicalDateFor(n, visitDates, zone));
+  const noteDate = (n: ConsultationNote) => formatDateDMOrYear(clinicalDateFor(n, visitDates, zone));
 
   const noteButton = (() => {
     if (!noteAction) return null;

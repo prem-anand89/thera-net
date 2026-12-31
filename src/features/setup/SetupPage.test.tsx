@@ -44,7 +44,7 @@ afterEach(() => {
 describe('SetupPage', () => {
   it('shows progress and marks the first unfinished step as next', () => {
     render(<SetupPage />);
-    expect(screen.getByText(/2 of 7 done/)).toBeInTheDocument();
+    expect(screen.getByText(/1 of 5 done/)).toBeInTheDocument();
     expect(screen.getByText('Next: Log your first visit')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Finish setting up' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'More you can set up' })).toBeInTheDocument();

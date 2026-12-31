@@ -7,7 +7,7 @@ import { Button } from '@/components/Button';
 import { linkChip } from '@/components/ui';
 import { COMPLAINT_AREA_GROUPS, COMPLAINT_AREAS, type ComplaintAreaGroup } from '@/domain/assessment/complaintAreas';
 import { COMPLAINT_AREA_KEYS, type ComplaintAreaKey, type SinceBand } from '@/domain/assessment/payload';
-import { formatDateDM } from '@/domain/fiscalYear';
+import { formatDateDMOrYear } from '@/domain/fiscalYear';
 import { needsSide, type RecordedArea } from '@/domain/recordedAreas';
 import { areaHasSides, LONG_GAP_DAYS, problemFor, type Problem } from '@/domain/problems';
 import { SESSION_SINCE_LAST_OPTIONS, type SessionProblem, type SessionProblemOnset } from '@/domain/sessionNote';
@@ -132,13 +132,13 @@ export function SessionProblems({
           {sinceLastNote.daysAgo > LONG_GAP_DAYS && (
             <>
               <strong>
-                Last seen {formatDateDM(sinceLastNote.seenOn)}, {sinceLastNote.daysAgo} days ago.
+                Last seen {formatDateDMOrYear(sinceLastNote.seenOn)}, {sinceLastNote.daysAgo} days ago.
               </strong>{' '}
             </>
           )}
           {sinceLastNote.visits > 0 && (
             <>
-              {sinceLastNote.noteOn ? `Last note ${formatDateDM(sinceLastNote.noteOn)}, ` : 'No completed notes yet, '}
+              {sinceLastNote.noteOn ? `Last note ${formatDateDMOrYear(sinceLastNote.noteOn)}, ` : 'No completed notes yet, '}
               {sinceLastNote.visits} {sinceLastNote.visits === 1 ? 'visit' : 'visits'}{' '}
               {sinceLastNote.noteOn ? 'since' : 'logged'}
               {sinceLastNote.treatments.length > 0 ? `: ${sinceLastNote.treatments.join(', ')}` : ''}.
@@ -254,7 +254,7 @@ export function SessionProblems({
                 {x.settled ? ' (settled)' : ''}
               </span>
               <span className="font-num text-xs text-[var(--muted)]">
-                {last ? `Last pain ${last.value}/10, ${formatDateDM(last.date)}` : before || ongoing(x.key) ? '' : 'New'}
+                {last ? `Last pain ${last.value}/10, ${formatDateDMOrYear(last.date)}` : before || ongoing(x.key) ? '' : 'New'}
               </span>
             </div>
 

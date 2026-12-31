@@ -1,7 +1,10 @@
 import { useState } from 'react';
-import { admissionService } from '@/services';
+import { useClinic } from '@/app/clinicContext';
+import { admissionService, bookingService, repos } from '@/services';
 import type { Admission, Patient } from '@/domain/types';
-import { toLocalDateStr } from '@/domain/schedule';
+import { roundsAfterDischarge } from '@/domain/admissions';
+import { clinicToday } from '@/domain/clinicRegion';
+import { askConfirm, notify } from '@/lib/notify';
 import { btnPrimary, btnSecondary, Field, inputCls, SheetDialog } from '@/components/ui';
 import { toFriendlyMessage } from '@/lib/errors';
 
@@ -34,9 +37,31 @@ function DischargeForm({
   stay: Admission;
   onDischarged?: (stay: Admission) => void;
 }) {
-  const [date, setDate] = useState(toLocalDateStr(new Date()));
+  const clinic = useClinic();
+  const today = clinicToday(clinic);
+  const [date, setDate] = useState(today);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  /** The patient has left, so rounds still booked would show as missed. Nothing is cancelled without a yes. */
+  async function offerToCancelRounds() {
+    try {
+      const rounds = roundsAfterDischarge(await repos.appointments.listByClinic(stay.clinicId), stay, new Date());
+      if (rounds.length === 0) return;
+      const many = rounds.length > 1;
+      const yes = await askConfirm({
+        title: `Cancel ${rounds.length} booked ${many ? 'rounds' : 'round'}?`,
+        message: `${patient.name} is discharged but still has ${rounds.length} ward ${many ? 'rounds' : 'round'} booked.`,
+        confirmLabel: many ? 'Cancel them' : 'Cancel it',
+        cancelLabel: many ? 'Keep them' : 'Keep it',
+      });
+      if (!yes) return;
+      for (const id of rounds) await bookingService.cancelAppointment(id);
+      notify.info(`${rounds.length} ${many ? 'rounds' : 'round'} cancelled.`);
+    } catch (e) {
+      notify.error(`The patient is discharged, but some rounds are still booked. ${toFriendlyMessage(e)}`);
+    }
+  }
 
   async function discharge() {
     setBusy(true);
@@ -44,6 +69,7 @@ function DischargeForm({
     try {
       const discharged = await admissionService.discharge(stay.id, date);
       onClose();
+      await offerToCancelRounds();
       onDischarged?.(discharged);
     } catch (e) {
       setError(toFriendlyMessage(e));
@@ -75,7 +101,7 @@ function DischargeForm({
           {patient.name} leaves the ward on this date and no longer appears in ward rounds. Their sessions stay on the record.
         </p>
         <Field label="Discharged on" htmlFor="discharge-date">
-          <input id="discharge-date" type="date" className={inputCls} value={date} onChange={(e) => setDate(e.target.value)} />
+          <input id="discharge-date" type="date" max={today} className={inputCls} value={date} onChange={(e) => setDate(e.target.value)} />
         </Field>
       </div>
     </SheetDialog>

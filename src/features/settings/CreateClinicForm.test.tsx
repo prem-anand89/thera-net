@@ -35,12 +35,18 @@ vi.mock('@/services', () => ({
 }));
 let account: Record<string, unknown> = { full_name: 'Dr Priya' };
 const updateUser = vi.fn(async (_u: unknown): Promise<unknown> => ({ error: null }));
+/** This person's clinics with the name asked for, as the server has them. */
+let onServer: unknown[] = [];
 /** Rows written straight to a server table: [table, values, filters]. */
 const updates: unknown[][] = [];
 vi.mock('@/lib/supabase', () => ({
   getSupabase: () => ({
     auth: { getUser: async () => ({ data: { user: { id: 'u1', user_metadata: account } } }), updateUser: (u: unknown) => updateUser(u) },
     from: (table: string) => ({
+      select: () => {
+        const query = { eq: () => query, order: async () => ({ data: onServer, error: null }) };
+        return query;
+      },
       update: (values: unknown) => {
         const where: Record<string, unknown> = {};
         updates.push([table, values, where]);
@@ -81,6 +87,7 @@ beforeEach(() => {
   account = { full_name: 'Dr Priya' };
   updateUser.mockReset().mockResolvedValue({ error: null });
   updates.length = 0;
+  onServer = [];
   putLocal.mockClear();
   clinicPut.mockReset().mockResolvedValue(undefined);
   therapistPut.mockClear();
@@ -499,5 +506,35 @@ describe("the owner's name", () => {
     account = { full_name: 'Dr Priya', display_name: 'Priya S' };
     await create({ variant: 'dialog' });
     expect(updateUser).not.toHaveBeenCalled();
+  });
+});
+
+describe('CreateClinicForm after a lost answer', () => {
+  const row = { id: 'c-first', name: 'Apex Physio', invoice_prefix: 'AP', fy_start_month: 4, updated_at: '2026-11-13T00:00:00Z' };
+  const lost = { data: null, error: { message: 'TypeError: Failed to fetch', code: '' } };
+
+  it('uses the clinic the first try made instead of making a second one', async () => {
+    rpc.mockResolvedValueOnce(lost);
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    await toServices();
+    fireEvent.click(nextAddressBtn());
+    await waitFor(() => expect(rpc).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(nextAddressBtn()).toBeEnabled());
+    onServer = [row];
+    fireEvent.click(nextAddressBtn());
+    await waitFor(() => expect(therapistPut).toHaveBeenCalledWith(expect.objectContaining({ clinicId: 'c-first' })));
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks again when the first try made nothing, and never takes a clinic they already had', async () => {
+    listClinics.mockResolvedValue([row]);
+    rpc.mockResolvedValueOnce(lost);
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    await toServices();
+    fireEvent.click(nextAddressBtn());
+    await waitFor(() => expect(nextAddressBtn()).toBeEnabled());
+    onServer = [row];
+    fireEvent.click(nextAddressBtn());
+    await waitFor(() => expect(rpc).toHaveBeenCalledTimes(2));
   });
 });

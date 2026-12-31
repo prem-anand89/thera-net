@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useClinic } from '@/app/clinicContext';
 import { repos } from '@/services';
+import { findPatients } from '@/domain/patientSearch';
 import type { Patient } from '@/domain/types';
 import { btnSecondary, inputCls, SheetDialog } from '@/components/ui';
 
@@ -28,20 +29,7 @@ export function AdmitPatientPicker({
   const clinic = useClinic();
   const [query, setQuery] = useState('');
   const patients = useLiveQuery(() => (open ? repos.patients.list(clinic.id) : []), [clinic.id, open]);
-  const matches = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const digits = q.replace(/\D/g, '');
-    const list = (patients ?? []).filter((p) => !p.deletedAt);
-    if (!q) return [];
-    return list
-      .filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          p.mrno.toLowerCase().startsWith(q) ||
-          (digits.length >= 3 && (p.phone ?? '').replace(/\D/g, '').includes(digits))
-      )
-      .slice(0, LIMIT);
-  }, [patients, query]);
+  const matches = useMemo(() => findPatients(patients ?? [], query).slice(0, LIMIT), [patients, query]);
 
   return (
     <SheetDialog

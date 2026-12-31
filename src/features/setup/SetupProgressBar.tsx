@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router';
+import { isCountedStep } from '@/domain/setupGuide';
 import { useSetupProgress } from './useSetupProgress';
 import { SetupTicks } from './SetupTicks';
 
@@ -18,7 +19,7 @@ export function SetupProgressBar({
       className={`flex min-h-11 items-center gap-3 rounded-xl border border-[var(--teal-light)] bg-[var(--teal-mist)] px-3.5 py-2 hover:border-[var(--teal)]/40 ${className ?? ''}`}
     >
       <Link to="/setup" className="flex min-w-0 flex-1 items-center gap-3">
-        <SetupTicks statuses={setup.steps.filter((s) => s.group !== 'optional').map((s) => s.status)} />
+        <SetupTicks statuses={setup.steps.filter(isCountedStep).map((s) => s.status)} />
         <span className="min-w-0 flex-1 truncate text-sm text-[var(--ink)]">
           <span className="font-num font-medium tabular-nums">
             {setup.done} of {setup.total} done:

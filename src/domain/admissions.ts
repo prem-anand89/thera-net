@@ -1,3 +1,4 @@
+import { isActiveAppointmentStatus } from './appointmentStatus';
 import type { Admission, Appointment, Visit } from './types';
 
 /** A stay with no discharge date (and not deleted): the patient is on the ward. */
@@ -26,6 +27,23 @@ export function admissionDateProblem(admittedOn: string, dischargedOn: string | 
   return null;
 }
 
+/** Why a day that has not come can't be saved: the ward list, day count and rounds all read the date as fact. */
+export function futureStayDateProblem(date: string, today: string, what: 'admission' | 'discharge'): string | null {
+  return date > today ? `The ${what} date cannot be in the future.` : null;
+}
+
+/** Ward rounds still booked for this patient from now on: nobody will be there for them after a discharge. */
+export function roundsAfterDischarge(
+  appointments: readonly Pick<Appointment, 'id' | 'patientId' | 'admissionId' | 'location' | 'status' | 'visitId' | 'scheduledAt'>[],
+  stay: Pick<Admission, 'id' | 'patientId'>,
+  now: Date
+): string[] {
+  return appointments
+    .filter((a) => a.patientId === stay.patientId || (Boolean(a.admissionId) && a.admissionId === stay.id))
+    .filter((a) => a.location === 'ward' && isActiveAppointmentStatus(a.status) && !a.visitId && new Date(a.scheduledAt).getTime() > now.getTime())
+    .map((a) => a.id);
+}
+
 /**
  * The server refused a second open stay for a patient (`admissions_one_open_per_patient`): two devices admitted the
  * same patient while offline. The first push won.
@@ -52,14 +70,14 @@ export const DEFAULT_PRESET_WARDS: readonly string[] = [
 ];
 
 /**
- * The clinic's configured ward / unit presets (or `DEFAULT_PRESET_WARDS` when unset),
+ * The clinic's configured ward / unit presets (or `DEFAULT_PRESET_WARDS` when never set; an empty list stays empty),
  * merged case-insensitively with any wards already used on open stays so existing custom wards always appear.
  */
 export function clinicWards(
   clinic: { wards?: readonly string[] | null } | null | undefined,
   stays: readonly { wardBed?: string | null }[] = []
 ): string[] {
-  const base = clinic?.wards && clinic.wards.length > 0 ? clinic.wards : DEFAULT_PRESET_WARDS;
+  const base = clinic?.wards ?? DEFAULT_PRESET_WARDS;
   const seen = new Set<string>();
   const out: string[] = [];
   const add = (raw: string | null | undefined) => {

@@ -731,7 +731,7 @@ export function BookSlotSheet({
         ref={dialogRef} role="dialog"
         aria-modal="true"
         aria-labelledby="book-slot-title"
-        className="flex h-[94dvh] w-full flex-col overflow-hidden rounded-t-2xl bg-[var(--surface)] shadow-xl sm:h-auto sm:max-h-[90vh] sm:max-w-lg sm:rounded-2xl"
+        className="flex h-[94dvh] w-full flex-col overflow-hidden rounded-t-2xl bg-[var(--surface)] shadow-xl sm:h-auto sm:max-h-[90dvh] sm:max-w-lg sm:rounded-2xl"
         onClick={(event) => event.stopPropagation()}
       >
         {/* Header — stays put while the body scrolls. */}

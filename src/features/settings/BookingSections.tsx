@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { useClinic } from '@/app/clinicContext';
 import { type Clinic, type UUID } from '@/domain/types';
 import { ConfirmDialog, Field, inputCls, SectionCard, InfoTip, pillSmAccent } from '@/components/ui';
+import { getSupabase } from '@/lib/supabase';
+import { toFriendlyMessage } from '@/lib/errors';
 import { LockedCard, useClinicSectionForm, SectionSaveBar, SwitchRow } from './settingsShared';
 
 type PatientCommsFields = Pick<Clinic, 'bookingSlug' | 'onlineBookingEnabled'>;
@@ -49,12 +51,49 @@ export function PatientCommsSection({
   // Changing or clearing a link that already exists breaks the old one for anyone who has it, so it asks first.
   // Setting a link for the first time just saves.
   const [confirmingLink, setConfirmingLink] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
   const bookingOn = form.onlineBookingEnabled ?? false;
   const turningOff = Boolean(clinic.onlineBookingEnabled) && !bookingOn;
   const linkChanges = bookingOn && Boolean(clinic.bookingSlug) && (form.bookingSlug ?? null) !== clinic.bookingSlug;
   const bookingUrl = form.bookingSlug ? `${window.location.origin}/book/${form.bookingSlug}` : '';
   const slugInvalid = bookingOn && !!form.bookingSlug && !BOOKING_SLUG_PATTERN.test(form.bookingSlug as string);
   const slugMissing = bookingOn && !form.bookingSlug;
+
+  /**
+   * A new link goes to the server first, because only the server knows whether another clinic has it. "Saved" never
+   * shows for a link that was refused, so nobody shares a page that opens someone else's clinic.
+   */
+  async function saveLink() {
+    setLinkError(null);
+    const link = form.bookingSlug ?? null;
+    if (link && link !== clinic.bookingSlug) {
+      if (!navigator.onLine) {
+        setLinkError('Saving a new booking link needs a connection.');
+        return;
+      }
+      setChecking(true);
+      try {
+        const supabase = getSupabase();
+        if (!supabase) throw new Error('No Supabase connection');
+        const { error: refused } = await supabase.from('clinics').update({ booking_slug: link }).eq('id', clinic.id);
+        if (refused) {
+          setLinkError(
+            refused.code === '23505'
+              ? `That booking link is already taken by another clinic. Try another link (for example, ${link}-2).`
+              : toFriendlyMessage(refused)
+          );
+          return;
+        }
+      } catch (e) {
+        setLinkError(toFriendlyMessage(e));
+        return;
+      } finally {
+        setChecking(false);
+      }
+    }
+    await save();
+  }
 
   async function copyBookingUrl() {
     if (!bookingUrl) return;
@@ -82,7 +121,7 @@ export function PatientCommsSection({
         id="settings-card-booking-online"
         title="Online booking page"
       >
-        <fieldset disabled={busy} className="contents">
+        <fieldset disabled={busy || checking} className="contents">
           <SwitchRow
             label="Let patients book online"
             hint="Patients can request an appointment from your booking link. You confirm each request."
@@ -109,7 +148,10 @@ export function PatientCommsSection({
                 className={inputCls}
                 placeholder="my-clinic-name"
                 value={form.bookingSlug ?? ''}
-                onChange={(e) => set({ bookingSlug: e.target.value.toLowerCase().trim() || null })}
+                onChange={(e) => {
+                  setLinkError(null);
+                  set({ bookingSlug: e.target.value.toLowerCase().trim() || null });
+                }}
               />
               {slugInvalid && (
                 <p className="mt-1 text-xs text-[var(--rust)]">
@@ -141,9 +183,10 @@ export function PatientCommsSection({
           <SectionSaveBar
             dirty={dirty}
             saved={saved}
-            busy={busy}
-            onSave={() => (linkChanges || turningOff ? setConfirmingLink(true) : void save())}
+            busy={busy || checking}
+            onSave={() => (linkChanges || turningOff ? setConfirmingLink(true) : void saveLink())}
             onCancel={() => {
+              setLinkError(null);
               cancel();
             }}
             error={
@@ -151,9 +194,7 @@ export function PatientCommsSection({
                 ? 'Fix the booking link before saving.'
                 : slugMissing
                   ? 'Add a booking link, or turn online booking off.'
-                  : error && /already exists|duplicate|booking_slug|23505/i.test(error)
-                    ? `That booking link is already taken by another clinic. Try another link${form.bookingSlug ? ` (for example, ${form.bookingSlug}-2)` : ''}.`
-                    : error
+                  : (linkError ?? error)
             }
             saveDisabled={slugInvalid || slugMissing}
           />
@@ -170,7 +211,7 @@ export function PatientCommsSection({
           onCancel={() => setConfirmingLink(false)}
           onConfirm={() => {
             setConfirmingLink(false);
-            void save();
+            void saveLink();
           }}
         />
       </SectionCard>

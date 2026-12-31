@@ -1,11 +1,12 @@
 import readXlsxFile, { type SheetData } from 'read-excel-file/browser';
 
 /**
- * Sheet tabs in the historical Beyond Mechanics workbook that actually
- * contain visit rows (other tabs are empty templates, pivot summaries, or
- * a "Shared Sessions" layout the app's data model doesn't represent).
+ * Tabs that hold visit rows are the ones named after a month ("April", "Apr", "Apr 2026", "April-26"). Other tabs are
+ * empty templates, summaries or a "Shared Sessions" layout the app's data model doesn't represent.
  */
-const MONTH_SHEETS = ['April', 'May', 'June'];
+export function isMonthTab(name: string): boolean {
+  return /^(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?)[\s\-_/'’.,]*(\d{2}|\d{4})?$/i.test(name.trim());
+}
 
 const REQUIRED_HEADERS = ['Date', 'Patients', 'MRNO', 'Therapist', 'Service Name', 'Bill Amount'];
 
@@ -53,7 +54,7 @@ export async function extractHistoricalRows(file: File): Promise<RawImportRow[]>
   const rows: RawImportRow[] = [];
 
   for (const { sheet: sheetName, data } of sheets) {
-    if (!MONTH_SHEETS.includes(sheetName)) continue;
+    if (!isMonthTab(sheetName)) continue;
     const header = findHeaderRow(data);
     if (!header) continue; // defensive: an empty/reshaped month tab has nothing to import
 

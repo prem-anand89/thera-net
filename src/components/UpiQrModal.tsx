@@ -136,12 +136,12 @@ function UpiQrModal({
   }
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[var(--ink)]/50 p-4">
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-[var(--ink)]/50 sm:items-center sm:p-4">
       <div
         ref={dialogRef} role="dialog"
         aria-modal="true"
         aria-labelledby="upi-qr-title"
-        className="dialog-panel w-full max-w-sm space-y-4 rounded-[10px] bg-[var(--surface)] p-5"
+        className="dialog-panel max-sm:max-h-[92dvh] w-full sm:max-w-sm space-y-4 rounded-t-2xl sm:rounded-[10px] bg-[var(--surface)] p-5 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))]"
       >
         <h2 id="upi-qr-title" className="font-display text-base font-semibold text-[var(--ink)]">
           Scan to pay

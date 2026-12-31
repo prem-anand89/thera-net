@@ -1,5 +1,6 @@
 import { clinicStaffService, repos } from '@/services';
 import { getSupabase } from '@/lib/supabase';
+import { notify } from '@/lib/notify';
 import { edgeFunctionErrorMessage } from '@/lib/edgeFunctionError';
 import { therapistAddBlocked, therapistLimitMessage } from '@/domain/roster';
 import { nextUnusedColor, therapistColor } from '@/components/schedule/scheduleColors';
@@ -182,8 +183,10 @@ export async function saveAccess(ctx: PersonSaveContext, person: TeamPerson, dra
       },
     });
     if (error) throw new Error(await edgeFunctionErrorMessage(error));
-    const payload = data as { error?: string } | null;
+    const payload = data as { error?: string; warning?: string } | null;
     if (payload?.error) throw new Error(payload.error);
+    // The invite is out, but something after it was not done (the roster row): say so, or nobody finishes it.
+    if (payload?.warning) notify.info(payload.warning);
     // The invite linked the new login to this row on the server. Saving the local copy without it would unlink them.
     if (fresh) {
       invitedLogin = await rosterLoginOnServer(clinicId, fresh.id);

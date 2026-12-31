@@ -16,7 +16,7 @@ export function InpatientSettingsCard({ onDirtyChange }: { onDirtyChange: (dirty
   const [newWard, setNewWard] = useState('');
   if (!clinicCareLocations(clinic).includes('ward')) return null;
 
-  const activeWards = form.wards && form.wards.length > 0 ? form.wards : DEFAULT_PRESET_WARDS;
+  const activeWards = form.wards ?? DEFAULT_PRESET_WARDS;
   const missingPresets = DEFAULT_PRESET_WARDS.filter((p) => !activeWards.some((w) => w.toLowerCase() === p.toLowerCase()));
   const addWard = (name: string) => {
     const trimmed = name.trim();
@@ -76,6 +76,7 @@ export function InpatientSettingsCard({ onDirtyChange }: { onDirtyChange: (dirty
               Wards and units staff can pick from when admitting an inpatient.
             </p>
             <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
+              {activeWards.length === 0 && <p className="text-xs text-[var(--muted)]">No wards listed. Staff type the ward when they admit someone.</p>}
               {activeWards.map((w) => (
                 <span
                   key={w}

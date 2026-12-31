@@ -5,15 +5,18 @@ import { monthDateRange, type FyMonth } from '@/domain/fiscalYear';
 import { minutesOfDay, toLocalDateStr } from '@/domain/schedule';
 import { therapistUtilisation, type Utilisation } from '@/domain/utilisation';
 import { loadUtilisationVisits } from '@/services/utilisationVisits';
-import type { WorkingHours } from '@/domain/types';
+import { loadUtilisationDays, type UtilisationPerson } from '@/services/utilisationDays';
+import { usePastHours } from './usePastHours';
 
 /** Per-therapist utilisation for one month, keyed by therapist id. Undefined while loading, when disabled, or for a month that hasn't started. */
 export function useTherapistUtilisation(
   month: FyMonth | undefined,
-  therapists: { id: string; workingHours?: WorkingHours | null }[] | undefined,
+  therapists: UtilisationPerson[] | undefined,
   enabled: boolean
 ): Map<string, Utilisation> | undefined {
   const clinic = useClinic();
+  // Offline, or until they are read, past days go by today's hours.
+  const { history } = usePastHours(clinic.id, enabled, JSON.stringify([clinic.closedWeekdays, therapists?.map((t) => [t.id, t.workingHours, t.careLocations])]));
   return useLiveQuery(
     async () => {
       if (!enabled || !month || !therapists?.length) return undefined;
@@ -22,9 +25,9 @@ export function useTherapistUtilisation(
       const today = toLocalDateStr(now);
       if (from > today) return undefined;
       const asOf = today <= to ? { date: today, minutes: minutesOfDay(now.toISOString()) } : undefined;
-      const [visits, closedDates] = await Promise.all([
+      const [visits, days] = await Promise.all([
         repos.visits.list({ clinicId: clinic.id, from, to }),
-        repos.clinicClosedDates.listByClinic(clinic.id),
+        loadUtilisationDays(clinic, therapists, history, repos),
       ]);
       const slotMinutes = clinic.slotDurationMinutes || 30;
       const inMonth = await loadUtilisationVisits(
@@ -49,8 +52,8 @@ export function useTherapistUtilisation(
             from,
             to,
             clinicHours,
-            closedWeekdays: clinic.closedWeekdays,
-            closedDates,
+            closedDates: [],
+            workingOn: days.get(t.id),
             slotMinutes,
             asOf,
           }),
@@ -58,11 +61,8 @@ export function useTherapistUtilisation(
       );
     },
     [
-      clinic.id,
-      clinic.bookingStartHour,
-      clinic.bookingEndHour,
-      clinic.closedWeekdays,
-      clinic.slotDurationMinutes,
+      clinic,
+      history,
       enabled,
       month?.year,
       month?.month,

@@ -59,7 +59,7 @@ export function ReinjurySheet({ pathway, today, onSubmit, onClose }: {
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4" data-testid="reinjury-sheet">
-      <div ref={ref} role="dialog" aria-modal="true" aria-label="Record re-injury" className="max-h-[92vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-t-2xl bg-[var(--surface)] p-4 sm:rounded-2xl">
+      <div ref={ref} role="dialog" aria-modal="true" aria-label="Record re-injury" className="max-h-[92dvh] w-full max-w-lg space-y-4 overflow-y-auto rounded-t-2xl bg-[var(--surface)] p-4 sm:rounded-2xl">
         <div className="flex items-start justify-between gap-2">
           <h3 className="text-lg font-semibold text-[var(--ink)]">Record re-injury</h3>
           <Button type="button" onClick={onClose} aria-label="Close" className="inline-flex h-11 w-11 items-center justify-center rounded-full text-xl">×</Button>

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useClinic } from '@/app/clinicContext';
 import { clinicDepartments, DEPARTMENT_LABELS } from '@/domain/departments';
-import { departmentHours } from '@/domain/departmentHours';
+import { minutesLabel } from '@/domain/schedule';
+import { departmentHours, isDepartmentHour } from '@/domain/departmentHours';
 import type { Clinic, DepartmentHoursOverride } from '@/domain/types';
 import { Field, InfoTip, inputCls, SectionCard } from '@/components/ui';
 import { SectionSaveBar, useClinicSectionForm } from './settingsShared';
@@ -16,10 +17,10 @@ export function cleanDepartmentHours(
     const o = raw[dept];
     if (!o) continue;
     const cleaned: DepartmentHoursOverride = {};
-    if (typeof o.startHour === 'number' && Number.isInteger(o.startHour) && o.startHour >= 0 && o.startHour <= 23) {
+    if (isDepartmentHour(o.startHour) && o.startHour >= 0 && o.startHour <= 23) {
       cleaned.startHour = o.startHour;
     }
-    if (typeof o.endHour === 'number' && Number.isInteger(o.endHour) && o.endHour >= 1 && o.endHour <= 24) {
+    if (isDepartmentHour(o.endHour) && o.endHour >= 1 && o.endHour <= 24) {
       cleaned.endHour = o.endHour;
     }
     if (Array.isArray(o.closedWeekdays)) {
@@ -41,16 +42,13 @@ export function cleanDepartmentHours(
   return Object.keys(result).length > 0 ? result : null;
 }
 
-const HOURS = Array.from({ length: 25 }, (_, i) => i);
+/** Midnight to midnight, every half hour. */
+const HOURS = Array.from({ length: 49 }, (_, i) => i / 2);
 const SLOT_OPTIONS = [15, 20, 30, 45, 60, 90, 120];
 const STEP_OPTIONS = [5, 10, 15, 30, 60];
 
-function formatHourLabel(h: number): string {
-  if (h === 0 || h === 24) return `${h}:00 (12:00 AM)`;
-  if (h === 12) return '12:00 (12:00 PM)';
-  if (h < 12) return `${h}:00 (${h}:00 AM)`;
-  return `${h}:00 (${h - 12}:00 PM)`;
-}
+/** 9.5 -> "9:30 AM". */
+const formatHourLabel = (h: number) => minutesLabel((h * 60) % 1440);
 
 export function DepartmentHoursSection({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) {
   const clinic = useClinic();
@@ -148,7 +146,7 @@ export function DepartmentHoursSection({ onDirtyChange }: { onDirtyChange: (dirt
                       }
                     >
                       <option value="">Same as OP ({formatHourLabel(opHours.clinicHours.startHour)})</option>
-                      {HOURS.slice(0, 24).map((h) => (
+                      {HOURS.slice(0, 48).map((h) => (
                         <option key={h} value={h}>
                           {formatHourLabel(h)}
                         </option>

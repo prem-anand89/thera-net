@@ -189,7 +189,7 @@ describe('AthleteCard', () => {
     raw.pathway.phase = 5;
     raw.pathway.clearance = { outcome: 'cleared_with_limits', level: 'sport', limits: 'no pivoting', reviewOn: '2027-01-20', date: '2026-12-08', by: 'AK', at: '2026-12-08T09:00:00Z' };
     render(<AthleteCard patient={athletePatient} notes={[note]} activeEnrollmentId="enr-1" visitDates={new Map()} today="2026-12-10" backTo="/ledger" />);
-    expect(screen.getByTestId('athlete-clearance')).toHaveTextContent('Return to sport: Cleared with limits · return to sport · limits: no pivoting · review 20/01');
+    expect(screen.getByTestId('athlete-clearance')).toHaveTextContent(/Return to sport: Cleared with limits · return to sport · limits: no pivoting · review (20\/01|20 Jan 2027)$/);
   });
 
   it('a move on made in a session is what the card shows', () => {

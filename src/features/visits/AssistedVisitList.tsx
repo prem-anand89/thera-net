@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router';
 import { ShareRing } from '@/components/ShareRing';
 import { td, tdNum } from '@/components/ui';
 import { formatAmount } from '@/domain/money';
-import { formatDateDM } from '@/domain/fiscalYear';
+import { formatDateDMOrYear } from '@/domain/fiscalYear';
 import { VISIT_OPTIONAL_COLUMN_ORDER, type VisitColumnKey } from '@/domain/types';
 import type { PatientProfileBackTarget } from '@/app/router';
 import type { AssistedVisit } from './assistedVisits';
@@ -87,7 +87,7 @@ export function AssistedVisitRow({
             </Link>
           )}
           {showDate && (
-            <span className="font-num text-xs text-[var(--muted)]">{formatDateDM(visit.visitDate)}</span>
+            <span className="font-num text-xs text-[var(--muted)]">{formatDateDMOrYear(visit.visitDate)}</span>
           )}
           <AssistedPill />
         </div>
@@ -154,7 +154,7 @@ export function AssistedVisitTableRow({
     >
       {hasSelection && <td className={td} />}
       {showDate && (
-        <td className={`${td} font-num text-[var(--muted)]`}>{formatDateDM(visit.visitDate)}</td>
+        <td className={`${td} font-num text-[var(--muted)]`}>{formatDateDMOrYear(visit.visitDate)}</td>
       )}
       {showPatient && (
         <td className={td}>

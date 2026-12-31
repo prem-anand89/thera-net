@@ -78,6 +78,8 @@ export interface Permissions {
   canCollectPayment: boolean;
   /** Correct, move, remove or refund a payment or an advance (`can_change_payments` on the server). */
   canChangePayments: boolean;
+  /** Close the day in the Daybook: count the cash against what came in (`can_close_day` on the server). */
+  canCloseDay: boolean;
 }
 
 /**
@@ -146,6 +148,7 @@ export function computePermissions(input: {
     invoicingOnPlan: input.canFeature('invoicing'),
     invoiceRoleOk: input.invoicingAccess === 'everyone' || input.isAdmin || input.isFrontDesk || input.isManager,
     canChangePayments: input.isAdmin || input.isFrontDesk,
+    canCloseDay: input.isAdmin || input.isFrontDesk || input.isManager,
     entitlementsLoading: input.entitlementsLoading,
     canPrintNotes: input.canFeature('notePrinting'),
     fmLocked: !input.planPending && !input.canFeature('fascial'),

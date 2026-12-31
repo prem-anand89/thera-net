@@ -27,8 +27,19 @@ type ClinicHoursSource = Pick<
   | 'departmentHours'
 >;
 
-const isHour = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 24;
+/** A whole or half hour of the day (9, 9.5). */
+export const isDepartmentHour = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n * 2) && n >= 0 && n <= 24;
 const isMinutes = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 5 && n <= 240;
+
+/**
+ * The schedule's grid runs on whole hours. A window that starts or ends on the half hour keeps its real edges as the
+ * day's open interval (the way a lunch break is kept), so 9:30 to 6:00 draws from 9 and books from 9:30.
+ */
+function halfHourBlock(startHour: number, endHour: number): WorkingHours | null {
+  if (Number.isInteger(startHour) && Number.isInteger(endHour)) return null;
+  const day: [number, number][] = [[startHour * 60, endHour * 60]];
+  return { '0': day, '1': day, '2': day, '3': day, '4': day, '5': day, '6': day };
+}
 
 export function departmentHours(clinic: ClinicHoursSource, department: Department): ResolvedDepartmentHours {
   const slotMinutes = clinic.slotDurationMinutes || 30;
@@ -47,22 +58,22 @@ export function departmentHours(clinic: ClinicHoursSource, department: Departmen
   const o = clinic.departmentHours?.[department];
   if (!o || typeof o !== 'object') return op;
 
-  const startHour = isHour(o.startHour) ? o.startHour : op.clinicHours.startHour;
-  const endHour = isHour(o.endHour) ? o.endHour : op.clinicHours.endHour;
+  const startHour = isDepartmentHour(o.startHour) ? o.startHour : op.clinicHours.startHour;
+  const endHour = isDepartmentHour(o.endHour) ? o.endHour : op.clinicHours.endHour;
   // A nonsense window (end not after start) is ignored as a whole rather than half applied.
   const windowOk = endHour > startHour;
   const slot = isMinutes(o.slotMinutes) ? o.slotMinutes : op.slotMinutes;
   // Its own hours, else (when it set its own window) one plain block, else OP's: a lunch break in OP's `operating`
   // does not carry over to a window the department changed.
-  const ownWindow = windowOk && (isHour(o.startHour) || isHour(o.endHour));
+  const ownWindow = windowOk && (isDepartmentHour(o.startHour) || isDepartmentHour(o.endHour));
   const operating: WorkingHours | null = o.operating !== undefined
     ? o.operating
     : ownWindow
-      ? null
+      ? halfHourBlock(startHour, endHour)
       : op.clinicHours.operating ?? null;
   return {
     clinicHours: windowOk
-      ? { startHour, endHour, operating }
+      ? { startHour: Math.floor(startHour), endHour: Math.ceil(endHour), operating }
       : { ...op.clinicHours, operating: o.operating !== undefined ? o.operating : op.clinicHours.operating },
     slotMinutes: slot,
     startStepMinutes:

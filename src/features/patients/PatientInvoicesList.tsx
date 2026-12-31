@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import { formatAmount } from '@/domain/money';
-import { formatDateDM } from '@/domain/fiscalYear';
+import { formatDateDMOrYear } from '@/domain/fiscalYear';
 import { useClinic } from '@/app/clinicContext';
 import { clinicDateOf } from '@/domain/clinicRegion';
 import { invoiceBalance, invoiceDisplayStatus, invoiceRowStatus } from '@/domain/invoiceStatus';
@@ -102,7 +102,7 @@ export function PatientInvoicesList({
           >
             <div className="flex flex-wrap items-center gap-1.5">
               <Pill tone="slate">{r.inv.invoiceNo}</Pill>
-              <Pill tone="slate">{formatDateDM(clinicDateOf(r.inv.issuedAt, clinic))}</Pill>
+              <Pill tone="slate">{formatDateDMOrYear(clinicDateOf(r.inv.issuedAt, clinic))}</Pill>
             </div>
             <div className="mt-2 flex items-center gap-2">
               <span className="font-num text-sm font-medium text-[var(--ink)]">{formatAmount(r.inv.totalPaise)}</span>
@@ -129,7 +129,7 @@ export function PatientInvoicesList({
             {paged.visible.map((r) => (
               <tr key={r.inv.id} className={r.isSuperseded ? 'opacity-60' : ''}>
                 <td className="px-4 py-3 font-num">{r.inv.invoiceNo}</td>
-                <td className="px-4 py-3 font-num">{formatDateDM(clinicDateOf(r.inv.issuedAt, clinic))}</td>
+                <td className="px-4 py-3 font-num">{formatDateDMOrYear(clinicDateOf(r.inv.issuedAt, clinic))}</td>
                 <td className="px-4 py-3 text-right font-num">{formatAmount(r.inv.totalPaise)}</td>
                 <td className="px-4 py-3">
                   <Pill tone={r.display.tone}>{r.display.label}</Pill>
