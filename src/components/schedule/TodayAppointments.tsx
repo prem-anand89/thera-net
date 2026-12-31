@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { HomeBadge } from './LocationBadge';
 import { Link } from '@tanstack/react-router';
+import { NoteMenu } from '@/components/visit/NoteMenu';
 import type { Appointment } from '@/domain/types';
 import { appointmentMinutes, lengthLabel, minutesLabel, minutesOfDay, toLocalDateStr } from '@/domain/schedule';
 import { formatDateDM } from '@/domain/fiscalYear';
@@ -25,7 +26,7 @@ const sectionHeading = 'mb-1.5 text-xs font-medium text-[var(--muted)]';
  *  code (`appointmentFill`): therapist-colour edge, status fill. */
 const listCls = 'divide-y divide-[var(--border)] border-y tab:border-t-0 border-[var(--border)]';
 
-/** Tighter columns on iPad portrait (`tab:` only, keeping `6.75rem` wrapped proportions); roomier from `desktop:` so `Complete visit` and `+ Assessment` / `Quick note` sit cleanly right-aligned. */
+/** Tighter columns on iPad portrait (`tab:` only, keeping `6.75rem` wrapped proportions); roomier from `desktop:` so `Complete visit` and `+ Note` sit cleanly right-aligned. */
 function appointmentGridCols(showTherapist: boolean) {
   return showTherapist
     ? 'tab:grid tab:grid-cols-[4.25rem_minmax(5.75rem,7rem)_minmax(7.25rem,1fr)_5.5rem_minmax(0,8.5rem)_6.75rem] tab:items-center tab:gap-x-2 tab:gap-y-1 desktop:grid-cols-[4.5rem_9.5rem_minmax(0,1fr)_9.5rem_9.5rem_13.5rem] desktop:gap-x-2.5 desktop:gap-y-0'
@@ -58,17 +59,14 @@ function AppointmentListHeader({ showTherapist }: { showTherapist: boolean }) {
 /**
  * The note button on an arrived appointment (here and in the appointment panel): straight to the editor, carrying the
  * appointment so the note is linked to the visit that is completed from it. Continue draft when the viewer has an open
- * assessment draft, else + Assessment / + Session note by what the patient already has and whether they came before. Nothing without a patient file.
+ * assessment draft, else + Note (Assessment or Quick note) / + Session note by what the patient already has and whether they came before. Nothing without a patient file.
  */
 export function ArrivedNotePill({
   appointment,
   context,
-  align = 'start',
 }: {
   appointment: Appointment;
   context?: ArrivedNoteContext;
-  /** Aligns wrapped pills in the row (`end` for right-aligned table action cells). */
-  align?: 'start' | 'end';
 }) {
   if (!context || !appointment.patientId) return null;
   const patientId = appointment.patientId;
@@ -87,20 +85,7 @@ export function ArrivedNotePill({
     );
   }
   return action.kind === 'assessment' ? (
-    <span className={`inline-flex flex-wrap items-center gap-1 ${align === 'end' ? 'justify-end' : ''}`}>
-      <Link to="/patients/$patientId/notes/new" params={{ patientId }} search={search} className={pillSmAccent}>
-        + Assessment
-      </Link>
-      <Link
-        to="/patients/$patientId/notes/new-session"
-        params={{ patientId }}
-        search={search}
-        className={pillSmNeutral}
-        title="Short note for now; the assessment can be done later"
-      >
-        Quick note
-      </Link>
-    </span>
+    <NoteMenu patientId={patientId} search={search} className={pillSmAccent} />
   ) : (
     <Link to="/patients/$patientId/notes/new-session" params={{ patientId }} search={search} className={pillSmAccent}>
       + Session note
@@ -481,7 +466,7 @@ export function TodayAppointments({
                     </Link>
                   </span>
                   {arrivedNote && a.patientId && (
-                    <ArrivedNotePill appointment={a} context={arrivedNote} align="end" />
+                    <ArrivedNotePill appointment={a} context={arrivedNote} />
                   )}
                 </span>,
                 a.source === 'walk_in' ? 'Walk-in' : 'Arrived',

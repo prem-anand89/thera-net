@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within, fireEvent } from '@testing-library/react';
 import type { PendingNotes } from '@/domain/pendingNotes';
 
 vi.mock('@tanstack/react-router', () => ({
@@ -55,7 +55,8 @@ describe('PendingNotesSheet', () => {
   it('names each visit button by its target and links to the right editor with visitId', () => {
     renderSheet(base);
     const visits = within(screen.getByRole('region', { name: 'Visits needing a note' }));
-    const assessment = visits.getByRole('link', { name: '+ Assessment' });
+    fireEvent.click(visits.getByRole('button', { name: /^\+ Note/ }));
+    const assessment = screen.getByRole('link', { name: 'Assessment' });
     expect(assessment).toHaveAttribute('href', '/patients/$patientId/notes/new');
     expect(search(assessment)).toEqual({ visitId: 'v3', from: '/workspace' });
     const session = visits.getAllByRole('link', { name: '+ Session note' });

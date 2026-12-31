@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import { Button } from '@/components/Button';
 import { SheetDialog, linkChip, pillSmAccent, pillSmNeutral, pillSmPrimary } from '@/components/ui';
+import { NoteMenu } from '@/components/visit/NoteMenu';
 import { formatDateDM } from '@/domain/fiscalYear';
 import type { PendingNotes } from '@/domain/pendingNotes';
 
@@ -108,26 +109,12 @@ export function PendingNotesSheet({
                       )}
                     </div>
                     {v.target === 'assessment' ? (
-                      <span className="ml-auto flex shrink-0 items-center gap-1.5">
-                        <Link
-                          to="/patients/$patientId/notes/new"
-                          params={{ patientId: v.patientId }}
-                          search={{ visitId: v.visitId, from: '/workspace' }}
-                          className={pillSmAccent}
-                          title={`Assessment for ${name}, visit ${formatDateDM(v.visitDate)}`}
-                        >
-                          + Assessment
-                        </Link>
-                        <Link
-                          to="/patients/$patientId/notes/new-session"
-                          params={{ patientId: v.patientId }}
-                          search={{ visitId: v.visitId, from: '/workspace' }}
-                          className={pillSmNeutral}
-                          title="Short note for now; the assessment can be done later"
-                        >
-                          Quick note
-                        </Link>
-                      </span>
+                      <NoteMenu
+                        patientId={v.patientId}
+                        search={{ visitId: v.visitId, from: '/workspace' }}
+                        className={pillSmAccent}
+                        title={`Note for ${name}, visit ${formatDateDM(v.visitDate)}`}
+                      />
                     ) : (
                       <Link
                         to="/patients/$patientId/notes/new-session"

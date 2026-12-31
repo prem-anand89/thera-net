@@ -560,7 +560,7 @@ export function KebabMenu({
 }: {
   children: (close: () => void) => ReactNode;
   ariaLabel?: string;
-  /** A named button in place of the ⋮; its menu opens from the button's left edge. */
+  /** A named button in place of the ⋮; its menu opens from the button's left edge, kept inside the screen. */
   trigger?: { label: ReactNode; className: string; title?: string };
 }) {
   const [open, setOpen] = useState(false);
@@ -572,7 +572,8 @@ export function KebabMenu({
       const rect = buttonRef.current.getBoundingClientRect();
       const estimatedMenuHeight = 170;
       const openUpward = window.innerHeight - rect.bottom < estimatedMenuHeight;
-      const side = trigger ? { left: rect.left } : { right: window.innerWidth - rect.right };
+      const menuWidth = 128 + 8; // min-w-32 and a small margin
+      const side = trigger ? { left: Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth)) } : { right: window.innerWidth - rect.right };
       setPos(
         openUpward
           ? { bottom: window.innerHeight - rect.top + 4, ...side }

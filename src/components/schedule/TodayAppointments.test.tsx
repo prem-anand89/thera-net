@@ -363,10 +363,11 @@ describe('TodayAppointments arrived-appointment note button', () => {
       />
     );
 
-  it('+ Assessment for a patient with no assessment, straight to the editor with the appointment', () => {
+  it('+ Note opens Assessment for a patient with no assessment, straight to the editor with the appointment', () => {
     const a = appt('09:00', { status: 'arrived', patientId: 'pat' });
     show(a, ctx([]));
-    const link = screen.getByRole('link', { name: '+ Assessment' });
+    fireEvent.click(screen.getByRole('button', { name: /^\+ Note/ }));
+    const link = screen.getByRole('link', { name: 'Assessment' });
     expect(link).toHaveAttribute('data-to', '/patients/$patientId/notes/new');
     expect(JSON.parse(link.getAttribute('data-search')!)).toEqual({ appointmentId: a.id, from: '/workspace' });
     expect(JSON.parse(link.getAttribute('data-params')!)).toEqual({ patientId: 'pat' });
@@ -390,13 +391,16 @@ describe('TodayAppointments arrived-appointment note button', () => {
 
   it('shows nothing without a patient file, for a non-arrived appointment, or without the clinical context', () => {
     show(appt('09:00', { status: 'arrived', patientId: null }), ctx([]));
-    expect(screen.queryByRole('link', { name: /Assessment|Session note|Continue draft/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Session note|Continue draft/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^\+ Note/ })).toBeNull();
     cleanup();
     show(appt('09:00', { status: 'confirmed', patientId: 'pat' }), ctx([]));
-    expect(screen.queryByRole('link', { name: /Assessment|Session note|Continue draft/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Session note|Continue draft/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^\+ Note/ })).toBeNull();
     cleanup();
     show(appt('09:00', { status: 'arrived', patientId: 'pat' }));
-    expect(screen.queryByRole('link', { name: /Assessment|Session note|Continue draft/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Session note|Continue draft/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^\+ Note/ })).toBeNull();
     expect(screen.getByText('Complete visit')).toBeInTheDocument();
   });
 });

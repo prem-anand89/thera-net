@@ -487,7 +487,8 @@ describe('WorkspacePage "notes pending" (Needs you)', () => {
     fireEvent.click(within(needsYou()!).getByText('2 notes pending'));
     const dialog = screen.getByRole('dialog', { name: 'Notes pending' });
     expect(within(dialog).getAllByRole('link', { name: /Session note/ })).toHaveLength(1);
-    expect(within(dialog).getAllByRole('link', { name: /Assessment/ })).toHaveLength(1);
+    // The patient without an assessment gets the one + Note button (Assessment or Quick note).
+    expect(within(dialog).getAllByRole('button', { name: /^\+ Note/ })).toHaveLength(1);
   });
 
   it('is hidden when nothing is pending', () => {

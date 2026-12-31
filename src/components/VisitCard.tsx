@@ -207,6 +207,8 @@ export function SharedVisitCard({
   // which was a pre-existing gap between the two, not a deliberate choice.
   const billingLocked = Boolean(data.invoiceId) && data.paymentState !== 'paid';
 
+  const askBilling = !isInpatient && !canCollect && paymentActions(data.paymentState).length > 0;
+
   const content = (
     <>
       <div className="flex items-start justify-between gap-2">
@@ -238,11 +240,26 @@ export function SharedVisitCard({
           </div>
         </div>
         <div className="flex shrink-0 items-start gap-1 pl-2">
-          {data.paymentState !== 'zero_session' && (
-            <span className="font-num text-sm font-semibold tabular-nums text-[var(--ink)]">
-              {bill}
-            </span>
-          )}
+          {/* The bill's own facts sit under the amount, so the row of buttons below stays one line. */}
+          <div className="flex flex-col items-end gap-0.5">
+            {data.paymentState !== 'zero_session' && (
+              <span className="font-num text-sm font-semibold tabular-nums text-[var(--ink)]">
+                {bill}
+              </span>
+            )}
+            <VisitBillLink data={data} />
+            {data.packageInvoicePending && (
+              <span
+                className="whitespace-nowrap text-[10px] font-medium text-[var(--amber-strong)]"
+                title="This session isn't on the package's invoice yet — amend the invoice to include it."
+              >
+                Not invoiced
+              </span>
+            )}
+            {askBilling && (
+              <span className="whitespace-nowrap text-[10px] font-medium text-[var(--muted)]">Ask billing</span>
+            )}
+          </div>
           <RowActionsMenu
             data={data}
             onEdit={onEdit}
@@ -258,7 +275,8 @@ export function SharedVisitCard({
       <VisitCardDetails data={data} onSplit={onSplit} />
       <PaymentNote data={data} />
 
-      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-2.5">
+      {/* One line on a phone (owner, 2026-12-31); it wraps only where a very narrow screen can't hold it. */}
+      <div data-testid="visit-card-actions" className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 border-t border-[var(--border)] pt-2.5">
         {showCollect ? (
           <button
             type="button"
@@ -297,20 +315,10 @@ export function SharedVisitCard({
           </div>
         )}
         <div className="flex flex-wrap items-center justify-end gap-1.5">
-          {!isInpatient && !canCollect && paymentActions(data.paymentState).length > 0 && (
-            <Pill tone="slate">Ask billing</Pill>
-          )}
-          <VisitBillLink data={data} />
-          {data.packageInvoicePending && (
-            <Pill tone="amber">
-              <span title="This session isn't on the package's invoice yet — amend the invoice to include it.">
-                Not invoiced
-              </span>
-            </Pill>
-          )}
           <VisitNoteLink data={data} inline backTo={backTo} />
           <VisitFeedbackLink
             data={data}
+            inline
             onAskForFeedback={onAskForFeedback}
             onResendFeedback={onResendFeedback}
             onAskForGoogleReview={onAskForGoogleReview}
