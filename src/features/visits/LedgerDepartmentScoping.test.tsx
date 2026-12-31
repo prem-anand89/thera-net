@@ -484,6 +484,7 @@ import { InvoicesPage } from '@/features/invoices/InvoicesPage';
 import { DaybookPage } from './DaybookPage';
 import { CreditsTab } from './CreditsTab';
 import { LedgerPage } from './LedgerPage';
+import { loadLedgerPrefs } from './ledgerPrefs';
 
 describe('Ledger department scoping (G4)', () => {
   // The fixtures are dated 9 Nov 2026 and the Invoices page opens on the current month: pin "today" so the test does
@@ -683,5 +684,39 @@ describe('Ledger department scoping (G4)', () => {
       currentSearch = { tab: 'visits' };
       delete (mockClinic as Record<string, unknown>).clinicalDocsEnabled;
     }
+  });
+});
+
+describe('Ledger opened from a "due" link', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-15T12:00:00+05:30'));
+    localStorage.clear();
+    currentDept = 'clinic';
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    cleanup();
+    currentSearch = { tab: 'visits' };
+  });
+
+  it("opens the statement month's dates, and remembers nothing", async () => {
+    currentSearch = { filter: 'not_collected', year: 2026, month: 11 };
+    const { rerender } = render(<LedgerPage />);
+    expect(await screen.findByLabelText('From date')).toHaveValue('2026-11-01');
+    expect(screen.getByLabelText('To date')).toHaveValue('2026-11-30');
+    expect(screen.getByLabelText(/Not collected/)).toBeChecked();
+
+    // Coming back to Visits drops the filter from the address; the month still isn't saved as this device's choice.
+    currentSearch = {};
+    rerender(<LedgerPage />);
+    expect(loadLedgerPrefs('c1')).toEqual({});
+  });
+
+  it("still opens every date from Workspace's Dues tile", async () => {
+    currentSearch = { filter: 'not_collected' };
+    render(<LedgerPage />);
+    expect(await screen.findByLabelText(/Not collected/)).toBeChecked();
+    expect(screen.queryByLabelText('From date')).toBeNull();
   });
 });

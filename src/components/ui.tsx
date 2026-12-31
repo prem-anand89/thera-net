@@ -556,12 +556,15 @@ export function CountBadge({ count, tone }: { count: number; tone: keyof typeof 
 export function KebabMenu({
   children,
   ariaLabel = 'Row actions',
+  trigger,
 }: {
   children: (close: () => void) => ReactNode;
   ariaLabel?: string;
+  /** A named button in place of the ⋮; its menu opens from the button's left edge. */
+  trigger?: { label: ReactNode; className: string; title?: string };
 }) {
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ top?: number; bottom?: number; right: number } | null>(null);
+  const [pos, setPos] = useState<{ top?: number; bottom?: number; left?: number; right?: number } | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
   function toggle() {
@@ -569,11 +572,11 @@ export function KebabMenu({
       const rect = buttonRef.current.getBoundingClientRect();
       const estimatedMenuHeight = 170;
       const openUpward = window.innerHeight - rect.bottom < estimatedMenuHeight;
-      const right = window.innerWidth - rect.right;
+      const side = trigger ? { left: rect.left } : { right: window.innerWidth - rect.right };
       setPos(
         openUpward
-          ? { bottom: window.innerHeight - rect.top + 4, right }
-          : { top: rect.bottom + 4, right }
+          ? { bottom: window.innerHeight - rect.top + 4, ...side }
+          : { top: rect.bottom + 4, ...side }
       );
     }
     setOpen((o) => !o);
@@ -596,11 +599,13 @@ export function KebabMenu({
       <button
         ref={buttonRef}
         type="button"
-        aria-label={ariaLabel}
-        className="flex h-10 w-10 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--paper)]"
+        aria-label={trigger ? undefined : ariaLabel}
+        aria-expanded={open}
+        title={trigger?.title}
+        className={trigger?.className ?? 'flex h-10 w-10 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--paper)]'}
         onClick={toggle}
       >
-        ⋮
+        {trigger?.label ?? '⋮'}
       </button>
       {open &&
         pos &&
@@ -609,7 +614,7 @@ export function KebabMenu({
             <div className="fixed inset-0 z-[70]" onClick={close} />
             <div
               className="fixed z-[71] min-w-32 rounded-md border border-[var(--border)] bg-[var(--surface)] py-1 shadow-lg"
-              style={{ top: pos.top, bottom: pos.bottom, right: pos.right }}
+              style={{ top: pos.top, bottom: pos.bottom, left: pos.left, right: pos.right }}
             >
               {children(close)}
             </div>

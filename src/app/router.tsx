@@ -253,7 +253,7 @@ const ledgerRoute = createRoute({
     const month = Number(search.month);
     return {
       ...(typeof search.patientId === 'string' ? { patientId: search.patientId } : {}),
-      // Landing straight on the unpaid visits (Workspace's Dues tile).
+      // Landing straight on the unpaid visits (Workspace's Dues tile; the monthly statement adds year + month).
       ...(search.filter === 'not_collected' ? { filter: 'not_collected' as const } : {}),
       // Landing on visits that still need a note (the Workspace pending-notes sheet's "+N older").
       ...(search.filter === 'not_documented' ? { filter: 'not_documented' as const } : {}),

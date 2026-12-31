@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { repos } from '@/services';
 import { useClinic } from '@/app/clinicContext';
 import { InfoTip, SectionCard } from '@/components/ui';
-import type { FyMonth } from '@/domain/fiscalYear';
+import { monthDateRange, type FyMonth } from '@/domain/fiscalYear';
 import { minutesOfDay, toLocalDateStr } from '@/domain/schedule';
 import {
   utilisationBuckets,
@@ -31,11 +31,14 @@ import { CapacityHoursCard } from './CapacityHoursCard';
  */
 export function ClinicUtilisationCard({
   controlledGranularity,
+  lastMonth,
   focusMonth,
   onSelectMonth,
 }: {
-  /** When hosted inside Numbers › Trends, follows the page's top-right 6m / YTD / FY window. */
+  /** Inside Numbers › Trends the page's own period is used, picked with the month in the bar that stays. */
   controlledGranularity?: UtilisationGranularity;
+  /** The last month that period shows, when it ended before this month (an older month was picked). */
+  lastMonth?: FyMonth;
   focusMonth?: FyMonth;
   onSelectMonth?: (m: FyMonth) => void;
 } = {}) {
@@ -52,7 +55,9 @@ export function ClinicUtilisationCard({
   const { history } = usePastHours(clinic.id, true, hoursKey ?? '');
 
   const report = useLiveQuery(async () => {
-    const buckets = utilisationBuckets(granularity, clinic.fyStartMonth);
+    const monthEnd = lastMonth && monthDateRange(lastMonth).to;
+    const asOfDay = monthEnd && monthEnd < toLocalDateStr(new Date()) ? new Date(`${monthEnd}T12:00:00`) : new Date();
+    const buckets = utilisationBuckets(granularity, clinic.fyStartMonth, asOfDay);
     if (buckets.length === 0) return [];
     const [allVisits, everyone] = await Promise.all([
       repos.visits.list({
@@ -126,6 +131,8 @@ export function ClinicUtilisationCard({
     clinic,
     history,
     granularity,
+    lastMonth?.year,
+    lastMonth?.month,
     department,
   ]);
 

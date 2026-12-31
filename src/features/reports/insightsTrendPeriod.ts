@@ -41,22 +41,25 @@ export function buildTrendMonthsInRange(
 ): FyMonth[] {
   const asOf = opts.asOf ?? new Date();
   const nowKey = asOf.getFullYear() * 12 + asOf.getMonth() + 1;
-  const currentFy = fiscalYearOf(asOf, opts.fyStartMonth);
+  // The window always holds the month in view: a month from before it moves the window, never the choice of period.
+  const focusKey = monthKey(opts.momFocus);
+  const focusDay = new Date(opts.momFocus.year, opts.momFocus.month - 1, 15);
+  const inFocusFy = fiscalYearOf(focusKey < nowKey ? focusDay : asOf, opts.fyStartMonth);
 
   if (mode === 'mom') {
     const focus = opts.momFocus;
     return [prevFyMonth(focus), focus];
   }
   if (mode === '6m') {
-    return lastNMonths(6, asOf);
+    return lastNMonths(6, focusKey <= nowKey - 6 ? focusDay : asOf);
   }
   if (mode === 'ytd') {
     const months: FyMonth[] = [];
-    const y = asOf.getFullYear();
-    for (let m = 1; m <= asOf.getMonth() + 1; m++) months.push({ year: y, month: m });
+    const y = Math.min(asOf.getFullYear(), opts.momFocus.year);
+    for (let m = 1; m <= 12 && y * 12 + m <= nowKey; m++) months.push({ year: y, month: m });
     return months;
   }
-  return monthsOfFiscalYear(currentFy.startYear, opts.fyStartMonth).filter(
+  return monthsOfFiscalYear(inFocusFy.startYear, opts.fyStartMonth).filter(
     (m) => monthKey(m) <= nowKey
   );
 }

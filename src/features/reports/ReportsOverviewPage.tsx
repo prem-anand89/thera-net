@@ -36,18 +36,11 @@ import {
   parseFocusMonth,
   parseInsightsTrendPeriodMode,
   prevFyMonth,
-  trendPeriodLabel,
   type InsightsTrendPeriodMode,
 } from './insightsTrendPeriod';
-import { formatMonthPickerLabel, useCompactMonth } from './useCompactMonth';
+import { NumbersMonthPicker } from './NumbersMonthPicker';
 
 type KpiComparisonMode = 'standard' | 'pacing' | 'projected';
-
-const TREND_WINDOWS: { key: Exclude<InsightsTrendPeriodMode, 'mom'>; label: string }[] = [
-  { key: '6m', label: '6m' },
-  { key: 'ytd', label: 'YTD' },
-  { key: 'fy', label: 'FY' },
-];
 
 /** Jump-nav sections, in the order they appear on the page — the "Full page
  *  restructure" this became: a long undifferentiated scroll of 6 cards had
@@ -169,7 +162,6 @@ const ZERO_MONTH_ROW: Omit<TherapistMonthRow, 'therapistId' | 'therapistName'> =
 
 export function ReportsOverviewPage() {
   const clinic = useClinic();
-  const compactMonth = useCompactMonth();
   const scope = useWorkspaceScope();
   const { canManageHr } = usePermissions();
   const { department } = useDepartment();
@@ -214,11 +206,6 @@ export function ReportsOverviewPage() {
     [focusMonthRaw, monthsInRange]
   );
   const trendFocusIndex = focusMonthIndex(monthsInRange, focusMonth);
-  const trendPeriodCaption = trendPeriodLabel(trendPeriodMode, {
-    fyStartMonth: clinic.fyStartMonth,
-    momFocus: focusMonth,
-    asOf: todayDate,
-  });
 
   const isCurrentMonth =
     focusMonth.year === currentMonth.year && focusMonth.month === currentMonth.month;
@@ -229,7 +216,7 @@ export function ReportsOverviewPage() {
     void navigate({
       search: (prev) => ({
         ...prev,
-        period: 'ytd',
+        period: '6m',
         year: currentYear,
         month: currentMonthNum,
       }),
@@ -262,30 +249,6 @@ export function ReportsOverviewPage() {
       replace: true,
       resetScroll: false,
     });
-  }
-
-  function stepKpiMonth(delta: -1 | 1) {
-    const total = focusMonth.year * 12 + (focusMonth.month - 1) + delta;
-    const target: FyMonth = { year: Math.floor(total / 12), month: (total % 12) + 1 };
-    if (target.year * 12 + target.month > currentMonth.year * 12 + currentMonth.month) return;
-
-    const hasMonth = (range: FyMonth[]) =>
-      range.some((m) => m.year === target.year && m.month === target.month);
-
-    if (trendPeriodMode !== 'mom' && hasMonth(monthsInRange)) {
-      updateTrendPeriod({ year: target.year, month: target.month });
-      return;
-    }
-    const opts = { fyStartMonth: clinic.fyStartMonth, momFocus: target, asOf: todayDate };
-    if (hasMonth(buildTrendMonthsInRange('6m', opts))) {
-      updateTrendPeriod({ period: '6m', year: target.year, month: target.month });
-      return;
-    }
-    if (hasMonth(buildTrendMonthsInRange('fy', opts))) {
-      updateTrendPeriod({ period: 'fy', year: target.year, month: target.month });
-      return;
-    }
-    updateTrendPeriod({ period: 'mom', year: target.year, month: target.month });
   }
 
   const trend = useLiveQuery(
@@ -488,7 +451,7 @@ export function ReportsOverviewPage() {
   // Average charge/session — always the clinic-wide figure for the focused month.
   const avgChargePerSession =
     focusReport && focusReport.total.billedSessionCount > 0
-      ? Math.round(focusReport.total.billPaise / focusReport.total.billedSessionCount)
+      ? Math.round(focusReport.total.billPaise / focusReport.total.billedSessionCount / 100) * 100
       : null;
 
   // Jump-nav: mobile chips + desktop rail, same sticky/IntersectionObserver
@@ -542,7 +505,7 @@ export function ReportsOverviewPage() {
   const firstMonth = monthsInRange[0] ?? focusMonth;
   const lastMonth = monthsInRange[monthsInRange.length - 1] ?? focusMonth;
   const windowRange = { from: monthDateRange(firstMonth).from, to: monthDateRange(lastMonth).to };
-  const windowLabel = `${shortMonth(firstMonth)} – ${shortMonth(lastMonth)}`;
+  const windowLabel = monthsInRange.length === 1 ? shortMonth(lastMonth) : `${shortMonth(firstMonth)} – ${shortMonth(lastMonth)}`;
   const jumpTargets = DASHBOARD_SECTIONS.filter(
     (s) =>
       (s.key !== 'revenue' || showRevenue) &&
@@ -578,6 +541,42 @@ export function ReportsOverviewPage() {
 
   return (
     <div className="space-y-3 sm:space-y-5">
+      {/* The bar that stays: the month every card follows, the sections, and print. */}
+      <div className="sticky top-[var(--app-header-h,3.5rem)] z-20 -mx-4 flex items-center gap-2 border-b border-[var(--border)] bg-[var(--paper)] px-4 py-2">
+        <NumbersMonthPicker
+          month={focusMonth}
+          current={currentMonth}
+          period={trendPeriodMode}
+          windowLabel={windowLabel}
+          onMonth={(m) => updateTrendPeriod(trendPeriodMode === 'mom' ? { ...m, period: '6m' } : m)}
+          onPeriod={treatAsFrontDesk ? undefined : (period) => updateTrendPeriod({ period })}
+        />
+        <nav className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Sections">
+          {jumpTargets.map(({ key, label }) => (
+            <button
+              key={key}
+              type="button"
+              aria-current={activeSection === key ? 'true' : undefined}
+              onClick={() => jumpToSection(key)}
+              className={`shrink-0 ${filterChip(activeSection === key)}`}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
+        <Link
+          to="/insights/trends-print"
+          search={{ year: focusMonth.year, month: focusMonth.month, period: trendPeriodMode }}
+          aria-label="Print or save as PDF"
+          title="Print or save as PDF"
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--paper)]"
+        >
+          <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M7 9V4h10v5M7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2M7 14h10v6H7z" />
+          </svg>
+        </Link>
+      </div>
+
       {/* "At a glance" KPI strip — the top-of-page hierarchy this page
           otherwise lacked entirely; a long scroll of section cards gave no
           sense of "how's this month going" without reading the revenue
@@ -589,70 +588,6 @@ export function ReportsOverviewPage() {
           label of the six). sm:grid-cols-3 already gives every width from
           640px up two comfortable rows of 3 in the meantime. */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-start">
-          <div className="inline-flex items-center gap-1" data-testid="kpi-month-stepper">
-            <button
-              type="button"
-              aria-label="Previous KPI month"
-              onClick={() => stepKpiMonth(-1)}
-              className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-semibold text-[var(--teal)] hover:bg-[var(--paper)] disabled:opacity-35"
-            >
-              ‹
-            </button>
-            <span
-              data-testid="kpi-month-label"
-              className="min-w-[4.75rem] px-1 text-center text-xs font-semibold text-[var(--ink)] sm:min-w-[6.75rem] sm:px-1.5"
-            >
-              {formatMonthPickerLabel(focusMonth, compactMonth)}
-            </span>
-            <button
-              type="button"
-              aria-label="Next KPI month"
-              disabled={isCurrentMonth}
-              onClick={() => stepKpiMonth(1)}
-              className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-semibold text-[var(--teal)] hover:bg-[var(--paper)] disabled:opacity-35"
-            >
-              ›
-            </button>
-            {!isCurrentMonth && (
-              <button
-                type="button"
-                onClick={() =>
-                  updateTrendPeriod({
-                    period: trendPeriodMode === 'mom' ? 'ytd' : trendPeriodMode,
-                    year: currentMonth.year,
-                    month: currentMonth.month,
-                  })
-                }
-                className="ml-0.5 rounded-full border border-[var(--teal)]/40 bg-[var(--teal-mist)] px-2 py-0.5 text-[11px] font-medium text-[var(--teal-strong)] hover:bg-[var(--teal-light)] sm:ml-1 sm:px-2.5 sm:text-xs"
-              >
-                This month
-              </button>
-            )}
-          </div>
-
-          {!treatAsFrontDesk && (
-            <div className="flex items-center gap-1.5" data-testid="trends-window-bar">
-              <div className={segTrack} role="group" aria-label="Trend period">
-                {TREND_WINDOWS.map((opt) => {
-                  const active = (trendPeriodMode === 'mom' ? '6m' : trendPeriodMode) === opt.key;
-                  return (
-                    <button
-                      key={opt.key}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => updateTrendPeriod({ period: opt.key })}
-                      className={`${segOption(active)} px-2.5`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
-
         {isCurrentMonth ? (
           <div className="flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <span className="hidden text-xs font-medium uppercase tracking-wide text-[var(--muted)] sm:inline">
@@ -770,41 +705,6 @@ export function ReportsOverviewPage() {
         />
       </div>
 
-      {/* Jump-nav — sticky under Shell's own header, same pattern the note
-          editor uses. A horizontal chip row at every width now (used to be
-          mobile-only, with a persistent left-side rail taking sidebar
-          space on desktop) — the rail cost more room than a page of
-          reference cards, glanced at rather than edited, actually needed. */}
-      {/* Jump-nav row with fixed Print button */}
-      <div className="sticky top-[var(--app-header-h,3.5rem)] z-20 -mx-4 flex items-center border-b border-[var(--border)] bg-[var(--paper)]">
-        {/* Scrollable Jump Targets */}
-        <nav className="flex flex-1 gap-1.5 overflow-x-auto px-4 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {jumpTargets.map(({ key, label }) => (
-            <button
-              key={key}
-              type="button"
-              aria-current={activeSection === key ? 'true' : undefined}
-              onClick={() => jumpToSection(key)}
-              className={`shrink-0 ${filterChip(activeSection === key)}`}
-            >
-              {label}
-            </button>
-          ))}
-        </nav>
-
-        {/* Fixed Action Button */}
-        <div className="shrink-0 border-l border-[var(--border)] bg-[var(--paper)] px-3 py-2 z-10 shadow-[-4px_0_8px_var(--paper)]">
-          <Link
-            to="/insights/trends-print"
-            search={{ year: focusMonth.year, month: focusMonth.month, period: trendPeriodMode }}
-            className="flex items-center rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] shadow-sm hover:bg-[var(--paper)] transition-colors"
-          >
-            <span className="hidden sm:inline">Print / PDF</span>
-            <span className="sm:hidden">Print</span>
-          </Link>
-        </div>
-      </div>
-
       <div className="space-y-6">
         {showRevenue && (
           <div
@@ -820,11 +720,20 @@ export function ReportsOverviewPage() {
                   ? 'Revenue trend'
                   : `My revenue trend (${revenueLabel})`
               }
-              action={<span className="text-xs font-medium text-[var(--muted)]">{trendPeriodCaption}</span>}
+              action={<span className="text-xs font-medium text-[var(--muted)]">{windowLabel}</span>}
             >
               {trend && !hasEnoughTrendHistory && (
                 <p className="py-8 text-center text-sm text-[var(--muted)]">
-                  Not enough data yet — a trend needs at least two months of visits to be meaningful.
+                  {monthsInRange.length === 1 ? (
+                    <>
+                      This period has only one month so far.{' '}
+                      <button type="button" className="font-medium text-[var(--teal)] hover:underline" onClick={() => updateTrendPeriod({ period: '6m' })}>
+                        Show 6 months
+                      </button>
+                    </>
+                  ) : (
+                    'Not enough data yet: a trend needs at least two months of visits.'
+                  )}
                 </p>
               )}
               {trend && hasEnoughTrendHistory && (
@@ -857,6 +766,7 @@ export function ReportsOverviewPage() {
           >
             <TherapistComparisonCard
               controlledTrend
+              department={department}
               trendData={trend}
               chartMonthIndex={trendFocusIndex}
               onChartMonthIndexChange={(i) => {
@@ -877,6 +787,7 @@ export function ReportsOverviewPage() {
           >
             <ClinicUtilisationCard
               controlledGranularity={trendPeriodMode === 'mom' ? '6m' : trendPeriodMode}
+              lastMonth={lastMonth}
               focusMonth={focusMonth}
               onSelectMonth={(m) => updateTrendPeriod({ year: m.year, month: m.month })}
             />

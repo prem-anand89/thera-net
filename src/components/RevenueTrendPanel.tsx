@@ -79,7 +79,7 @@ export function RevenueTrendPanel({
         />
       </div>
 
-      <TrendSection title="Month-by-month breakdown">
+      <TrendSection title="Month by month">
         <RevenueTrendMonthTable
           monthLabels={categories}
           months={months}

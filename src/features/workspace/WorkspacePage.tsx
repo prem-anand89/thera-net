@@ -49,6 +49,7 @@ import { requestWants } from '@/components/schedule/RequestsInbox';
 import { ChosenPlanNote } from '@/features/setup/ChosenPlanNote';
 import { PatientFinder } from '@/components/PatientFinder';
 import { InstallAppBanner } from '@/components/InstallAppBanner';
+import { appointmentSeries } from '@/domain/appointmentSeries';
 import { noteForVisit } from '@/domain/noteLinks';
 import { isFollowUpDate, noteTargetFor } from '@/domain/noteEntry';
 import { useNoteReminders } from '@/lib/useNoteReminders';
@@ -467,6 +468,7 @@ export function WorkspacePage() {
   const openAppointment = openAppointmentId
     ? (workspaceAppointments ?? []).find((a) => a.id === openAppointmentId) ?? null
     : null;
+  const openSeries = appointmentSeries(openAppointment, workspaceAppointments ?? []);
   // Unsynced visits make "Collected today" understate the day, so they get
   // a needs-you item (see LedgerPage on unsynced counts vs last-sync time).
   const unsyncedVisitCount =
@@ -1118,6 +1120,16 @@ export function WorkspacePage() {
             : null
         }
         slotMinutes={departmentHours(clinic, department).slotMinutes}
+        seriesLabel={openSeries?.label}
+        seriesFollowingCount={openSeries?.followingCount}
+        onCancelSeries={
+          openAppointment?.seriesId
+            ? (appointment) =>
+              void bookingService
+                .cancelAppointmentSeries(appointment.seriesId!, appointment.scheduledAt)
+                .catch((error) => notify.error(toFriendlyMessage(error)))
+            : undefined
+        }
         flags={openAppointment ? patientFlags(openAppointment, flagContext) : []}
         condition={openAppointment?.patientId ? flagContext?.conditionByPatient.get(openAppointment.patientId) ?? null : null}
         canManage={Boolean(openAppointment) && (canManageBookings || openAppointment?.therapistId === scope.myTherapistId)}

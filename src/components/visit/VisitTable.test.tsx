@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
+  Link: ({ children, to, search, onClick }: { children: React.ReactNode; to?: string; onClick?: () => void; search?: { visitId?: string } }) => <a href={`${to}?visitId=${search?.visitId}`} onClick={(e) => { e.preventDefault(); onClick?.(); }}>{children}</a>,
 }));
 
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1', name: 'Clinic' }) }));
@@ -94,5 +94,22 @@ describe('VisitTable action pills', () => {
     const pill = screen.getByRole('button', { name: '+ Feedback' });
     expect(pill.className).toContain('border-[var(--teal)]');
     expect(pill.className).toContain('min-h-6');
+  });
+
+  it('keeps a first visit to two buttons: + Note opens Assessment or Quick note, beside + Feedback', () => {
+    renderTable([row({ canViewNotes: true, needsNote: true, noteTarget: 'assessment', canAskForFeedback: true })]);
+    expect(screen.queryByText('Quick note')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '+ Feedback' })).toBeInTheDocument();
+    const note = screen.getByRole('button', { name: '+ Note' });
+    fireEvent.click(note);
+    expect(note).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('link', { name: 'Quick note' })).toHaveAttribute('href', '/patients/$patientId/notes/new-session?visitId=v1');
+    fireEvent.click(screen.getByRole('link', { name: 'Assessment' }));
+    expect(screen.queryByText('Quick note')).not.toBeInTheDocument();
+  });
+
+  it('opens a follow-up session note straight away, with no menu', () => {
+    renderTable([row({ canViewNotes: true, needsNote: true, noteTarget: 'session' })]);
+    expect(screen.getByRole('link', { name: '+ Session note' })).toBeInTheDocument();
   });
 });

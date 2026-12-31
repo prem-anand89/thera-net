@@ -91,6 +91,7 @@ export function TherapistComparisonTable({
   total,
   selectedTherapistName,
   onSelectTherapist,
+  colorOf,
   layout = 'auto',
 }: {
   rows: TherapistComparisonRow[];
@@ -100,12 +101,15 @@ export function TherapistComparisonTable({
   ownLabel?: string;
   selectedTherapistName?: string | null;
   onSelectTherapist?: (therapistName: string) => void;
+  /** The person's colour in the contribution chart, shown as a dot by their name. */
+  colorOf?: (therapistName: string) => string;
   /** 'auto' shows one short row per therapist on a phone; 'table' always draws the table (the printed review). */
   layout?: 'auto' | 'table';
 }) {
+  const dot = (name: string) => colorOf && <span aria-hidden="true" className="mr-1.5 inline-block h-2.5 w-2.5 rounded-sm" style={{ background: colorOf(name) }} />;
   const phone = useMediaQuery(PHONE_QUERY) && layout === 'auto';
   const [showIdle, setShowIdle] = useState(false);
-  const [sortBy, setSortBy] = useState<ColumnKey | null>(null);
+  const [sortBy, setSortBy] = useState<ColumnKey | null>('net');
   const columns = COLUMNS.filter(
     (c) =>
       (c.key !== 'utilisation' || rows.some((r) => r.utilisation !== undefined)) &&
@@ -191,7 +195,7 @@ export function TherapistComparisonTable({
                   className="block w-full px-4 py-3 text-left"
                 >
                   <span className="flex items-baseline justify-between gap-3 text-sm font-semibold text-[var(--ink)]">
-                    <span className="min-w-0 truncate">{row.therapistName}</span>
+                    <span className="min-w-0 truncate">{dot(row.therapistName)}{row.therapistName}</span>
                     <span className="font-num shrink-0 tabular-nums">{text(NET, row)}</span>
                   </span>
                   <span className="mt-0.5 flex items-baseline justify-between gap-3 text-xs text-[var(--muted)]">
@@ -252,7 +256,7 @@ export function TherapistComparisonTable({
               const ground = selected ? 'bg-[var(--teal-mist)]' : 'bg-[var(--surface)]';
               const name = (
                 <>
-                  <span className="block truncate text-sm font-semibold text-[var(--ink)]">{row.therapistName}</span>
+                  <span className="block truncate text-sm font-semibold text-[var(--ink)]">{dot(row.therapistName)}{row.therapistName}</span>
                   {days(row) && <span className="block text-xs text-[var(--muted)]">{days(row)}</span>}
                 </>
               );

@@ -24,7 +24,7 @@ const cells = (name: string) => [...(screen.getByText(name).closest('tr') as HTM
 describe('TherapistComparisonTable', () => {
   it('shows one figure per cell, and the days worked under the name', () => {
     render(<TherapistComparisonTable rows={[row({ newPatients: 5, utilisation: 0.724, workedMinutes: 180, availableMinutes: 240 })]} />);
-    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Therapist', 'Visits', 'Utilisation', 'New patients', 'Repeat visits', 'Packages', 'Avg / visit', 'Net share']);
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Therapist', 'Visits', 'Utilisation', 'New patients', 'Repeat visits', 'Packages', 'Avg / visit', 'Net share ↓']);
     expect(cells('Priya')).toEqual(['Priya4 days, 3.0 a day', '12', '72%', '5', '50%', '1', '₹67', '₹800']);
     expect(screen.queryByText('Top')).toBeNull();
   });

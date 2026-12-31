@@ -26,7 +26,6 @@ import { useCompactChart } from '@/components/useCompactChart';
 import {
   buildTrendMonthsInRange,
   parseInsightsTrendPeriodMode,
-  trendPeriodLabel,
 } from './insightsTrendPeriod';
 
 function DeltaCaption({ value, suffix }: { value: number | null; suffix: string }) {
@@ -64,10 +63,9 @@ export function TrendsReviewPrintPage() {
       }),
     [trendPeriodMode, clinic.fyStartMonth, period]
   );
-  const trendPeriodCaption = trendPeriodLabel(trendPeriodMode, {
-    fyStartMonth: clinic.fyStartMonth,
-    momFocus: period,
-  });
+  const trendPeriodCaption = [monthsInRange[0], monthsInRange[monthsInRange.length - 1]]
+    .map((m) => `${monthName(m.month).slice(0, 3)} ${m.year}`)
+    .join(' – ');
   const prevPeriod =
     period.month === 1
       ? { year: period.year - 1, month: 12 }
@@ -125,8 +123,8 @@ export function TrendsReviewPrintPage() {
     return Promise.all(
       report.rows.map(async (r) => {
         const [rep, counts] = await Promise.all([
-          dashboardService.repeatVisits(clinic.id, period, r.therapistId),
-          dashboardService.monthlyNewCounts(clinic.id, asOf, r.therapistId),
+          dashboardService.repeatVisits(clinic.id, period, r.therapistId, department),
+          dashboardService.monthlyNewCounts(clinic.id, asOf, r.therapistId, department),
         ]);
         return {
           therapistId: r.therapistId,
@@ -136,7 +134,7 @@ export function TrendsReviewPrintPage() {
         };
       })
     );
-  }, [clinic.id, period.year, period.month, report?.rows]);
+  }, [clinic.id, period.year, period.month, report?.rows, department]);
 
   const printTherapists = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
   const showComparison = useShowTherapistComparison();

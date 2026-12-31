@@ -86,7 +86,7 @@ import {
   type PhoneView,
 } from './schedulePhoneHelpers';
 import { useIsPhone } from './useIsPhone';
-import { isActiveAppointmentStatus } from '@/domain/appointmentStatus';
+import { appointmentSeries } from '@/domain/appointmentSeries';
 import { appointmentReason, patientFlags } from '@/domain/patientFlags';
 import { ScheduleTabs, type ScheduleTab } from './ScheduleTabs';
 import { NoTherapistsNotice } from './NoTherapistsNotice';
@@ -660,13 +660,7 @@ export function ScheduleBookingsView({
   const [pendingWardSlot, setPendingWardSlot] = useState<SheetState | null>(null);
 
   const selectedAppointment = selectedId ? scopedAppointments.find((a) => a.id === selectedId) ?? null : null;
-  const seriesLabel = useMemo(() => {
-    if (!selectedAppointment?.seriesId) return null;
-    const members = (allAppointments ?? [])
-      .filter((a) => a.seriesId === selectedAppointment.seriesId)
-      .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
-    return `Session ${members.findIndex((a) => a.id === selectedAppointment.id) + 1} of ${members.length}`;
-  }, [selectedAppointment, allAppointments]);
+  const selectedSeries = useMemo(() => appointmentSeries(selectedAppointment, allAppointments ?? []), [selectedAppointment, allAppointments]);
   const selectedAttendance = useMemo(
     () =>
       selectedAppointment
@@ -1502,19 +1496,10 @@ export function ScheduleBookingsView({
         patientMrno={mrnoFor(selectedAppointment?.patientId) ?? null}
         attendance={selectedAttendance}
         requestNotes={selectedAppointment?.requestId ? requestById.get(selectedAppointment.requestId)?.notes ?? null : null}
-        seriesLabel={seriesLabel}
+        seriesLabel={selectedSeries?.label}
         flags={selectedAppointment ? patientFlags(selectedAppointment, flagContext) : []}
         condition={selectedAppointment?.patientId ? flagContext?.conditionByPatient.get(selectedAppointment.patientId) ?? null : null}
-        seriesFollowingCount={
-          selectedAppointment?.seriesId
-            ? (allAppointments ?? []).filter(
-              (a) =>
-                a.seriesId === selectedAppointment.seriesId &&
-                a.scheduledAt >= selectedAppointment.scheduledAt &&
-                isActiveAppointmentStatus(a.status)
-            ).length
-            : undefined
-        }
+        seriesFollowingCount={selectedSeries?.followingCount}
         onCancelSeries={
           selectedAppointment?.seriesId
             ? (appointment) =>
