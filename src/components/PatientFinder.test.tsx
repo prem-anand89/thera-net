@@ -6,7 +6,8 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 const navigate = vi.fn();
 let pathname = '/workspace';
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigate, useRouterState: ({ select }: { select: (s: unknown) => unknown }) => select({ location: { pathname } }) }));
-vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c' }) }));
+// The device's own zone, so "today" is one day here even while India is already on the next.
+vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }) }));
 const at = new Date();
 at.setHours(12, 0, 0, 0);
 vi.mock('@/services', () => ({
