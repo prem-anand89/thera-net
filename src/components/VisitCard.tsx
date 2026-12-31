@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { Pill, PackageThread, TherapistPill, pillSmDue, pillSmOverdue } from '@/components/ui';
+import { useState, type ReactNode } from 'react';
+import { Pill, PackageThread, TherapistPill, pillSmAccent, pillSmDue, pillSmOverdue } from '@/components/ui';
 import { formatAmount, type Paise } from '@/domain/money';
 import { formatDateDM } from '@/domain/fiscalYear';
 import { toLocalDateStr } from '@/domain/schedule';
@@ -15,6 +15,8 @@ import { VisitServicesList, VisitSharesLine, VisitPlacePill, hasServiceDetails }
 import { PAYMENT_CHIP, PartnerCollectedPill, PaymentNote, VisitBillLink } from './visit/VisitPaymentDisplay';
 import { isFullyPartnerCollected } from '@/domain/paymentMethods';
 import { VisitNoteLink, VisitFeedbackLink } from './visit/VisitNotesFeedback';
+import { VisitDetailsSheet } from './visit/VisitDetailsSheet';
+import { missingVisitDetails } from '@/domain/visitDetails';
 import { RowActionsMenu } from './visit/VisitRowActions';
 import { VisitTable, VisitColumnPicker } from './visit/VisitTable';
 import {
@@ -53,7 +55,8 @@ export function CardDetailRow({
   );
 }
 
-function VisitCardDetails({ data, onSplit }: { data: VisitCardData; onSplit?: () => void }) {
+function VisitCardDetails({ data, onSplit, onAddDetails }: { data: VisitCardData; onSplit?: () => void; onAddDetails?: () => void }) {
+  const missing = onAddDetails && data.canEdit && data.canViewNotes ? missingVisitDetails(data) : null;
   const hasSession = Boolean(data.sessionIndex && data.packageTotal);
   const hasDetails =
     data.serviceName ||
@@ -63,6 +66,7 @@ function VisitCardDetails({ data, onSplit }: { data: VisitCardData; onSplit?: ()
     data.treatmentNames.length > 0 ||
     data.notePreview ||
     data.placeLabel ||
+    missing ||
     hasSession;
   if (!hasDetails) return null;
 
@@ -95,6 +99,13 @@ function VisitCardDetails({ data, onSplit }: { data: VisitCardData; onSplit?: ()
       {(data.treatmentNames.length > 0 || data.treatmentNotes) && (
         <CardDetailRow label="Treatments" clamp>
           {treatmentsDisplayText(data.treatmentNames, data.treatmentNotes)}
+        </CardDetailRow>
+      )}
+      {missing && (
+        <CardDetailRow label={missing === 'treatment' ? 'Treatments' : 'Condition'}>
+          <button type="button" className={pillSmAccent} onClick={onAddDetails}>
+            {missing === 'both' ? '+ Condition and treatment' : missing === 'condition' ? '+ Condition' : '+ Treatment'}
+          </button>
         </CardDetailRow>
       )}
       {hasServiceDetails(data.details) && data.details.services.length > 0 ? (
@@ -159,6 +170,7 @@ export function SharedVisitCard({
   canInvoice = true,
   canCollect = canInvoice,
   backTo,
+  onAddDetails,
 }: {
   data: VisitCardData;
   showDate: boolean;
@@ -180,6 +192,8 @@ export function SharedVisitCard({
   /** Recording a payment; defaults to `canInvoice`. A plan without invoicing still collects. */
   canCollect?: boolean;
   backTo?: PatientProfileBackTarget;
+  /** Opens the small sheet for a missing condition or treatment. */
+  onAddDetails?: () => void;
 }) {
   const initials = showPatient
     ? data.patientName
@@ -272,7 +286,7 @@ export function SharedVisitCard({
         </div>
       </div>
 
-      <VisitCardDetails data={data} onSplit={onSplit} />
+      <VisitCardDetails data={data} onSplit={onSplit} onAddDetails={onAddDetails} />
       <PaymentNote data={data} />
 
       {/* One line on a phone (owner, 2026-12-31); it wraps only where a very narrow screen can't hold it. */}
@@ -455,6 +469,7 @@ export function ResponsiveVisitList({
   columnRole?: 'front_desk' | 'clinical';
 }) {
   const { prefs, setPref } = useVisitColumnPrefs(columnRole);
+  const [detailsFor, setDetailsFor] = useState<string | null>(null);
 
   type FlatEntry =
     | { kind: 'visit'; row: VisitCardData; date: string; order: number }
@@ -562,6 +577,7 @@ export function ResponsiveVisitList({
                     canInvoice={canInvoice}
                     canCollect={canCollect}
                     backTo={backTo}
+                    onAddDetails={() => setDetailsFor(row.visitId)}
                   />
                 ))}
                 {group.assisted.map((item) => (
@@ -630,6 +646,7 @@ export function ResponsiveVisitList({
                     canInvoice={canInvoice}
                     canCollect={canCollect}
                     backTo={backTo}
+                    onAddDetails={() => setDetailsFor(row.visitId)}
                   />
                 </div>
               </div>
@@ -665,8 +682,10 @@ export function ResponsiveVisitList({
           showColumnPicker={showColumnPicker}
           assistedRows={assistedRows}
           assistedPlacement={assistedPlacement}
+          onAddDetails={(row) => setDetailsFor(row.visitId)}
         />
       </div>
+      {detailsFor && <VisitDetailsSheet visitId={detailsFor} onClose={() => setDetailsFor(null)} />}
     </>
   );
 }

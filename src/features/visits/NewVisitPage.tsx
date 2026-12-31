@@ -1,3 +1,4 @@
+import { knownConditions } from '@/domain/visitDetails';
 import { noteAwaitingVisit, noteTreatments } from '@/domain/noteForVisit';
 import { treatmentIdsForLabels } from '@/domain/treatmentOptions';
 import { VisitSaveBar } from './VisitSaveBar';
@@ -1068,26 +1069,10 @@ export function NewVisitPage() {
     return `${shortDate} '${String(y).slice(-2)}`;
   }, [visitDate, today, dateHint]);
 
-  const knownConditions = useMemo(() => {
-    const map = new Map<string, string>();
-    const add = (raw: string | undefined | null) => {
-      const trimmed = raw?.trim();
-      if (!trimmed) return;
-      const key = trimmed.toLowerCase();
-      if (!map.has(key)) {
-        map.set(key, trimmed);
-      } else {
-        const existing = map.get(key)!;
-        // Prefer Title Case over ALL-CAPS or weird "ANkle" caps
-        if (/[A-Z]{2,}/.test(existing) && !/[A-Z]{2,}/.test(trimmed)) {
-          map.set(key, trimmed);
-        }
-      }
-    };
-    add(patient?.primaryCondition);
-    (patientVisits ?? []).forEach((v) => add(v.condition));
-    return Array.from(map.values());
-  }, [patient?.primaryCondition, patientVisits]);
+  const conditionsOnFile = useMemo(
+    () => knownConditions([patient?.primaryCondition, ...(patientVisits ?? []).map((v) => v.condition)]),
+    [patient?.primaryCondition, patientVisits]
+  );
 
   const treatmentNameById = useMemo(
     () => new Map((allTreatments ?? treatments).map((t) => [t.id, t.name])),
@@ -2290,106 +2275,96 @@ export function NewVisitPage() {
           </div>
         </div>
 
-        {clinicalHidden && !condition ? (
-          <button
-            type="button"
-            className="text-left text-xs font-medium text-[var(--teal)] hover:underline"
-            onClick={() => setClinicalDetailsExpanded(true)}
-          >
-            + Add condition / treatments (optional)
-          </button>
-        ) : (
-          <div>
-            <span className="mb-1 block text-xs font-medium text-[var(--muted)]">Condition (this visit)</span>
-            {customConditionOpen || (condition && !knownConditions.some((c) => c.toLowerCase() === condition.toLowerCase())) ? (
-              <div className="flex items-center gap-2">
-                <input
-                  className={inputCls}
-                  autoFocus
-                  placeholder="Condition for this visit…"
-                  value={condition}
-                  onChange={(e) => setCondition(e.target.value)}
-                />
-                <button
-                  type="button"
-                  className="text-xs text-[var(--muted)] hover:text-[var(--ink)] shrink-0"
-                  onClick={() => {
-                    setCustomConditionOpen(false);
-                    if (!knownConditions.some((c) => c.toLowerCase() === condition.toLowerCase())) setCondition('');
-                  }}
-                >
-                  Cancel
-                </button>
-              </div>
-            ) : knownConditions.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {knownConditions.map((cond) => {
-                  const isSelected = condition === cond;
-                  return (
-                    <button
-                      type="button"
-                      key={cond}
-                      onClick={() => setCondition(isSelected ? '' : cond)}
-                      aria-pressed={isSelected}
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${isSelected
-                        ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
-                        : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
-                        }`}
-                    >
-                      {isSelected && <span aria-hidden="true">✓</span>}
-                      <span>{cond}</span>
-                    </button>
-                  );
-                })}
-                <button
-                  type="button"
-                  className="inline-flex items-center gap-1 rounded-full border border-dashed border-[var(--border)] px-2.5 py-1 text-xs font-medium text-[var(--teal)] hover:border-[var(--teal)]"
-                  onClick={() => setCustomConditionOpen(true)}
-                >
-                  + Other
-                </button>
-              </div>
-            ) : (
+        <div>
+          <span className="mb-1 block text-xs font-medium text-[var(--muted)]">Condition (this visit)</span>
+          {customConditionOpen || (condition && !conditionsOnFile.some((c) => c.toLowerCase() === condition.toLowerCase())) ? (
+            <div className="flex items-center gap-2">
               <input
                 className={inputCls}
-                placeholder="e.g. Knee Pain"
+                autoFocus
+                placeholder="Condition for this visit…"
                 value={condition}
                 onChange={(e) => setCondition(e.target.value)}
               />
-            )}
-            {conditionJustUpdated ? (
-              <p className="mt-1.5 text-xs text-[var(--muted)]" data-testid="patient-condition-updated">
-                Patient&apos;s condition updated
-              </p>
-            ) : conditionDiffers ? (
-              <p
-                className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--muted)]"
-                data-testid="update-patient-condition-prompt"
-              >
-                <span>
-                  Update {patientFirstName}&apos;s condition to &ldquo;{trimmedCondition}&rdquo;?
-                </span>
-                <button
-                  type="button"
-                  disabled={conditionUpdateBusy}
-                  className="font-medium text-[var(--teal)] hover:underline disabled:opacity-50"
-                  onClick={() => void handleUpdatePatientCondition()}
-                >
-                  {conditionUpdateBusy ? 'Updating…' : 'Yes, update'}
-                </button>
-              </p>
-            ) : null}
-            {clinicalHidden && (
               <button
                 type="button"
-                className="mt-2 text-left text-xs font-medium text-[var(--teal)] hover:underline"
-                onClick={() => setClinicalDetailsExpanded(true)}
+                className="text-xs text-[var(--muted)] hover:text-[var(--ink)] shrink-0"
+                onClick={() => {
+                  setCustomConditionOpen(false);
+                  if (!conditionsOnFile.some((c) => c.toLowerCase() === condition.toLowerCase())) setCondition('');
+                }}
               >
-                + Add treatments (optional)
+                Cancel
               </button>
-            )}
-          </div>
-        )}
+            </div>
+          ) : conditionsOnFile.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {conditionsOnFile.map((cond) => {
+                const isSelected = condition === cond;
+                return (
+                  <button
+                    type="button"
+                    key={cond}
+                    onClick={() => setCondition(isSelected ? '' : cond)}
+                    aria-pressed={isSelected}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${isSelected
+                      ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
+                      }`}
+                  >
+                    {isSelected && <span aria-hidden="true">✓</span>}
+                    <span>{cond}</span>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 rounded-full border border-dashed border-[var(--border)] px-2.5 py-1 text-xs font-medium text-[var(--teal)] hover:border-[var(--teal)]"
+                onClick={() => setCustomConditionOpen(true)}
+              >
+                + Other
+              </button>
+            </div>
+          ) : (
+            <input
+              className={inputCls}
+              placeholder="e.g. Knee Pain"
+              value={condition}
+              onChange={(e) => setCondition(e.target.value)}
+            />
+          )}
+          {conditionJustUpdated ? (
+            <p className="mt-1.5 text-xs text-[var(--muted)]" data-testid="patient-condition-updated">
+              Patient&apos;s condition updated
+            </p>
+          ) : conditionDiffers ? (
+            <p
+              className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--muted)]"
+              data-testid="update-patient-condition-prompt"
+            >
+              <span>
+                Update {patientFirstName}&apos;s condition to &ldquo;{trimmedCondition}&rdquo;?
+              </span>
+              <button
+                type="button"
+                disabled={conditionUpdateBusy}
+                className="font-medium text-[var(--teal)] hover:underline disabled:opacity-50"
+                onClick={() => void handleUpdatePatientCondition()}
+              >
+                {conditionUpdateBusy ? 'Updating…' : 'Yes, update'}
+              </button>
+            </p>
+          ) : null}
+          {clinicalHidden && (
+            <button
+              type="button"
+              className="mt-2 text-left text-xs font-medium text-[var(--teal)] hover:underline"
+              onClick={() => setClinicalDetailsExpanded(true)}
+            >
+              + Add treatments (optional)
+            </button>
+          )}
+        </div>
       </div>
 
       {/* 4. Start note button (quiet clinical bridge at bottom, only when patient selected) */}

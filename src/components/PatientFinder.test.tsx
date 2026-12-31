@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 const navigate = vi.fn();
-vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigate }));
+let pathname = '/workspace';
+vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigate, useRouterState: ({ select }: { select: (s: unknown) => unknown }) => select({ location: { pathname } }) }));
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c' }) }));
 const at = new Date();
 at.setHours(12, 0, 0, 0);
@@ -54,7 +55,7 @@ describe('PatientFinder', () => {
     fireEvent.submit(box.closest('form')!);
     expect(navigate).not.toHaveBeenCalled(); // two people match, so Enter picks nobody
     fireEvent.click(screen.getByRole('button', { name: /Asha Rao/ }));
-    expect(navigate).toHaveBeenCalledWith({ to: '/patients/$patientId', params: { patientId: 'p1' } });
+    expect(navigate).toHaveBeenCalledWith({ to: '/patients/$patientId', params: { patientId: 'p1' }, search: { from: '/workspace' } });
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
@@ -70,5 +71,16 @@ describe('PatientFinder', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Find a patient' }));
     expect(await screen.findByText("Today's patients")).toBeInTheDocument();
     expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['MeeraAJ-3', 'Asha Rao9000012345AJ-1']);
+  });
+
+  it("goes back to the screen the search was opened on, else to the patients list", async () => {
+    for (const [at, search] of [['/schedule', { from: '/schedule' }], ['/numbers', {}]] as const) {
+      pathname = at;
+      render(<PatientFinder look="icon" />);
+      fireEvent.click(screen.getByRole('button', { name: 'Find a patient' }));
+      fireEvent.click(await screen.findByRole('button', { name: /Meera/ }));
+      expect(navigate).toHaveBeenLastCalledWith({ to: '/patients/$patientId', params: { patientId: 'p3' }, search });
+      cleanup();
+    }
   });
 });

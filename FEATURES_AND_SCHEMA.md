@@ -31,7 +31,7 @@ TheraNet is an offline-first visit ledger, revenue-split tracker, and invoice bo
   - Fully offline-supported via collision retry loop
   - Prefix configurable per clinic in Settings (defaults to 'W')
 - **Visit entry** with catalog price autofill. The New Visit form (`NewVisitPage.tsx`) is three cards:
-  **Visit** (date, therapist, condition/treatments — collapsed for front desk), **Services**, **Payment**.
+  **Visit** (date, therapist, condition; treatments sit behind a link for front desk), **Services**, **Payment**.
   - **Change patient** (`requestChangePatient` / `clearPatient`): clears everything that belongs to the patient (condition,
     notes, treatments, discount, payment choice, note and reference, split rows, repeat days), so nothing written for one
     patient is ever saved on another. Date, therapist and services stay. When something had been typed or chosen it asks
@@ -175,6 +175,7 @@ TheraNet is an offline-first visit ledger, revenue-split tracker, and invoice bo
 - **Reference panel** showing patient's last visit (with its place badge `OP` / `Home` / `IP` and IP billing mode `IP Bill` / `Logged`), department-scoped patient balance due (`patientDue` ignores un-invoiced IP stay charges and hospital-billed IP visits), and department-scoped open-package progress
  
 #### Edit Visit
+- **Missing condition or treatment** (`VisitDetailsSheet.tsx`, `domain/visitDetails.ts`): a visit logged without them (often by the front desk) shows a small teal button in Workspace and Ledger: "+ Condition and treatment", "+ Condition" or "+ Treatment" on the phone card, in the empty column on a computer, "+ Details" under Actions on an upright iPad. Only for someone who may edit the visit and read notes, so not the front desk. The sheet holds the two things only: the condition from the patient's file or earlier visits is already picked, "Same as last visit" copies the treatments, and it also works on a billed visit. No reminder counts these: reminders are for notes only (owner, 2026-12-31).
 - Editable fields: condition, treatment notes, and (while not yet invoiced) bill amount, therapist, and date
 - **Clinical fields** remain editable after invoicing; only billing locks
 - **Scoped access** — therapists can edit only their own visits; admins can edit any visit
@@ -204,6 +205,8 @@ TheraNet is an offline-first visit ledger, revenue-split tracker, and invoice bo
 - **Quick actions** — take payment / issue invoice / split revenue / delete directly from each visit row's kebab menu; "Log visit" from a Packages row resumes the right package
 
 #### Ledger & History
+- **Arrived row on a phone** (`TodayAppointments`, owner 2026-12-31): two lines, the time (and Walk-in, condition, flags) above the name, and one line of buttons, "+ Note" (or "Draft") and "Complete". Undo is a button only on computers; on phones and iPads tap the name, the appointment panel has "Undo arrived".
+- **Find a patient** (`PatientFinder`): the patient page it opens goes back to the screen the search was opened on (Workspace, Schedule or Ledger), else to the patients list.
 - **Dense table view** with patient enrichment (last visit + count, treatment, condition, bill amount)
 - **Multi-tab interface** (`/ledger` with sub-tabs `visits`, `patients`, `invoices`, `daybook`, `credits`; `/patients` redirects to `/ledger?tab=patients`):
   - **Department scoping (`useDepartment()`):** Tabs are scoped to the active department selected in the header switch (OP | Home care | IP), marked with the prominent `DepartmentPill` in the tab header row.

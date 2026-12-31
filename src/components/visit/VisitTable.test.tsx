@@ -113,3 +113,46 @@ describe('VisitTable action pills', () => {
     expect(screen.getByRole('link', { name: '+ Session note' })).toBeInTheDocument();
   });
 });
+
+describe('VisitTable missing condition or treatment', () => {
+  const show = (over: Partial<VisitCardData>, onAddDetails = vi.fn()) => {
+    render(
+      <VisitTable
+        rows={[row({ condition: null, treatmentNotes: null, canViewNotes: true, canEdit: true, ...over })]}
+        showDate
+        showPatient
+        columnPrefs={columnPrefs}
+        onColumnPrefsChange={() => {}}
+        onInvoice={() => {}}
+        onDelete={() => {}}
+        canInvoice
+        onAddDetails={onAddDetails}
+      />
+    );
+    return onAddDetails;
+  };
+
+  it('offers each one in its own column', () => {
+    const open = show({});
+    fireEvent.click(screen.getByRole('button', { name: '+ Condition for Test Patient' }));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: '+ Treatment for Test Patient' })).toBeInTheDocument();
+  });
+
+  it('offers only what is missing, and nothing on a complete visit', () => {
+    show({ condition: 'Knee pain' });
+    expect(screen.queryByRole('button', { name: /^\+ Condition/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /^\+ Treatment/ })).toBeInTheDocument();
+    cleanup();
+    show({ condition: 'Knee pain', treatmentNotes: 'FM' });
+    expect(screen.queryByRole('button', { name: /^\+ (Condition|Treatment|Details)/ })).toBeNull();
+  });
+
+  it('offers nothing to the front desk or to someone who may not change the visit', () => {
+    show({ canViewNotes: false });
+    expect(screen.queryByRole('button', { name: /^\+ (Condition|Treatment|Details)/ })).toBeNull();
+    cleanup();
+    show({ canEdit: false });
+    expect(screen.queryByRole('button', { name: /^\+ (Condition|Treatment|Details)/ })).toBeNull();
+  });
+});

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from '@tanstack/react-router';
+import { useNavigate, useRouterState } from '@tanstack/react-router';
+import type { PatientProfileBackTarget } from '@/app/router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useClinic } from '@/app/clinicContext';
 import { repos } from '@/services';
@@ -12,6 +13,7 @@ import { findPatients } from '@/domain/patientSearch';
 import type { Patient } from '@/domain/types';
 
 const LIMIT = 8;
+const BACK_TO: readonly PatientProfileBackTarget[] = ['/workspace', '/schedule', '/ledger'];
 
 function SearchIcon() {
   return (
@@ -59,6 +61,8 @@ export function PatientFinder({ look }: { look: 'icon' | 'phone' }) {
 function FinderSheet({ onClose }: { onClose: () => void }) {
   const clinic = useClinic();
   const navigate = useNavigate();
+  // The patient's page goes back to the screen the search was opened on.
+  const from = useRouterState({ select: (s) => BACK_TO.find((p) => s.location.pathname.startsWith(p)) });
   const [query, setQuery] = useState('');
   const patients = useLiveQuery(() => repos.patients.list(clinic.id), [clinic.id]);
   // Who is most likely meant before a letter is typed: everyone booked or seen today, by time.
@@ -85,7 +89,7 @@ function FinderSheet({ onClose }: { onClose: () => void }) {
 
   function go(patientId: string) {
     onClose();
-    void navigate({ to: '/patients/$patientId', params: { patientId } });
+    void navigate({ to: '/patients/$patientId', params: { patientId }, search: from ? { from } : {} });
   }
 
   // From the top and one size throughout: a phone's keyboard comes up from the bottom, and nothing moves while typing.

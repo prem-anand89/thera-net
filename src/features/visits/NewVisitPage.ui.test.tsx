@@ -680,6 +680,16 @@ describe('NewVisitPage — front desk does not see Treatments', () => {
   });
 });
 
+describe('NewVisitPage — front desk is asked for the condition when none is on file', () => {
+  it('shows the Condition field, without a button to open it first', () => {
+    mockRole = 'front_desk';
+    render(<NewVisitPage />);
+    expect(screen.getByPlaceholderText('e.g. Knee Pain')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Treatment A' })).toBeNull();
+    expect(screen.getByRole('button', { name: '+ Add treatments (optional)' })).toBeInTheDocument();
+  });
+});
+
 describe('NewVisitPage — the monthly visit limit', () => {
   const starter = (visitsThisMonth: number) => ({ tier: 'lite', enforcementEnabled: true, planPending: false, visitCapPerMonth: 50, visitsThisMonth });
 
