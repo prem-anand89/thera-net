@@ -6,7 +6,11 @@ create table platform_admin.clinic_contacts (
   clinic_id uuid primary key references public.clinics (id) on delete cascade,
   whatsapp_at timestamptz,
   follow_up_on date,
-  follow_up_note text check (char_length(follow_up_note) <= 500)
+  follow_up_note text check (char_length(follow_up_note) <= 500),
+  -- When the day was chosen: what the clinic asks for after that is news, and shows at once.
+  follow_up_set_at timestamptz,
+  -- Set by itself after a message: the clinic is off the list until then, and comes back only if there is still a reason.
+  follow_up_auto boolean not null default false
 );
 /** A clinic's admin opened the list of plans. At most one an hour, kept 90 days. */
 create table platform_admin.plan_looks (
@@ -39,7 +43,7 @@ begin
       'email', (select jsonb_build_object('at', coalesce(m.emailed_at, m.created_at),
                   'state', case when m.emailed_at is not null then coalesce(m.outcome, 'sent') when m.attempts > 0 then 'failing' else 'waiting' end)
                   from platform_admin.messages m where m.clinic_id = c.id order by m.created_at desc limit 1),
-      'followUpOn', k.follow_up_on, 'followUpNote', k.follow_up_note)), '[]')
+      'followUpOn', k.follow_up_on, 'followUpNote', k.follow_up_note, 'followUpSetAt', k.follow_up_set_at, 'followUpAuto', coalesce(k.follow_up_auto, false))), '[]')
       from public.clinics c
       left join platform_admin.clinic_contacts k on k.clinic_id = c.id
       cross join lateral (select (now() at time zone c.timezone)::date as d) t
@@ -73,17 +77,20 @@ begin
 end $$;
 
 /** The day to come back to a clinic; null takes it off. A note is kept in the history too. */
-create function public.admin_set_follow_up(p_clinic uuid, p_on date, p_note text default null) returns void
+create function public.admin_set_follow_up(p_clinic uuid, p_on date, p_note text default null, p_auto boolean default false) returns void
 language plpgsql security definer set search_path to '' as $$
 declare
   v_note text := nullif(left(trim(p_note), 500), '');
   v_before text;
 begin
   perform platform_admin.assert_owner();
-  if p_on < platform_admin.today() then raise exception 'Choose a later day.'; end if;
+  -- A day's room: where the owner is, it may still be yesterday.
+  if p_on < platform_admin.today() - 1 then raise exception 'Choose a later day.'; end if;
   select follow_up_note into v_before from platform_admin.clinic_contacts where clinic_id = p_clinic;
-  insert into platform_admin.clinic_contacts (clinic_id, follow_up_on, follow_up_note) values (p_clinic, p_on, v_note)
-  on conflict (clinic_id) do update set follow_up_on = excluded.follow_up_on, follow_up_note = excluded.follow_up_note;
+  insert into platform_admin.clinic_contacts (clinic_id, follow_up_on, follow_up_note, follow_up_set_at, follow_up_auto)
+    values (p_clinic, p_on, v_note, case when p_on is not null then now() end, p_on is not null and coalesce(p_auto, false))
+  on conflict (clinic_id) do update set follow_up_on = excluded.follow_up_on, follow_up_note = excluded.follow_up_note,
+    follow_up_set_at = excluded.follow_up_set_at, follow_up_auto = excluded.follow_up_auto;
   if v_note is distinct from v_before and v_note is not null then perform platform_admin.log_action(p_clinic, 'note', '{}', v_note); end if;
 end $$;
 
@@ -97,6 +104,6 @@ begin
   insert into platform_admin.plan_looks (clinic_id) values (p_clinic);
 end $$;
 
-revoke all on function public.admin_clinic_activity(), public.admin_clinic_weeks(uuid), public.admin_note_whatsapp(uuid), public.admin_set_follow_up(uuid, date, text), public.note_plan_look(uuid) from public, anon;
-grant execute on function public.admin_clinic_activity(), public.admin_clinic_weeks(uuid), public.admin_note_whatsapp(uuid), public.admin_set_follow_up(uuid, date, text), public.note_plan_look(uuid) to authenticated;
+revoke all on function public.admin_clinic_activity(), public.admin_clinic_weeks(uuid), public.admin_note_whatsapp(uuid), public.admin_set_follow_up(uuid, date, text, boolean), public.note_plan_look(uuid) from public, anon;
+grant execute on function public.admin_clinic_activity(), public.admin_clinic_weeks(uuid), public.admin_note_whatsapp(uuid), public.admin_set_follow_up(uuid, date, text, boolean), public.note_plan_look(uuid) to authenticated;
 notify pgrst, 'reload schema';

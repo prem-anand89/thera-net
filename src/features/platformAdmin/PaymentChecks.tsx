@@ -5,7 +5,6 @@ import { PLAN_TIER_LABELS } from '@/domain/plans';
 import { ago } from './clinicStage';
 import { platformAdminService, type PaymentCheck } from '@/services/platformAdminService';
 
-
 const spaced = (reference: string) => reference.replace(/(\d{4})(?=\d)/g, '$1 ');
 
 /** Clinics that pressed "I have paid", each with the owner's two answers. Nothing when there are none. */

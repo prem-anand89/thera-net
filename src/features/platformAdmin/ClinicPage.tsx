@@ -240,8 +240,9 @@ export function ClinicPage({ clinic: c, checks, now, onBack, onChanged, onSpoke,
   const contact = detail?.admins.find((a) => a.contact)?.userId ?? null;
 
   const spoke = lastContact(c);
-  const later = c.activity?.followUpOn ?? null;
   const today = toLocalDateStr(new Date(now));
+  const auto = c.activity?.followUpAuto ?? false;
+  const later = c.activity?.followUpOn && (!auto || c.activity.followUpOn > today) ? c.activity.followUpOn : null;
   const addNote = (
     <form
       className="flex gap-2"
@@ -318,7 +319,7 @@ export function ClinicPage({ clinic: c, checks, now, onBack, onChanged, onSpoke,
             <dt className="text-xs text-[var(--muted)]">Last contacted</dt>
             <dd className={`text-sm font-semibold ${spoke?.failed ? 'text-[var(--amber-strong)]' : 'text-[var(--ink)]'}`}>{contactLine(c, now)}</dd>
             <dd className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]">
-              {later ? `Follow up ${later <= today ? 'today' : formatDateDMY(later)}` : 'No follow-up date'}
+              {!later ? 'No follow-up date' : auto ? `Off your to-do list until ${formatDateDMY(later)}` : `Follow up ${later <= today ? 'today' : formatDateDMY(later)}`}
               <button type="button" className={pillSmNeutral} onClick={() => onLater(c)}>
                 {later ? 'Change' : 'Set a date'}
               </button>

@@ -529,7 +529,7 @@ describe('who needs the owner, and who uses it now', () => {
     const card = within(screen.getByRole('region', { name: 'Not using TheraNet' }));
     fireEvent.click(card.getByRole('button', { name: /Not started/ }));
     expect(screen.getByRole('button', { name: /^Not started/, pressed: true })).toBeInTheDocument();
-    expect(screen.getByText(/send a warning after 3 months, then delete it 30 days later/)).toBeInTheDocument();
+    expect(screen.getByText(/send a warning after 3 months on Starter, then delete it 30 days later/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Email all/ }));
     expect(await screen.findByLabelText('Send to')).toHaveValue('stuck');
     expect(screen.getByLabelText('Subject')).toHaveValue('Can we help you set up {clinic}?');
@@ -559,7 +559,7 @@ describe('who needs the owner, and who uses it now', () => {
     await home();
     fireEvent.click(within(screen.getByRole('region', { name: 'To do' })).getByRole('button', { name: 'Email' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Send' }));
-    await waitFor(() => expect(calls('admin_set_follow_up')).toEqual([{ p_clinic: 'c1', p_on: expect.any(String), p_note: null }]));
+    await waitFor(() => expect(calls('admin_set_follow_up')).toEqual([{ p_clinic: 'c1', p_on: expect.any(String), p_note: null, p_auto: true }]));
     const [{ p_on }] = calls('admin_set_follow_up') as [{ p_on: string }];
     expect(Math.round((Date.parse(p_on) - Date.parse(new Date().toLocaleDateString('en-CA'))) / 86_400_000)).toBe(3);
     fireEvent.click(await screen.findByRole('button', { name: 'Change date' }));

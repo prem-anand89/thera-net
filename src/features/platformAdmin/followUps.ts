@@ -43,7 +43,8 @@ function why(c: AdminClinic, now: number): { group: TodoGroup; line: string } | 
     return { group: 'money', line: c.daysLeft < 0 ? `${PLAN_TIER_LABELS[c.tier]} ended ${formatDateDMY(c.paidUntil!)}` : c.daysLeft === 0 ? 'Plan ends today' : `Plan ends in ${c.daysLeft} ${c.daysLeft === 1 ? 'day' : 'days'}` };
   }
   const a = c.activity;
-  if (a?.followUpOn && a.followUpOn <= todayOf(now)) {
+  // A day set by itself only keeps a clinic off the list; one the owner picked is a reason of its own.
+  if (a?.followUpOn && !a.followUpAuto && a.followUpOn <= todayOf(now)) {
     const step = c.visits === 0 ? nextStep(c) : null;
     return { group: 'again', line: step ? `${STEP_LABELS[step]}, joined ${ago(c.joinedAt, now)}` : `Last visit ${ago(c.lastVisitSavedAt, now)}` };
   }
@@ -64,9 +65,15 @@ export function todo(c: AdminClinic, now: number): { group: TodoGroup; line: str
   const reason = why(c, now);
   const later = c.activity?.followUpOn ? c.activity.followUpOn > todayOf(now) : false;
   if (!reason || !later) return reason;
-  const news = [...c.requests.map((r) => r.createdAt), c.activity?.planLookedAt].filter((x): x is string => Boolean(x));
-  const spoke = lastContact(c)?.at;
-  return spoke && news.some((at) => Date.parse(at) > Date.parse(spoke)) ? reason : null;
+  const since = Date.parse(c.activity?.followUpSetAt ?? '') || 0;
+  const ends = c.mark === 'normal' && c.paidUntil ? Date.parse(`${c.paidUntil}T00:00:00`) : null;
+  const news = [
+    ...c.requests.map((r) => Date.parse(r.createdAt)),
+    ...(c.activity?.planLookedAt ? [Date.parse(c.activity.planLookedAt)] : []),
+    // Its last week has begun, or the plan has run out.
+    ...(ends === null ? [] : [ends - 7 * 86_400_000, ends + 86_400_000]),
+  ];
+  return news.some((at) => at > since && at <= now) ? reason : null;
 }
 
 /** When a clinic comes back after a message: three days for a request, the day before its plan ends, otherwise a week. */

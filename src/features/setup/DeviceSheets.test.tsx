@@ -14,6 +14,7 @@ vi.mock('@/features/notifications/pushSubscription', () => ({ pushState: async (
 vi.mock('@/app/device', () => ({ isAppleTouch: () => put.apple, isHandheld: () => true }));
 vi.mock('@/app/useInstallPrompt', () => ({ useInstallWindow: () => put.window, isInstalled: () => false }));
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1' }) }));
+vi.mock('@/app/useEntitlements', () => ({ useEntitlements: () => ({ can: () => false }) }));
 vi.mock('@/services', () => ({ repos: { catalog: { list: async () => [{ id: 's1', name: 'Physiotherapy', basePricePaise: 80000, active: true }] } } }));
 vi.mock('@tanstack/react-router', () => ({ Link: ({ children, to }: { children: React.ReactNode; to: string }) => <a href={to}>{children}</a> }));
 
@@ -100,6 +101,7 @@ describe('the practice visit', () => {
     fireEvent.click(save);
     expect(screen.getByText('The amount stays due until you collect it.')).toBeInTheDocument();
     expect(screen.getByText('This was only practice. Nothing was saved.')).toBeInTheDocument();
+    expect(screen.getByText('From there you write the note.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Log a real visit' })).toHaveAttribute('href', '/visits/new');
     expect(onTried).toHaveBeenCalledOnce();
   });

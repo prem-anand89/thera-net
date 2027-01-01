@@ -5,6 +5,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 
 const invoke = vi.fn(async (..._: unknown[]) => ({ error: null as Error | null }));
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1', name: 'City Clinic' }) }));
+let bills = false;
+vi.mock('@/app/useEntitlements', () => ({ useEntitlements: () => ({ planPending: false, can: () => bills }) }));
 vi.mock('@/app/useSession', () => ({ useSession: () => ({ session: { user: { id: 'u1', email: 'a@example.com', user_metadata: {} } } }) }));
 vi.mock('@/lib/supabase', () => ({ getSupabase: () => ({ functions: { invoke } }) }));
 
@@ -49,6 +51,15 @@ describe('Help', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
     expect(screen.getByRole('textbox')).toHaveValue('It stopped');
     expect(invoke.mock.calls[0][1]).toMatchObject({ body: { category: 'bug' } });
+  });
+
+  it('says which plan a guide is for, only to a clinic without it', () => {
+    const { unmount } = render(<HelpFeedbackDialog isOpen onClose={() => {}} />);
+    expect(screen.getAllByText('Included from the Solo plan.').length).toBe(GUIDES.filter((g) => g.needs).length);
+    unmount();
+    bills = true;
+    render(<HelpFeedbackDialog isOpen onClose={() => {}} />);
+    expect(screen.queryByText(/^Included from/)).toBeNull();
   });
 
   it('offers WhatsApp only once there is a number for it', () => {

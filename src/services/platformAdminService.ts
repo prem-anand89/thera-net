@@ -104,6 +104,10 @@ export interface ClinicActivity {
   /** The day to come back to it (YYYY-MM-DD). */
   followUpOn: string | null;
   followUpNote: string | null;
+  /** When that day was chosen. */
+  followUpSetAt: string | null;
+  /** Set by itself after a message, not picked by the owner. */
+  followUpAuto: boolean;
 }
 
 export interface AdminClinicDetail {
@@ -296,7 +300,7 @@ export const platformAdminService = {
   clinicWeeks: (id: UUID) => call<{ from: string; visits: number }[]>('admin_clinic_weeks', { p_clinic: id }),
   noteWhatsApp: (id: UUID) => call<void>('admin_note_whatsapp', { p_clinic: id }),
   /** `on` null takes the day off. */
-  setFollowUp: (id: UUID, on: string | null, note: string | null) => call<void>('admin_set_follow_up', { p_clinic: id, p_on: on, p_note: note }),
+  setFollowUp: (id: UUID, on: string | null, note: string | null, auto = false) => call<void>('admin_set_follow_up', { p_clinic: id, p_on: on, p_note: note, p_auto: auto }),
   clinicMoney: (id: UUID) => call<ClinicMoney>('admin_clinic_money', { p_clinic: id }),
   paymentQuote: (id: UUID, tier: PaidTier, period: PayPeriod, paidOn: string) => call<PaymentQuote>('admin_payment_quote', { p_clinic: id, p_tier: tier, p_period: period, p_paid_on: paidOn }),
   recordPayment: (clinic: UUID, p: NewPayment) =>

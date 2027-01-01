@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useClinic } from '@/app/clinicContext';
+import { useEntitlements } from '@/app/useEntitlements';
 import { btnPrimary, btnSecondary, Field, inputCls, Pill, segBtn, segGroup, SheetDialog } from '@/components/ui';
 import { formatAmount } from '@/domain/money';
 import { repos } from '@/services';
@@ -12,6 +13,7 @@ import { repos } from '@/services';
  */
 export function PracticeVisitSheet({ onClose, onTried }: { onClose: () => void; onTried: () => void }) {
   const clinic = useClinic();
+  const bills = useEntitlements(clinic.id).can('invoicing');
   const catalog = useLiveQuery(() => repos.catalog.list(clinic.id), [clinic.id]);
   const services = (catalog ?? []).filter((s) => s.active !== false);
   const [picked, setPicked] = useState('');
@@ -68,7 +70,7 @@ export function PracticeVisitSheet({ onClose, onTried }: { onClose: () => void; 
           <ul className="list-disc space-y-1.5 pl-5 text-sm text-[var(--ink)]">
             <li>The visit is on your Workspace, under today’s visits.</li>
             {charges && <li>{paid ? 'The payment is counted in the day’s collection.' : 'The amount stays due until you collect it.'}</li>}
-            <li>From there you write the note{charges && ' and give the bill'}.</li>
+            <li>From there you write the note{charges && bills && ' and give the bill'}.</li>
           </ul>
           <p className="text-xs text-[var(--muted)]">This was only practice. Nothing was saved.</p>
         </div>

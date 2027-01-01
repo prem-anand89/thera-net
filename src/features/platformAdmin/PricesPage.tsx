@@ -6,7 +6,6 @@ import { officeLogins, type TierNumbers } from '@/domain/planNumbers';
 import { PLAN_TIER_LABELS } from '@/domain/plans';
 import { ago } from './clinicStage';
 import { platformAdminService, type AdminPrices } from '@/services/platformAdminService';
-
 import { changedPlans, changeDays, changeNotes, changesBetween, FIELDS, hasField, listOn, readForm, TIERS, toForm, type Change, type FieldKey, type PriceForm, type PriceList } from './priceChange';
 
 const dayAfter = (day: string, n = 1) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);

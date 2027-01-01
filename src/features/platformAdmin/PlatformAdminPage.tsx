@@ -116,7 +116,7 @@ export function PlatformAdminPage() {
     const on = todo(c, now) ? comesBackOn(c, now) : null;
     setSaid({ clinic: c, text, on });
     try {
-      if (on) await platformAdminService.setFollowUp(c.id, on, c.activity?.followUpNote ?? null);
+      if (on) await platformAdminService.setFollowUp(c.id, on, c.activity?.followUpNote ?? null, true);
     } catch {
       if (live.current) setSaid({ clinic: c, text, on: null });
     }
@@ -203,7 +203,7 @@ export function PlatformAdminPage() {
         <div role="status" className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-20 mx-auto flex max-w-xl flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm shadow-lg">
           <span className="min-w-0 flex-1 basis-52 text-[var(--ink)]">
             <span className="font-semibold">{said.text}</span>
-            {said.on && ` ${said.clinic.name} comes back to your to-do list on ${formatDateDM(said.on)}.`}
+            {said.on && ` ${said.clinic.name} is off your to-do list until ${formatDateDM(said.on)}.`}
           </span>
           <span className="flex gap-2">
             {said.on && (

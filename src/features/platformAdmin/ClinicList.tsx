@@ -77,7 +77,7 @@ const MAIN: ClinicGroup[] = ['all', 'active', 'stuck', 'quiet', 'notPaying'];
 
 /** What can be done for clinics nobody uses, said above their list. The server decides each step (`admin_quiet`, `has_records`). */
 const UNUSED_HELP: Partial<Record<ListView['group'], string>> = {
-  stuck: 'With no records: open the clinic to send a warning after 3 months, then delete it 30 days later. With records, such as a patient or an appointment, it can only be archived.',
+  stuck: 'With no records: open the clinic to send a warning after 3 months on Starter, then delete it 30 days later. With records, such as a patient or an appointment, it can only be archived, after 6 months without use.',
   quiet: 'They have patient records, so they are never deleted from here. After 6 months without use, open the clinic to archive it. It comes back by itself when used again.',
 };
 
@@ -152,7 +152,7 @@ export function ClinicList({ clinics, now, view, onView, onOpen, onEmailAll, peo
               {shown.map((c) => {
                 const need = attention(c);
                 const spoke = lastContact(c);
-                const later = c.activity?.followUpOn && c.activity.followUpOn > today ? c.activity.followUpOn : null;
+                const later = c.activity?.followUpOn && !c.activity.followUpAuto && c.activity.followUpOn > today ? c.activity.followUpOn : null;
                 return (
                   <li key={c.id}>
                     <button type="button" onClick={() => onOpen(c.id)} className={`flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-[var(--teal-mist)] ${COLS}`}>

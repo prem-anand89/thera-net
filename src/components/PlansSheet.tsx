@@ -43,7 +43,8 @@ export function PlansSheet({ open, onClose }: { open: boolean; onClose: () => vo
   return open ? <Plans onClose={onClose} /> : null;
 }
 
-const KEEPS = 4;
+/** Lines of a plan shown before "more". */
+const FIRST_LINES = 4;
 
 function Plans({ onClose }: { onClose: () => void }) {
   const clinic = useClinic();
@@ -56,6 +57,7 @@ function Plans({ onClose }: { onClose: () => void }) {
   const hasMonthly = choices.some((c) => c.monthly);
   const [yearly, setYearly] = useState(true);
   const byYear = yearly && hasYearly;
+  const [full, setFull] = useState<PlanChoice['tier'][]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => void planRequestService.noteLook(clinic.id), [clinic.id]);
@@ -92,7 +94,7 @@ function Plans({ onClose }: { onClose: () => void }) {
     >
       <div className="space-y-3">
         <p className="text-sm text-[var(--muted)]">
-          You are on {PLAN_TIER_LABELS[tier]}. Choosing a plan opens how to pay; nothing changes until you have paid.
+          You are on {PLAN_TIER_LABELS[tier]}. Choosing a plan opens its payment page; nothing changes until you have paid.
         </p>
         {hasYearly && hasMonthly && (
           <div role="group" aria-label="Billing" className={segGroup}>
@@ -120,11 +122,15 @@ function Plans({ onClose }: { onClose: () => void }) {
                   </p>
                 )}
                 <ul className="flex-1 list-disc space-y-1 pl-4 text-xs text-[var(--muted)]">
-                  {c.adds.slice(0, KEEPS).map((line) => (
+                  {(full.includes(c.tier) ? c.adds : c.adds.slice(0, FIRST_LINES)).map((line) => (
                     <li key={line}>{line}</li>
                   ))}
-                  {c.adds.length > KEEPS && <li>{c.adds.length - KEEPS} more, listed in Settings, Account</li>}
                 </ul>
+                {c.adds.length > FIRST_LINES && !full.includes(c.tier) && (
+                  <button type="button" className="min-h-9 self-start text-xs font-medium text-[var(--teal)]" aria-label={`Show ${c.adds.length - FIRST_LINES} more in ${name}`} onClick={() => setFull((f) => [...f, c.tier])}>
+                    Show {c.adds.length - FIRST_LINES} more
+                  </button>
+                )}
                 <button type="button" className={`${c.fits ? btnPrimary : btnSecondary} w-full`} disabled={busy} onClick={() => void choose(c)}>
                   Choose {name}
                 </button>
@@ -132,6 +138,7 @@ function Plans({ onClose }: { onClose: () => void }) {
             );
           })}
         </ul>
+        {(hasYearly || hasMonthly) && <p className="text-xs text-[var(--muted)]">The payment page shows your exact amount. It is less when part of your present plan is unused, or for a second clinic.</p>}
       </div>
     </SheetDialog>
   );

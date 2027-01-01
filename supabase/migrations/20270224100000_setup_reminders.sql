@@ -102,6 +102,7 @@ create table platform_admin.setup_alerts (
   clinic_id uuid primary key references public.clinics (id) on delete cascade,
   sent_at timestamptz not null default now()
 );
+alter table platform_admin.setup_alerts enable row level security;
 revoke all on platform_admin.setup_alerts from public, anon, authenticated, service_role;
 
 -- Once per clinic, from the day after joining, between 10 am and 6 pm there, and only where an admin has alerts on. Three days
@@ -122,7 +123,7 @@ begin
      where k.onboarding_completed_at + interval '1 day' between greatest(v_on, p_now - interval '3 days') and p_now
        and coalesce(f.billing_mark, 'normal') <> 'test' and f.archived_at is null
        and extract(hour from p_now at time zone k.timezone) between 10 and 17
-       and not exists (select 1 from public.visits v where v.clinic_id = k.id)
+       and not exists (select 1 from public.visits v where v.clinic_id = k.id and not v.deleted)
        and exists (select 1 from public.clinic_members m join public.push_subscriptions s on s.user_id = m.user_id where m.clinic_id = k.id and m.role = 'admin')
     on conflict do nothing
     returning clinic_id

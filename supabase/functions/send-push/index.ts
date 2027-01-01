@@ -246,7 +246,7 @@ async function resolveRecipients(req: SendRequest, tz: string, now: Date): Promi
 
   if (req.kind === 'setup_reminder') {
     // The database decides when; a visit logged since then means there is nothing to remind of.
-    const { data: visit } = await admin.from('visits').select('id').eq('clinic_id', req.clinic_id).limit(1);
+    const { data: visit } = await admin.from('visits').select('id').eq('clinic_id', req.clinic_id).eq('deleted', false).limit(1);
     if (!visit || visit.length > 0) return NOTHING;
     const { data: admins } = await admin.from('clinic_members').select('user_id').eq('clinic_id', req.clinic_id).eq('role', 'admin');
     return { userIds: (admins ?? []).map((m) => m.user_id as string), sameDay: false, build: () => buildSetupReminderPayload() };

@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { useClinic } from '@/app/clinicContext';
+import { useEntitlements } from '@/app/useEntitlements';
 import { useSession } from '@/app/useSession';
 import { findGuides } from '@/components/helpGuides';
 import type { HelpView } from '@/components/help';
 import { Steps } from '@/components/Steps';
 import { btnPrimary, btnSecondary, Field, inputCls, pillAccent, pillNeutral, SheetDialog } from '@/components/ui';
+import { minimumTierFor, PLAN_TIER_LABELS } from '@/domain/plans';
 import { toFriendlyMessage } from '@/lib/errors';
 import { getSupabase } from '@/lib/supabase';
 import { SUPPORT_WHATSAPP } from '@/lib/website';
@@ -28,6 +30,7 @@ export function HelpFeedbackDialog({ isOpen, onClose, start = 'menu' }: { isOpen
 function Help({ onClose, start }: { onClose: () => void; start: HelpView }) {
   const { session } = useSession();
   const clinic = useClinic();
+  const plan = useEntitlements(clinic.id);
   const [view, setView] = useState<View>(start);
   const [find, setFind] = useState('');
   const [message, setMessage] = useState('');
@@ -115,6 +118,9 @@ function Help({ onClose, start }: { onClose: () => void; start: HelpView }) {
                 <summary className="flex min-h-11 cursor-pointer items-center px-3.5 py-2 text-sm font-medium text-[var(--ink)]">{g.title}</summary>
                 <div className="px-3.5 pb-4">
                   <Steps items={g.steps} />
+                  {g.needs && !plan.planPending && !plan.can(g.needs) && (
+                    <p className="mt-3 text-xs text-[var(--muted)]">Included from the {PLAN_TIER_LABELS[minimumTierFor(g.needs)]} plan.</p>
+                  )}
                 </div>
               </details>
             </li>
