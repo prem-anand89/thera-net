@@ -85,7 +85,7 @@ describe('automatic emails', () => {
   const email = { kind: 'welcome', on: false, subject: 'Welcome, {clinic}', body: 'Hi {name}', sent: 0 };
   beforeEach(() => {
     rpc.mockImplementation(async (fn: string) => {
-      if (fn === 'admin_auto_emails') return { data: [email, { ...email, kind: 'upgrade', on: true, subject: 'Pay', body: '{paylink}', sent: 2 }], error: null };
+      if (fn === 'admin_auto_emails') return { data: [email, { ...email, kind: 'upgrade', on: true, subject: 'Pay', body: '{paylink}', sent: 2 }, { ...email, kind: 'alert', subject: 'Ready?', body: 'Log one.' }, { ...email, kind: 'call', body: 'Left: {pending}' }], error: null };
       if (fn === 'admin_audience') return { data: { people: [], stopped: 0 }, error: null };
       return { data: [], error: null };
     });
@@ -105,6 +105,19 @@ describe('automatic emails', () => {
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Finish your upgrade' })).toBeEnabled());
     fireEvent.click(screen.getByRole('switch', { name: 'Finish your upgrade' }));
     await waitFor(() => expect(calls('admin_save_auto_email')[1]).toMatchObject({ p_kind: 'upgrade', p_on: false }));
+  });
+
+  it('the phone alert shows its words before it is turned on, and has nothing to edit', async () => {
+    await openTab();
+    fireEvent.click(screen.getByRole('switch', { name: 'Setup alert on the phone' }));
+    expect(screen.getByText('It will then go by itself: “Ready? Log one.”')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit Setup alert on the phone' })).toBeNull();
+  });
+
+  it('a setup reminder can name what is left to do', async () => {
+    await openTab();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Setup reminder, day 7' }));
+    expect(screen.getByText(/\{pending\} lists what the clinic has not set up yet/)).toBeInTheDocument();
   });
 
   it('edits the wording without changing the switch, and sends a filled-in test', async () => {

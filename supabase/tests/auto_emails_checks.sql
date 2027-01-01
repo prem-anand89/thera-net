@@ -53,7 +53,7 @@ update public.clinics set onboarding_completed_at = now() - interval '10 days' w
 create function pg_temp.q_at(p interval) returns int language sql as $$ select platform_admin.queue_auto_emails(now() + p) $$;
 create function pg_temp.save(p_kind text, p_on boolean, p_body text default 'Hi {name} at {clinic} {paylink}') returns text language sql as $$
   select format('select public.admin_save_auto_email(%L, %L, %L, %L)', p_kind, p_on, 'About {clinic}', p_body) $$;
-select pg_temp.is('four, all off', (select count(*) || ' ' || bool_or((x ->> 'on')::boolean) from jsonb_array_elements(public.admin_auto_emails()) x), '4 false');
+select pg_temp.is('six, all off', (select count(*) || ' ' || bool_or((x ->> 'on')::boolean) from jsonb_array_elements(public.admin_auto_emails()) x), '6 false');
 select pg_temp.is('off: nothing goes', pg_temp.q_at('1 day'), 0);
 select pg_temp.attempt('switching on', 'ok', pg_temp.save('welcome', true));
 select pg_temp.attempt('and the nudge', 'ok', pg_temp.save('start', true));
@@ -80,6 +80,47 @@ select pg_temp.is('no nudge for someone who stopped news', pg_temp.q_at('5 days'
 select pg_temp.is('a test clinic never', (select count(*)::int from platform_admin.messages where clinic_id = pg_temp.c(6)), 0);
 select pg_temp.attempt('switching one off', 'ok', pg_temp.save('welcome', false));
 select pg_temp.is('drops what had not gone', (select count(*)::int from platform_admin.messages where auto_kind = 'welcome'), 0);
+-- Clinic 3 has just joined: an alert the next day, an email on day 3 and one on day 7, until its first visit.
+update public.clinics set onboarding_completed_at = date_trunc('day', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata' + interval '1 day 12 hours', timezone = 'Asia/Kolkata' where id = pg_temp.c(3);
+update public.clinics set onboarding_completed_at = now() - interval '10 days' where id in (pg_temp.c(1), pg_temp.c(2));
+create function pg_temp.noon(p_days int, p_hour int default 12) returns timestamptz language sql as $$ select (date_trunc('day', now() at time zone 'Asia/Kolkata') + make_interval(days => p_days + 1, hours => p_hour, mins => 5)) at time zone 'Asia/Kolkata' $$;
+create function pg_temp.queued(p_kind text) returns int language sql as $$ select count(*)::int from platform_admin.messages where auto_kind = p_kind and clinic_id = pg_temp.c(3) $$;
+do $$ begin
+  if to_regnamespace('net') is null then
+    create schema net;
+    create function net.http_post(url text, headers jsonb default null, body jsonb default null, timeout_milliseconds int default 0) returns bigint language sql as 'select 1::bigint';
+  end if;
+end $$;
+select pg_temp.is('the alert is off', platform_admin.send_setup_alerts(pg_temp.noon(1)), 0);
+select pg_temp.attempt('alert on', 'ok', pg_temp.save('alert', true));
+select pg_temp.is('its words are fixed', (select subject from platform_admin.auto_emails where kind = 'alert'), 'Ready for your first visit?');
+select pg_temp.is('nobody has alerts on', platform_admin.send_setup_alerts(pg_temp.noon(1)), 0);
+insert into public.push_subscriptions (user_id, endpoint, p256dh, auth) select user_id, 'https://example.com/' || user_id, 'x', 'x' from public.clinic_members where clinic_id = pg_temp.c(3) and role = 'admin' limit 1;
+select pg_temp.is('not before a day has passed', platform_admin.send_setup_alerts(pg_temp.noon(0, 16)), 0);
+select pg_temp.is('not in the evening', platform_admin.send_setup_alerts(pg_temp.noon(1, 18)), 0);
+select pg_temp.is('the next day', platform_admin.send_setup_alerts(pg_temp.noon(1)), 1);
+select pg_temp.is('the alert goes once', platform_admin.send_setup_alerts(pg_temp.noon(2)), 0);
+select pg_temp.attempt('day 7 on', 'ok', pg_temp.save('call', true, 'Left: {pending}'));
+update platform_admin.auto_emails set body = 'Left: {pending}' where kind = 'start';
+update public.clinics set address = 'Road 1', phone = '9', hours_confirmed_at = null, charges_patients = false where id = pg_temp.c(3);
+delete from public.service_catalog where clinic_id = pg_temp.c(3);
+select pg_temp.q_at(pg_temp.noon(3) - now());
+select pg_temp.is('day 3', pg_temp.queued('start') || ' ' || pg_temp.queued('call'), '1 0');
+select pg_temp.is('says what is left, and no more', (select body from platform_admin.messages where auto_kind = 'start' and clinic_id = pg_temp.c(3)), E'Left: - Add your services and prices\n- Check your clinic hours\n- Log your first visit');
+select pg_temp.q_at(pg_temp.noon(6) - now());
+select pg_temp.is('not on day 6', pg_temp.queued('call'), 0);
+select pg_temp.q_at(pg_temp.noon(7) - now());
+select pg_temp.is('day 7, though day 3 was this week', pg_temp.queued('call'), 1);
+select pg_temp.is('and it can be stopped', (select news from platform_admin.messages where auto_kind = 'call' and clinic_id = pg_temp.c(3)), true);
+-- The same again with a visit: nothing.
+delete from platform_admin.messages where clinic_id = pg_temp.c(3); delete from platform_admin.setup_alerts;
+insert into public.patients (id, clinic_id, mrno, name) values ('00000000-0000-4000-8000-0000000000a1', pg_temp.c(3), 'P1', 'Made up');
+insert into public.therapists (id, clinic_id, name) values ('00000000-0000-4000-8000-0000000000b1', pg_temp.c(3), 'T');
+insert into public.service_catalog (id, clinic_id, category, name, base_price_paise) values ('00000000-0000-4000-8000-0000000000c1', pg_temp.c(3), 'x', 'x', 70000);
+insert into public.visits (clinic_id, patient_id, therapist_id, visit_date, service_catalog_id, catalog_price_paise, actual_bill_paise, clinic_split_pct, tax_pct, tds_basis, clinic_share_paise, post_tax_paise, tds_paise, partner_share_paise)
+  values (pg_temp.c(3), '00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000b1', platform_admin.clinic_today(pg_temp.c(3)), '00000000-0000-4000-8000-0000000000c1', 70000, 70000, 100, 0, 'gross_bill', 70000, 70000, 0, 0);
+select pg_temp.q_at(pg_temp.noon(7) - now());
+select pg_temp.is('none once a visit is logged', pg_temp.queued('start') + pg_temp.queued('call') + platform_admin.send_setup_alerts(pg_temp.noon(2)), 0);
 -- A private copy has no pg_net: a stand-in, rolled back with the rest.
 do $$ begin
   if to_regnamespace('net') is null then

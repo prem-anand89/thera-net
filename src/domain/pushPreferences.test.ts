@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 // @vitest-environment jsdom
+import { buildSetupReminderPayload } from '../../supabase/functions/send-push/templates';
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from '@/lib/db';
@@ -91,4 +93,9 @@ describe('repos.userPushPreferences', () => {
     expect(await repos.userPushPreferences.listForUser('u1', 'c1')).toHaveLength(1);
     expect(await db.user_push_preferences.count()).toBe(3);
   });
+});
+
+it('the setup alert says what the owner reads in the admin panel', () => {
+  const { title, body } = buildSetupReminderPayload();
+  expect(readFileSync('supabase/migrations/20270224100000_setup_reminders.sql', 'utf8')).toContain(`('alert', '${title}', '${body}')`);
 });

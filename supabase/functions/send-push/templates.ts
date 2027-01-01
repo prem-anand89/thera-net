@@ -21,6 +21,12 @@ export type DeskPushKind = 'desk_pin_locked';
 /** Attendance alerts to one person; it has a Settings switch ('attendance' in PUSH_CATEGORY_BY_KIND). */
 export type AttendancePushKind = 'clock_out_reminder';
 
+/**
+ * To a new clinic's admins, once, the day after joining while no visit is logged. Not a PushKind: one alert ever needs no switch
+ * in Settings. TheraNet's owner has the switch (Messages, Automatic).
+ */
+export type SetupPushKind = 'setup_reminder';
+
 export interface PushPayload {
   title: string;
   body: string;
@@ -281,6 +287,11 @@ export function buildLeavePayload(d: LeaveDetails): PushPayload {
     url: '/my-leave',
     renotify: true,
   };
+}
+
+/** The day after joining. The same words are in platform_admin.auto_emails ('alert'), for the owner to read. */
+export function buildSetupReminderPayload(): PushPayload {
+  return { title: 'Ready for your first visit?', body: 'Finish setting up, or log a visit now. It takes a minute.', tag: 'setup', url: '/setup' };
 }
 
 /** A desk PIN locked after 5 wrong tries (to the admins). Never carries the PIN or the attempts. */

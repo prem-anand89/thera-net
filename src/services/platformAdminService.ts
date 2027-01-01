@@ -10,7 +10,7 @@ export interface Audience {
   people: { email: string; name: string | null; clinic: string }[];
   stopped: number;
 }
-export type AutoEmailKind = 'welcome' | 'start' | 'quiet' | 'upgrade';
+export type AutoEmailKind = 'welcome' | 'alert' | 'start' | 'call' | 'quiet' | 'upgrade';
 export interface AutoEmail {
   kind: AutoEmailKind;
   on: boolean;

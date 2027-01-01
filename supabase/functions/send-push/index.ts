@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.47.0';
 import { encryptPayload, vapidAuthHeader } from '../_shared/webPush.ts';
-import { buildAppointmentPayload, buildBookingRequestPayload, buildClockOutReminderPayload, buildDeskPinLockedPayload, buildHepPainPayload, buildOvernightRequestsPayload, buildPayload, buildLeavePayload, buildPayslipPayload, type AttendancePushKind, type DeskPushKind, type PushKind, type PushPayload } from './templates.ts';
+import { buildAppointmentPayload, buildBookingRequestPayload, buildClockOutReminderPayload, buildDeskPinLockedPayload, buildHepPainPayload, buildOvernightRequestsPayload, buildPayload, buildLeavePayload, buildPayslipPayload, buildSetupReminderPayload, type AttendancePushKind, type DeskPushKind, type PushKind, type PushPayload, type SetupPushKind } from './templates.ts';
 import { PUSH_CATEGORY_BY_KIND, withoutOptedOut, type PushCategory } from './preferences.ts';
 import { subscriptionsToRemove } from './delivery.ts';
 import { hookAllowed } from '../_shared/hookAuth.ts';
@@ -22,7 +22,7 @@ const json = (body: unknown, status: number) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 
 interface SendRequest {
-  kind: PushKind | DeskPushKind | AttendancePushKind;
+  kind: PushKind | DeskPushKind | AttendancePushKind | SetupPushKind;
   clinic_id: string;
   row_id: string;
   previous_therapist_id?: string | null;
@@ -244,6 +244,13 @@ async function resolveRecipients(req: SendRequest, tz: string, now: Date): Promi
     return { userIds: [userId], sameDay: false, build: () => buildClockOutReminderPayload({ firstName, sessionId: a.id as string }) };
   }
 
+  if (req.kind === 'setup_reminder') {
+    // The database decides when; a visit logged since then means there is nothing to remind of.
+    const { data: visit } = await admin.from('visits').select('id').eq('clinic_id', req.clinic_id).limit(1);
+    if (!visit || visit.length > 0) return NOTHING;
+    const { data: admins } = await admin.from('clinic_members').select('user_id').eq('clinic_id', req.clinic_id).eq('role', 'admin');
+    return { userIds: (admins ?? []).map((m) => m.user_id as string), sameDay: false, build: () => buildSetupReminderPayload() };
+  }
   if (req.kind === 'desk_pin_locked') {
     // row_id is the desk_pins row; the person is a therapist or a support-staff member.
     const { data: pin } = await admin

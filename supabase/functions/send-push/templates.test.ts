@@ -1,5 +1,5 @@
 import { assertEquals, assertStringIncludes } from 'https://deno.land/std@0.224.0/assert/mod.ts';
-import { buildBookingRequestPayload, buildClockOutReminderPayload, buildHepPainPayload, buildDeskPinLockedPayload, buildLeavePayload, buildOvernightRequestsPayload, buildPayload, buildPayslipPayload, sanitizePatientName, sanitizeSlotLabel } from './templates.ts';
+import { buildBookingRequestPayload, buildClockOutReminderPayload, buildHepPainPayload, buildDeskPinLockedPayload, buildLeavePayload, buildOvernightRequestsPayload, buildPayload, buildPayslipPayload, buildSetupReminderPayload, sanitizePatientName, sanitizeSlotLabel } from './templates.ts';
 
 Deno.test('appointment payload shows clinic-local time and no patient data', () => {
   const p = buildPayload('appointment_confirmed', '2026-10-03T10:30:00Z', 'Asia/Kolkata');
@@ -178,4 +178,8 @@ Deno.test('clock-out reminder names the person, links to Workspace and carries n
   assertEquals(p.body, 'Gayathri, you are still clocked in. Tap to clock out.');
   assertEquals(p.tag, 'clock-out-s1');
   assertEquals(p.url, '/workspace');
+});
+
+Deno.test('the setup reminder opens the setup list', () => {
+  assertEquals(buildSetupReminderPayload().url, '/setup');
 });
