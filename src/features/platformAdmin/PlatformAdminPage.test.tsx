@@ -524,6 +524,18 @@ describe('who needs the owner, and who uses it now', () => {
     expect(screen.getByRole('region', { name: 'To do' })).not.toHaveTextContent('Zen Rehab');
   });
 
+  it('clinics nobody uses are one tap from Home, with what can be done and one email to all of them', async () => {
+    await home();
+    const card = within(screen.getByRole('region', { name: 'Not using TheraNet' }));
+    fireEvent.click(card.getByRole('button', { name: /Not started/ }));
+    expect(screen.getByRole('button', { name: /^Not started/, pressed: true })).toBeInTheDocument();
+    expect(screen.getByText(/send a warning after 3 months, then delete it 30 days later/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Email all/ }));
+    expect(await screen.findByLabelText('Send to')).toHaveValue('stuck');
+    expect(screen.getByLabelText('Subject')).toHaveValue('Can we help you set up {clinic}?');
+    expect(calls('admin_send_broadcast')).toEqual([]);
+  });
+
   it('lists the clinics in use today, the latest first, and looks again each minute', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(new Date(2027, 0, 15, 14, 0));

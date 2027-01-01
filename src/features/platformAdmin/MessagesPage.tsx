@@ -12,11 +12,13 @@ import { messageTemplates, type MessageTemplate } from './messageTemplates';
 
 const STAGES: [ClinicStage, string][] = [['inUse', 'Active clinics'], ['quiet', 'Inactive clinics'], ['stuck', 'Not started'], ['new', 'New clinics']];
 const TIERS: PlanTier[] = ['lite', 'solo', 'clinic', 'clinic_plus'];
+/** The template for clinics nobody uses. */
+const READY = { stuck: 'Help getting started', quiet: 'Ask for feedback' } as const;
 const many = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Emails to clinics, sent by the server as TheraNet: one the owner writes now, or those that go by themselves. */
-export function MessagesPage(props: { clinics: AdminClinic[]; now: number }) {
+export function MessagesPage(props: { clinics: AdminClinic[]; now: number; /** Who it starts addressed to, with the matching template. */ to?: 'stuck' | 'quiet' }) {
   const [view, setView] = useState<'write' | 'auto'>('write');
   return (
     <div className="space-y-4">
@@ -38,20 +40,21 @@ export function MessagesPage(props: { clinics: AdminClinic[]; now: number }) {
 }
 
 /** One email to many clinics. Test and archived clinics never get one. */
-function WriteMessage({ clinics, now }: { clinics: AdminClinic[]; now: number }) {
+function WriteMessage({ clinics, now, to }: { clinics: AdminClinic[]; now: number; to?: 'stuck' | 'quiet' }) {
   const real = useMemo(() => clinics.filter((c) => c.mark !== 'test' && !c.quiet?.archived).sort((a, b) => a.name.localeCompare(b.name)), [clinics]);
-  const [who, setWho] = useState('all');
+  const [who, setWho] = useState<string>(to ?? 'all');
+  const templates = useMemo(() => messageTemplates(window.location.origin), []);
+  const ready = to && templates.find((t) => t.name === READY[to]);
   const [picked, setPicked] = useState<UUID[]>([]);
   const [find, setFind] = useState('');
-  const [kind, setKind] = useState<BroadcastKind>('notice');
-  const [subject, setSubject] = useState('');
-  const [body, setBody] = useState('');
+  const [kind, setKind] = useState<BroadcastKind>(ready?.kind ?? 'notice');
+  const [subject, setSubject] = useState(ready?.subject ?? '');
+  const [body, setBody] = useState(ready?.body ?? '');
   const [audience, setAudience] = useState<Audience | null>(null);
   const [sent, setSent] = useState<Broadcast[] | null>(null);
   const [confirm, setConfirm] = useState(false);
-  const templates = useMemo(() => messageTemplates(window.location.origin), []);
   /** The template last put in, to tell it apart from what was typed since. */
-  const [used, setUsed] = useState<MessageTemplate | null>(null);
+  const [used, setUsed] = useState<MessageTemplate | null>(ready ?? null);
   /** A template waiting for a yes, because it would replace typed words. */
   const [replacing, setReplacing] = useState<MessageTemplate | null>(null);
   const [busy, setBusy] = useState(false);

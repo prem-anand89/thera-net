@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ChipCount, chipSelect, chipSelectChevron, filterChip, inputCls, Pill } from '@/components/ui';
+import { ChipCount, chipSelect, chipSelectChevron, filterChip, inputCls, Pill, pillSmAccent } from '@/components/ui';
 import { formatDateDM, formatDateDMY } from '@/domain/fiscalYear';
 import { toLocalDateStr } from '@/domain/schedule';
 import { PLAN_TIER_LABELS } from '@/domain/plans';
@@ -61,7 +61,7 @@ export const needLine = (c: AdminClinic, now: number): string =>
 function quietLine(c: AdminClinic, now: number): string {
   const step = nextStep(c);
   if (c.visits === 0 && step) return `${STEP_LABELS[step]} · joined ${ago(c.joinedAt, now)}`;
-  return c.lastVisitSavedAt ? `Last visit ${ago(c.lastVisitSavedAt, now)}` : (c.contactName ?? c.contactEmail ?? '');
+  return c.lastVisitSavedAt ? `Last visit ${ago(c.lastVisitSavedAt, now)}${c.quiet?.canArchive ? ' · can be archived' : ''}` : (c.contactName ?? c.contactEmail ?? '');
 }
 
 const COLS = 'tab:grid tab:grid-cols-[minmax(0,1fr)_8.5rem_7rem_8.5rem_5.5rem] tab:items-center tab:gap-4';
@@ -75,8 +75,14 @@ export interface ListView {
 /** One tap each; the rest are under More groups. */
 const MAIN: ClinicGroup[] = ['all', 'active', 'stuck', 'quiet', 'notPaying'];
 
+/** What can be done for clinics nobody uses, said above their list. The server decides each step (`admin_quiet`, `has_records`). */
+const UNUSED_HELP: Partial<Record<ListView['group'], string>> = {
+  stuck: 'With no records: open the clinic to send a warning after 3 months, then delete it 30 days later. With records, such as a patient or an appointment, it can only be archived.',
+  quiet: 'They have patient records, so they are never deleted from here. After 6 months without use, open the clinic to archive it. It comes back by itself when used again.',
+};
+
 /** `people` is the list for the No clinic group: logins without a clinic. */
-export function ClinicList({ clinics, now, view, onView, onOpen, peopleCount, people }: { clinics: AdminClinic[]; now: number; view: ListView; onView: (v: ListView) => void; onOpen: (id: string) => void; peopleCount: number; people: ReactNode }) {
+export function ClinicList({ clinics, now, view, onView, onOpen, onEmailAll, peopleCount, people }: { clinics: AdminClinic[]; now: number; view: ListView; onView: (v: ListView) => void; onOpen: (id: string) => void; /** One email to every clinic in this group, written on Messages. */ onEmailAll: (g: 'stuck' | 'quiet') => void; peopleCount: number; people: ReactNode }) {
   const { group, sort, text } = view;
   const set = (change: Partial<ListView>) => onView({ ...view, ...change });
   const count = (g: ClinicGroup) => clinics.filter((c) => inGroup(c, g, now)).length;
@@ -115,6 +121,14 @@ export function ClinicList({ clinics, now, view, onView, onOpen, peopleCount, pe
 
       {group === 'people' ? people : (
       <div className={card}>
+        {(group === 'stuck' || group === 'quiet') && count(group) > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--teal-mist)] px-4 py-3">
+            <p className="min-w-0 flex-1 basis-64 text-xs text-[var(--ink)]">{UNUSED_HELP[group]}</p>
+            <button type="button" className={pillSmAccent} onClick={() => onEmailAll(group)}>
+              Email all {count(group)}
+            </button>
+          </div>
+        )}
         <div className="flex items-center justify-between gap-3 border-b border-[var(--border)] px-4 py-2.5 text-xs text-[var(--muted)]">
           <span role="status">{shown.length} {shown.length === 1 ? 'clinic' : 'clinics'}</span>
           {narrowed && (

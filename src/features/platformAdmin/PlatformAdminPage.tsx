@@ -45,6 +45,7 @@ export function PlatformAdminPage() {
   const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [tab, setTab] = useState<AdminTab>(search.tab ?? 'home');
   const [view, setView] = useState<ListView>({ group: 'all', sort: 'needs', text: '' });
+  const [emailTo, setEmailTo] = useState<'stuck' | 'quiet'>();
   const [writing, setWriting] = useState<AdminClinic | null>(null);
   const [later, setLater] = useState<AdminClinic | null>(null);
   /** What was just done for a clinic, with the day it comes back. */
@@ -165,7 +166,7 @@ export function PlatformAdminPage() {
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
               <div role="group" aria-label="View" className={segGroup}>
                 {ADMIN_TABS.map((t) => (
-                  <button key={t} type="button" aria-pressed={tab === t} className={segBtn(tab === t)} onClick={() => show(t)}>
+                  <button key={t} type="button" aria-pressed={tab === t} className={segBtn(tab === t)} onClick={() => { setEmailTo(undefined); show(t); }}>
                     {ADMIN_TAB_LABELS[t]}
                   </button>
                 ))}
@@ -192,9 +193,9 @@ export function PlatformAdminPage() {
                 {...actions}
               />
             )}
-            {tab === 'clinics' && <ClinicList clinics={load.clinics} now={load.at} view={view} onView={setView} onOpen={open} peopleCount={load.people.length} people={<People people={load.people} now={load.at} />} />}
+            {tab === 'clinics' && <ClinicList clinics={load.clinics} now={load.at} view={view} onView={setView} onOpen={open} onEmailAll={(g) => { setEmailTo(g); show('messages'); window.scrollTo(0, 0); }} peopleCount={load.people.length} people={<People people={load.people} now={load.at} />} />}
             {tab === 'prices' && <PricesPage />}
-            {tab === 'messages' && <MessagesPage clinics={load.clinics} now={load.at} />}
+            {tab === 'messages' && <MessagesPage key={emailTo ?? ''} clinics={load.clinics} now={load.at} to={emailTo} />}
           </>
         )}
       </main>

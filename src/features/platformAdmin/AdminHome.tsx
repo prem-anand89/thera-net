@@ -161,6 +161,26 @@ function InUse({ clinics, now, onOpen }: { clinics: AdminClinic[]; now: number; 
   );
 }
 
+/** The way to clinics nobody uses: each line opens its list. They stay off the to-do list. */
+const UNUSED: [ClinicGroup, string][] = [['stuck', 'Joined 3 or more days ago, never recorded a visit'], ['quiet', 'Had visits, none in the last 14 days']];
+function NotInUse({ clinics, now, onGroup }: { clinics: AdminClinic[]; now: number; onGroup: (g: ClinicGroup) => void }) {
+  return (
+    <section aria-label="Not using TheraNet" className={card}>
+      <h2 className="border-b border-[var(--border)] px-4 py-3 font-display text-base font-semibold text-[var(--ink)]">Not using TheraNet</h2>
+      <div className="grid grid-cols-2 divide-x divide-[var(--border)]">
+        {UNUSED.map(([g, line]) => (
+          <button key={g} type="button" onClick={() => onGroup(g)} className="px-4 py-3 text-left hover:bg-[var(--teal-mist)]">
+            <span className="flex items-baseline gap-2 text-sm font-semibold text-[var(--ink)]">
+              <span className="font-num text-2xl tabular-nums">{clinics.filter((c) => inGroup(c, g, now)).length}</span> {GROUP_LABELS[g]}
+            </span>
+            <span className="block text-xs text-[var(--muted)]">{line}</span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 /** The first page of the admin panel: what may need an answer, who is using TheraNet today, then the figures. */
 export function AdminHome({ home, clinics, now, onOpen, onGroup, ...actions }: { home: Home; clinics: AdminClinic[]; now: number; onOpen: (id: string) => void; onGroup: (g: ClinicGroup) => void } & ClinicActions) {
   const last = home.weeks[home.weeks.length - 1];
@@ -172,6 +192,7 @@ export function AdminHome({ home, clinics, now, onOpen, onGroup, ...actions }: {
       <div className="space-y-4">
         <ToDo clinics={clinics} now={now} onOpen={onOpen} {...actions} />
         <InUse clinics={clinics} now={now} onOpen={onOpen} />
+        <NotInUse clinics={clinics} now={now} onGroup={onGroup} />
       </div>
       <div className="space-y-4">
         <SectionCard title="The last 7 days">
