@@ -1,15 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { BrandLogo } from '@/components/BrandMark';
-import { btnSecondary, LoadingRows, pillSmNeutral, segBtn, segGroup } from '@/components/ui';
+import { btnSecondary, LoadingRows, pillSmAccent, pillSmNeutral, segBtn, segGroup } from '@/components/ui';
+import { formatDateDM } from '@/domain/fiscalYear';
 import { PLAN_TIER_LABELS } from '@/domain/plans';
 import type { PlanTier } from '@/domain/types';
 import { AdminAccessError, platformAdminService, type AdminClinic, type AdminHome as Home, type PaymentCheck, type PersonWithoutClinic } from '@/services/platformAdminService';
-import { AdminHome } from './AdminHome';
-import { ago, card, ClinicList, Initials } from './ClinicList';
+import { AdminHome, type ClinicActions } from './AdminHome';
+import { card, ClinicList, Initials, type ListView } from './ClinicList';
 import { ClinicPage } from './ClinicPage';
-import type { ClinicGroup } from './clinicStage';
-import { greet } from './messages';
+import { ago } from './clinicStage';
+import { FollowUpSheet } from './FollowUpSheet';
+import { comesBackOn, todo } from './followUps';
+import { greet, readyMessage } from './messages';
+import { ADMIN_TAB_LABELS, ADMIN_TABS, type AdminTab } from './tabs';
 import { SendEmail } from './SendEmail';
 import { PaymentChecks } from './PaymentChecks';
 import { MessagesPage } from './MessagesPage';
@@ -23,16 +27,28 @@ type Load =
   | { state: 'failed'; message: string }
   | { state: 'ready'; home: Home; clinics: AdminClinic[]; people: PersonWithoutClinic[]; checks: PaymentCheck[]; at: number };
 
+const EVERY_MS = 60_000;
+
+/** What changes through the day: the clinics, with who uses them and what was said, and payments to check. */
+async function readClinics(): Promise<{ clinics: AdminClinic[]; checks: PaymentCheck[] }> {
+  const [all, checks, quiet, activity] = await Promise.all([platformAdminService.clinics(), platformAdminService.paymentChecks(), platformAdminService.quiet(), platformAdminService.activity()]);
+  return { checks, clinics: all.map((c) => ({ ...c, quiet: quiet.find((q) => q.id === c.id), activity: activity.find((a) => a.id === c.id) })) };
+}
+
 /**
  * The owner's page (`/platform-admin`): every clinic, where it is stuck, and changing its plan. The server decides who may
  * see it; this page only shows what it answers. It shows counts, never a patient's details, and keeps nothing on the device.
  */
 export function PlatformAdminPage() {
-  const search = useSearch({ strict: false }) as { clinic?: string; setup?: number };
+  const search = useSearch({ strict: false }) as { clinic?: string; tab?: AdminTab; setup?: number };
   const navigate = useNavigate();
   const [load, setLoad] = useState<Load>({ state: 'loading' });
-  const [tab, setTab] = useState<'home' | 'clinics' | 'people' | 'messages' | 'prices'>('home');
-  const [group, setGroup] = useState<ClinicGroup>('all');
+  const [tab, setTab] = useState<AdminTab>(search.tab ?? 'home');
+  const [view, setView] = useState<ListView>({ group: 'all', sort: 'needs', text: '' });
+  const [writing, setWriting] = useState<AdminClinic | null>(null);
+  const [later, setLater] = useState<AdminClinic | null>(null);
+  /** What was just done for a clinic, with the day it comes back. */
+  const [said, setSaid] = useState<{ clinic: AdminClinic; text: string; on: string | null } | null>(null);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -44,9 +60,8 @@ export function PlatformAdminPage() {
   const refresh = useCallback(async () => {
     let next: Load;
     try {
-      const [home, all, people, checks, quiet] = await Promise.all([platformAdminService.home(), platformAdminService.clinics(), platformAdminService.peopleWithoutClinic(), platformAdminService.paymentChecks(), platformAdminService.quiet()]);
-      const clinics = all.map((c) => ({ ...c, quiet: quiet.find((q) => q.id === c.id) }));
-      next = { state: 'ready', home, clinics, people, checks, at: Date.now() };
+      const [home, people, lists] = await Promise.all([platformAdminService.home(), platformAdminService.peopleWithoutClinic(), readClinics()]);
+      next = { state: 'ready', home, people, ...lists, at: Date.now() };
     } catch (e) {
       next = e instanceof AdminAccessError ? { state: e.need === 'code' ? 'code' : 'refused' } : { state: 'failed', message: e instanceof Error ? e.message : String(e) };
     }
@@ -57,31 +72,62 @@ export function PlatformAdminPage() {
     if (!settingUp) void refresh();
   }, [refresh, settingUp]);
 
-  const open = (clinic?: string) => {
-    void navigate({ to: '/platform-admin', search: clinic ? { clinic } : {} });
-    window.scrollTo(0, 0);
+  // Home and the list keep up by themselves while they are on screen. One that fails leaves what is there, with its time.
+  const watching = load.state === 'ready' && !search.clinic && (tab === 'home' || tab === 'clinics');
+  useEffect(() => {
+    if (!watching) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      void readClinics().then(
+        (lists) => live.current && setLoad((l) => (l.state === 'ready' ? { ...l, ...lists, at: Date.now() } : l)),
+        () => {}
+      );
+    }, EVERY_MS);
+    return () => clearInterval(timer);
+  }, [watching]);
+
+  const go = (to: { clinic?: string; tab?: AdminTab }, replace = false) =>
+    void navigate({ to: '/platform-admin', search: { ...(to.clinic ? { clinic: to.clinic } : {}), ...(to.tab && to.tab !== 'home' ? { tab: to.tab } : {}) }, ...(replace ? { replace } : {}) });
+  const place = useRef(0);
+  const open = (clinic: string) => {
+    place.current = window.scrollY;
+    go({ clinic, tab });
+  };
+  const show = (next: AdminTab) => {
+    setTab(next);
+    go({ tab: next }, true);
   };
   const clinic = load.state === 'ready' ? load.clinics.find((c) => c.id === search.clinic) : undefined;
+  // A clinic opens at its top; going back, also with the browser, returns to the same place in the list.
+  const opened = clinic?.id;
+  useLayoutEffect(() => {
+    if (!opened) return;
+    window.scrollTo(0, 0);
+    return () =>
+      void requestAnimationFrame(() => {
+        if (live.current) window.scrollTo(0, place.current);
+      });
+  }, [opened]);
 
-  const tabs = load.state === 'ready' && (
-    <div role="group" aria-label="View" className={segGroup}>
-      <button type="button" aria-pressed={tab === 'home'} className={segBtn(tab === 'home')} onClick={() => setTab('home')}>
-        Home
-      </button>
-      <button type="button" aria-pressed={tab === 'clinics'} className={segBtn(tab === 'clinics')} onClick={() => setTab('clinics')}>
-        Clinics
-      </button>
-      <button type="button" aria-pressed={tab === 'people'} className={segBtn(tab === 'people')} onClick={() => setTab('people')}>
-        No clinic ({load.people.length})
-      </button>
-      <button type="button" aria-pressed={tab === 'messages'} className={segBtn(tab === 'messages')} onClick={() => setTab('messages')}>
-        Messages
-      </button>
-      <button type="button" aria-pressed={tab === 'prices'} className={segBtn(tab === 'prices')} onClick={() => setTab('prices')}>
-        Prices
-      </button>
-    </div>
-  );
+  /** After a message: a clinic on the to-do list leaves it for some days. */
+  async function spoke(c: AdminClinic, text: string) {
+    const now = Date.now();
+    const on = todo(c, now) ? comesBackOn(c, now) : null;
+    setSaid({ clinic: c, text, on });
+    try {
+      if (on) await platformAdminService.setFollowUp(c.id, on, c.activity?.followUpNote ?? null);
+    } catch {
+      if (live.current) setSaid({ clinic: c, text, on: null });
+    }
+    await refresh();
+  }
+  const actions: ClinicActions = {
+    onEmail: setWriting,
+    // The link itself opens WhatsApp; this only notes it.
+    onWhatsApp: (c) => void platformAdminService.noteWhatsApp(c.id).catch(() => {}).then(() => spoke(c, 'WhatsApp opened with a ready message.')),
+    onLater: setLater,
+  };
+  const ready = writing && readyMessage(writing, window.location.origin, Date.now());
 
   return (
     <div className="min-h-screen bg-[var(--paper)]">
@@ -113,11 +159,24 @@ export function PlatformAdminPage() {
             </button>
           </div>
         ) : clinic ? (
-          <ClinicPage key={clinic.id} clinic={clinic} checks={load.checks.filter((c) => c.clinicId === clinic.id)} now={load.at} onBack={() => open()} onChanged={refresh} />
+          <ClinicPage key={clinic.id} clinic={clinic} checks={load.checks.filter((c) => c.clinicId === clinic.id)} now={load.at} onBack={() => go({ tab })} onChanged={refresh} onSpoke={spoke} onLater={setLater} />
         ) : (
           <>
-            {/* Five views do not fit a narrow phone side by side. */}
-            <div className="max-w-full overflow-x-auto whitespace-nowrap">{tabs}</div>
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <div role="group" aria-label="View" className={segGroup}>
+                {ADMIN_TABS.map((t) => (
+                  <button key={t} type="button" aria-pressed={tab === t} className={segBtn(tab === t)} onClick={() => show(t)}>
+                    {ADMIN_TAB_LABELS[t]}
+                  </button>
+                ))}
+              </div>
+              <span className="flex items-center gap-2 text-xs text-[var(--muted)]">
+                Updated {new Date(load.at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}
+                <button type="button" className={pillSmNeutral} onClick={() => void refresh()}>
+                  Refresh
+                </button>
+              </span>
+            </div>
             {(tab === 'home' || tab === 'clinics') && <PaymentChecks checks={load.checks} now={load.at} onAnswered={refresh} onOpen={open} />}
             {tab === 'home' && (
               <AdminHome
@@ -125,22 +184,63 @@ export function PlatformAdminPage() {
                 clinics={load.clinics}
                 now={load.at}
                 onOpen={open}
-                onGroup={(g) => {
-                  setGroup(g);
-                  setTab('clinics');
+                onGroup={(group) => {
+                  setView({ ...view, group, text: '' });
+                  show('clinics');
+                  window.scrollTo(0, 0);
                 }}
+                {...actions}
               />
             )}
-            {/* Kept while the other view is open, so a search or filter is still there on return. */}
-            <div hidden={tab !== 'clinics'}>
-              <ClinicList clinics={load.clinics} now={load.at} group={group} onGroup={setGroup} onOpen={open} />
-            </div>
+            {tab === 'clinics' && <ClinicList clinics={load.clinics} now={load.at} view={view} onView={setView} onOpen={open} peopleCount={load.people.length} people={<People people={load.people} now={load.at} />} />}
             {tab === 'prices' && <PricesPage />}
             {tab === 'messages' && <MessagesPage clinics={load.clinics} now={load.at} />}
-            {tab === 'people' && <People people={load.people} now={load.at} />}
           </>
         )}
       </main>
+      {said && (
+        <div role="status" className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-20 mx-auto flex max-w-xl flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm shadow-lg">
+          <span className="min-w-0 flex-1 basis-52 text-[var(--ink)]">
+            <span className="font-semibold">{said.text}</span>
+            {said.on && ` ${said.clinic.name} comes back to your to-do list on ${formatDateDM(said.on)}.`}
+          </span>
+          <span className="flex gap-2">
+            {said.on && (
+              <button type="button" className={pillSmAccent} onClick={() => { setLater(load.state === 'ready' ? (load.clinics.find((c) => c.id === said.clinic.id) ?? said.clinic) : said.clinic); setSaid(null); }}>
+                Change date
+              </button>
+            )}
+            <button type="button" className={pillSmNeutral} onClick={() => setSaid(null)}>
+              Close
+            </button>
+          </span>
+        </div>
+      )}
+      {writing?.contactEmail && ready && (
+        <SendEmail
+          to={writing.contactEmail}
+          subject={ready.subject}
+          text={ready.text}
+          clinicId={writing.id}
+          onClose={() => setWriting(null)}
+          onSent={() => {
+            setWriting(null);
+            void spoke(writing, 'Email on its way.');
+          }}
+        />
+      )}
+      {later && (
+        <FollowUpSheet
+          key={later.id}
+          clinic={later}
+          now={Date.now()}
+          onClose={() => setLater(null)}
+          onSaved={() => {
+            setLater(null);
+            void refresh();
+          }}
+        />
+      )}
     </div>
   );
 }

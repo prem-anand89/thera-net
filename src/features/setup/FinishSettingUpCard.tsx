@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
-import { btnPrimary, btnSecondary } from '@/components/ui';
+import { openHelp } from '@/components/help';
+import { btnPrimary, btnSecondary, pillSmAccent, pillSmNeutral } from '@/components/ui';
 import type { SetupSheetId, SetupStep } from '@/domain/setupGuide';
 import type { UUID } from '@/domain/types';
 import { SetupActionSheet } from './SetupActionSheet';
@@ -141,11 +142,25 @@ export function FinishSettingUpCard({
       <p className="mt-3 border-t border-[var(--border)]/60 pt-2.5 text-xs text-[var(--muted)]">
         Each item ticks itself when done. Hidden? Reopen it from the account menu.
       </p>
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+        <p className="min-w-0 text-sm text-[var(--ink)]">
+          <span className="font-medium">Need help setting up?</span> <span className="text-[var(--muted)]">We can do it with you on a call.</span>
+        </p>
+        <span className="flex gap-2">
+          <button type="button" className={pillSmAccent} onClick={() => openHelp('call')}>
+            Ask for a call
+          </button>
+          <button type="button" className={pillSmNeutral} onClick={() => openHelp()}>
+            Guides
+          </button>
+        </span>
+      </div>
 
       {activeSheet && (
         <SetupActionSheet
           sheet={activeSheet}
           onClose={() => setActiveSheet(null)}
+          onDone={(id) => void setup.setManualDone(id, true)}
         />
       )}
     </section>

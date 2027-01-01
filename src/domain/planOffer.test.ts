@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { startingPlanNumbers } from '@/test/planNumbers';
 import { setPlanNumbers } from './planNumbers';
-import { askedTier, planAdds, planOffer, priceLines } from './planOffer';
+import { askedTier, planAdds, planChoices, planOffer, priceLines } from './planOffer';
 import { tierIncludes, type PlanFeature } from './plans';
 
 const early = { earlyAccess: true };
@@ -122,5 +122,36 @@ describe('prices (agreed 25 Dec 2026)', () => {
 
   it('shows no price to a clinic that does not work in rupees', () => {
     expect(priceLines('solo', { currencyCode: 'AED' }, '2026-12-25')).toBeNull();
+  });
+});
+
+describe('planChoices: every bigger plan side by side', () => {
+  const clinic = { earlyAccess: false, currencyCode: 'INR' };
+  const numbers = startingPlanNumbers();
+  beforeEach(() => setPlanNumbers(numbers));
+  afterEach(() => setPlanNumbers(null));
+
+  it('lists the bigger plans, each with what it adds to the one before', () => {
+    const all = planChoices('lite', 1, clinic, '2027-01-01');
+    expect(all.map((c) => c.tier)).toEqual(['solo', 'clinic', 'clinic_plus']);
+    expect(all[1].adds).toEqual(planAdds('solo', 'clinic', clinic));
+    expect(planChoices('clinic_plus', 1, clinic, '2027-01-01')).toEqual([]);
+  });
+
+  it('marks the smallest one that holds the clinic’s therapists', () => {
+    const fits = (therapists: number) => planChoices('lite', therapists, clinic, '2027-01-01').filter((c) => c.fits).map((c) => c.tier);
+    expect(fits(1)).toEqual(['solo']);
+    expect(fits(numbers.plans.solo.therapists! + 1)).toEqual(['clinic']);
+  });
+
+  it('a year is twelve of its months, and is not offered after its last day', () => {
+    setPlanNumbers({ ...numbers, launchUntil: '2027-03-31' });
+    const [first] = planChoices('lite', 1, clinic, '2027-03-31');
+    expect(first.yearly).toEqual({ perMonthPaise: numbers.plans.solo.yearlyPerMonthPaise, totalPaise: numbers.plans.solo.yearlyPerMonthPaise! * 12 });
+    expect(planChoices('lite', 1, clinic, '2027-04-01')[0].yearly).toBeNull();
+  });
+
+  it('shows no price to a clinic that bills in another currency', () => {
+    expect(planChoices('lite', 1, { ...clinic, currencyCode: 'USD' }, '2027-01-01').every((c) => !c.yearly && !c.monthly)).toBe(true);
   });
 });

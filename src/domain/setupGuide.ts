@@ -32,7 +32,13 @@ export function setupCardActiveKey(clinicId: string): string {
 }
 
 /** Focused sheet id opened directly from the Finish setting up card (F2). */
-export type SetupSheetId = 'address' | 'upi' | 'registration' | 'branding' | 'hours' | 'password';
+export type SetupSheetId = 'address' | 'upi' | 'registration' | 'branding' | 'hours' | 'password' | 'install' | 'alerts' | 'practice';
+
+/** The steps about this phone or computer, not the clinic. Absent: not for this device. */
+export interface DeviceSteps {
+  install?: 'todo' | 'done';
+  alerts?: 'todo' | 'done';
+}
 
 /** Facts about the clinic that a live query can confirm. */
 export interface SetupSignals {
@@ -83,6 +89,8 @@ export interface SetupStep {
   action?: string;
   /** Shown on the card and marked Optional in its copy; never counted, so the list can finish without it. */
   optional?: boolean;
+  /** About this device, so its tick is kept here: done when the device says so, or when the person has said so. */
+  device?: 'todo' | 'done';
   /** Derives done from signals. Steps without it are marked done by hand. */
   auto?: (signals: SetupSignals) => boolean;
 }
@@ -102,6 +110,10 @@ export interface SetupGuideOptions {
   hasJoinedTeammate?: boolean;
   /** At least one therapist login has no therapist matched to it. Defaults to false. */
   hasUnlinkedMember?: boolean;
+  /** What this device still needs (`useDeviceSteps`). Left out once the list was finished here, so the card never returns for them. */
+  device?: DeviceSteps;
+  /** Offer a practice visit: until the first real one is logged. */
+  practice?: boolean;
 }
 
 /**
@@ -136,7 +148,41 @@ export function buildSetupSteps(
   const hasJoinedTeammate = opts.hasJoinedTeammate ?? false;
   const hasUnlinkedMember = opts.hasUnlinkedMember ?? false;
 
-  const cardSteps: SetupStep[] = [
+  const cardSteps: SetupStep[] = [];
+  if (opts.device?.install) {
+    cardSteps.push({
+      id: 'install',
+      group: 'essentials',
+      title: 'Add TheraNet to your home screen',
+      why: 'It then opens in one tap, like any app.',
+      sheet: 'install',
+      action: 'Show me',
+      device: opts.device.install,
+    });
+  }
+  if (opts.device?.alerts) {
+    cardSteps.push({
+      id: 'alerts',
+      group: 'essentials',
+      title: 'Turn on alerts',
+      why: 'For new booking requests and schedule changes.',
+      sheet: 'alerts',
+      action: 'Turn on',
+      device: opts.device.alerts,
+    });
+  }
+  if (opts.practice) {
+    cardSteps.push({
+      id: 'practice-visit',
+      group: 'essentials',
+      title: 'Try a practice visit',
+      why: 'Optional · a sample patient, and nothing is saved',
+      sheet: 'practice',
+      action: 'Try it',
+      optional: true,
+    });
+  }
+  cardSteps.push(
     {
       id: 'log-visit',
       group: 'essentials',
@@ -155,8 +201,8 @@ export function buildSetupSteps(
       link: { kind: 'settings', tab: 'general' },
       action: 'Add',
       auto: (s) => s.clinicProfileSet,
-    },
-  ];
+    }
+  );
 
   if (isIndia && chargesPatients) {
     cardSteps.push({
@@ -380,6 +426,7 @@ export interface SetupProgress {
 }
 
 export function stepIsDone(step: SetupStep, signals: SetupSignals, completed: Set<string>): boolean {
+  if (step.device) return step.device === 'done' || completed.has(step.id);
   return step.auto ? step.auto(signals) : completed.has(step.id);
 }
 
@@ -401,7 +448,7 @@ export function summarizeSetup(
   return {
     steps: steps.map((s, i) => ({
       ...s,
-      manual: !s.auto,
+      manual: !s.auto && !s.device && s.id !== 'practice-visit',
       status: doneFlags[i] ? 'done' : i === nextIndex ? 'next' : 'pending',
     })),
     done: requiredIdx.filter((i) => doneFlags[i]).length,

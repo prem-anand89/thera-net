@@ -55,7 +55,7 @@ export function NotificationNudge() {
       <p className="min-w-[14rem] flex-1 text-sm text-[var(--ink)]">
         <span className="font-medium">Get alerts on this device.</span>{' '}
         <span className="text-[var(--muted)]">
-          We’ll tell you about new booking requests and schedule changes, with no patient names.
+          We’ll tell you about new booking requests and schedule changes. You can hide patient names in Alert settings.
         </span>
       </p>
       <div className="flex shrink-0 items-center gap-2">

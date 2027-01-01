@@ -26,6 +26,7 @@ import {
   type SetupProgress,
   type SetupSignals,
 } from '@/domain/setupGuide';
+import { useDeviceSteps } from './useDeviceSteps';
 
 export interface SetupState extends SetupProgress {
   /** Whether the pinned bar on Settings/account menu shows. */
@@ -77,12 +78,16 @@ export function useSetupProgress(clinicId: string): SetupState | undefined {
     };
   }, [clinicId]);
 
+  // Once the list was finished here, this device is not asked again, so the card does not come back.
+  const device = useDeviceSteps(metaRows !== undefined && !metaRows.completedOn);
+
   const ready =
     clinic !== undefined &&
     therapists !== undefined &&
     catalog !== undefined &&
     hasVisits !== undefined &&
     metaRows !== undefined &&
+    device !== undefined &&
     !entitlements.loading;
 
   const today = clinic ? clinicToday(clinic) : clinicToday({});
@@ -128,6 +133,8 @@ export function useSetupProgress(clinicId: string): SetupState | undefined {
       hasTherapist,
       hasJoinedTeammate,
       hasUnlinkedMember: unmatchedLoginCount > 0,
+      device,
+      practice: hasVisits === false,
     }
   );
   const completed = parseCompletedSteps(metaRows?.completed);

@@ -8,6 +8,7 @@ import {
 } from '@/features/reports/insightsTrendPeriod';
 import { parseSettingsSearch, type SettingsSearch } from '@/features/settings/sections';
 import { validateHepSearch } from '@/features/hep/hepSearch';
+import { ADMIN_TABS, type AdminTab } from '@/features/platformAdmin/tabs';
 import { RouterErrorFallback } from './ErrorBoundary';
 
 // Code-split every route except the default post-login landing page
@@ -807,8 +808,9 @@ const unsubscribeRoute = createRoute({
 const platformAdminRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/platform-admin',
-  validateSearch: (s: Record<string, unknown>): { clinic?: string; setup?: 1 } => ({
+  validateSearch: (s: Record<string, unknown>): { clinic?: string; tab?: AdminTab; setup?: 1 } => ({
     ...(typeof s.clinic === 'string' ? { clinic: s.clinic } : {}),
+    ...(ADMIN_TABS.includes(s.tab as AdminTab) ? { tab: s.tab as AdminTab } : {}),
     ...(Number(s.setup) === 1 ? { setup: 1 as const } : {}),
   }),
   component: PlatformAdminPage,

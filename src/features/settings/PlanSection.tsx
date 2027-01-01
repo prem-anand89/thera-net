@@ -18,7 +18,8 @@ import { PlanLock } from '@/components/PlanLock';
 import { requestedOnLabel } from '@/components/PlanSheet';
 import { usePlanRequests } from '@/components/usePlanRequests';
 import { usePermissions } from '@/app/usePermissions';
-import { SectionCard, Pill, StatTile, pillAccent, pillNeutral } from '@/components/ui';
+import { SeePlans } from '@/components/PlansSheet';
+import { SectionCard, Pill, StatTile, pillAccent, pillNeutral, pillPrimary } from '@/components/ui';
 import { VisitCapNotice } from '@/components/VisitCapNotice';
 
 const PLAN_STATUS_LABELS: Record<'active' | 'past_due' | 'read_only', string> = {
@@ -96,6 +97,7 @@ export function PlanSection({ onOpenModules }: { onOpenModules: () => void }) {
             {loading ? '…' : PLAN_TIER_LABELS[tier]}
           </span>
           {!loading && <Pill tone={statusTone}>{PLAN_STATUS_LABELS[status]}</Pill>}
+          <SeePlans className={`${pillPrimary} ml-auto`} />
         </div>
         {!loading && !enforcementEnabled && (
           <p className="mt-2 text-xs text-[var(--muted)]">

@@ -325,7 +325,9 @@ export function WorkspacePage() {
   const treatAsFrontDesk = scope.isFrontDesk || (scope.isManager && !canManageHr);
   const navigate = useNavigate();
   // The install prompt waits for the first saved visit, so a new clinic is not asked for it before it has seen the app work.
-  const visitLogged = useSetupProgress(clinic.id)?.signals.visitLogged ?? false;
+  const setup = useSetupProgress(clinic.id);
+  /** An admin's setup card has the home screen and alerts as its first steps, so they are not asked for twice. */
+  const setupAsks = setup === undefined || (canEditSettings && setup.cardMode === 'checklist');
   // While Workspace sits idle, fetch New Visit's code so the first New Visit tap opens at once.
   useEffect(() => {
     const load = () => void import('@/features/visits/NewVisitPage');
@@ -1114,7 +1116,7 @@ export function WorkspacePage() {
 
   return (
     <div className="space-y-3.5 sm:space-y-5">
-      {visitLogged && <InstallAppBanner />}
+      {!setupAsks && <InstallAppBanner />}
       <FinishSettingUpCard clinicId={clinic.id} isAdmin={canEditSettings} />
       <AppointmentDetailsPanel
         returnTo="/workspace"
@@ -1280,7 +1282,7 @@ export function WorkspacePage() {
           onDismiss={() => setBooked(null)}
         />
       )}
-      <NotificationNudge />
+      {!setupAsks && <NotificationNudge />}
       <PartnerSignatureCard />
       <header className="space-y-2.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm sm:space-y-3 sm:p-4">
         <div className="flex items-center justify-between gap-x-3">

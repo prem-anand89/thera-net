@@ -708,7 +708,7 @@ describe('NewVisitPage — the monthly visit limit', () => {
     render(<NewVisitPage />);
     expect(screen.getByRole('heading', { name: 'This month’s visits are used up' })).toBeInTheDocument();
     expect(screen.queryByPlaceholderText('Search ID, name or phone…')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Request upgrade' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'See plans' })).toBeInTheDocument();
   });
 
   it('a form already started stays, and its Save says why', async () => {

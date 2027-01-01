@@ -242,3 +242,28 @@ describe('parseCompletedSteps & unmatchedLogins & servicesPricedSignal', () => {
     expect(servicesPricedSignal([{ basePricePaise: 0, active: true }], { chargesPatients: false })).toBe(true);
   });
 });
+
+describe('the steps about this device, and the practice visit', () => {
+  const ids = (opts: Parameters<typeof buildSetupSteps>[4]) => buildSetupSteps(false, true, false, false, opts).map((s) => s.id);
+  const todo = { device: { install: 'todo', alerts: 'todo' }, practice: true } as const;
+
+  it('come first, and are left out where they do not apply', () => {
+    expect(ids(todo).slice(0, 4)).toEqual(['install', 'alerts', 'practice-visit', 'log-visit']);
+    expect(ids({ device: {} })[0]).toBe('log-visit');
+    expect(ids({})).toEqual(ids({ device: {} }));
+  });
+
+  it('tick when the device says so, or when the person did', () => {
+    const steps = buildSetupSteps(false, true, false, false, { device: { install: 'done', alerts: 'todo' } });
+    const status = (done: string[]) => summarizeSetup(steps, none, new Set(done)).steps.slice(0, 2).map((s) => s.status);
+    expect(status([])).toEqual(['done', 'next']);
+    expect(status(['alerts'])).toEqual(['done', 'done']);
+  });
+
+  it('the practice visit is never counted or asked for next', () => {
+    const plain = summarizeSetup(buildSetupSteps(false, true), none, new Set());
+    const withPractice = summarizeSetup(buildSetupSteps(false, true, false, false, { practice: true }), none, new Set());
+    expect([withPractice.total, withPractice.next?.id]).toEqual([plain.total, plain.next?.id]);
+    expect(withPractice.steps[0]).toMatchObject({ id: 'practice-visit', manual: false });
+  });
+});

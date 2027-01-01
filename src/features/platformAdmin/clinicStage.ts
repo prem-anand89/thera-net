@@ -18,6 +18,13 @@ export const dayOf = (at: string): string => toLocalDateStr(new Date(at));
 /** Calendar days since: last night is 1, even a few hours ago. */
 export const calendarDaysSince = (at: string, now: number): number => Math.round((Date.parse(`${toLocalDateStr(new Date(now))}T00:00:00Z`) - Date.parse(`${dayOf(at)}T00:00:00Z`)) / DAY);
 
+/** "today", "yesterday" or "5 days ago", by the calendar. */
+export const ago = (at: string | null, now: number): string => {
+  if (at === null) return 'never';
+  const d = calendarDaysSince(at, now);
+  return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`;
+};
+
 /** Where a clinic is, from what it has saved. The one place these words are decided. */
 export function clinicStage(c: Pick<AdminClinic, 'joinedAt' | 'visits' | 'lastVisitSavedAt'>, now: number): ClinicStage {
   if (c.visits > 0) return (daysSince(c.lastVisitSavedAt, now) ?? Infinity) < QUIET_AFTER_DAYS ? 'inUse' : 'quiet';
@@ -104,12 +111,15 @@ export const inGroup = (c: AdminClinic, g: ClinicGroup, now: number): boolean =>
     : g === 'active' || g === 'new' ? matchesFilter(c, 'all', now) && clinicStage(c, now) === (g === 'new' ? 'new' : 'inUse')
     : matchesFilter(c, g, now);
 
-export type ClinicSort = 'needs' | 'newest' | 'busiest' | 'name';
-export const SORT_LABELS: Record<ClinicSort, string> = { needs: 'Needs attention first', newest: 'Newest first', busiest: 'Most visits first', name: 'By name' };
+export type ClinicSort = 'needs' | 'newest' | 'busiest' | 'contact' | 'name';
+export const SORT_LABELS: Record<ClinicSort, string> = { needs: 'Needs attention first', newest: 'Newest first', busiest: 'Most visits first', contact: 'Contacted longest ago', name: 'By name' };
+const lastSpoke = (c: AdminClinic) => [c.activity?.whatsappAt ?? '', c.activity?.email?.at ?? ''].sort()[1];
 export const SORTS: Record<ClinicSort, (a: AdminClinic, b: AdminClinic) => number> = {
   needs: byAttention,
   newest: (a, b) => (b.joinedAt ?? '').localeCompare(a.joinedAt ?? ''),
   busiest: (a, b) => b.visitsThisMonth - a.visitsThisMonth || a.name.localeCompare(b.name),
+  // Never contacted comes first.
+  contact: (a, b) => lastSpoke(a).localeCompare(lastSpoke(b)) || a.name.localeCompare(b.name),
   name: (a, b) => a.name.localeCompare(b.name),
 };
 

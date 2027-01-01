@@ -23,6 +23,7 @@ client-side implementation yet — no UI, no Dexie/sync integration. See
 
 ### Visit Management & Ledger
 - **Push notifications** — opt-in alerts to therapists (their appointments) and admin/front desk (new booking requests, low-rated feedback) on installed apps and desktop browsers. Booking-request alerts show the patient name, date, and slot; other alerts carry no patient data.
+- **First steps and help** — the setup card starts with the home screen, alerts and a practice visit (nothing is saved); **See plans** in the account menu leads to payment; **Help** has searchable guides and a way to ask for a call.
 - **Visit entry & patient lookup** — search by MRNO/name (create-if-missing, walk-in MRNO auto-generation with sequential format `PREFIXYY-NNNN`, e.g. `W26-0001` for the first walk-in of 2026, resetting yearly and auto-widening past 9999), visit entry with catalog price autofill, several services per visit (service rows, each optionally tagged with an assisting therapist, with a read-only revenue-share line; a saved visit's shares are corrected in the revenue share editor, by admin, front desk or the visit's therapist), one overall discount or extra with a mandatory reason, package sessions chosen in the service picker (1/3, 2/3 … as ₹0 continuation rows), and a phone save bar that states the payment choice. A therapist who only assisted on a colleague's visit sees it in their Workspace, in the Ledger when filtered to them, and in patient history as an "Assisted" row with just their own share (never the bill or Collect), and the Monthly statement adds an Assisted count. Once a patient's confirmed, a reference panel shows their last visit and open-package progress alongside the form.
 - **Multi-service visits** — several services per visit; each service can be tagged with an assisting therapist.
   - The revenue share is split automatically from the services and can be edited by the primary therapist, front desk or an admin (shares stay editable after invoicing; services lock once invoiced).
@@ -290,6 +291,7 @@ All original features remain: offline-first sync, revenue split tracking, invoic
 - Rate/tax changes in Settings apply to new visits only; history keeps the rates
   it was billed under.
 - Founder operations & subscription management run through the private `platform_admin` schema via Supabase Studio (ledger, tier upgrades, renewal tracking, manual locking).
+- The owner's page, `/platform-admin`, shows which clinics use TheraNet now and who needs a follow-up (names and counts only).
 - The owner's admin page (`/platform-admin`): clinics, where they are stuck, and plan changes, behind an authenticator code. See `FEATURES_AND_SCHEMA.md` §0f.
 - Export monthly CSVs — this app should never be the only copy of financial
   records.

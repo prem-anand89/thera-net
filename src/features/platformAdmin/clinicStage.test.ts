@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AdminClinic } from '@/services/platformAdminService';
 import { changeWarnings } from './ChangePlanDialog';
-import { ago } from './ClinicList';
-import { attention, byAttention, clinicStage, matchesFilter, matchesSearch, nextStep, overLimits, payGroup, GROUPS, inGroup } from './clinicStage';
+import { ago, attention, byAttention, clinicStage, matchesFilter, matchesSearch, nextStep, overLimits, payGroup, GROUPS, inGroup } from './clinicStage';
 import { greet, readyMessage, whatsAppLink } from './messages';
 
 const NOW = Date.parse('2027-01-20T10:00:00Z');

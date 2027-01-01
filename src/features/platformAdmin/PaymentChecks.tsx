@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { btnPrimary, btnSecondary, ConfirmDialog, ErrorNote } from '@/components/ui';
 import { formatAmount } from '@/domain/money';
 import { PLAN_TIER_LABELS } from '@/domain/plans';
+import { ago } from './clinicStage';
 import { platformAdminService, type PaymentCheck } from '@/services/platformAdminService';
-import { ago } from './ClinicList';
+
 
 const spaced = (reference: string) => reference.replace(/(\d{4})(?=\d)/g, '$1 ');
 

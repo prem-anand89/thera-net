@@ -18,6 +18,8 @@ import { useClinicSectionForm } from '@/features/settings/settingsShared';
 import { toFriendlyMessage } from '@/lib/errors';
 import { getSupabase, publicLogoUrl } from '@/lib/supabase';
 import { repos } from '@/services';
+import { AlertsSheet, InstallSheet } from './DeviceSheets';
+import { PracticeVisitSheet } from './PracticeVisitSheet';
 
 const NOOP_DIRTY = () => {};
 
@@ -29,9 +31,12 @@ const NOOP_DIRTY = () => {};
 export function SetupActionSheet({
   sheet,
   onClose,
+  onDone,
 }: {
   sheet: SetupSheetId;
   onClose: () => void;
+  /** Ticks a step the app cannot see for itself. */
+  onDone?: (stepId: string) => void;
 }) {
   if (sheet === 'password') {
     return <ChangePasswordDialog isFirstPassword onClose={onClose} />;
@@ -40,6 +45,13 @@ export function SetupActionSheet({
   if (sheet === 'upi') return <UpiSheet onClose={onClose} />;
   if (sheet === 'registration') return <RegistrationSheet onClose={onClose} />;
   if (sheet === 'branding') return <BrandingSheet onClose={onClose} />;
+  const done = (stepId: string) => () => {
+    onDone?.(stepId);
+    onClose();
+  };
+  if (sheet === 'install') return <InstallSheet onClose={onClose} onDone={done('install')} />;
+  if (sheet === 'alerts') return <AlertsSheet onClose={onClose} onDone={done('alerts')} />;
+  if (sheet === 'practice') return <PracticeVisitSheet onClose={onClose} onTried={() => onDone?.('practice-visit')} />;
   if (sheet === 'hours') return <ClinicHoursSheet onClose={onClose} />;
   return null;
 }
