@@ -1,3 +1,4 @@
+import { toLocalDateStr } from '@/domain/schedule';
 import type { AdminClinic } from '@/services/platformAdminService';
 
 const DAY = 86_400_000;
@@ -11,6 +12,11 @@ export const STAGE_LABELS: Record<ClinicStage, string> = { new: 'New', stuck: 'N
 
 /** Whole days since; null when it never happened. */
 export const daysSince = (at: string | null, now: number): number | null => (at === null ? null : Math.floor((now - Date.parse(at)) / DAY));
+
+/** The calendar day of a moment, on the owner's own clock (YYYY-MM-DD). */
+export const dayOf = (at: string): string => toLocalDateStr(new Date(at));
+/** Calendar days since: last night is 1, even a few hours ago. */
+export const calendarDaysSince = (at: string, now: number): number => Math.round((Date.parse(`${toLocalDateStr(new Date(now))}T00:00:00Z`) - Date.parse(`${dayOf(at)}T00:00:00Z`)) / DAY);
 
 /** Where a clinic is, from what it has saved. The one place these words are decided. */
 export function clinicStage(c: Pick<AdminClinic, 'joinedAt' | 'visits' | 'lastVisitSavedAt'>, now: number): ClinicStage {
@@ -80,9 +86,10 @@ export function byAttention(a: AdminClinic, b: AdminClinic): number {
 }
 
 /** Who really pays: a payment that is still running. Being on a paid plan is not enough, as plans are also given. */
-export type PayGroup = 'paying' | 'notPaying' | 'starter';
-export const PAY_LABELS: Record<PayGroup, string> = { paying: 'Paying', notPaying: 'Unpaid plan', starter: 'Starter' };
-export function payGroup(c: Pick<AdminClinic, 'tier' | 'daysLeft'>): PayGroup {
+export type PayGroup = 'paying' | 'notPaying' | 'starter' | 'complimentary';
+export const PAY_LABELS: Record<PayGroup, string> = { paying: 'Paying', notPaying: 'Unpaid plan', starter: 'Starter', complimentary: 'Complimentary' };
+export function payGroup(c: Pick<AdminClinic, 'tier' | 'daysLeft' | 'mark'>): PayGroup {
+  if (c.mark === 'free') return 'complimentary';
   if (c.tier === 'lite') return 'starter';
   return c.daysLeft !== null && c.daysLeft >= 0 ? 'paying' : 'notPaying';
 }
@@ -90,9 +97,10 @@ export function payGroup(c: Pick<AdminClinic, 'tier' | 'daysLeft'>): PayGroup {
 /** The one list of groups on the Clinics tab. */
 export type ClinicGroup = ClinicFilter | PayGroup | 'active' | 'new';
 export const GROUP_LABELS: Record<ClinicGroup, string> = { ...FILTER_LABELS, ...PAY_LABELS, all: 'All clinics', active: STAGE_LABELS.inUse, new: STAGE_LABELS.new };
-export const GROUPS: ClinicGroup[] = ['all', 'asked', 'ending', 'over', 'new', 'active', 'stuck', 'quiet', 'unused', 'paying', 'notPaying', 'starter', 'archived', 'test'];
+export const GROUPS: ClinicGroup[] = ['all', 'asked', 'ending', 'over', 'new', 'active', 'stuck', 'quiet', 'unused', 'paying', 'notPaying', 'complimentary', 'starter', 'archived', 'test'];
+const isPayGroup = (g: ClinicGroup): g is PayGroup => g in PAY_LABELS;
 export const inGroup = (c: AdminClinic, g: ClinicGroup, now: number): boolean =>
-  g === 'paying' || g === 'notPaying' || g === 'starter' ? matchesFilter(c, 'all', now) && payGroup(c) === g
+  isPayGroup(g) ? matchesFilter(c, 'all', now) && payGroup(c) === g
     : g === 'active' || g === 'new' ? matchesFilter(c, 'all', now) && clinicStage(c, now) === (g === 'new' ? 'new' : 'inUse')
     : matchesFilter(c, g, now);
 

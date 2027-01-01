@@ -25,8 +25,9 @@ const TIMEOUT_MS = 10_000;
 /**
  * Sends one email to the support inbox, or to the customer it names (`to`). A dropped connection, a busy or a broken Brevo is tried again; a refusal (a wrong
  * key, a bad address) is not, because it would only be refused again. Throws with the reason when it did not go out.
+ * Gives Brevo's id for it, to ask later what became of it; null when it gave none.
  */
-export async function sendSupportEmail(mail: SupportEmail, deps: MailerDeps): Promise<void> {
+export async function sendSupportEmail(mail: SupportEmail, deps: MailerDeps): Promise<string | null> {
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
   const body = JSON.stringify({
     sender: { name: 'TheraNet', email: deps.supportEmail },
@@ -47,7 +48,10 @@ export async function sendSupportEmail(mail: SupportEmail, deps: MailerDeps): Pr
         body,
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
-      if (response.ok) return;
+      if (response.ok) {
+        const taken = (await response.json().catch(() => null)) as { messageId?: unknown } | null;
+        return typeof taken?.messageId === 'string' ? taken.messageId : null;
+      }
       reason = `Brevo ${response.status}: ${(await response.text()).slice(0, 300)}`;
       again = response.status === 429 || response.status >= 500;
     } catch (error) {
@@ -61,15 +65,15 @@ export async function sendSupportEmail(mail: SupportEmail, deps: MailerDeps): Pr
 /** Sends every email of one kind that is due. One that fails stays unsent, so the next run of the timer tries it again, and it never holds up the others. */
 export async function sendDue<T extends { attempt: number }>(
   kind: { name: string; id: (row: T) => string; mail: (row: T) => SupportEmail },
-  db: { claim: () => Promise<T[]>; markSent: (id: string) => Promise<void> },
+  db: { claim: () => Promise<T[]>; markSent: (id: string, brevoId: string | null) => Promise<void> },
   deps: MailerDeps,
   log: (message: string) => void = console.error
 ): Promise<{ sent: number; failed: number }> {
   const summary = { sent: 0, failed: 0 };
   for (const row of await db.claim()) {
     try {
-      await sendSupportEmail(kind.mail(row), deps);
-      await db.markSent(kind.id(row));
+      const brevoId = await sendSupportEmail(kind.mail(row), deps);
+      await db.markSent(kind.id(row), brevoId);
       summary.sent++;
     } catch (error) {
       summary.failed++;

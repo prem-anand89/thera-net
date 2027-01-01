@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { btnPrimary, btnSecondary, ConfirmDialog, Field, inputCls, pillSmNeutral, segBtn, segGroup } from '@/components/ui';
 import { formatDateDMY } from '@/domain/fiscalYear';
 import { PLAN_TIER_LABELS } from '@/domain/plans';
@@ -7,7 +7,7 @@ import { platformAdminService, type AdminClinic, type Audience, type Broadcast, 
 import { AutoEmails } from './AutoEmails';
 import { card } from './ClinicList';
 import { EmailPreview } from './EmailPreview';
-import { clinicStage, type ClinicStage } from './clinicStage';
+import { clinicStage, dayOf, type ClinicStage } from './clinicStage';
 import { messageTemplates, type MessageTemplate } from './messageTemplates';
 
 const STAGES: [ClinicStage, string][] = [['inUse', 'Active clinics'], ['quiet', 'Inactive clinics'], ['stuck', 'Not started'], ['new', 'New clinics']];
@@ -81,6 +81,20 @@ function WriteMessage({ clinics, now }: { clinics: AdminClinic[]; now: number })
 
   const readSent = useCallback(() => platformAdminService.broadcasts().then(setSent, (e) => setError(reason(e))), []);
   useEffect(() => void readSent(), [readSent]);
+  // The newest goes out in the seconds after Send: count again until it has, a few times at most.
+  const looks = useRef(0);
+  const newest = sent?.[0];
+  const going = newest !== undefined && newest.sent + newest.failing < newest.total && Date.now() - Date.parse(newest.at) < 120_000;
+  useEffect(() => {
+    if (!going) looks.current = 0;
+    else if (looks.current < 10) {
+      const timer = setTimeout(() => {
+        looks.current += 1;
+        void readSent();
+      }, 5000);
+      return () => clearTimeout(timer);
+    }
+  }, [going, sent, readSent]);
 
   const people = audience?.people.length ?? 0;
   const written = subject.trim() !== '' && body.trim() !== '';
@@ -273,8 +287,9 @@ function WriteMessage({ clinics, now }: { clinics: AdminClinic[]; now: number })
               <li key={b.id} className="py-2.5 text-sm">
                 <p className="font-medium break-words text-[var(--ink)]">{b.subject}</p>
                 <p className="text-xs text-[var(--muted)]">
-                  {formatDateDMY(b.at.slice(0, 10))} · {b.kind === 'news' ? 'Product news' : 'Important notice'} · {b.sent} of {b.total} sent
+                  {formatDateDMY(dayOf(b.at))} · {b.kind === 'news' ? 'Product news' : 'Important notice'} · {b.sent} of {b.total} sent
                   {b.failing > 0 ? ` · ${b.failing} being tried again` : ''}
+                  {b.notDelivered > 0 && <span className="font-medium text-[var(--amber-strong)]"> · {b.notDelivered} not delivered</span>}
                 </p>
               </li>
             ))}

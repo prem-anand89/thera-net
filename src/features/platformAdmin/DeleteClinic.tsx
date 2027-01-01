@@ -5,12 +5,14 @@ import { platformAdminService, type AdminClinic } from '@/services/platformAdmin
 const btnDelete = 'min-h-11 rounded-lg bg-[var(--rust)] px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50';
 
 /** For a clinic nobody used. The server refuses one with any record, whatever this shows. */
-export function DeleteClinic({ clinic: c, open, onOpen, onDeleted }: { clinic: AdminClinic; open: boolean; onOpen: (open: boolean) => void; onDeleted: () => void }) {
+export function DeleteClinic({ clinic: c, hasRecords, open, onOpen, onDeleted }: { clinic: AdminClinic; /** Undefined until it is known. */ hasRecords: boolean | undefined; open: boolean; onOpen: (open: boolean) => void; onDeleted: () => void }) {
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const name = c.name.trim();
   if (c.patients > 0 || c.visits > 0) return <p className="text-xs text-[var(--muted)]">This clinic has patient records, so only its own admin can delete it, in Settings.</p>;
+  if (hasRecords === undefined) return null;
+  if (hasRecords) return <p className="text-xs text-[var(--muted)]">This clinic has other records, such as appointments, deleted patients or attendance, so only its own admin can delete it, in Settings.</p>;
   const close = () => {
     onOpen(false);
     setTyped('');
@@ -30,7 +32,7 @@ export function DeleteClinic({ clinic: c, open, onOpen, onDeleted }: { clinic: A
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-[var(--muted)]">This clinic has no patients or visits, so it can be deleted.</p>
+        <p className="text-xs text-[var(--muted)]">This clinic has no records, so it can be deleted.</p>
         <button type="button" className={pillDanger} onClick={() => onOpen(true)}>
           Delete clinic
         </button>

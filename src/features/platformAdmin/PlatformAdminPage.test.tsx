@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const rpc = vi.fn();
 const mfa = { listFactors: vi.fn(), challengeAndVerify: vi.fn(), enroll: vi.fn(), unenroll: vi.fn() };
@@ -23,7 +23,7 @@ import { planEnds } from './ClinicList';
 const at = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
 const clinic = (change: Partial<AdminClinic>): AdminClinic => ({
   id: 'c1', name: 'Apex Physio', phone: '9876543210', countryCode: '+91', joinedAt: at(30), tier: 'clinic', status: 'active', mark: 'normal',
-  visitsThisMonth: 4, visitCap: null, therapists: 3, maxTherapists: 5, frontDesk: 0, maxFrontDesk: null, otherLogins: 1, maxOtherLogins: 8, officeLogins: 0, maxOfficeLogins: 3, therapistsWithoutLogin: 0,
+  visitsThisMonth: 4, visitsLastMonth: 31, visitCap: null, therapists: 3, maxTherapists: 5, frontDesk: 0, maxFrontDesk: null, otherLogins: 1, maxOtherLogins: 8, officeLogins: 0, maxOfficeLogins: 3, therapistsWithoutLogin: 0,
   services: 6, patients: 8, visits: 20, lastVisitSavedAt: at(1), lastActiveAt: at(0), paidUntil: null, daysLeft: null, waitingInvites: 0,
   contactName: 'Asha', contactEmail: 'asha@example.com', requests: [], planned: null, ...change,
 });
@@ -32,6 +32,8 @@ let priceData: AdminPrices;
 let notices: unknown[];
 let checks: unknown[];
 let quiet: unknown[];
+let hasRecords: boolean;
+let history: unknown[];
 let fail: { code: string; hint?: string; message: string } | null;
 const calls = (fn: string) => rpc.mock.calls.filter((c) => c[0] === fn).map((c) => c[1]);
 
@@ -40,6 +42,8 @@ beforeEach(() => {
   fail = null;
   checks = [];
   quiet = [];
+  hasRecords = false;
+  history = [];
   notices = [];
   priceData = prices({ versions: prices().versions.filter((v) => v.startsOn < '2027-02-10') });
   clinics = [clinic({}), clinic({ id: 'c2', name: 'Zen Rehab', visits: 0, patients: 0, phone: null }), clinic({ id: 'c3', name: 'Try-out', mark: 'test' })];
@@ -50,7 +54,7 @@ beforeEach(() => {
     if (fail) return { data: null, error: fail };
     if (fn === 'admin_clinics') return { data: clinics, error: null };
     if (fn === 'admin_people_without_clinic') return { data: [{ id: 'p1', email: 'new@example.com', name: null, signedUpAt: at(4), lastSignInAt: at(4), invited: false, confirmed: true, chosePlan: 'solo' }], error: null };
-    if (fn === 'admin_clinic') return { data: { used: { visits: 12, invoices: 5 }, admins: [{ userId: 'u1', name: 'Asha', email: 'asha@example.com', contact: true }], history: [] }, error: null };
+    if (fn === 'admin_clinic') return { data: { hasRecords, used: { visits: 12, invoices: 5 }, admins: [{ userId: 'u1', name: 'Asha', email: 'asha@example.com', contact: true }], history }, error: null };
     if (fn === 'admin_prices') return { data: priceData, error: null };
     if (fn === 'admin_reminders') return { data: { on: true, sent: 3, failing: 0 }, error: null };
     if (fn === 'admin_quiet') return { data: quiet, error: null };
@@ -64,7 +68,7 @@ beforeEach(() => {
     if (fn === 'admin_clinic_people') {
       const person = (change: object) => ({ id: 'u1', name: 'Asha', email: 'asha@example.com', role: 'admin', sharedDesk: false, treats: true, lastActiveAt: at(0), neverSignedIn: false, ...change });
       return {
-        data: [person({}), person({ id: 'u2', name: null, email: 'old@example.com', role: 'front_desk', treats: false, lastActiveAt: at(90.5) }), person({ id: 'u3', name: 'Ravi', email: 'ravi@example.com', role: 'therapist', lastActiveAt: null, neverSignedIn: true }), person({ id: 't4', name: 'Meena', email: null, role: null, lastActiveAt: null })],
+        data: [person({}), person({ id: 'u2', name: null, email: 'old@example.com', role: 'front_desk', treats: false, lastActiveAt: at(90) }), person({ id: 'u3', name: 'Ravi', email: 'ravi@example.com', role: 'therapist', lastActiveAt: null, neverSignedIn: true }), person({ id: 't4', name: 'Meena', email: null, role: null, lastActiveAt: null })],
         error: null,
       };
     }
@@ -154,7 +158,7 @@ describe('clinics', () => {
   });
 
   it('home compares the last 7 days with the 7 before, says what happened, and leads to the clinics', async () => {
-    clinics[1] = clinic({ id: 'c2', name: 'Zen Rehab', visits: 0, patients: 0, requests: [{ id: 'r1', tier: 'solo', billing: null, createdAt: at(2.5) }] });
+    clinics[1] = clinic({ id: 'c2', name: 'Zen Rehab', visits: 0, patients: 0, requests: [{ id: 'r1', tier: 'solo', billing: null, createdAt: at(2) }] });
     render(<PlatformAdminPage />);
     const week = within(await screen.findByRole('region', { name: 'The last 7 days' }));
     expect(week.getByText('New sign-ups').parentElement).toHaveTextContent('3▲ 2 vs previous 7 days');
@@ -183,6 +187,28 @@ describe('clinics', () => {
     render(<PlatformAdminPage />);
     expect(await screen.findByText(/only its own admin can delete it/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete clinic' })).toBeNull();
+  });
+
+  it('a clinic with other records than patients and visits is not offered for deleting', async () => {
+    search = { clinic: 'c2' };
+    hasRecords = true;
+    render(<PlatformAdminPage />);
+    expect(await screen.findByText(/other records.*only its own admin can delete it/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete clinic' })).toBeNull();
+  });
+
+  it('shows last month beside this month, which starts again on the 1st', async () => {
+    search = { clinic: 'c1' };
+    render(<PlatformAdminPage />);
+    expect(await screen.findByText('31 last month')).toBeInTheDocument();
+  });
+
+  it('the history has the note on a plan change and the name of a new contact', async () => {
+    search = { clinic: 'c1' };
+    history = [{ at: at(1), action: 'plan', from: 'lite', to: 'clinic', note: 'Partner clinic' }, { at: at(2), action: 'contact', details: { name: 'Meena' } }];
+    render(<PlatformAdminPage />);
+    expect(await screen.findByText('Plan changed from Starter to Practice: Partner clinic')).toBeInTheDocument();
+    expect(screen.getByText('Main contact: Meena')).toBeInTheDocument();
   });
 
   it('lists people who never made a clinic, with a way to write to them', async () => {
@@ -428,6 +454,34 @@ describe('writing to a clinic', () => {
     fireEvent.click(d.getByRole('button', { name: 'Send' }));
     expect(await screen.findByText(/is on its way/)).toBeInTheDocument();
     expect(calls('admin_send_message')).toEqual([expect.objectContaining({ p_clinic: 'c1', p_user: null, p_subject: 'A new logo', p_body: 'Hi Asha, we have a new logo.' })]);
+  });
+
+  it('shows the email in the history at once, and looks again until it has gone', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<PlatformAdminPage />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Email' }));
+      history = [{ at: at(0), action: 'message', details: { subject: 'Hello', state: 'waiting', reason: null } }];
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Send' }));
+      expect(await screen.findByText('Email being sent: Hello')).toBeInTheDocument();
+      history = [{ at: at(0), action: 'message', details: { subject: 'Hello', state: 'sent', reason: null } }];
+      await act(() => vi.advanceTimersByTimeAsync(5100));
+      expect(await screen.findByText('Email sent: Hello')).toBeInTheDocument();
+      const before = calls('admin_clinic').length;
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      expect(calls('admin_clinic')).toHaveLength(before);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says what became of each, and marks one that did not arrive', async () => {
+    history = ['delivered', 'opened', 'bounced', 'blocked'].map((state, i) => ({ at: at(i), action: 'message', details: { subject: `Mail ${i}`, state, reason: null } }));
+    render(<PlatformAdminPage />);
+    expect(await screen.findByText('Email delivered: Mail 0')).not.toHaveClass('text-[var(--amber-strong)]');
+    expect(screen.getByText('Email opened: Mail 1')).toBeInTheDocument();
+    expect(screen.getByText('Email not delivered, it bounced: Mail 2')).toHaveClass('text-[var(--amber-strong)]');
+    expect(screen.getByText('Email not delivered, it was blocked: Mail 3')).toHaveClass('text-[var(--amber-strong)]');
   });
 
   it('will not send an empty message', async () => {

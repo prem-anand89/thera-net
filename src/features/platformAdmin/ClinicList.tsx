@@ -3,14 +3,15 @@ import { chipSelect, chipSelectChevron, inputCls, Pill } from '@/components/ui';
 import { formatDateDMY } from '@/domain/fiscalYear';
 import { PLAN_TIER_LABELS } from '@/domain/plans';
 import type { AdminClinic } from '@/services/platformAdminService';
-import { attention, clinicStage, daysSince, GROUP_LABELS, GROUPS, inGroup, matchesSearch, nextStep, SORT_LABELS, SORTS, STAGE_LABELS, STEP_LABELS, type ClinicGroup, type ClinicSort } from './clinicStage';
+import { attention, calendarDaysSince, clinicStage, GROUP_LABELS, GROUPS, inGroup, matchesSearch, nextStep, SORT_LABELS, SORTS, STAGE_LABELS, STEP_LABELS, type ClinicGroup, type ClinicSort } from './clinicStage';
 
 const STAGE_TONE = { new: 'teal', stuck: 'amber', inUse: 'green', quiet: 'slate' } as const;
 export const card = 'overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-2xs';
 
 export const ago = (at: string | null, now: number): string => {
-  const d = daysSince(at, now);
-  return d === null ? 'never' : d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`;
+  if (at === null) return 'never';
+  const d = calendarDaysSince(at, now);
+  return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`;
 };
 export const upperFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -123,7 +124,7 @@ export function ClinicList({ clinics, now, group, onGroup, onOpen }: { clinics: 
                             {need ? needLine(c, now) : quietLine(c, now)}
                           </span>
                           <span className="mt-0.5 block text-xs text-[var(--muted)] tab:hidden">
-                            {PLAN_TIER_LABELS[c.tier]} · {c.visitsThisMonth} {c.visitsThisMonth === 1 ? 'visit' : 'visits'} this month
+                            {PLAN_TIER_LABELS[c.tier]} · {c.visitsThisMonth} {c.visitsThisMonth === 1 ? 'visit' : 'visits'} this month, {c.visitsLastMonth} last month
                           </span>
                         </span>
                       </span>
@@ -136,6 +137,7 @@ export function ClinicList({ clinics, now, group, onGroup, onOpen }: { clinics: 
                           {c.visitsThisMonth}
                           {c.visitCap !== null && <span className="font-normal text-[var(--muted)]"> of {c.visitCap}</span>}
                         </span>
+                        <span className="block text-xs text-[var(--muted)]">{c.visitsLastMonth} last month</span>
                         <UsageBar used={c.visitsThisMonth} max={c.visitCap} warn={c.visitCap !== null && c.visitsThisMonth >= c.visitCap} />
                       </span>
                       <span className="hidden text-sm text-[var(--ink)] tab:block">{upperFirst(ago(c.lastVisitSavedAt, now))}</span>

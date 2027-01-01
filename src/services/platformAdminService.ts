@@ -27,6 +27,7 @@ export interface Broadcast {
   total: number;
   sent: number;
   failing: number;
+  notDelivered: number;
 }
 
 /** One clinic as `admin_clinics()` gives it: counts, never a patient's details. */
@@ -40,6 +41,7 @@ export interface AdminClinic {
   status: string;
   mark: BillingMark;
   visitsThisMonth: number;
+  visitsLastMonth: number;
   visitCap: number | null;
   therapists: number;
   maxTherapists: number | null;
@@ -54,6 +56,7 @@ export interface AdminClinic {
   services: number;
   patients: number;
   visits: number;
+  /** When the newest visit that is still there was added; an edit does not count. */
   lastVisitSavedAt: string | null;
   lastActiveAt: string | null;
   paidUntil: string | null;
@@ -82,7 +85,9 @@ export interface ClinicQuiet {
 }
 
 export interface AdminClinicDetail {
-  /** What was added in the last 30 days. */
+  /** Any record at all, not only patients and visits: then only its own admin can delete it. */
+  hasRecords: boolean;
+  /** What was added in the last 30 days and is still there. */
   used: Partial<Record<string, number>>;
   admins: { userId: UUID; name: string | null; email: string; contact: boolean }[];
   history: { at: string; action: string; from?: PlanTier | null; to?: PlanTier | null; details?: Record<string, unknown>; note?: string | null }[];

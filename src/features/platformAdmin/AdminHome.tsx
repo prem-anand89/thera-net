@@ -30,7 +30,7 @@ function Stat({ label, n, before }: { label: string; n: number; before: number }
 
 /** Every clinic once in each half. Pressing a line opens that group on the Clinics tab. */
 const OVERVIEW: { title: string; groups: ClinicGroup[] }[] = [
-  { title: 'By plan', groups: ['paying', 'notPaying', 'starter'] },
+  { title: 'By plan', groups: ['paying', 'notPaying', 'complimentary', 'starter'] },
   { title: 'By status', groups: ['active', 'new', 'stuck', 'quiet'] },
 ];
 const BAR: Partial<Record<ClinicGroup, string>> = { paying: 'bg-[var(--moss)]', active: 'bg-[var(--moss)]', notPaying: 'bg-[var(--amber)]', stuck: 'bg-[var(--amber)]', quiet: 'bg-[var(--slate)]' };
@@ -79,7 +79,7 @@ export function AdminHome({ home, clinics, now, onOpen, onGroup }: { home: Home;
                   return (
                     <li key={g}>
                       <button type="button" aria-label={`${GROUP_LABELS[g]} ${n}`} onClick={() => onGroup(g)} className="flex min-h-9 w-full items-center gap-3 rounded-lg px-2 text-sm hover:bg-[var(--teal-mist)]">
-                        <span className="w-24 shrink-0 text-left text-[var(--ink)]">{GROUP_LABELS[g]}</span>
+                        <span className="w-28 shrink-0 text-left text-[var(--ink)]">{GROUP_LABELS[g]}</span>
                         <span aria-hidden className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-[var(--slate-light)]">
                           <span className={`block h-full rounded-full ${BAR[g] ?? 'bg-[var(--teal)]'}`} style={{ width: `${total ? (n / total) * 100 : 0}%` }} />
                         </span>

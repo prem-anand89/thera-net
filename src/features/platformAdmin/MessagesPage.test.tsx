@@ -16,7 +16,7 @@ const calls = (fn: string) => rpc.mock.calls.filter((c) => c[0] === fn).map((c) 
 beforeEach(() => {
   rpc.mockReset().mockImplementation(async (fn: string, args: { p_clinics?: string[] }) => {
     if (fn === 'admin_audience') return { data: { people: args.p_clinics!.map((id) => ({ email: `${id}@x.com`, name: 'Asha', clinic: 'Apex' })), stopped: 0 }, error: null };
-    if (fn === 'admin_broadcasts') return { data: [{ id: 'b1', kind: 'news', subject: 'Old news', at: at(2), total: 3, sent: 2, failing: 1 }], error: null };
+    if (fn === 'admin_broadcasts') return { data: [{ id: 'b1', kind: 'news', subject: 'Old news', at: at(2), total: 3, sent: 2, failing: 1, notDelivered: 1 }], error: null };
     return { data: 2, error: null };
   });
 });
@@ -32,7 +32,7 @@ describe('messaging clinics', () => {
     render(<MessagesPage clinics={clinics} now={now} />);
     expect(await screen.findByText('Goes to 2 people.')).toBeInTheDocument();
     expect(calls('admin_audience').at(-1)).toEqual({ p_clinics: ['c1', 'c2'], p_kind: 'notice' });
-    expect(await screen.findByText(/2 of 3 sent · 1 being tried again/)).toBeInTheDocument();
+    expect(await screen.findByText(/2 of 3 sent · 1 being tried again/)).toHaveTextContent('1 not delivered');
     write();
     expect(within(screen.getByRole('group', { name: 'Preview' })).getByText('Hello Apex')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));

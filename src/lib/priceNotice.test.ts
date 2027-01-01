@@ -23,7 +23,7 @@ describe('the notice of a higher price', () => {
     const markSent = vi.fn(async () => {});
     const result = await sendDue({ name: 'price notice', id: (r: PriceNoticeRow) => r.notice_id, mail: (r) => priceNoticeEmail(r, 'support@example.com') }, { claim: async () => [row, { ...row, notice_id: 'n2' }], markSent }, { apiKey: 'k', supportEmail: 'support@example.com', fetch: send as unknown as typeof fetch }, () => {});
     expect(result).toEqual({ sent: 1, failed: 1 });
-    expect(markSent.mock.calls).toEqual([['n2']]);
+    expect(markSent.mock.calls).toEqual([['n2', null]]);
   });
 });
 

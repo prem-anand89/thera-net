@@ -4,6 +4,7 @@ import QRCode from 'npm:qrcode@1.5.4';
 import { applyCors, corsHeaders } from '../_shared/cors.ts';
 import { emptyWarningEmail, type EmptyWarningRow } from '../_shared/emptyWarning.ts';
 import { hookAllowed } from '../_shared/hookAuth.ts';
+import { checkOutcomes } from '../_shared/mailOutcome.ts';
 import { ownerMessageEmail, type OwnerMessageRow } from '../_shared/ownerMessage.ts';
 import { checkMail, type CheckMailRow } from '../_shared/paymentCheck.ts';
 import { receiptEmail, type ReceiptRow } from '../_shared/planReceipt.ts';
@@ -16,6 +17,7 @@ import { errorEmail, feedbackEmail, isOldPlanRequestMessage, type PlanRequestRow
  * Mail to TheraNet's support inbox, and the payment details to a customer who asks for a plan. Two callers:
  * - the database (`x-hook-secret`), when a plan request, a payment's receipt, a notice of a higher price, an "I have paid" or an
  *   email the owner wrote is saved, and every 10 minutes while one of these or a renewal reminder is still unsent;
+ *   It then also asks Brevo what became of the owner's emails;
  * - a signed-in person's browser: Help & feedback, and app errors.
  */
 
@@ -123,10 +125,34 @@ async function planRequests(req: Request): Promise<Response> {
   );
   const messages = await sendDue(
     { name: 'owner message', id: (r: OwnerMessageRow) => r.message_id, mail: (r) => ownerMessageEmail(r, deps.supportEmail, deps.appOrigin ?? APP_ORIGIN) },
-    store<OwnerMessageRow>('claim_owner_messages', 'mark_owner_message_emailed', 'p_message'),
+    {
+      claim: store<OwnerMessageRow>('claim_owner_messages', 'mark_owner_message_emailed', 'p_message').claim,
+      markSent: async (id, brevoId) => {
+        const { error } = await admin.rpc('mark_owner_message_emailed', { p_message: id, p_brevo_id: brevoId });
+        if (error) throw new Error(`mark_owner_message_emailed: ${error.message}`);
+      },
+    },
     deps
   );
-  return json({ ...summary, receipts, notices, reminders, checks, warnings, messages });
+  // Only for the owner to see, so it never makes the sending above fail.
+  const outcomes = await checkOutcomes(
+    {
+      claim: async () => {
+        const { data, error } = await admin.rpc('claim_message_checks');
+        if (error) throw new Error(`claim_message_checks: ${error.message}`);
+        return (data ?? []) as { message_id: string; brevo_id: string }[];
+      },
+      save: async (id, outcome, reason) => {
+        const { error } = await admin.rpc('save_message_outcome', { p_message: id, p_outcome: outcome, p_reason: reason });
+        if (error) throw new Error(`save_message_outcome: ${error.message}`);
+      },
+    },
+    deps
+  ).catch((error) => {
+    console.error(error instanceof Error ? error.message : String(error));
+    return 0;
+  });
+  return json({ ...summary, receipts, notices, reminders, checks, warnings, messages, outcomes });
 }
 
 async function fromBrowser(req: Request): Promise<Response> {

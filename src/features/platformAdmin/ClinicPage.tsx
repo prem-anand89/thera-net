@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { btnPrimary, btnSecondary, chipSelect, chipSelectChevron, ConfirmDialog, ErrorNote, inputCls, LoadingRows, pillSmAccent, pillSmNeutral, SectionCard } from '@/components/ui';
 import { formatDateDMY } from '@/domain/fiscalYear';
 import { formatAmount } from '@/domain/money';
@@ -10,7 +10,7 @@ import { PaymentChecks } from './PaymentChecks';
 import { ClinicPeople } from './ClinicPeople';
 import { DeleteClinic } from './DeleteClinic';
 import { ChangePlanDialog } from './ChangePlanDialog';
-import { dayHasCome, overLimits } from './clinicStage';
+import { dayHasCome, dayOf, overLimits } from './clinicStage';
 import { ago, Initials, planEnds, StagePill, upperFirst, UsageBar } from './ClinicList';
 import { readyMessage, whatsAppLink } from './messages';
 import { SendEmail } from './SendEmail';
@@ -22,6 +22,15 @@ const USED: [key: string, one: string, many: string][] = [
 ];
 const MARKS: Record<BillingMark, string> = { normal: 'Standard', free: 'Complimentary', test: 'Test clinic' };
 const planName = (t: unknown) => PLAN_TIER_LABELS[t as PlanTier] ?? String(t ?? 'none');
+
+/** What became of an email, as `admin_clinic` says it. */
+const EMAIL_STATE: Record<string, string> = {
+  waiting: 'Email being sent', failing: 'Email not sent yet, being tried again', sent: 'Email sent', delivered: 'Email delivered', opened: 'Email opened',
+  delayed: 'Email delayed by their mail provider', bounced: 'Email not delivered, it bounced', blocked: 'Email not delivered, it was blocked', spam: 'Email marked as spam',
+};
+/** Worth another way of reaching them. */
+const EMAIL_TROUBLE = ['failing', 'delayed', 'bounced', 'blocked', 'spam'];
+const isWaiting = (h: AdminClinicDetail['history'][number]) => h.action === 'message' && h.details?.state === 'waiting';
 
 function historyLine(h: AdminClinicDetail['history'][number]): string {
   const d = h.details ?? {};
@@ -38,7 +47,8 @@ function historyLine(h: AdminClinicDetail['history'][number]): string {
     case 'renewal_reminder': return `Renewal reminder emailed, ${d.days === 1 ? '1 day' : '7 days'} before ${formatDateDMY(String(d.until))}`;
     case 'price_notice': return `Price notice: ${formatAmount(Number(d.oldPaise ?? 0))} to ${formatAmount(Number(d.newPaise ?? 0))}`;
     case 'request_closed': return 'Plan request closed';
-    case 'message': return `Email sent: ${String(d.subject ?? '')}`;
+    case 'contact': return `Main contact: ${String(d.name ?? '')}`;
+    case 'message': return `${EMAIL_STATE[String(d.state)] ?? 'Email sent'}: ${String(d.subject ?? '')}`;
     case 'empty_warning': return `Warned that it may be deleted after ${formatDateDMY(String(d.deleteFrom))}`;
     case 'archived': return 'Archived';
     case 'unarchived': return 'Brought back from the archive';
@@ -102,6 +112,18 @@ export function ClinicPage({ clinic: c, checks, now, onBack, onChanged }: { clin
     }
   }, [c.id]);
   useEffect(() => void load(), [load]);
+  // An email goes out a few seconds after Send: look again until it has, a few times at most.
+  const looks = useRef(0);
+  useEffect(() => {
+    if (!detail?.history.some(isWaiting)) looks.current = 0;
+    else if (looks.current < 5) {
+      const timer = setTimeout(() => {
+        looks.current += 1;
+        void load();
+      }, 5000);
+      return () => clearTimeout(timer);
+    }
+  }, [detail, load]);
 
   async function act(run: () => Promise<void>): Promise<boolean> {
     if (busy) return false;
@@ -182,9 +204,9 @@ export function ClinicPage({ clinic: c, checks, now, onBack, onChanged }: { clin
       </div>
 
       {!changing && <ErrorNote message={error} />}
-      {sent && <p role="status" className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--ink)]">Your email to {c.contactEmail} is on its way. It shows in the history once sent.</p>}
+      {sent && <p role="status" className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--ink)]">Your email to {c.contactEmail} is on its way. The history below shows when it is sent, and within about 20 minutes whether it was delivered.</p>}
       {writing && c.contactEmail && (
-        <SendEmail to={c.contactEmail} subject={message.subject} text={message.text} clinicId={c.id} onClose={() => setWriting(false)} onSent={() => { setWriting(false); setSent(true); }} />
+        <SendEmail to={c.contactEmail} subject={message.subject} text={message.text} clinicId={c.id} onClose={() => setWriting(false)} onSent={() => { setWriting(false); setSent(true); void load(); }} />
       )}
       <PaymentChecks checks={checks} now={now} onAnswered={async () => void (await Promise.all([load(), onChanged()]))} />
       {c.requests.map((r) => (
@@ -219,7 +241,7 @@ export function ClinicPage({ clinic: c, checks, now, onBack, onChanged }: { clin
       )}
       {c.quiet?.warningWaiting && <Quiet line="The warning email is being sent." />}
       {c.quiet?.deleteFrom && c.quiet.warnedAt && (
-        <Quiet line={`Warned on ${formatDateDMY(c.quiet.warnedAt.slice(0, 10))}. ${dayHasCome(c.quiet.deleteFrom, now) ? 'The 30 days are over: you can delete it below.' : `Wait until ${formatDateDMY(c.quiet.deleteFrom)} before deleting it.`}`} />
+        <Quiet line={`Warned on ${formatDateDMY(dayOf(c.quiet.warnedAt))}. ${dayHasCome(c.quiet.deleteFrom, now) ? 'The 30 days are over: you can delete it below.' : `Wait until ${formatDateDMY(c.quiet.deleteFrom)} before deleting it.`}`} />
       )}
       {c.quiet?.canArchive && (
         <Quiet line="Nobody has used it for 6 months. Archiving hides it from your lists and counts. Nothing is deleted." button="Archive" busy={busy} onClick={() => void act(() => platformAdminService.setArchived(c.id, true))} />
@@ -235,7 +257,7 @@ export function ClinicPage({ clinic: c, checks, now, onBack, onChanged }: { clin
               Plan ends: <span className="font-semibold text-[var(--ink)]">{planEnds(c)}</span>
             </p>
             <dl className="grid grid-cols-2 gap-x-6 gap-y-4 tab:grid-cols-4">
-              <Limit label="Visits this month" used={c.visitsThisMonth} max={c.visitCap} warnAt={c.visitCap} />
+              <Limit label="Visits this month" used={c.visitsThisMonth} max={c.visitCap} warnAt={c.visitCap} sub={`${c.visitsLastMonth} last month`} />
               <Limit label="Therapists" used={c.therapists} max={c.maxTherapists} sub={c.therapistsWithoutLogin ? `${c.therapistsWithoutLogin} without a login` : 'All with a login'} />
               <Limit label="Office logins" used={c.officeLogins} max={c.maxOfficeLogins} sub="Admins and managers who don’t treat" />
               <Limit label="Front desk logins" used={c.frontDesk} max={c.maxFrontDesk} />
@@ -250,7 +272,7 @@ export function ClinicPage({ clinic: c, checks, now, onBack, onChanged }: { clin
 
           <SectionCard title="Usage">
             <dl className="grid grid-cols-2 gap-x-6 gap-y-4 tab:grid-cols-3">
-              <Fact label="Joined" value={c.joinedAt ? formatDateDMY(c.joinedAt.slice(0, 10)) : 'Not known'} />
+              <Fact label="Joined" value={c.joinedAt ? formatDateDMY(dayOf(c.joinedAt)) : 'Not known'} />
               <Fact label="Last active" value={upperFirst(ago(c.lastActiveAt, now))} />
               <Fact label="Last visit recorded" value={upperFirst(ago(c.lastVisitSavedAt, now))} />
               <Fact label="Total patients" value={c.patients.toLocaleString('en-IN')} />
@@ -292,8 +314,8 @@ export function ClinicPage({ clinic: c, checks, now, onBack, onChanged }: { clin
             <ul className="divide-y divide-[var(--border)] text-sm">
               {detail.history.map((h, i) => (
                 <li key={`${h.at}${i}`} className="flex justify-between gap-3 py-2">
-                  <span className="min-w-0 break-words text-[var(--ink)]">{h.action === 'note' ? h.note : `${historyLine(h)}${h.note && h.action !== 'payment_not_received' ? `: ${h.note}` : ''}`}</span>
-                  <span className="shrink-0 text-xs text-[var(--muted)]">{formatDateDMY(h.at.slice(0, 10))}</span>
+                  <span className={`min-w-0 break-words ${h.action === 'message' && EMAIL_TROUBLE.includes(String(h.details?.state)) ? 'font-medium text-[var(--amber-strong)]' : 'text-[var(--ink)]'}`}>{h.action === 'note' ? h.note : `${historyLine(h)}${h.note && h.action !== 'payment_not_received' ? `: ${h.note}` : ''}`}</span>
+                  <span className="shrink-0 text-xs text-[var(--muted)]">{formatDateDMY(dayOf(h.at))}</span>
                 </li>
               ))}
             </ul>
@@ -302,7 +324,7 @@ export function ClinicPage({ clinic: c, checks, now, onBack, onChanged }: { clin
       </SectionCard>
       </div>
 
-      <DeleteClinic key={c.id} clinic={c} open={deleting} onOpen={setDeleting} onDeleted={() => { onBack(); void onChanged(); }} />
+      <DeleteClinic key={c.id} clinic={c} hasRecords={detail?.hasRecords} open={deleting} onOpen={setDeleting} onDeleted={() => { onBack(); void onChanged(); }} />
 
       {changing && detail && (
         <ChangePlanDialog
