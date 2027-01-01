@@ -2,12 +2,16 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Problem } from '@/domain/problems';
 import type { RecordedArea } from '@/domain/recordedAreas';
 import type { SessionProblem } from '@/domain/sessionNote';
 import { PatientProblems } from './PatientProblems';
 import { SessionProblems, type SinceLastNote } from './SessionProblems';
+
+// A date of another year is shown with its year, so these run on a day of the year their notes are from.
+beforeAll(() => void vi.useFakeTimers({ now: new Date('2026-12-30T06:00:00Z'), toFake: ['Date'] }));
+afterAll(() => void vi.useRealTimers());
 
 afterEach(cleanup);
 

@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { Appointment } from '@/domain/types';
 import type { OpenPackageRow } from '@/services/dashboardService';
 import { PatientStatusStrip } from './PatientStatusStrip';
+
+// A date of another year is shown with its year, so these run on a day of the year their notes are from.
+beforeAll(() => void vi.useFakeTimers({ now: new Date('2026-12-30T06:00:00Z'), toFake: ['Date'] }));
+afterAll(() => void vi.useRealTimers());
 
 vi.mock('@/app/clinicContext', () => ({
   useClinic: () => ({ id: 'c1', name: 'Ortho Physio', timezone: 'Asia/Kolkata' }),
