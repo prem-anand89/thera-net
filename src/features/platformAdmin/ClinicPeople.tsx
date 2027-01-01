@@ -1,8 +1,8 @@
 import { LoadingRows, SectionCard } from '@/components/ui';
 import { CLINIC_ROLE_LABELS } from '@/app/useClinicRole';
 import type { ClinicPerson } from '@/services/platformAdminService';
-import { ago, Initials, upperFirst } from './ClinicList';
-import { daysSince } from './clinicStage';
+import { Initials, upperFirst } from './ClinicList';
+import { ago, daysSince } from './clinicStage';
 
 /** Not used for this long: worth asking the clinic whether the person still works there. */
 const LONG_UNUSED_DAYS = 60;

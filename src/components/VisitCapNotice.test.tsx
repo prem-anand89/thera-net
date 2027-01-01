@@ -16,7 +16,7 @@ vi.mock('@/services/planRequestService', () => ({ planRequestService: { open: as
 import { VisitCapNotice, VisitsUsedUp, nextMonthStart, useVisitsUsedUp } from './VisitCapNotice';
 
 const Page = () => (useVisitsUsedUp() ? <VisitsUsedUp /> : <VisitCapNotice />);
-const upgrade = () => screen.queryByRole('button', { name: 'Request upgrade' });
+const upgrade = () => screen.queryByRole('button', { name: 'See plans' });
 
 beforeEach(() => {
   isAdmin = true;

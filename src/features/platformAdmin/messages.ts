@@ -22,7 +22,7 @@ export function readyMessage(c: AdminClinic, origin: string, now: number, renewa
   const stage = clinicStage(c, now);
   if (stage === 'new' || stage === 'stuck') {
     const step = nextStep(c);
-    if (step === 'services') return say('Your next step in TheraNet', `${c.name} is ready. The next step is to add the services you give, in Settings → Services.`);
+    if (step === 'services') return say('Your next step in TheraNet', `${c.name} is ready. The next step is to add the services you give, in Clinic settings, under Services & treatments.`);
     if (step === 'patient') return say('Your next step in TheraNet', `${c.name} is ready. The next step is to add your first patient: press + and choose the patient, or add a new one there.`);
     return say('Your next step in TheraNet', `${c.name} has its first patient. The next step is to log a visit: press + and pick the patient and the service.`);
   }

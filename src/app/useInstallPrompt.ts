@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { isAppleTouch, isHandheld } from './device';
 
 /** Chrome/Edge/Samsung's install event (not in the TS DOM lib). */
 type BeforeInstallPromptEvent = Event & {
@@ -43,18 +44,39 @@ export function isInstalled(): boolean {
   return iosStandalone || window.matchMedia?.('(display-mode: standalone)').matches === true;
 }
 
-export function isIos(userAgent = typeof navigator === 'undefined' ? '' : navigator.userAgent): boolean {
-  return /iphone|ipad|ipod/i.test(userAgent);
+/** The browser's own install window, where it has one (Chrome, Edge, Samsung). `install` says whether it was accepted. */
+export function useInstallWindow(): { available: boolean; install: () => Promise<boolean> } {
+  const [available, setAvailable] = useState(() => deferred !== null);
+  useEffect(() => {
+    const notify = () => setAvailable(deferred !== null);
+    listeners.add(notify);
+    return () => {
+      listeners.delete(notify);
+    };
+  }, []);
+  return {
+    available,
+    async install() {
+      if (!deferred) return false;
+      const event = deferred;
+      await event.prompt();
+      const { outcome } = await event.userChoice;
+      // One event opens the window once.
+      deferred = null;
+      listeners.forEach((notify) => notify());
+      return outcome === 'accepted';
+    },
+  };
 }
 
 /**
  * Whether to show the "add to home screen" nudge, and how to install.
- * Phones only, not already installed, from the second visit on, until
+ * Phones and tablets only, not already installed, from the second visit on, until
  * dismissed on this device. Dismissal is a per-device convenience, so
  * localStorage (with try/catch) is the right place for it.
  */
 export function useInstallPrompt() {
-  const [canPrompt, setCanPrompt] = useState(() => deferred !== null);
+  const { available: canPrompt, install } = useInstallWindow();
   const [dismissed, setDismissed] = useState(() => {
     const at = Number(read(DISMISS_KEY) ?? '0');
     return at > 0 && Date.now() - at < SNOOZE_MS;
@@ -65,28 +87,14 @@ export function useInstallPrompt() {
     return next;
   });
 
-  useEffect(() => {
-    const notify = () => setCanPrompt(deferred !== null);
-    listeners.add(notify);
-    return () => {
-      listeners.delete(notify);
-    };
-  }, []);
-
-  const phone = typeof window !== 'undefined' && window.matchMedia?.('(max-width: 743px)').matches === true;
-  const show = phone && !isInstalled() && !dismissed && visits >= 2 && (canPrompt || isIos());
+  const show = isHandheld() && !isInstalled() && !dismissed && visits >= 2 && (canPrompt || isAppleTouch());
 
   return {
     show,
     /** Android/Chrome: native install dialog available. iPhone: show instructions. */
     mode: canPrompt ? ('prompt' as const) : ('ios' as const),
     async install() {
-      if (!deferred) return;
-      await deferred.prompt();
-      const choice = await deferred.userChoice;
-      deferred = null;
-      setCanPrompt(false);
-      if (choice.outcome === 'accepted') setDismissed(true);
+      if (await install()) setDismissed(true);
     },
     dismiss() {
       write(DISMISS_KEY, String(Date.now()));

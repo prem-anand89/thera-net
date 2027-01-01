@@ -10,7 +10,7 @@ export interface Audience {
   people: { email: string; name: string | null; clinic: string }[];
   stopped: number;
 }
-export type AutoEmailKind = 'welcome' | 'start' | 'quiet' | 'upgrade';
+export type AutoEmailKind = 'welcome' | 'alert' | 'start' | 'call' | 'quiet' | 'upgrade';
 export interface AutoEmail {
   kind: AutoEmailKind;
   on: boolean;
@@ -27,6 +27,7 @@ export interface Broadcast {
   total: number;
   sent: number;
   failing: number;
+  notDelivered: number;
 }
 
 /** One clinic as `admin_clinics()` gives it: counts, never a patient's details. */
@@ -40,6 +41,7 @@ export interface AdminClinic {
   status: string;
   mark: BillingMark;
   visitsThisMonth: number;
+  visitsLastMonth: number;
   visitCap: number | null;
   therapists: number;
   maxTherapists: number | null;
@@ -54,6 +56,7 @@ export interface AdminClinic {
   services: number;
   patients: number;
   visits: number;
+  /** When the newest visit that is still there was added; an edit does not count. */
   lastVisitSavedAt: string | null;
   lastActiveAt: string | null;
   paidUntil: string | null;
@@ -65,6 +68,8 @@ export interface AdminClinic {
   planned: { tier: PlanTier; on: string } | null;
   /** From `admin_quiet()`, added by the page; absent for a clinic there is nothing to say about. */
   quiet?: ClinicQuiet;
+  /** From `admin_clinic_activity()`, added by the page. */
+  activity?: ClinicActivity;
 }
 
 /** A clinic nobody uses. The server decides each `can…`; nothing happens by itself. */
@@ -81,8 +86,34 @@ export interface ClinicQuiet {
   archived: boolean;
 }
 
+/** Who uses it now and when it was last contacted, as `admin_clinic_activity()` gives it: light enough to ask every minute. */
+export interface ClinicActivity {
+  id: UUID;
+  /** The newest thing one of its people saved, or the app being opened (stamped once a day). */
+  lastUsedAt: string | null;
+  visitsToday: number;
+  /** The last seven days, today included, and the seven before. */
+  visitsWeek: number;
+  visitsWeekBefore: number;
+  /** Times its admin opened the list of plans in the last 14 days, at most one an hour. */
+  planLooks: number;
+  planLookedAt: string | null;
+  /** When WhatsApp was opened from here; whether it was sent is not known. */
+  whatsappAt: string | null;
+  email: { at: string; state: string } | null;
+  /** The day to come back to it (YYYY-MM-DD). */
+  followUpOn: string | null;
+  followUpNote: string | null;
+  /** When that day was chosen. */
+  followUpSetAt: string | null;
+  /** Set by itself after a message, not picked by the owner. */
+  followUpAuto: boolean;
+}
+
 export interface AdminClinicDetail {
-  /** What was added in the last 30 days. */
+  /** Any record at all, not only patients and visits: then only its own admin can delete it. */
+  hasRecords: boolean;
+  /** What was added in the last 30 days and is still there. */
   used: Partial<Record<string, number>>;
   admins: { userId: UUID; name: string | null; email: string; contact: boolean }[];
   history: { at: string; action: string; from?: PlanTier | null; to?: PlanTier | null; details?: Record<string, unknown>; note?: string | null }[];
@@ -264,6 +295,12 @@ export const platformAdminService = {
   rebuildWebsite: () => call<void>('admin_rebuild_website'),
   clinics: () => call<AdminClinic[]>('admin_clinics'),
   clinic: (id: UUID) => call<AdminClinicDetail>('admin_clinic', { p_clinic: id }),
+  activity: () => call<ClinicActivity[]>('admin_clinic_activity'),
+  /** Eight times seven days, oldest first; the last one ends today. */
+  clinicWeeks: (id: UUID) => call<{ from: string; visits: number }[]>('admin_clinic_weeks', { p_clinic: id }),
+  noteWhatsApp: (id: UUID) => call<void>('admin_note_whatsapp', { p_clinic: id }),
+  /** `on` null takes the day off. */
+  setFollowUp: (id: UUID, on: string | null, note: string | null, auto = false) => call<void>('admin_set_follow_up', { p_clinic: id, p_on: on, p_note: note, p_auto: auto }),
   clinicMoney: (id: UUID) => call<ClinicMoney>('admin_clinic_money', { p_clinic: id }),
   paymentQuote: (id: UUID, tier: PaidTier, period: PayPeriod, paidOn: string) => call<PaymentQuote>('admin_payment_quote', { p_clinic: id, p_tier: tier, p_period: period, p_paid_on: paidOn }),
   recordPayment: (clinic: UUID, p: NewPayment) =>

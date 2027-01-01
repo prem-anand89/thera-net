@@ -1,9 +1,11 @@
+import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { btnPrimary, btnSecondary } from '@/components/ui';
 import { isCountedStep } from '@/domain/setupGuide';
-import type { SetupGroup, SetupStep, SetupStepLink, SetupStatus } from '@/domain/setupGuide';
+import type { SetupGroup, SetupSheetId, SetupStep, SetupStepLink, SetupStatus } from '@/domain/setupGuide';
+import { SetupActionSheet } from './SetupActionSheet';
 import { useSetupProgress } from './useSetupProgress';
 import { SetupTicks } from './SetupTicks';
 
@@ -49,11 +51,13 @@ function StepCard({
   status,
   manual,
   onToggle,
+  onOpenSheet,
 }: {
   step: SetupStep;
   status: SetupStatus;
   manual: boolean;
   onToggle: (done: boolean) => void;
+  onOpenSheet: (sheet: SetupSheetId) => void;
 }) {
   const done = status === 'done';
   const next = status === 'next';
@@ -86,9 +90,14 @@ function StepCard({
             <span className="sr-only">{done ? ', done' : next ? ', next step' : ', not done'}</span>
           </p>
           {!done && <p className="mt-1 text-sm text-[var(--muted)]">{step.why}</p>}
-          {!done && (step.link || manual) && (
+          {!done && (step.link || step.sheet || manual) && (
             <div className="mt-3 flex flex-wrap gap-2">
               {step.link && step.action && <StepAction link={step.link} label={step.action} primary={next} />}
+              {!step.link && step.sheet && step.action && (
+                <button type="button" className={next ? btnPrimary : btnSecondary} onClick={() => onOpenSheet(step.sheet!)}>
+                  {step.action}
+                </button>
+              )}
               {manual && (
                 <button type="button" className={btnSecondary} onClick={() => onToggle(true)}>
                   Mark done
@@ -115,6 +124,7 @@ export function SetupPage() {
   const clinic = useClinic();
   const { canEditSettings } = usePermissions();
   const setup = useSetupProgress(clinic.id);
+  const [sheet, setSheet] = useState<SetupSheetId | null>(null);
 
   if (!canEditSettings) {
     return (
@@ -165,6 +175,7 @@ export function SetupPage() {
                   status={step.status}
                   manual={step.manual}
                   onToggle={(done) => void setup.setManualDone(step.id, done)}
+                  onOpenSheet={setSheet}
                 />
               ))}
             </ol>
@@ -175,6 +186,7 @@ export function SetupPage() {
       <Link to="/workspace" className="inline-block text-sm font-medium text-[var(--teal)] hover:underline">
         Back to Workspace
       </Link>
+      {sheet && <SetupActionSheet sheet={sheet} onClose={() => setSheet(null)} onDone={(id) => void setup.setManualDone(id, true)} />}
     </div>
   );
 }

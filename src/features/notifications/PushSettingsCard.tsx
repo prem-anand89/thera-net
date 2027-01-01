@@ -55,7 +55,7 @@ export function PushSettingsCard() {
       {state === 'default' && (
         <>
           <p className="text-xs text-[var(--muted)]">
-            Get an alert when a new booking request or a schedule change comes in. We never include patient names.
+            Get an alert when a new booking request or a schedule change comes in. You can hide patient names below.
           </p>
           <button type="button" className={btnPrimary} disabled={busy} onClick={() => void enable()}>
             Turn on notifications

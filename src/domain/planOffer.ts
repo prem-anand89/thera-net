@@ -2,7 +2,7 @@ import { clinicCurrencyCode } from './clinicRegion';
 import { featureOpenToClinic, type EarlyAccessClinic } from './earlyAccess';
 import { formatAmount } from './money';
 import { planNumbers, tierLimits, type TierLimits } from './planNumbers';
-import { hasMore, limitOf, minimumTierFor, nextTierWithMore, peopleLabel, tierIncludes, tierRank, type PlanFeature } from './plans';
+import { hasMore, limitOf, minimumTierFor, nextTierWithMore, peopleLabel, tierIncludes, tierRank, tiersAbove, type PlanFeature } from './plans';
 import type { PlanTier } from './types';
 
 /**
@@ -103,6 +103,39 @@ export function planOffer(ask: PlanAsk, current: PlanTier, clinic: EarlyAccessCl
     return { tier, featureName: null, lines: [first, ...rest.slice(0, 2)], also: rest.slice(2), source: 'limit', feature: ask.limit };
   }
   return { tier, featureName: null, lines: all, also: [], source: 'account', feature: null };
+}
+
+export interface PlanChoice {
+  tier: PaidTier;
+  adds: string[];
+  /** Per month, and what is paid at once; null where no price can be shown (not in rupees, not known, or no such price now). */
+  monthly: { perMonthPaise: number; totalPaise: number } | null;
+  yearly: { perMonthPaise: number; totalPaise: number } | null;
+  /** The smallest one with room for the therapists the clinic has. */
+  fits: boolean;
+}
+
+/** Every plan bigger than the present one, smallest first, each with what it adds to the one before it. */
+export function planChoices(current: PlanTier, therapists: number, clinic: EarlyAccessClinic & { currencyCode?: string | null }, today: string): PlanChoice[] {
+  const numbers = planNumbers();
+  const bigger = tiersAbove(current) as PaidTier[];
+  const rupees = clinicCurrencyCode(clinic) === 'INR';
+  const fitting = bigger.find((t) => {
+    const max = tierLimits(t)?.therapists;
+    return max === null || (max !== undefined && max >= therapists);
+  });
+  return bigger.map((tier, i) => {
+    const price = rupees ? numbers?.plans[tier] : undefined;
+    const monthly = price?.monthlyPaise ?? null;
+    const yearly = numbers && (numbers.launchUntil === null || today <= numbers.launchUntil) ? (price?.yearlyPerMonthPaise ?? null) : null;
+    return {
+      tier,
+      adds: planAdds(i === 0 ? current : bigger[i - 1], tier, clinic),
+      monthly: monthly === null ? null : { perMonthPaise: monthly, totalPaise: monthly },
+      yearly: yearly === null ? null : { perMonthPaise: yearly, totalPaise: yearly * 12 },
+      fits: tier === fitting,
+    };
+  });
 }
 
 /** The price in words; null for a clinic that does not work in rupees (plan prices exist only in rupees), and while prices are not known. */

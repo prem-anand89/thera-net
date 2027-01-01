@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ClinicalPicture } from '@/domain/assessment/clinicalPicture';
 import { PatientClinicalPicture } from './PatientClinicalPicture';
+
+// A date of another year is shown with its year, so these run on a day of the year their notes are from.
+beforeAll(() => void vi.useFakeTimers({ now: new Date('2026-12-30T06:00:00Z'), toFake: ['Date'] }));
+afterAll(() => void vi.useRealTimers());
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({

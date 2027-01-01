@@ -1,6 +1,6 @@
-import { Component, useEffect, type ReactNode } from 'react';
+import { Component, useEffect, useState, type ReactNode } from 'react';
 import { reportError } from '@/lib/errorReporting';
-import { isStaleChunkError, reloadForNewVersion } from './appUpdate';
+import { isReloadingForNewVersion, isStaleChunkError, RELOAD_WAIT_MS, reloadForNewVersion } from './appUpdate';
 import { btnPrimary } from '@/components/ui';
 
 interface Props {
@@ -23,14 +23,9 @@ export class ErrorBoundary extends Component<Props, State> {
     return { error };
   }
 
-  componentDidCatch(error: Error) {
-    reportError(error, 'react-render');
-    if (isStaleChunkError(error)) reloadForNewVersion();
-  }
-
   render() {
     if (this.state.error) {
-      return <ErrorFallbackUI />;
+      return <CaughtError error={this.state.error} context="react-render" />;
     }
     return this.props.children;
   }
@@ -51,11 +46,33 @@ export function ErrorFallbackUI() {
   );
 }
 
-export function RouterErrorFallback({ error }: { error: Error }) {
-  useEffect(() => {
-    reportError(error, 'router-error');
-    if (isStaleChunkError(error)) reloadForNewVersion();
-  }, [error]);
+function UpdatingUI() {
+  return (
+    <div role="status" className="mx-auto mt-24 max-w-md space-y-1 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-6 text-center text-sm text-[var(--muted)]">
+      <p className="text-base font-medium text-[var(--ink)]">Updating TheraNet</p>
+      <p>The page will open again in a moment.</p>
+    </div>
+  );
+}
 
-  return <ErrorFallbackUI />;
+/**
+ * A screen of the old version that is no longer there reloads the page into the new one: say so, and mail nobody. A page
+ * that is still here after that wait, and every other error, shows the error screen and is reported.
+ */
+function CaughtError({ error, context }: { error: Error; context: string }) {
+  const [updating, setUpdating] = useState(() => isReloadingForNewVersion() || (isStaleChunkError(error) && reloadForNewVersion()));
+  useEffect(() => {
+    if (!updating) {
+      reportError(error, context);
+      return;
+    }
+    const timer = setTimeout(() => setUpdating(false), RELOAD_WAIT_MS + 100);
+    return () => clearTimeout(timer);
+  }, [error, context, updating]);
+
+  return updating ? <UpdatingUI /> : <ErrorFallbackUI />;
+}
+
+export function RouterErrorFallback({ error }: { error: Error }) {
+  return <CaughtError error={error} context="router-error" />;
 }

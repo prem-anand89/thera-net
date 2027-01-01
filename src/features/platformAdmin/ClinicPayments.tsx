@@ -3,6 +3,7 @@ import { btnPrimary, btnSecondary, ConfirmDialog, ErrorNote, Field, inputCls, Lo
 import { formatDateDMY } from '@/domain/fiscalYear';
 import { currencySymbol, formatAmount } from '@/domain/money';
 import { PLAN_TIER_LABELS } from '@/domain/plans';
+import { dayOf } from './clinicStage';
 import { platformAdminService, type AdminClinic, type ClinicMoney, type ClinicPayment, type PaidTier, type PaymentQuote, type PayMethod, type PayPeriod } from '@/services/platformAdminService';
 
 const TIERS: PaidTier[] = ['solo', 'clinic', 'clinic_plus'];
@@ -269,7 +270,7 @@ export function ClinicPayments({ clinic, money, onChanged }: { clinic: AdminClin
           )}
           {!due && sent && (
             <p className="text-xs text-[var(--muted)]">
-              Price notice, {formatAmount(sent.oldPaise)} to {formatAmount(sent.newPaise)}: {sent.emailedAt ? `emailed ${formatDateDMY(sent.emailedAt.slice(0, 10))}, for renewals from ${formatDateDMY(sent.from)}` : sent.attempts > 0 ? 'not delivered yet, trying again' : 'being sent'}
+              Price notice, {formatAmount(sent.oldPaise)} to {formatAmount(sent.newPaise)}: {sent.emailedAt ? `emailed ${formatDateDMY(dayOf(sent.emailedAt))}, for renewals from ${formatDateDMY(sent.from)}` : sent.attempts > 0 ? 'not delivered yet, trying again' : 'being sent'}
             </p>
           )}
           {money.payments.length > 0 && (

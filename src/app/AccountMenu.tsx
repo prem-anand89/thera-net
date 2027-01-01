@@ -25,7 +25,11 @@ import { usePermissions } from './usePermissions';
 import { useSession } from './useSession';
 import { useMyLeaveLine } from '@/features/leave/useMyLeaveLine';
 import { publicTherapistPhotoUrl } from '@/lib/supabase';
+import { onOpenHelp, type HelpView } from '@/components/help';
 import { HelpFeedbackDialog } from '@/components/HelpFeedbackDialog';
+import { PlansSheet, useCanSeePlans } from '@/components/PlansSheet';
+import { IconRupee } from '@/components/StatIcons';
+import { PLAN_TIER_LABELS } from '@/domain/plans';
 import { IconBell, IconCalendar, IconSettings, IconUser } from '@/components/NavIcons';
 import { SetupProgressBar } from '@/features/setup/SetupProgressBar';
 import { useSetupProgress } from '@/features/setup/useSetupProgress';
@@ -98,7 +102,17 @@ export function AccountMenu({
   const [attendanceOpen, setAttendanceOpen] = useState(false);
   const [hoursOpen, setHoursOpen] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
+  const [plansOpen, setPlansOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [helpView, setHelpView] = useState<HelpView>('menu');
+  useEffect(
+    () =>
+      onOpenHelp((view) => {
+        setHelpView(view);
+        setHelpOpen(true);
+      }),
+    []
+  );
 
   const name = displayName ?? fallbackName;
   const roleLabel = role !== 'unknown' ? CLINIC_ROLE_LABELS[role] : '';
@@ -146,7 +160,9 @@ export function AccountMenu({
   const hasUpdatedDot = Boolean(lastChangeAt && (!seenAt || seenAt < lastChangeAt));
   const hoursSubtitle = mySchedule?.pending ? 'Request pending' : mySchedule?.summary ?? null;
 
-  const teamPay = useEntitlements(clinicId).can('teamPay');
+  const plan = useEntitlements(clinicId);
+  const teamPay = plan.can('teamPay');
+  const canSeePlans = useCanSeePlans();
   const selfClock = useSelfAttendance();
   const clockActions = useClockActions();
   const showHours = Boolean(myTherapist);
@@ -294,6 +310,22 @@ export function AccountMenu({
                     </span>
                   </span>
                 </Link>
+                <div className="flex min-h-11 items-center gap-2.5 px-2.5 py-2">
+                  <IconRupee className={rowIcon} />
+                  <span className="min-w-0 flex-1 text-sm">
+                    <span className="block leading-tight text-[var(--ink)]">Plan{!plan.planPending && `: ${PLAN_TIER_LABELS[plan.tier]}`}</span>
+                    {!plan.planPending && plan.enforcementEnabled && plan.visitCapPerMonth !== null && (
+                      <span className="mt-0.5 block text-xs text-[var(--muted)]">
+                        {plan.visitsThisMonth} of {plan.visitCapPerMonth} visits used this month
+                      </span>
+                    )}
+                  </span>
+                  {canSeePlans && (
+                    <button type="button" role="menuitem" className={pillSmAccent} onClick={() => openSheet(setPlansOpen)}>
+                      See plans
+                    </button>
+                  )}
+                </div>
                 <div className="mt-1 flex items-center gap-2 px-1">
                   <div className="min-w-0 flex-1" onClick={closeMenu}>
                     <SetupProgressBar clinicId={clinicId} />
@@ -428,7 +460,8 @@ export function AccountMenu({
           onClose={() => setChangingPassword(false)}
         />
       )}
-      <HelpFeedbackDialog isOpen={helpOpen} onClose={() => setHelpOpen(false)} />
+      <PlansSheet open={plansOpen} onClose={() => setPlansOpen(false)} />
+      <HelpFeedbackDialog key={helpView} isOpen={helpOpen} start={helpView} onClose={() => { setHelpOpen(false); setHelpView('menu'); }} />
     </div>
   );
 }

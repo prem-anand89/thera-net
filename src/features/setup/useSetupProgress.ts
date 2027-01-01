@@ -26,6 +26,7 @@ import {
   type SetupProgress,
   type SetupSignals,
 } from '@/domain/setupGuide';
+import { useDeviceSteps } from './useDeviceSteps';
 
 export interface SetupState extends SetupProgress {
   /** Whether the pinned bar on Settings/account menu shows. */
@@ -77,12 +78,16 @@ export function useSetupProgress(clinicId: string): SetupState | undefined {
     };
   }, [clinicId]);
 
+  // Once the list was finished here, this device is not asked again, so the card does not come back.
+  const device = useDeviceSteps(metaRows !== undefined && !metaRows.completedOn);
+
   const ready =
     clinic !== undefined &&
     therapists !== undefined &&
     catalog !== undefined &&
     hasVisits !== undefined &&
     metaRows !== undefined &&
+    device !== undefined &&
     !entitlements.loading;
 
   const today = clinic ? clinicToday(clinic) : clinicToday({});
@@ -115,6 +120,7 @@ export function useSetupProgress(clinicId: string): SetupState | undefined {
     logoAndSignatureReady: Boolean(clinic?.logoPath || clinic?.signaturePath),
     clinicHoursSet: Boolean(clinic?.hoursConfirmedAt),
   };
+  const established = isEstablishedClinic(signals);
   const steps = buildSetupSteps(
     seatLimited,
     entitlements.can('invoicing'),
@@ -128,12 +134,14 @@ export function useSetupProgress(clinicId: string): SetupState | undefined {
       hasTherapist,
       hasJoinedTeammate,
       hasUnlinkedMember: unmatchedLoginCount > 0,
+      // A clinic that was up and running before this list is not asked, unless it opened the list itself.
+      device: established && !metaRows?.activated ? undefined : device,
+      practice: hasVisits === false,
     }
   );
   const completed = parseCompletedSteps(metaRows?.completed);
   const progress = summarizeSetup(steps, signals, completed);
 
-  const established = isEstablishedClinic(signals);
   const cardMode = finishCardMode({
     dismissed: metaRows?.dismissed ?? false,
     allDone: progress.allDone,

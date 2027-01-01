@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { AdminClinic } from '@/services/platformAdminService';
 import { changeWarnings } from './ChangePlanDialog';
-import { attention, byAttention, clinicStage, matchesFilter, matchesSearch, nextStep, overLimits, payGroup, GROUPS, inGroup } from './clinicStage';
+import { ago, attention, byAttention, clinicStage, matchesFilter, matchesSearch, nextStep, overLimits, payGroup, GROUPS, inGroup } from './clinicStage';
 import { greet, readyMessage, whatsAppLink } from './messages';
 
 const NOW = Date.parse('2027-01-20T10:00:00Z');
 const daysAgo = (d: number) => new Date(NOW - d * 86_400_000).toISOString();
 export const clinic = (change: Partial<AdminClinic> = {}): AdminClinic => ({
   id: 'c1', name: 'Apex Physio', phone: '98765 43210', countryCode: '+91', joinedAt: daysAgo(30), tier: 'solo', status: 'active', mark: 'normal',
-  visitsThisMonth: 4, visitCap: null, therapists: 1, maxTherapists: 1, frontDesk: 0, maxFrontDesk: 2, otherLogins: 1, maxOtherLogins: 2, officeLogins: 0, maxOfficeLogins: 1, therapistsWithoutLogin: 0,
+  visitsThisMonth: 4, visitsLastMonth: 9, visitCap: null, therapists: 1, maxTherapists: 1, frontDesk: 0, maxFrontDesk: 2, otherLogins: 1, maxOtherLogins: 2, officeLogins: 0, maxOfficeLogins: 1, therapistsWithoutLogin: 0,
   services: 6, patients: 8, visits: 20, lastVisitSavedAt: daysAgo(1), lastActiveAt: daysAgo(0), paidUntil: null, daysLeft: null, waitingInvites: 0,
   contactName: 'Asha', contactEmail: 'asha@example.com', requests: [], planned: null, ...change,
 });
@@ -29,6 +29,15 @@ describe('clinicStage', () => {
     expect(nextStep({ services: 6, patients: 1, visits: 0 })).toBe('visit');
     expect(nextStep({ services: 6, patients: 1, visits: 4 })).toBe('moreVisits');
     expect(nextStep({ services: 6, patients: 1, visits: 5 })).toBeNull();
+  });
+});
+
+describe('when it was, in words', () => {
+  const on = (day: number, hour: number) => new Date(2027, 0, day, hour).toISOString();
+  it('goes by the calendar day, not by 24 hours', () => {
+    const morning = new Date(2027, 0, 20, 9).getTime();
+    expect([on(20, 1), on(19, 22), on(18, 23), on(1, 10)].map((at) => ago(at, morning))).toEqual(['today', 'yesterday', '2 days ago', '19 days ago']);
+    expect([ago(null, morning), ago(on(21, 1), morning)]).toEqual(['never', 'today']);
   });
 });
 
@@ -54,10 +63,13 @@ describe('limits and filters', () => {
   });
 
   it('paying means a payment that is still running, not only a paid plan', () => {
-    expect(payGroup({ tier: 'clinic', daysLeft: 0 })).toBe('paying');
-    expect(payGroup({ tier: 'clinic', daysLeft: -1 })).toBe('notPaying');
-    expect(payGroup({ tier: 'clinic_plus', daysLeft: null })).toBe('notPaying');
-    expect(payGroup({ tier: 'lite', daysLeft: null })).toBe('starter');
+    expect(payGroup(clinic({ tier: 'clinic', daysLeft: 0 }))).toBe('paying');
+    expect(payGroup(clinic({ tier: 'clinic', daysLeft: -1 }))).toBe('notPaying');
+    expect(payGroup(clinic({ tier: 'clinic_plus' }))).toBe('notPaying');
+    expect(payGroup(clinic({ tier: 'lite' }))).toBe('starter');
+    // Given by choice: not one that should have paid.
+    expect(payGroup(clinic({ tier: 'clinic', mark: 'free' }))).toBe('complimentary');
+    expect(GROUPS.filter((g) => inGroup(clinic({ tier: 'clinic', mark: 'free' }), g, NOW))).toEqual(['all', 'active', 'complimentary']);
   });
 
   it('is found by name, person, email or part of the phone number, however it is typed', () => {

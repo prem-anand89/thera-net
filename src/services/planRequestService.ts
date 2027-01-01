@@ -31,6 +31,15 @@ export const planRequestService = {
     return (data ?? []).map((r) => rowToDomain<PlanRequest>(r));
   },
 
+  /** Tells TheraNet's owner that this clinic looked at the plans. Nothing waits for it, and nothing shows if it fails. */
+  async noteLook(clinicId: UUID): Promise<void> {
+    try {
+      await supabaseOrThrow().rpc('note_plan_look', { p_clinic: clinicId });
+    } catch {
+      // Only a count.
+    }
+  },
+
   /**
    * Saves the request. The database tells TheraNet's support inbox (`plan_requests_email`), and keeps trying until the
    * email has gone out, so nothing here depends on this tab staying open. Returns the request's id, for its payment page.

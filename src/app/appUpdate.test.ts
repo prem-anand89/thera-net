@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { isStaleChunkError, reloadForNewVersion } from './appUpdate';
+import { installAppUpdateHandling, isReloadingForNewVersion, isStaleChunkError, reloadForNewVersion } from './appUpdate';
 
 describe('isStaleChunkError', () => {
   it.each([
@@ -55,5 +55,18 @@ describe('reloadForNewVersion', () => {
     expect(reloadForNewVersion('/ledger?tab=visits')).toBe(true);
     expect(assign).toHaveBeenCalledWith('/ledger?tab=visits');
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('a failed screen file reloads, and its own error still reaches the route', () => {
+    vi.useFakeTimers();
+    vi.advanceTimersByTime(120_000);
+    installAppUpdateHandling({ subscribe: () => () => {} });
+    const event = new Event('vite:preloadError', { cancelable: true });
+    window.dispatchEvent(event);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(event.defaultPrevented).toBe(false);
+    expect(isReloadingForNewVersion()).toBe(true);
+    vi.advanceTimersByTime(10_001);
+    expect(isReloadingForNewVersion()).toBe(false);
   });
 });

@@ -8,12 +8,16 @@ import { EmailPreview } from './EmailPreview';
 
 const ABOUT: Record<AutoEmailKind, { title: string; when: string; news: boolean }> = {
   welcome: { title: 'Welcome', when: 'When a clinic is set up. Once.', news: false },
-  start: { title: 'Help getting started', when: 'No visit logged 3 days after joining. Once.', news: true },
+  alert: { title: 'Setup alert on the phone', when: 'The day after joining, if no visit is logged. Once, in the daytime, to admins with alerts on.', news: false },
+  start: { title: 'Setup reminder, day 3', when: 'No visit logged 3 days after joining. Once, with what is still to do.', news: true },
+  call: { title: 'Setup reminder, day 7', when: 'Still no visit 7 days after joining. Once, offering a call.', news: true },
   quiet: { title: 'We haven’t seen you', when: 'No visit for 14 days. Once each quiet spell.', news: true },
   upgrade: { title: 'Finish your upgrade', when: 'A plan asked for and not paid after 3 days. Once per request.', news: false },
 };
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const sample = (text: string) => text.replaceAll('{name}', 'Asha').replaceAll('{clinic}', 'Apex Physio').replaceAll('{paylink}', `${window.location.origin}/pay/…`);
+const sample = (text: string) => text.replaceAll('{name}', 'Asha').replaceAll('{clinic}', 'Apex Physio').replaceAll('{paylink}', `${window.location.origin}/pay/…`).replaceAll('{pending}', '- Check your clinic hours\n- Log your first visit');
+/** Its words are fixed. */
+const isAlert = (e: AutoEmail) => e.kind === 'alert';
 
 /** The emails that go by themselves, each with its own switch and wording. All start off. */
 export function AutoEmails() {
@@ -42,7 +46,7 @@ export function AutoEmails() {
   return (
     <div className="space-y-4">
       <p className="max-w-prose text-sm text-[var(--muted)]">
-        Turning one on sends it only to clinics that become due from then on. A clinic gets at most one a week, apart from the welcome. Test and archived clinics get none.
+        Turning one on sends it only to clinics that become due from then on. A clinic gets at most one a week, apart from the welcome and the setup reminders, which stop at its first visit. Test and archived clinics get none.
       </p>
       {error && (
         <p role="alert" className="text-sm text-[var(--error)]">
@@ -70,9 +74,11 @@ export function AutoEmails() {
                 <p className="truncate text-sm text-[var(--ink)]">“{sample(email.subject)}”</p>
                 <div className="mt-auto flex items-center justify-between gap-3">
                   <span className="text-xs text-[var(--muted)]">{email.sent === 0 ? 'None sent in 30 days' : `${email.sent} sent in 30 days`}</span>
-                  <button type="button" className={pillSmNeutral} aria-label={`Edit ${about.title}`} onClick={() => setEditing(email)}>
-                    Edit
-                  </button>
+                  {!isAlert(email) && (
+                    <button type="button" className={pillSmNeutral} aria-label={`Edit ${about.title}`} onClick={() => setEditing(email)}>
+                      Edit
+                    </button>
+                  )}
                 </div>
               </li>
             );
@@ -82,7 +88,7 @@ export function AutoEmails() {
       <ConfirmDialog
         open={turningOn !== null}
         title={`Turn on “${turningOn ? ABOUT[turningOn.kind].title : ''}”?`}
-        message="It will then go by itself, with the wording shown under Edit."
+        message={turningOn && isAlert(turningOn) ? `It will then go by itself: “${turningOn.subject} ${turningOn.body}”` : 'It will then go by itself, with the wording shown under Edit.'}
         confirmLabel="Turn on"
         onCancel={() => setTurningOn(null)}
         onConfirm={() => {
@@ -158,7 +164,7 @@ function EditAutoEmail({ email, onClose, onSaved }: { email: AutoEmail; onClose:
           <textarea className={`${inputCls} min-h-48 leading-relaxed`} rows={8} maxLength={5000} value={body} onChange={(e) => setBody(e.target.value)} />
         </Field>
         <p className="text-xs text-[var(--muted)]">
-          {'{name}'} and {'{clinic}'} are filled in{email.kind === 'upgrade' ? ', and {paylink} is the link to pay' : ''}.
+          {'{name}'} and {'{clinic}'} are filled in{email.kind === 'upgrade' ? ', and {paylink} is the link to pay' : email.kind === 'start' || email.kind === 'call' ? ', and {pending} lists what the clinic has not set up yet' : ''}.
         </p>
         <EmailPreview subject={sample(subject)} body={sample(body)} footer={about.news ? 'With a link to stop product news.' : 'Sent to the clinic’s main contact.'} />
         <div className="flex flex-wrap items-center gap-3">

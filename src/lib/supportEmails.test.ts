@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PLAN_TIER_LABELS } from '@/domain/plans';
 import { buildUpiPayUri } from '@/domain/upiPay';
 import { paymentEmail, paymentPage, renewalPage, type RenewalRow, paymentWhatsApp, whatsappDigits, type PaymentEmail } from '../../supabase/functions/_shared/paymentEmail';
+import { checkOutcomes, outcomeOf } from '../../supabase/functions/_shared/mailOutcome';
 import { sendDuePlanRequests, sendSupportEmail, type MailerDeps } from '../../supabase/functions/_shared/sendSupportEmail';
 import { errorEmail, feedbackEmail, isOldPlanRequestMessage, PLAN_NAMES, planRequestEmail, type PlanRequestRow, type RequestPrice } from '../../supabase/functions/_shared/supportEmails';
 
@@ -226,6 +227,30 @@ it('knows the plan messages older copies of the app send, and nothing a person w
   expect(isOldPlanRequestMessage('Topic: Billing\n\nMessage:\nUpgrade request: when?')).toBe(false);
 });
 
+describe('what became of an email', () => {
+  it('says the best that is known, whatever the spelling or the order', () => {
+    const of = (...names: string[]) => outcomeOf(names.map((event) => ({ event, reason: `why ${event}` })));
+    expect(of('requests')).toBeNull();
+    expect(of('requests', 'deferred')).toEqual({ outcome: 'delayed', reason: 'why deferred' });
+    expect(of('deferred', 'delivered', 'requests')).toEqual({ outcome: 'delivered', reason: null });
+    expect(of('delivered', 'loadedByProxy')?.outcome).toBe('delivered');
+    expect(of('opened', 'delivered')?.outcome).toBe('opened');
+    expect(of('hardBounces', 'requests')).toEqual({ outcome: 'bounced', reason: 'why hardBounces' });
+    expect([of('hard_bounce')?.outcome, of('blocked')?.outcome, of('spam', 'opened')?.outcome]).toEqual(['bounced', 'blocked', 'spam']);
+  });
+
+  it('asks Brevo about each by its id; one that fails does not hold up the next', async () => {
+    const fetch = vi.fn(async (url: string) => (url.includes('%3C1%40') ? new Response('no', { status: 400 }) : Response.json({ events: [{ event: 'delivered' }] })));
+    const save = vi.fn(async () => {});
+    const log = vi.fn();
+    const claim = async () => [{ message_id: 'm1', brevo_id: '<1@relay>' }, { message_id: 'm2', brevo_id: '<2@relay>' }];
+    expect(await checkOutcomes({ claim, save }, { apiKey: 'k', fetch: fetch as unknown as typeof globalThis.fetch }, log)).toBe(1);
+    expect(fetch.mock.calls[1][0]).toContain('messageId=%3C2%40relay%3E');
+    expect(save.mock.calls).toEqual([['m2', 'delivered', null]]);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('m1'));
+  });
+});
+
 describe('sending', () => {
   const ok = () => new Response('{}', { status: 201 });
   const bad = (status: number) => new Response('nope', { status });
@@ -244,6 +269,12 @@ describe('sending', () => {
     const { fetch, deps } = setup(ok);
     await sendSupportEmail(planRequestEmail(row), deps);
     expect(body(fetch)).toMatchObject({ to: [{ email: 'support@example.com' }], replyTo: { email: 'asha@example.com' }, subject: 'New Solo request (yearly): Test Clinic' });
+  });
+
+  it('gives Brevo\'s id for it, and none when there is none', async () => {
+    const withId = setup(() => Response.json({ messageId: '<1@relay>' }, { status: 201 }));
+    expect(await sendSupportEmail(planRequestEmail(row), withId.deps)).toBe('<1@relay>');
+    expect(await sendSupportEmail(planRequestEmail(row), setup(() => new Response('', { status: 201 })).deps)).toBeNull();
   });
 
   it('tries again when Brevo is busy or not reached', async () => {

@@ -2,10 +2,8 @@ import { useClinic } from '@/app/clinicContext';
 import { useEntitlements } from '@/app/useEntitlements';
 import { clinicToday } from '@/domain/clinicRegion';
 import { PLAN_TIER_LABELS, VISIT_CAP_GRACE, visitCapStatus } from '@/domain/plans';
-import { PlanLock } from './PlanLock';
+import { SeePlans } from './PlansSheet';
 import { pillPrimary, pillSmAttention, pillSmNeutral } from './ui';
-
-const ASK = { limit: 'visitsPerMonth' } as const;
 
 /** "1 January": when a used-up month starts again. */
 export function nextMonthStart(today: string): string {
@@ -53,9 +51,7 @@ export function VisitCapNotice() {
             ? `visits used this month. You can log ${left} more until ${resets}.`
             : `visits used this month, and the ${VISIT_CAP_GRACE} extra are used too. Visits can be logged again from ${resets}.`}
       </span>
-      <PlanLock ask={ASK} className={status === 'near' ? pillSmNeutral : pillSmAttention}>
-        Request upgrade
-      </PlanLock>
+      <SeePlans className={status === 'near' ? pillSmNeutral : pillSmAttention} />
     </div>
   );
 }
@@ -72,9 +68,7 @@ export function VisitsUsedUp() {
         from {nextMonthStart(clinicToday(clinic))}.
       </p>
       <p className="text-sm text-[var(--muted)]">Notes, payments and appointments still work.</p>
-      <PlanLock ask={ASK} className={pillPrimary}>
-        Request upgrade
-      </PlanLock>
+      <SeePlans className={pillPrimary} />
     </section>
   );
 }
