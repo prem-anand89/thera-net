@@ -50,12 +50,19 @@ export function scrubText(text: string): string {
 /** Browser notices about layout timing, not faults: the browser simply measures again on the next frame. */
 const HARMLESS = /^ResizeObserver loop (completed with undelivered notifications|limit exceeded)/;
 
+let heldUntil = 0;
+/** For this long errors go to the console only: the page is reloading into a new version (see app/appUpdate). */
+export function holdReports(ms: number): void {
+  heldUntil = Date.now() + ms;
+}
+
 export function reportError(error: unknown, context: string): void {
   // Before the rate limit below, so a notice never uses up the report a real error needs.
   if (HARMLESS.test(error instanceof Error ? error.message : String(error))) return;
   console.error(`[${context}]`, error);
 
   const now = Date.now();
+  if (now < heldUntil) return;
   if (typeof sessionStorage !== 'undefined') {
     const lastStr = sessionStorage.getItem(LAST_ERROR_TIME_KEY);
     if (lastStr) {

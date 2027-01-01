@@ -4428,7 +4428,9 @@ running the version it loaded, from the old precache, until it is switched:
   `checkForUpdateAndReload()` (check, wait for install, sync, switch).
 **Bridge:** a worker that finds no `thera-sw-protocol-2` cache marker calls `skipWaiting()` on install (and writes the marker on activate), so pages from before the waiting protocol, which cannot promote a waiting worker, are not stuck on the old version; every later deploy waits for the banner. **Only one tab switches unprompted:** cold-start and background auto-apply first ask other tabs over a `BroadcastChannel` (`tabPresence.ts`) and show the banner instead when another tab answers, since the switch takes over every tab. `activateWaiting` is idempotent, there is one `controllerchange` listener per page (our own switch reloads; a switch made by another tab clears this tab's banner), and a worker that never takes over resets the state (and reloads, on the stale-chunk recovery path).
 `installAppUpdateHandling(router)` remains as the safety net: `vite:preloadError`
-triggers a silent reload, and if another tab switched versions and this one lost
+triggers a reload. The event is not cancelled (that handed the route `undefined` and mailed a misleading "App error");
+for 10 seconds the error boundaries show "Updating TheraNet" and `reportError` only logs, and a page still there after
+that shows the error screen and is mailed. Also, if another tab switched versions and this one lost
 its chunks, the *next in-app navigation* becomes a full load of its target
 (immediate if hidden). `reloadForNewVersion()` is the single reload entry point
 (60-second cooldown) and first activates a waiting worker, since a plain reload

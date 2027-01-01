@@ -1,5 +1,20 @@
+import { holdReports } from '@/lib/errorReporting';
+
 const RELOAD_GUARD_KEY = 'theranet:chunk-reload-attempted';
 const RELOAD_COOLDOWN_MS = 60_000;
+/** How long a switch to the new version may take before the page counts as stuck. */
+export const RELOAD_WAIT_MS = 10_000;
+
+let reloadingUntil = 0;
+/** The page is on its way to the new version, so what fails on it now is the old version leaving, not a fault. */
+export function isReloadingForNewVersion(): boolean {
+  return Date.now() < reloadingUntil;
+}
+function markReloading(): true {
+  reloadingUntil = Date.now() + RELOAD_WAIT_MS;
+  holdReports(RELOAD_WAIT_MS);
+  return true;
+}
 
 /** A lazy route's JS file no longer exists — the open tab is running an older deploy.
  *  Browsers report this very differently: Chrome/Edge say "Failed to fetch
@@ -25,7 +40,7 @@ export function isStaleChunkError(error: unknown): boolean {
 export function reloadForNewVersion(target?: string): boolean {
   // A waiting service worker still serves the OLD version on a plain reload,
   // so switch to it first; it reloads the page itself once it takes over.
-  if (waitingActivator?.()) return true;
+  if (waitingActivator?.()) return markReloading();
   try {
     const last = Number(sessionStorage.getItem(RELOAD_GUARD_KEY));
     if (last && Date.now() - last < RELOAD_COOLDOWN_MS) return false;
@@ -36,7 +51,7 @@ export function reloadForNewVersion(target?: string): boolean {
   }
   if (target) location.assign(target);
   else location.reload();
-  return true;
+  return markReloading();
 }
 
 let waitingActivator: (() => boolean) | null = null;
@@ -68,15 +83,16 @@ interface NavigationRouter {
  * It can still happen that ANOTHER tab accepted the update and the worker took
  * over this one too; this tab then holds chunk hashes that no longer exist
  * and its next lazy-loaded route would crash. Instead of waiting for that crash:
- *  - a failed lazy import (`vite:preloadError`) reloads once, silently;
+ *  - a failed lazy import (`vite:preloadError`) reloads once. The import still fails with its own error: cancelling the
+ *    event would hand the route `undefined`, which crashed it with a misleading message and mailed a report;
  *  - when a new worker takes control of a page that already had one, the next
  *    in-app navigation becomes a full page load of its target (or an
  *    immediate reload if the tab is in the background), so the user never
  *    sees the error screen and no in-progress form is interrupted.
  */
 export function installAppUpdateHandling(router: NavigationRouter): void {
-  window.addEventListener('vite:preloadError', (event) => {
-    if (reloadForNewVersion()) event.preventDefault();
+  window.addEventListener('vite:preloadError', () => {
+    if (!isReloadingForNewVersion()) reloadForNewVersion();
   });
 
   if (!('serviceWorker' in navigator)) return;
