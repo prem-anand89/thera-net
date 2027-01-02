@@ -38,7 +38,7 @@ export const messageTemplates = (origin: string): MessageTemplate[] => [
     body: message(
       'We are updating our Terms from [date, at least 30 days from today].',
       'What changes: [the change in one or two lines].',
-      'You can read them at https://theranet.in/terms. If you do not agree, you can stop using TheraNet and take your data with you.'
+      'You can read the full Terms at https://theranet.in/terms. If you have a question or a concern, just reply to this email and we will help.'
     ),
   },
   {

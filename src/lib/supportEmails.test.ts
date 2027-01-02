@@ -239,15 +239,40 @@ describe('what became of an email', () => {
     expect([of('hard_bounce')?.outcome, of('blocked')?.outcome, of('spam', 'opened')?.outcome]).toEqual(['bounced', 'blocked', 'spam']);
   });
 
-  it('asks Brevo about each by its id; one that fails does not hold up the next', async () => {
-    const fetch = vi.fn(async (url: string) => (url.includes('%3C1%40') ? new Response('no', { status: 400 }) : Response.json({ events: [{ event: 'delivered' }] })));
-    const save = vi.fn(async () => {});
-    const log = vi.fn();
-    const claim = async () => [{ message_id: 'm1', brevo_id: '<1@relay>' }, { message_id: 'm2', brevo_id: '<2@relay>' }];
-    expect(await checkOutcomes({ claim, save }, { apiKey: 'k', fetch: fetch as unknown as typeof globalThis.fetch }, log)).toBe(1);
-    expect(fetch.mock.calls[1][0]).toContain('messageId=%3C2%40relay%3E');
-    expect(save.mock.calls).toEqual([['m2', 'delivered', null]]);
-    expect(log).toHaveBeenCalledWith(expect.stringContaining('m1'));
+  describe('asking Brevo', () => {
+    const deps = (answer: () => Response) => {
+      const fetch = vi.fn(async (_url: string) => answer());
+      return { fetch, deps: { apiKey: 'k', fetch: fetch as unknown as typeof globalThis.fetch } };
+    };
+    const due = (n: number) => async () => Array.from({ length: n }, (_, i) => ({ message_id: `m${i + 1}`, brevo_id: `<${i + 1}@relay>` }));
+
+    it('asks once however many are due, and gives each its own answer', async () => {
+      const brevo = deps(() => Response.json({ events: [
+        { messageId: '<2@relay>', event: 'hardBounces', reason: 'no such address' }, { messageId: '<1@relay>', event: 'delivered' },
+        { messageId: '<9@relay>', event: 'spam' }, { messageId: '<20@relay>', event: 'requests' }, { messageId: '<3@relay>', event: 'delivered' }, { event: 'blocked' },
+      ] }));
+      const save = vi.fn(async () => {});
+      expect(await checkOutcomes({ claim: due(8), save }, brevo.deps)).toBe(3);
+      expect(brevo.fetch).toHaveBeenCalledTimes(1);
+      expect(save.mock.calls).toEqual([['m1', 'delivered', null], ['m2', 'bounced', 'no such address'], ['m3', 'delivered', null]]);
+    });
+
+    it('asks nothing when none is due, and saves nothing when Brevo refuses', async () => {
+      const brevo = deps(() => new Response('', { status: 429 }));
+      const save = vi.fn(async () => {});
+      expect(await checkOutcomes({ claim: due(0), save }, brevo.deps)).toBe(0);
+      expect(brevo.fetch).not.toHaveBeenCalled();
+      await expect(checkOutcomes({ claim: due(2), save }, brevo.deps)).rejects.toThrow('Brevo 429');
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it('one that cannot be saved does not hold up the next', async () => {
+      const brevo = deps(() => Response.json({ events: [1, 2].map((i) => ({ messageId: `<${i}@relay>`, event: 'delivered' })) }));
+      const save = vi.fn(async (id: string) => { if (id === 'm1') throw new Error('no'); });
+      const log = vi.fn();
+      expect(await checkOutcomes({ claim: due(2), save }, brevo.deps, log)).toBe(1);
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('m1'));
+    });
   });
 });
 
