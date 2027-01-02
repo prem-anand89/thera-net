@@ -9,7 +9,7 @@ afterEach(cleanup);
 describe('AlreadyLoggedBanner', () => {
   it('renders nothing with no visits', () => {
     const { container } = render(
-      <AlreadyLoggedBanner patientName="Asha" visits={[]} onOpen={() => {}} onSecondVisit={() => {}} />
+      <AlreadyLoggedBanner patientName="Asha" visits={[]} when="today" onOpen={() => {}} onSecondVisit={() => {}} />
     );
     expect(container).toBeEmptyDOMElement();
   });
@@ -21,6 +21,7 @@ describe('AlreadyLoggedBanner', () => {
       <AlreadyLoggedBanner
         patientName="Asha"
         visits={[{ id: 'v1', therapistName: 'Dr Rao' }]}
+        when="today"
         onOpen={onOpen}
         onSecondVisit={onSecondVisit}
       />

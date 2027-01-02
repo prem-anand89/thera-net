@@ -3,6 +3,7 @@ import 'fake-indexeddb/auto';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { clinicToday } from '@/domain/clinicRegion';
 import type { CatalogItem, Patient, Therapist, TreatmentItem, Visit } from '@/domain/types';
 
 vi.mock('@/app/DepartmentContext', () => ({
@@ -140,6 +141,8 @@ let mockFound: Patient[] = [mockPatient];
 let mockVisits: Visit[] = [lastVisit];
 let mockEpisodes: unknown[] = [];
 const createVisitMock = vi.fn().mockResolvedValue({ id: 'v-new', billPaise: 100000 });
+let mockAppointments: unknown[] = [];
+const linkAppointmentMock = vi.fn().mockResolvedValue(undefined);
 const logPaymentMock = vi.fn().mockResolvedValue({});
 const applyAdvanceMock = vi.fn().mockResolvedValue(undefined);
 let openAdvances: unknown[] = [];
@@ -173,7 +176,7 @@ vi.mock('@/services', () => ({
     patientModuleEnrollments: { listByPatient: () => mockEpisodes },
     invoices: { get: () => undefined },
     appointments: {
-      listByClinic: () => [],
+      listByClinic: () => mockAppointments,
     },
     visitItems: {
       listByVisitIds: () => [],
@@ -195,8 +198,8 @@ vi.mock('@/services', () => ({
     recentVisits: () => [],
   },
   feedbackService: { requestFeedback: vi.fn() },
-  bookingService: { markArrived: vi.fn() },
-  consultationNoteService: { linkAppointmentNotesToVisit: vi.fn() },
+  bookingService: { markArrived: vi.fn(), linkAppointmentVisit: (...args: unknown[]) => linkAppointmentMock(...args) },
+  consultationNoteService: { linkAppointmentNotesToVisit: vi.fn().mockResolvedValue(undefined) },
   advanceService: {
     openAdvancesWithBalance: () => Promise.resolve(openAdvances),
     applyAdvance: (...args: unknown[]) => applyAdvanceMock(...args),
@@ -246,6 +249,8 @@ beforeEach(() => {
   mockNotes = [];
   createVisitMock.mockClear();
   logPaymentMock.mockClear();
+  mockAppointments = [];
+  linkAppointmentMock.mockClear();
   applyAdvanceMock.mockReset().mockResolvedValue(undefined);
   openAdvances = [];
   updatePatientMock.mockClear();
@@ -638,6 +643,8 @@ describe('NewVisitPage — note buttons after saving', () => {
     await selectPatient();
     await pickExerciseTherapy();
     fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
+    // Both tests have a visit of today on file.
+    fireEvent.click(await screen.findByRole('button', { name: 'Save a second visit' }));
     await screen.findByText('Visit logged');
   };
 
@@ -807,5 +814,55 @@ describe('NewVisitPage — changing the patient', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
     expect(await screen.findByPlaceholderText('Search ID, name or phone…')).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'Change patient?' })).toBeNull();
+  });
+});
+
+describe('NewVisitPage — a visit already logged that day', () => {
+  const day = clinicToday(mockClinic as never);
+  const logged = { ...lastVisit, id: 'v-desk', visitDate: day } as Visit;
+  const fill = async () => {
+    render(<NewVisitPage />);
+    await selectPatient();
+    await pickExerciseTherapy();
+    fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
+  };
+
+  it('Save asks first, and saves once after "Save a second visit"', async () => {
+    mockVisits = [logged, lastVisit];
+    await fill();
+    const dialog = await screen.findByRole('dialog', { name: 'Already logged' });
+    expect(dialog).toHaveTextContent('Anita Roy already has a visit logged today by Dr Prem.');
+    expect(createVisitMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save a second visit' }));
+    await waitFor(() => expect(createVisitMock).toHaveBeenCalledTimes(1));
+  });
+
+  it('does not ask again once the banner was answered', async () => {
+    mockVisits = [logged, lastVisit];
+    render(<NewVisitPage />);
+    await selectPatient();
+    fireEvent.click(await screen.findByRole('button', { name: 'This is a second visit' }));
+    await pickExerciseTherapy();
+    fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
+    await waitFor(() => expect(createVisitMock).toHaveBeenCalledTimes(1));
+  });
+
+  it('closing the question saves nothing; a visit on another day is no reason to ask', async () => {
+    mockVisits = [logged, lastVisit];
+    await fill();
+    fireEvent.keyDown(await screen.findByRole('dialog', { name: 'Already logged' }), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Already logged' })).not.toBeInTheDocument());
+    expect(createVisitMock).not.toHaveBeenCalled();
+    cleanup();
+    mockVisits = [lastVisit];
+    await fill();
+    await waitFor(() => expect(createVisitMock).toHaveBeenCalledTimes(1));
+    expect(linkAppointmentMock).not.toHaveBeenCalled();
+  });
+
+  it("joins the patient's own appointment of the day when logged without it", async () => {
+    mockAppointments = [{ id: 'a1', patientId: 'p1', therapistId: 't1', status: 'arrived', visitId: null, scheduledAt: new Date().toISOString(), location: 'clinic' }];
+    await fill();
+    await waitFor(() => expect(linkAppointmentMock).toHaveBeenCalledWith('a1', 'v-new', 'p1'));
   });
 });

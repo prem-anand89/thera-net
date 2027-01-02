@@ -42,7 +42,7 @@ import { homeCareOn, locationOf } from '@/domain/careLocations';
 import { appointmentSetsTherapist, visitPrefillFromAppointment } from '@/domain/schedule';
 import { receivedDateAtVisit } from '@/domain/paymentDates';
 import { syncEngine } from '@/sync/engine';
-import { formatDateDMY } from '@/domain/fiscalYear';
+import { formatDateDMOrYear, formatDateDMY } from '@/domain/fiscalYear';
 import { AddPatientSheet } from '@/features/patients/AddPatientSheet';
 import { ServiceFormSheet } from '@/features/settings/ServiceFormSheet';
 import { packageExpiresOn } from '@/domain/packageTracking';
@@ -110,7 +110,8 @@ import { VisitLoggedCard, type SavedVisitInfo } from './VisitLoggedCard';
 import { RepeatOnDates, type RepeatEntry } from './RepeatOnDates';
 import { visitPermissions } from './visitPermissions';
 import { EditVisitModal } from './EditVisitModal';
-import { AlreadyLoggedBanner } from './AlreadyLoggedBanner';
+import { AlreadyLoggedBanner, SecondVisitDialog } from './AlreadyLoggedBanner';
+import { appointmentForVisit, visitsOnDate } from '@/domain/sameDayVisit';
 import { clinicDateOf, clinicTimezone, clinicToday } from '@/domain/clinicRegion';
 import { visitDateHint } from './visitDateHint';
 import { defaultPaymentMethod, paymentMethodOptions, paymentReferenceField, readLastPaymentMethod, rememberPaymentMethod } from '@/domain/paymentMethods';
@@ -771,18 +772,14 @@ export function NewVisitPage() {
     if (!rows.length) return null;
     return [...rows].sort((a, b) => b.visitDate.localeCompare(a.visitDate))[0];
   }, [patientVisits]);
-  // Visits already logged for this patient on the date being entered (only offered for the clinic's today).
+  // Visits already logged for this patient on the date being entered.
   const billingStaffOnly = clinic.invoicingAccess === 'billing_staff';
   const [secondVisitOk, setSecondVisitOk] = useState<string | null>(null);
   const [openingLoggedVisitId, setOpeningLoggedVisitId] = useState<string | null>(null);
-  const loggedToday = useMemo(
-    () =>
-      patient && visitDate === clinicToday(clinic)
-        ? (patientVisits ?? []).filter((v) => !v.deleted && v.visitDate === visitDate)
-        : [],
-    [patient, patientVisits, visitDate, clinic]
-  );
-  const showLoggedBanner = loggedToday.length > 0 && secondVisitOk !== patient?.id;
+  const loggedOnDate = useMemo(() => (patient ? visitsOnDate(patientVisits ?? [], visitDate) : []), [patient, patientVisits, visitDate]);
+  // The answer holds for this patient on this date only.
+  const secondVisitKey = `${patient?.id}:${visitDate}`;
+  const [askSecondVisit, setAskSecondVisit] = useState(false);
   const lastActiveTherapistId = useMemo(
     () => (lastVisit && therapistList.some((t) => t.id === lastVisit.therapistId) ? lastVisit.therapistId : undefined),
     [lastVisit, therapistList]
@@ -1430,7 +1427,13 @@ export function NewVisitPage() {
     return { saved, failed, unpaid };
   }
 
-  async function save() {
+  const loggedElsewhere = {
+    patientName: patient?.name ?? '',
+    visits: loggedOnDate.map((v) => ({ id: v.id, therapistName: allTherapists?.find((t) => t.id === v.therapistId)?.name ?? null })),
+    when: visitDate === clinicToday(clinic) ? 'today' : `on ${formatDateDMOrYear(visitDate)}`,
+  };
+
+  async function save(second = false) {
     setError(null);
     if (!patient) return setError('Choose a patient first, or add a new one.');
     if (!therapistId || !therapists?.some((t) => t.id === therapistId)) return setError('Choose who treated the patient.');
@@ -1482,6 +1485,22 @@ export function NewVisitPage() {
     savingRef.current = true;
     setBusy(true);
     try {
+      // Read again: a colleague's visit may have arrived since the patient was chosen.
+      const ward = Boolean(activeAdmission);
+      if (!ward && !second && secondVisitOk !== secondVisitKey) {
+        const logged = visitsOnDate(await repos.visits.list({ clinicId: clinic.id, patientId: patient.id }), visitDate);
+        if (logged.length > 0) return setAskSecondVisit(true);
+      }
+      // Logged from the patient or "Log visit" instead of the appointment: join the two, or it goes on asking for a visit.
+      const appointmentId =
+        search.appointmentId ??
+        (ward
+          ? undefined
+          : appointmentForVisit(
+              await repos.appointments.listByClinic(clinic.id),
+              { patientId: patient.id, therapistId, visitDate },
+              { zone: clinicTimezone(clinic), now: new Date() }
+            )?.id);
       const visit = await visitService.create({
         clinicId: clinic.id,
         patientId: patient.id,
@@ -1514,14 +1533,14 @@ export function NewVisitPage() {
       // "Expected today") — resolve patient_id/visit_id and flip the
       // appointment to arrived. Doesn't block the save-succeeded screen
       // below on this secondary link; the visit itself already saved.
-      if (search.appointmentId) {
+      if (appointmentId) {
         // Queued (and sent after the visit syncs), so this can't fail the save.
         void bookingService
-          .linkAppointmentVisit(search.appointmentId, visit.id, patient.id)
+          .linkAppointmentVisit(appointmentId, visit.id, patient.id)
           .catch((e) => console.error('Could not queue the appointment link', e));
         // Notes written before the service was chosen join this visit.
         void consultationNoteService
-          .linkAppointmentNotesToVisit(clinic.id, patient.id, search.appointmentId, visit.id)
+          .linkAppointmentNotesToVisit(clinic.id, patient.id, appointmentId, visit.id)
           .catch((e) => console.error('Could not attach earlier notes to this visit', e));
       }
 
@@ -1908,16 +1927,8 @@ export function NewVisitPage() {
             )}
           </div>
 
-          {patient && showLoggedBanner && (
-            <AlreadyLoggedBanner
-              patientName={patient.name}
-              visits={loggedToday.map((v) => ({
-                id: v.id,
-                therapistName: allTherapists?.find((t) => t.id === v.therapistId)?.name ?? null,
-              }))}
-              onOpen={setOpeningLoggedVisitId}
-              onSecondVisit={() => setSecondVisitOk(patient.id)}
-            />
+          {patient && !activeAdmission && secondVisitOk !== secondVisitKey && (
+            <AlreadyLoggedBanner {...loggedElsewhere} onOpen={setOpeningLoggedVisitId} onSecondVisit={() => setSecondVisitOk(secondVisitKey)} />
           )}
 
           {patientBalance && patientBalance.duePaise > 0 && (
@@ -2887,8 +2898,25 @@ export function NewVisitPage() {
         open={startNoteOpen}
         initialPatientId={patient?.id}
         returnTo={search.from}
+        secondVisit={secondVisitOk === secondVisitKey}
         onClose={() => setStartNoteOpen(false)}
       />
+
+      {askSecondVisit && (
+        <SecondVisitDialog
+          {...loggedElsewhere}
+          onClose={() => setAskSecondVisit(false)}
+          onOpen={(id) => {
+            setAskSecondVisit(false);
+            setOpeningLoggedVisitId(id);
+          }}
+          onSecondVisit={() => {
+            setAskSecondVisit(false);
+            setSecondVisitOk(secondVisitKey);
+            void save(true);
+          }}
+        />
+      )}
 
       {openingLoggedVisitId && (
         <EditVisitModal
