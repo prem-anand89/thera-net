@@ -21,6 +21,9 @@ import { startWalkInSynced } from '@/services/walkInStart';
 import type { Appointment, Patient, UUID } from '@/domain/types';
 import { enquirySourceFor } from '@/domain/enquiry';
 import { patientAge } from '@/domain/athleteProfile';
+import { clinicToday } from '@/domain/clinicRegion';
+import { firstVisitDates, isFollowUpDate, noteTargetFor } from '@/domain/noteEntry';
+import { visitForNote } from '@/domain/sameDayVisit';
 
 /**
  * Start seeing a patient before deciding the service:
@@ -37,6 +40,7 @@ export function StartVisitSheet({
   appointment,
   initialPatientId,
   returnTo,
+  secondVisit = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -46,6 +50,8 @@ export function StartVisitSheet({
   initialPatientId?: UUID;
   /** Where "Log visit now" → Done should return to (see Log visit's `from`). */
   returnTo?: NewVisitBackTarget;
+  /** The patient came twice: a note started here is for a new visit, not for the one already logged. */
+  secondVisit?: boolean;
 }) {
   const clinic = useClinic();
   const navigate = useNavigate();
@@ -98,6 +104,20 @@ export function StartVisitSheet({
     if (therapists.length === 1) setTherapistId(therapists[0].id);
   }, [open, therapistId, therapists]);
 
+  // The front desk may have logged the visit already: the note then goes on it, instead of starting a second one.
+  const chosenId = mode === 'find' && !appointment && !secondVisit ? patientId : '';
+  const logged = useLiveQuery(async () => {
+    if (!open || !chosenId) return null;
+    const [visits, notes] = await Promise.all([
+      repos.visits.list({ clinicId: clinic.id, patientId: chosenId }),
+      repos.consultationNotes.listByPatient(clinic.id, chosenId),
+    ]);
+    const found = visitForNote(visits, notes, clinicToday(clinic), therapistId || null);
+    if (!found) return null;
+    const followUp = isFollowUpDate(found.visit.visitDate, firstVisitDates(visits).get(chosenId));
+    return { visitId: found.visit.id, draftId: found.draftId, target: noteTargetFor(notes, followUp) };
+  }, [open, chosenId, clinic.id, therapistId]);
+
   const options = useMemo(
     () =>
       [...(patients ?? [])]
@@ -142,6 +162,20 @@ export function StartVisitSheet({
   }
 
   async function startNote() {
+    if (logged) {
+      onClose();
+      const search = { from: '/workspace' as const };
+      if (logged.draftId) {
+        void navigate({ to: '/patients/$patientId/notes/$noteId', params: { patientId: chosenId, noteId: logged.draftId }, search });
+      } else {
+        void navigate({
+          to: logged.target === 'session' ? '/patients/$patientId/notes/new-session' : '/patients/$patientId/notes/new',
+          params: { patientId: chosenId },
+          search: { ...search, visitId: logged.visitId },
+        });
+      }
+      return;
+    }
     if (!therapistId) return setError('Choose a therapist.');
     setBusy(true);
     setError(null);
@@ -330,7 +364,7 @@ export function StartVisitSheet({
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {canWriteNotes && (
-              <button type="button" className={btnPrimary} disabled={busy} onClick={() => void startNote()}>
+              <button type="button" className={btnPrimary} disabled={busy || logged === undefined} onClick={() => void startNote()}>
                 {busy ? 'Starting…' : 'Start note'}
               </button>
             )}
@@ -346,7 +380,9 @@ export function StartVisitSheet({
           </div>
           {canWriteNotes && (
             <p className="text-xs text-[var(--muted)]">
-              "Start note" marks them as arrived and keeps the visit open under Today → Appointments until you add the service and payment.
+              {logged
+                ? "Today's visit is already logged. The note goes on that visit."
+                : '"Start note" marks them as arrived and keeps the visit open under Today → Appointments until you add the service and payment.'}
             </p>
           )}
         </div>
